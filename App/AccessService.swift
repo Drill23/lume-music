@@ -1165,7 +1165,7 @@ struct AccessGateView: View {
   @ViewBuilder private var actions: some View {
     VStack(spacing: 10) {
       if access.panelAvailable {
-        PrismButton(title: purchase.priceText.map { "Comprar vitalício · \($0)" } ?? "Comprar vitalício", systemImage: "infinity", height: 50) {
+        PrismButton(title: purchase.priceText.map { L("Comprar vitalício · {0}", $0) } ?? L("Comprar vitalício"), systemImage: "infinity", height: 50) {
           Popups.shared.openUpgrade()
         }
       }
