@@ -57,6 +57,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -78,6 +79,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -215,6 +218,7 @@ fun CodeBoxes(
     val closeKeyboard = rememberKeyboardCloser()
     LaunchedEffect(autoFocus) { if (autoFocus) { delay(350); try { focus.requestFocus() } catch (_: Exception) {} } }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Box(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null) { focus.requestFocus() }) {
         BasicTextField(
             value, { v ->
@@ -247,6 +251,7 @@ fun CodeBoxes(
             }
         }
     }
+    }
     // Botão OK sempre visível enquanto o teclado está aberto: envia se o código está completo, senão só fecha o teclado.
     KeyboardOkButton { if (value.length >= count) onDone() }
     }
@@ -255,9 +260,11 @@ fun CodeBoxes(
 /** Código só para ler (caixas preenchidas). */
 @Composable
 private fun CodeDisplay(code: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (i in 0 until 6) Box(Modifier.weight(1f).height(58.dp).glass(RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-            Text(code.getOrNull(i)?.toString() ?: "", style = Theme.rounded(26f, FontWeight.Bold, Theme.text))
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (i in 0 until 6) Box(Modifier.weight(1f).height(58.dp).glass(RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                Text(code.getOrNull(i)?.toString() ?: "", style = Theme.rounded(26f, FontWeight.Bold, Theme.text))
+            }
         }
     }
 }
@@ -504,12 +511,19 @@ fun PinScreen() {
         if (wantsQuestion && answer.trim().length > 80) { error = L("A resposta pode ter até 80 caracteres."); return }
         busy = true; error = null
         scope.launch {
-            if (UpgradeModel.debugFake) { delay(500); done = true; busy = false; return@launch }
-            when (val r = if (wantsQuestion) svc.setPin(pinToSave, question, answer) else svc.setPin(pinToSave)) {
-                is PurchaseResult.Ok -> done = true
-                is PurchaseResult.Err -> error = r.message
+            try {
+                if (UpgradeModel.debugFake) { delay(500); done = true; return@launch }
+                when (val r = if (wantsQuestion) svc.setPin(pinToSave, question, answer) else svc.setPin(pinToSave)) {
+                    is PurchaseResult.Ok -> done = true
+                    is PurchaseResult.Err -> error = r.message
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                error = L("Sem conexão. Verifique a internet e tente de novo.")
+            } finally {
+                busy = false
             }
-            busy = false
         }
     }
 
@@ -540,7 +554,8 @@ fun PinScreen() {
             GlassField(answer, { answer = it; error = null }, L("Sua resposta"), onDone = { save(first) })
             Text(L("Não importa se usar maiúsculas, minúsculas ou acentos."), style = Theme.font(12.5f, color = Theme.tertiary), textAlign = TextAlign.Center)
             ErrorText(error)
-            if (busy) Busy() else PrismButton(L("Salvar PIN")) { save(first) }
+            if (busy) Busy() else PrismButton(if (questionOnly) L("Salvar pergunta") else L("Salvar PIN")) { save(first) }
+            if (mandatory) LinkButton(L("Criar depois")) { UpgradeModel.pinMode = null }
         } else {
             when {
                 questionOnly -> { Title(L("Digite seu PIN")); Body(L("Digite o seu PIN atual para cadastrar a pergunta de recuperação.")) }
@@ -554,6 +569,7 @@ fun PinScreen() {
             CodeBoxes(pin, 6, { pin = it; error = null }, hidden = true, numeric = true, autoFocus = true, onDone = { advance() })
             ErrorText(error)
             if (busy) Busy() else PrismButton(L("Continuar")) { advance() }
+            if (mandatory) LinkButton(L("Criar depois")) { UpgradeModel.pinMode = null }
         }
     }
 }
@@ -567,7 +583,7 @@ fun PinScreen() {
 @Composable
 private fun PinRecoveryDialog(
     activeDevice: Boolean, prefill: String, askId: Boolean,
-    onSuccess: (newPin: String, order: String?, code: String?) -> Unit, onClose: () -> Unit,
+    onSuccess: (newPin: String, order: String?, code: String?, question: String, answer: String) -> Unit, onClose: () -> Unit,
 ) {
     val svc = Purchase.service
     var step by remember { mutableStateOf(if (askId) "id" else "lookup") }
@@ -585,13 +601,21 @@ private fun PinRecoveryDialog(
     fun lookup() {
         busy = true; error = null
         scope.launch {
-            if (UpgradeModel.debugFake) { delay(300); step = "none"; busy = false; return@launch }
-            if (order == null && code == null) { step = "none"; busy = false; return@launch }
-            when (val r = svc.fetchRecoveryQuestion(order, code)) {
-                is PurchaseResult.Ok -> { question = r.value; step = "answer" }
-                is PurchaseResult.Err -> if (r.error == "no_recovery" || r.error == "no_route") step = "none" else { error = r.message; step = if (askId) "id" else "retry" }
+            try {
+                if (UpgradeModel.debugFake) { delay(300); step = "none"; return@launch }
+                if (order == null && code == null) { step = "none"; return@launch }
+                when (val r = svc.fetchRecoveryQuestion(order, code)) {
+                    is PurchaseResult.Ok -> { question = r.value; step = "answer" }
+                    is PurchaseResult.Err -> if (r.error == "no_recovery" || r.error == "no_route") step = "none" else { error = r.message; step = if (askId) "id" else "retry" }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                error = L("Sem conexão. Verifique a internet e tente de novo.")
+                step = if (askId) "id" else "retry"
+            } finally {
+                busy = false
             }
-            busy = false
         }
     }
     fun submitId() {
@@ -605,16 +629,30 @@ private fun PinRecoveryDialog(
         if (busy) return
         busy = true; error = null
         scope.launch {
-            if (UpgradeModel.debugFake) { delay(300); busy = false; onSuccess(first, order, code); return@launch }
-            when (val r = svc.recoverPin(order, code, answer, first)) {
-                is PurchaseResult.Ok -> onSuccess(first, order, code)
-                is PurchaseResult.Err -> {
-                    if (r.error == "no_route" || r.error == "no_recovery") step = "none"
-                    else { error = r.message; pin = ""; first = ""; if (r.error == "wrong_answer" || r.error == "locked") { answer = ""; step = "answer" } else step = "pin" }
+            try {
+                if (UpgradeModel.debugFake) { delay(300); onSuccess(first, order, code, question, answer); return@launch }
+                when (val r = svc.recoverPin(order, code, answer, first)) {
+                    is PurchaseResult.Ok -> onSuccess(first, order, code, question, answer)
+                    is PurchaseResult.Err -> {
+                        if (r.error == "no_route" || r.error == "no_recovery") step = "none"
+                        else { error = r.message; pin = ""; first = ""; if (r.error == "wrong_answer" || r.error == "locked") { answer = ""; step = "answer" } else step = "pin" }
+                    }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                error = L("Sem conexão. Verifique a internet e tente de novo.")
+            } finally {
+                busy = false
             }
-            busy = false
         }
+    }
+    fun advancePin() {
+        if (busy) return
+        if (!isValidPin(pin)) error = L("O PIN tem 6 números.")
+        else if (first.isEmpty()) { first = pin; pin = "" }
+        else if (pin != first) { error = L("Os PINs não são iguais. Tente de novo."); pin = ""; first = "" }
+        else finish()
     }
     LaunchedEffect(Unit) { if (!askId) lookup() }
     GlassOverlay(onDismiss = onClose) {
@@ -640,14 +678,9 @@ private fun PinRecoveryDialog(
             "pin" -> {
                 Title(L("Crie um novo PIN"))
                 Body(if (first.isEmpty()) L("6 números. Com ele você traz sua conta vitalícia para outro celular se perder este.") else L("Digite o PIN de novo para confirmar"))
-                CodeBoxes(pin, 6, { pin = it; error = null }, hidden = true, numeric = true, autoFocus = true, onDone = {
-                    if (!isValidPin(pin)) error = L("O PIN tem 6 números.")
-                    else if (first.isEmpty()) { first = pin; pin = "" }
-                    else if (pin != first) { error = L("Os PINs não são iguais. Tente de novo."); pin = ""; first = "" }
-                    else finish()
-                })
+                CodeBoxes(pin, 6, { pin = it; error = null }, hidden = true, numeric = true, autoFocus = true, onDone = { advancePin() })
                 ErrorText(error)
-                if (busy) Busy()
+                if (busy) Busy() else PrismButton(if (first.isEmpty()) L("Continuar") else L("Salvar PIN")) { advancePin() }
             }
             else -> {
                 Title(L("Esqueci meu PIN"))
@@ -670,8 +703,11 @@ fun ForgotPinDialog() {
     val svc = Purchase.service
     val local = remember { svc.recoveryQuestion() }
     if (local == null) {
-        PinRecoveryDialog(activeDevice = true, prefill = "", askId = false, onClose = close, onSuccess = { newPin, _, _ ->
-            svc.rememberPinLocally(newPin); close(); AppModel.showToast(L("PIN criado ✨"))
+        PinRecoveryDialog(activeDevice = true, prefill = "", askId = false, onClose = close, onSuccess = { newPin, _, _, q, a ->
+            svc.rememberPinLocally(newPin)
+            svc.rememberRecoveryLocally(q, a)
+            close()
+            AppModel.showToast(L("PIN criado ✨"))
         })
         return
     }
@@ -752,22 +788,37 @@ fun RecoverSheet() {
     var error by remember { mutableStateOf<String?>(null) }
     var success by remember { mutableStateOf<com.adriano.lumemusic.access.AccessInfo?>(null) }
     var showForgot by remember { mutableStateOf(false) }
+    var recoveredQa by remember { mutableStateOf<Pair<String, String>?>(null) }
     val scope = rememberCoroutineScope()
 
     fun submit() {
         if (busy) return
         busy = true; error = null
+        val usedMode = mode
+        val usedPin = pin
+        val qa = recoveredQa
         scope.launch {
-            val r = when (mode) {
-                0 -> Access.service.transferWithCode(tcode)
-                1 -> Access.service.transferWithPin(code, pin)
-                else -> Access.service.transferWithOrder(orderText, pin)
+            try {
+                val r = when (usedMode) {
+                    0 -> Access.service.transferWithCode(tcode)
+                    1 -> Access.service.transferWithPin(code, usedPin)
+                    else -> Access.service.transferWithOrder(orderText, usedPin)
+                }
+                when (r) {
+                    is ActivateResult.Success -> {
+                        if (usedMode != 0 && isValidPin(usedPin)) Purchase.service.rememberPinLocally(usedPin)
+                        if (qa != null) Purchase.service.rememberRecoveryLocally(qa.first, qa.second)
+                        success = r.info
+                    }
+                    is ActivateResult.Failure -> error = r.message
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                error = L("Sem conexão. Verifique a internet e tente de novo.")
+            } finally {
+                busy = false
             }
-            when (r) {
-                is ActivateResult.Success -> success = r.info
-                is ActivateResult.Failure -> error = r.message
-            }
-            busy = false
         }
     }
     GlassOverlay(onDismiss = close) {
@@ -820,9 +871,10 @@ fun RecoverSheet() {
     if (showForgot) PinRecoveryDialog(
         activeDevice = false, askId = true, prefill = if (mode == 2) (if (orderText.isBlank()) "" else "LM-$orderText") else code,
         onClose = { showForgot = false },
-        onSuccess = { newPin, o, c ->
+        onSuccess = { newPin, o, c, q, a ->
             showForgot = false
             pin = newPin
+            recoveredQa = q to a
             // Em seguida faz a transferência que já existe, agora com o PIN novo.
             if (o != null) { orderText = o.removePrefix("LM-"); mode = 2 } else if (c != null) { code = c; mode = 1 }
             submit()
@@ -845,12 +897,19 @@ fun RevealCodeDialog() {
         busy = true; error = null
         val typed = pin
         scope.launch {
-            if (UpgradeModel.debugFake) { delay(400); UpgradeModel.revealed = "AB12CD" to "LM-7K3Q9X"; close(); return@launch }
-            when (val r = Purchase.service.revealCode(typed)) {
-                is PurchaseResult.Ok -> { UpgradeModel.revealed = r.value; close() }
-                is PurchaseResult.Err -> { error = r.message; pin = "" }
+            try {
+                if (UpgradeModel.debugFake) { delay(400); UpgradeModel.revealed = "AB12CD" to "LM-7K3Q9X"; close(); return@launch }
+                when (val r = Purchase.service.revealCode(typed)) {
+                    is PurchaseResult.Ok -> { UpgradeModel.revealed = r.value; close() }
+                    is PurchaseResult.Err -> { error = r.message; pin = "" }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                error = L("Sem conexão. Verifique a internet e tente de novo.")
+            } finally {
+                busy = false
             }
-            busy = false
         }
     }
     GlassOverlay(onDismiss = close) {
@@ -895,11 +954,18 @@ fun RestoreDialog() {
         if (busy) return
         busy = true; error = null
         scope.launch {
-            when (val r = Purchase.service.restore(text)) {
-                is ActivateResult.Success -> ok = r.info
-                is ActivateResult.Failure -> error = r.message
+            try {
+                when (val r = Purchase.service.restore(text)) {
+                    is ActivateResult.Success -> ok = r.info
+                    is ActivateResult.Failure -> error = r.message
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                error = L("Sem conexão. Verifique a internet e tente de novo.")
+            } finally {
+                busy = false
             }
-            busy = false
         }
     }
     GlassOverlay(onDismiss = close) {

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">Descargas sin conexión</string>
+    <string name="widget_description_4x1">Canción actual con anterior, reproducir/pausar y siguiente.</string>
+    <string name="widget_description_4x2">Portada grande, canción actual y controles de reproducción.</string>
+    <string name="widget_prev">Anterior</string>
+    <string name="widget_play_pause">Reproducir o pausar</string>
+    <string name="widget_next">Siguiente</string>
+    <string name="widget_idle_subtitle">Toca para abrir</string>
+</resources>

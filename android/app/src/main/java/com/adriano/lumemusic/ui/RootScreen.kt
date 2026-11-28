@@ -50,6 +50,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -120,15 +122,6 @@ fun RootScreen() {
     // Trocar de aba ou abrir/fechar uma tela de detalhe nunca deixa o teclado aberto para trás.
     val closeKeyboard = rememberKeyboardCloser()
     LaunchedEffect(AppModel.tab, AppModel.currentStack.size) { if (AppModel.tab != AppTab.SEARCH || AppModel.currentStack.isNotEmpty()) closeKeyboard() }
-
-    LaunchedEffect(Unit) {
-        com.adriano.lumemusic.engine.guarded {
-            AppModel.loadFeed()
-            AppModel.refreshArtistReleases()
-        }
-    }
-    LaunchedEffect(DownloadManager.lastMessage) { DownloadManager.lastMessage?.let { AppModel.showToast(it) } }
-    LaunchedEffect(AudioPlayer.errorToast) { AudioPlayer.errorToast?.let { AppModel.showToast(it) } }
 
     BackHandler(enabled = AppModel.showCoverFlow || AppModel.showPlayer || AppModel.showQueue || AppModel.currentStack.isNotEmpty() || AppModel.tab != AppTab.HOME) {
         when {
@@ -274,8 +267,8 @@ fun BottomBar() {
                             .pressable(0.92f) { AppModel.select(t) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                     ) {
-                        Icon(sf(t.icon), t.title, tint = iconColor, modifier = Modifier.size(22.dp))
-                        Text(t.title, style = Theme.font(10.5f, FontWeight.SemiBold, iconColor), maxLines = 1)
+                        Icon(sf(t.icon), L(t.title), tint = iconColor, modifier = Modifier.size(22.dp))
+                        Text(L(t.title), style = Theme.font(10.5f, FontWeight.SemiBold, iconColor), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -321,18 +314,20 @@ fun MiniPlayer(track: com.adriano.lumemusic.data.Track) {
                 Text(track.title, style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track.artist, style = Theme.font(12.5f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val fav = track.id in LibraryStore.favoriteIds
-                Box(Modifier.size(width = 40.dp, height = 52.dp).pressable(0.85f) { LibraryStore.toggleFavorite(track) }, contentAlignment = Alignment.Center) {
-                    Icon(sf(if (fav) "heart.fill" else "heart"), if (fav) L("Remover das curtidas") else L("Curtir"), tint = if (fav) Theme.rose else Theme.secondary,
-                        modifier = Modifier.size(20.dp))
-                }
-                Box(Modifier.size(width = 42.dp, height = 52.dp).pressable(0.85f) { AudioPlayer.togglePlayPause() }, contentAlignment = Alignment.Center) {
-                    if (AudioPlayer.isLoading) CircularProgressIndicator(Modifier.size(19.dp), color = Theme.text, strokeWidth = 2.dp)
-                    else Icon(sf(if (AudioPlayer.isPlaying) "pause.fill" else "play.fill"), "Tocar/Pausar", tint = Theme.text, modifier = Modifier.size(24.dp))
-                }
-                Box(Modifier.size(width = 40.dp, height = 52.dp).pressable(0.85f) { AudioPlayer.nextTrack() }, contentAlignment = Alignment.Center) {
-                    Icon(sf("forward.fill"), L("Próxima"), tint = Theme.text, modifier = Modifier.size(22.dp))
+            androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val fav = track.id in LibraryStore.favoriteIds
+                    Box(Modifier.size(width = 40.dp, height = 52.dp).pressable(0.85f) { LibraryStore.toggleFavorite(track) }, contentAlignment = Alignment.Center) {
+                        Icon(sf(if (fav) "heart.fill" else "heart"), if (fav) L("Remover das curtidas") else L("Curtir"), tint = if (fav) Theme.rose else Theme.secondary,
+                            modifier = Modifier.size(20.dp))
+                    }
+                    Box(Modifier.size(width = 42.dp, height = 52.dp).pressable(0.85f) { AudioPlayer.togglePlayPause() }, contentAlignment = Alignment.Center) {
+                        if (AudioPlayer.isLoading) CircularProgressIndicator(Modifier.size(19.dp), color = Theme.text, strokeWidth = 2.dp)
+                        else Icon(sf(if (AudioPlayer.isPlaying) "pause.fill" else "play.fill"), if (AudioPlayer.isPlaying) L("Pausar") else L("Tocar"), tint = Theme.text, modifier = Modifier.size(24.dp))
+                    }
+                    Box(Modifier.size(width = 40.dp, height = 52.dp).pressable(0.85f) { AudioPlayer.nextTrack() }, contentAlignment = Alignment.Center) {
+                        Icon(sf("forward.fill"), L("Próxima"), tint = Theme.text, modifier = Modifier.size(22.dp))
+                    }
                 }
             }
         }
@@ -343,8 +338,10 @@ fun MiniPlayer(track: com.adriano.lumemusic.data.Track) {
 @Composable
 private fun MiniProgress(modifier: Modifier) {
     val frac = if (PlaybackClock.duration > 0) (PlaybackClock.currentTime / PlaybackClock.duration).toFloat().coerceIn(0f, 1f) else 0f
-    Box(modifier.fillMaxWidth().height(2.dp).clip(CircleShape).background(Theme.text.copy(0.10f))) {
-        Box(Modifier.fillMaxWidth(frac).fillMaxSize().background(Theme.prismHorizontal))
+    androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Box(modifier.fillMaxWidth().height(2.dp).clip(CircleShape).background(Theme.text.copy(0.10f))) {
+            Box(Modifier.fillMaxWidth(frac).fillMaxSize().background(Theme.prismHorizontal))
+        }
     }
 }
 

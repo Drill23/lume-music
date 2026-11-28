@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">Çevrimdışı indirmeler</string>
+    <string name="widget_description_4x1">Önceki, çal/duraklat ve sonraki kontrolleriyle geçerli parça.</string>
+    <string name="widget_description_4x2">Büyük kapak, geçerli parça ve oynatma kontrolleri.</string>
+    <string name="widget_prev">Önceki</string>
+    <string name="widget_play_pause">Çal veya duraklat</string>
+    <string name="widget_next">Sonraki</string>
+    <string name="widget_idle_subtitle">Açmak için dokun</string>
+</resources>

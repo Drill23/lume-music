@@ -251,7 +251,7 @@ private fun TopTen() {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SectionHeader(
             place.title,
-            HomeStore.current?.caption ?: if (place.isGlobal) L("Parada mundial · Deezer") else L("Carregando a parada…"),
+            HomeStore.current?.caption ?: if (place.isGlobal) L("Parada mundial") else L("Carregando a parada…"),
             L("Top 50"), onAction = { AppModel.push(LumeRoute.Country(place.chartCountry)) },
         )
         PlaceChipsBar(place.id) { p -> HomeStore.select(p) }

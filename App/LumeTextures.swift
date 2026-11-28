@@ -167,9 +167,10 @@ final class LumeTextures: @unchecked Sendable {
   }
 
   func vuFace(px: Int) -> UIImage {
-    let key = "vu_\(px)"
+    let safePx = max(2, px)
+    let key = "vu_\(safePx)"
     if let hit = get(key) { return hit }
-    let img = Self.renderVUFace(w: px, h: Int(Double(px) * 0.62))
+    let img = Self.renderVUFace(w: safePx, h: max(2, Int(Double(safePx) * 0.62)))
     put(key, img, pin: true)
     return img
   }
@@ -298,10 +299,12 @@ extension LumeTextures {
   }
 
   nonisolated static func canvas(_ w: Int, _ h: Int, _ draw: (CGContext) -> Void) -> UIImage {
+    let cw = max(1, w)
+    let ch = max(1, h)
     let fmt = UIGraphicsImageRendererFormat()
     fmt.scale = 1
     fmt.opaque = false
-    return UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: fmt).image { draw($0.cgContext) }
+    return UIGraphicsImageRenderer(size: CGSize(width: cw, height: ch), format: fmt).image { draw($0.cgContext) }
   }
 
   nonisolated static func circle(_ c: CGPoint, _ r: CGFloat) -> CGRect {
@@ -346,12 +349,13 @@ extension LumeTextures {
   /// Prato metálico com pontos estroboscópicos + disco com sulcos finos, vãos entre faixas e borda chanfrada.
   /// Renderizado no tamanho exato em pixels (1:1) para não ter moiré. O selo (capa) é desenhado pelo SwiftUI.
   nonisolated static func renderRecord(edition: VinylEdition, px: Int) -> UIImage {
-    canvas(px, px) { ctx in
-      let D = CGFloat(px)
+    let safePx = max(2, px)
+    return canvas(safePx, safePx) { ctx in
+      let D = CGFloat(safePx)
       let c = CGPoint(x: D / 2, y: D / 2)
       let pR = D / 2
       let rR = pR * DeckGeo.recordD / DeckGeo.platterD
-      var rng = TextureRNG(UInt64(px) &+ 11)
+      var rng = TextureRNG(UInt64(max(0, safePx)) &+ 11)
 
       // Prato de alumínio torneado
       ctx.saveGState()
@@ -565,14 +569,15 @@ extension LumeTextures {
 
 extension LumeTextures {
   nonisolated static func renderDeckBase(finish: TurntableFinish, thick: Bool, pxW: Int) -> UIImage {
-    let W = CGFloat(pxW)
-    let H = (W / DeckGeo.aspect).rounded()
+    let safeW = max(2, pxW)
+    let W = CGFloat(safeW)
+    let H = max(2, (W / DeckGeo.aspect).rounded())
     let u = H
     let dark = finish.isDarkChassis
     let corner = u * 0.06
     let mx = DeckGeo.marginX * u, mt = DeckGeo.marginTop * u, mb = DeckGeo.marginBottom * u
     let t = thick ? DeckGeo.thickness * u : 0
-    return canvas(Int(W + 2 * mx), Int(H + mt + mb)) { ctx in
+    return canvas(max(1, Int(W + 2 * mx)), max(1, Int(H + mt + mb))) { ctx in
       ctx.translateBy(x: mx, y: mt)
       let rect = CGRect(x: 0, y: 0, width: W, height: H)
       let shape = UIBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: corner)

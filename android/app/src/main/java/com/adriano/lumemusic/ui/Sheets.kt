@@ -66,7 +66,7 @@ fun SheetsHost() {
     AppModel.menuTrack?.let { t -> TrackMenuSheet(t, AppModel.menuQueue) { AppModel.menuTrack = null } }
     AppModel.playlistPickerTrack?.let { t -> AddToPlaylistSheet(t) { AppModel.playlistPickerTrack = null } }
     if (AppModel.showQueue) QueueSheet { AppModel.showQueue = false }
-    if (AppModel.showSuggestions) SuggestionsSheet { AppModel.showSuggestions = false }
+    if (AppModel.showSuggestions) SuggestionsSheet { AppModel.showSuggestions = false; AppModel.suggestionsTrack = null }
     if (AppModel.tabletSheet == "sleep") SleepTimerSheet { AppModel.tabletSheet = null }
     if (AppModel.tabletSheet == "styles") StylesSheet { AppModel.tabletSheet = null }
 }
@@ -160,6 +160,8 @@ fun TrackMenuSheet(track: Track, queue: List<Track>?, onDismiss: () -> Unit) {
                 MenuRow("music.mic", L("Ver artista")) { onDismiss(); AppModel.showPlayer = false; AppModel.openArtist(track.artist) }
                 SheetDivider()
                 MenuRow("dot.radiowaves.left.and.right", L("Iniciar rádio desta música")) { AudioPlayer.startRadio(track); onDismiss() }
+                SheetDivider()
+                MenuRow("sparkles", L("Sugestões")) { onDismiss(); AppModel.suggestionsTrack = track; AppModel.showSuggestions = true }
                 SheetDivider()
                 MenuRow(if (fav) "heart.slash" else "heart", if (fav) L("Remover das curtidas") else L("Curtir")) { LibraryStore.toggleFavorite(track); onDismiss() }
                 SheetDivider()
@@ -382,7 +384,7 @@ fun StylesSheet(onDismiss: () -> Unit) {
 /** Duas fileiras: mais do mesmo artista e músicas parecidas (mesmo estilo). Toque toca a fileira como fila; toque longo abre o menu (adicionar à fila etc.). */
 @Composable
 fun SuggestionsSheet(onDismiss: () -> Unit) {
-    val track = AudioPlayer.currentTrack
+    val track = AppModel.suggestionsTrack ?: AudioPlayer.currentTrack
     androidx.compose.runtime.LaunchedEffect(track?.id) { if (track != null) SuggestionsModel.ensure(track) }
     val data = SuggestionsModel.dataFor(track)
     LumeSheet(onDismiss) {

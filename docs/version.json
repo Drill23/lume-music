@@ -1,20 +1,20 @@
 {
-  "versionName": "5.3.0",
-  "build": 21,
+  "versionName": "5.3.1",
+  "build": 22,
   "mandatory": false,
-  "notes": "• 24 idiomas: escolha em Ajustes › Idioma\n• Sugestões: mais do mesmo artista e músicas parecidas no Tocando agora\n• PIN explicado e recuperação por pergunta secreta\n• Correção de fechamento em alguns celulares Android (tela de gêneros e busca)\n• Uma música não toca mais por cima da outra\n• Termos de Uso em Ajustes",
+  "notes": "• 24 idiomas com suporte completo a RTL (escolha em Ajustes › Idioma)\n• Sugestões: mais do mesmo artista e músicas parecidas no Tocando agora\n• PIN de recuperação explicado e opção “Esqueci meu PIN” por pergunta secreta\n• Correções de estabilidade, áudio e reprodução simultânea\n• Ajustes de interface, traduções e Termos de Uso em Ajustes",
   "android": {
-    "build": 21,
-    "versionName": "5.3.0",
+    "build": 22,
+    "versionName": "5.3.1",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
-    "notes": "• 24 idiomas: escolha em Ajustes › Idioma\n• Sugestões: mais do mesmo artista e músicas parecidas no Tocando agora\n• PIN explicado e recuperação por pergunta secreta\n• Correção de fechamento em alguns celulares Android (tela de gêneros e busca)\n• Uma música não toca mais por cima da outra\n• Termos de Uso em Ajustes",
+    "notes": "• 24 idiomas com suporte completo a RTL (escolha em Ajustes › Idioma)\n• Sugestões: mais do mesmo artista e músicas parecidas no Tocando agora\n• PIN de recuperação explicado e opção “Esqueci meu PIN” por pergunta secreta\n• Correções de estabilidade, áudio e reprodução simultânea\n• Ajustes de interface, traduções e Termos de Uso em Ajustes",
     "mandatory": false
   },
   "ios": {
-    "build": 21,
-    "versionName": "5.3.0",
+    "build": 22,
+    "versionName": "5.3.1",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
-    "notes": "• 24 idiomas: escolha em Ajustes › Idioma\n• Sugestões: mais do mesmo artista e músicas parecidas no Tocando agora\n• PIN explicado e recuperação por pergunta secreta\n• Correção de fechamento em alguns celulares Android (tela de gêneros e busca)\n• Uma música não toca mais por cima da outra\n• Termos de Uso em Ajustes",
+    "notes": "• 24 idiomas com suporte completo a RTL (escolha em Ajustes › Idioma)\n• Sugestões: mais do mesmo artista e músicas parecidas no Tocando agora\n• PIN de recuperação explicado e opção “Esqueci meu PIN” por pergunta secreta\n• Correções de estabilidade, áudio e reprodução simultânea\n• Ajustes de interface, traduções e Termos de Uso em Ajustes",
     "mandatory": false
   }
 }

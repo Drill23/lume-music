@@ -55,9 +55,10 @@ extension LumeTextures {
   // MARK: corpo + camadas
 
   nonisolated static func renderCassette(style: CassetteStyle, sideB: Bool, wpx: Int) -> CassetteLayers {
+    let safeW = max(2, wpx)
     let pal = TapePalette.of(style)
-    let W = CGFloat(wpx)
-    let H = (W / TapeGeo.aspect).rounded()
+    let W = CGFloat(safeW)
+    let H = max(2, (W / TapeGeo.aspect).rounded())
     let hC = H / W
     let corner = 0.034 * W
     func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * W, y: y * W) }
@@ -93,7 +94,7 @@ extension LumeTextures {
     }
 
     // ---------- Camada de trás
-    let back = canvas(wpx, Int(H)) { ctx in
+    let back = canvas(safeW, Int(H)) { ctx in
       ctx.saveGState()
       ctx.addPath(bodyPath.cgPath); ctx.clip()
       ctx.drawLinearGradient(gradient([pal.bodyTop, pal.bodyBottom]), start: .zero, end: CGPoint(x: 0, y: H), options: [])
@@ -153,7 +154,7 @@ extension LumeTextures {
     }
 
     // ---------- Camada da frente
-    let front = canvas(wpx, Int(H)) { ctx in
+    let front = canvas(safeW, Int(H)) { ctx in
       // 1) plástico (translúcido no fumê/cristal) com o recorte da etiqueta e das aberturas
       ctx.saveGState()
       ctx.addPath(bodyPath.cgPath)
@@ -318,8 +319,9 @@ extension LumeTextures {
   // MARK: carretel (hub) com dentes brancos
 
   nonisolated static func renderHub(px: Int) -> UIImage {
-    canvas(px, px) { ctx in
-      let D = CGFloat(px)
+    let safePx = max(2, px)
+    return canvas(safePx, safePx) { ctx in
+      let D = CGFloat(safePx)
       let c = CGPoint(x: D / 2, y: D / 2)
       let R = D / 2 - 1
       ctx.saveGState()
@@ -365,8 +367,9 @@ extension LumeTextures {
   // MARK: rolo de fita marrom
 
   nonisolated static func renderPack(px: Int) -> UIImage {
-    canvas(px, px) { ctx in
-      let D = CGFloat(px)
+    let safePx = max(2, px)
+    return canvas(safePx, safePx) { ctx in
+      let D = CGFloat(safePx)
       let c = CGPoint(x: D / 2, y: D / 2)
       let R = D / 2 - 1
       var rng = TextureRNG(77)
@@ -399,8 +402,9 @@ extension LumeTextures {
   // MARK: mostrador do VU analógico (a agulha é dinâmica)
 
   nonisolated static func renderVUFace(w: Int, h: Int) -> UIImage {
-    canvas(w, h) { ctx in
-      let W = CGFloat(w), H = CGFloat(h)
+    let cw = max(2, w), ch = max(2, h)
+    return canvas(cw, ch) { ctx in
+      let W = CGFloat(cw), H = CGFloat(ch)
       let rect = CGRect(x: 0, y: 0, width: W, height: H)
       let path = UIBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: H * 0.16)
       ctx.saveGState()

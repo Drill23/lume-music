@@ -111,20 +111,30 @@ struct PopupHost: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var debugDone = false
 
-  private var showUpdate: Bool { popups.current == nil && !blocked && update.offer != nil }
+  private var visiblePopup: Popups.Kind? {
+    guard let cur = popups.current else { return nil }
+    if blocked {
+      switch cur {
+      case .legalNotice, .welcome: return nil
+      default: return cur
+      }
+    }
+    return cur
+  }
+  private var showUpdate: Bool { visiblePopup == nil && popups.current == nil && !blocked && update.offer != nil }
 
   var body: some View {
     ZStack {
-      if case .pin(let mandatory) = popups.current {
+      if case .pin(let mandatory) = visiblePopup {
         PinSetupView(mandatory: mandatory) { popups.dismiss() }
           .transition(.opacity)
           .zIndex(2)
-      } else if popups.current != nil || showUpdate {
+      } else if visiblePopup != nil || showUpdate {
         Color.black.opacity(0.5).ignoresSafeArea()
           .transition(.opacity)
           .onTapGesture {}
         Group {
-          switch popups.current {
+          switch visiblePopup {
           case .welcome(let days, let reminder): WelcomePopupCard(days: days, reminder: reminder)
           case .paid(let code, let order, let debug): PaidPopupCard(code: code, order: order, debug: debug)
           case .transferDemo: TransferDemoCard()
@@ -138,9 +148,9 @@ struct PopupHost: View {
         .onAppear { LumeKeyboard.dismiss() }
       }
     }
-    .animation(.spring(response: 0.42, dampingFraction: 0.78), value: popups.current)
+    .animation(.spring(response: 0.42, dampingFraction: 0.78), value: visiblePopup)
     .animation(.spring(response: 0.42, dampingFraction: 0.78), value: update.offer)
-    .allowsHitTesting(popups.current != nil || showUpdate)
+    .allowsHitTesting(visiblePopup != nil || showUpdate)
     .task { await launchTasks() }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { Task { await resumeChecks() } }
@@ -196,6 +206,7 @@ struct CodeBoxesRow: View {
           .glass(13, tint: tint)
       }
     }
+    .environment(\.layoutDirection, .leftToRight)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(L("Código {0}", code.map(String.init).joined(separator: " ")))
   }
@@ -280,7 +291,7 @@ struct WelcomePopupCard: View {
       VStack(spacing: 10) {
         PrismButton(title: L("Começar a ouvir"), systemImage: "play.fill", height: 50) { popups.dismiss() }
         if purchase.available || Onboarding.debugValue("-LMDebugWelcome") != nil {
-          GlassButton(title: purchase.priceText.map { "Quero o vitalício · \($0)" } ?? "Quero o vitalício", systemImage: "infinity", height: 50) {
+          GlassButton(title: purchase.priceText.map { L("Quero o vitalício · {0}", $0) } ?? L("Quero o vitalício"), systemImage: "infinity", height: 50) {
             popups.openUpgrade()
           }
         }
@@ -354,7 +365,7 @@ struct PaidPopupCard: View {
           copied = true
           Task { try? await Task.sleep(for: .seconds(1.6)); copied = false }
         } label: {
-          Label(copied ? "Copiado" : "Copiar código", systemImage: copied ? "checkmark" : "doc.on.doc")
+          Label(copied ? L("Copiado") : L("Copiar código"), systemImage: copied ? "checkmark" : "doc.on.doc")
             .font(Theme.font(14, .semibold)).foregroundStyle(Theme.text)
             .frame(minWidth: 140, minHeight: 44)
             .glassCapsule(interactive: true)
@@ -365,7 +376,7 @@ struct PaidPopupCard: View {
       switch phase {
       case .activating: EmptyView()
       case .done:
-        PrismButton(title: L("Continuar"), systemImage: "arrow.right", height: 50) {
+        PrismButton(title: L("Continuar"), systemImage: "arrow.forward", height: 50) {
           popups.dismiss()
           if !debug, purchase.pinPending { popups.present(.pin(mandatory: true)) }
         }
@@ -555,14 +566,14 @@ struct UpgradeView: View {
         .accessibilityLabel(L("QR Code do Pix"))
 
         VStack(spacing: 10) {
-          GlassButton(title: copiedPix ? "Copiado" : "Copiar Pix copia e cola", systemImage: copiedPix ? "checkmark" : "doc.on.doc", height: 52) {
+          GlassButton(title: copiedPix ? L("Copiado") : L("Copiar Pix copia e cola"), systemImage: copiedPix ? "checkmark" : "doc.on.doc", height: 52) {
             UIPasteboard.general.string = o.copiaECola
             Haptics.success()
             copiedPix = true
             Task { try? await Task.sleep(for: .seconds(1.6)); copiedPix = false }
           }
           if !o.automatic, let key = o.pixKey {
-            GlassButton(title: copiedKey ? "Chave copiada" : "Copiar chave", systemImage: copiedKey ? "checkmark" : "key.fill", height: 52) {
+            GlassButton(title: copiedKey ? L("Chave copiada") : L("Copiar chave"), systemImage: copiedKey ? "checkmark" : "key.fill", height: 52) {
               UIPasteboard.general.string = key
               Haptics.success()
               copiedKey = true
@@ -608,7 +619,7 @@ struct UpgradeView: View {
       .glass(20)
     } else {
       VStack(spacing: 8) {
-        PrismButton(title: purchase.claiming ? "Enviando…" : "Já paguei", systemImage: "checkmark.circle.fill", height: 54) {
+        PrismButton(title: purchase.claiming ? L("Enviando…") : L("Já paguei"), systemImage: "checkmark.circle.fill", height: 54) {
           Task { await purchase.claim() }
         }
         .disabled(purchase.claiming)

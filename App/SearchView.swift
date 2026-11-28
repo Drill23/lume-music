@@ -86,7 +86,7 @@ struct SearchView: View {
     }
     .lumeTabScroll()
     .background(Theme.canvas.ignoresSafeArea())
-    .task(id: query) { await runSearch() }
+    .task(id: trimmed) { await runSearch() }
     .onChange(of: app.searchFocusToken) { _, _ in focused = true }
     .onChange(of: app.searchLyricsToken) { _, _ in
       scope = .lyrics
@@ -573,7 +573,7 @@ struct SearchView: View {
                 .foregroundStyle(Theme.secondary)
             }
             Spacer(minLength: 4)
-            Image(systemName: "chevron.right")
+            Image(systemName: "chevron.forward")
               .font(.system(size: 13, weight: .semibold))
               .foregroundStyle(Theme.tertiary)
           }
@@ -646,6 +646,10 @@ struct SearchView: View {
 
     try? await Task.sleep(for: .milliseconds(260))
     if Task.isCancelled { sugJob.cancel(); return }
+
+    // Limpa resultados obsoletos antes de iniciar a nova busca.
+    songs = []; artists = []; albums = []; playlists = []; lyricHits = []
+    resultsFor = ""
 
     // 2. Publica cada fonte assim que responder (músicas/artistas/álbuns não ficam presos esperando letra).
     await withTaskGroup(of: Void.self) { group in

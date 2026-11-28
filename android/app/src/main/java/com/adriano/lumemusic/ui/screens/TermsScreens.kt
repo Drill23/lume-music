@@ -109,14 +109,15 @@ fun TermsNoticeHost(onboarding: Boolean) {
     var showFull by remember { mutableStateOf(false) }
     val access by Access.service.state.collectAsState()
     val otherPopup = UpgradeModel.welcomeDays != null || UpgradeModel.showUpgrade || UpgradeModel.paidCode != null || UpgradeModel.pinMode != null ||
-        UpgradeModel.showReveal || UpgradeModel.showForgotPin || UpgradeModel.showTransfer || UpgradeModel.showRecover || UpgradeModel.showRestore || UpgradeModel.showCodeEntry
+        UpgradeModel.showReveal || UpgradeModel.showForgotPin || UpgradeModel.showTransfer || UpgradeModel.showRecover || UpgradeModel.showRestore || UpgradeModel.showCodeEntry ||
+        com.adriano.lumemusic.update.UpdateController.available != null || UpgradeModel.gateSuccessVisible
     if (accepted || onboarding || access is AccessState.Locked || otherPopup) return
 
     if (showFull) { TermsFullOverlay { showFull = false }; return }
     GlassOverlay(onDismiss = null) {
         Box(Modifier.width(72.dp).height(72.dp).glass(CircleShape), contentAlignment = Alignment.Center) { PrismIcon("checkmark.seal.fill", 36.dp) }
         Text(L(TermsText.SHORT_TITLE), style = Theme.font(24f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.heightIn(max = 420.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             for (p in TermsText.SHORT_PARAGRAPHS) Text(L(p), style = Theme.font(15f, color = Theme.secondary), textAlign = TextAlign.Start)
         }
         Spacer(Modifier.height(2.dp))

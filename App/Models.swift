@@ -116,6 +116,35 @@ struct LyricsBundle: Codable, Hashable {
   var lines: [LyricLine]
   var source: String
   var translatedToPT: Bool
+  var translatedLang: String? = nil
+
+  var effectiveTranslatedLang: String? {
+    if let translatedLang, !translatedLang.isEmpty { return translatedLang }
+    return translatedToPT ? "pt" : nil
+  }
+
+  init(trackKey: String, synced: Bool, lines: [LyricLine], source: String, translatedToPT: Bool, translatedLang: String? = nil) {
+    self.trackKey = trackKey
+    self.synced = synced
+    self.lines = lines
+    self.source = source
+    self.translatedToPT = translatedToPT
+    self.translatedLang = translatedLang
+  }
+
+  enum CodingKeys: String, CodingKey {
+    case trackKey, synced, lines, source, translatedToPT, translatedLang
+  }
+
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    trackKey = try c.decode(String.self, forKey: .trackKey)
+    synced = try c.decode(Bool.self, forKey: .synced)
+    lines = try c.decode([LyricLine].self, forKey: .lines)
+    source = try c.decode(String.self, forKey: .source)
+    translatedToPT = (try? c.decodeIfPresent(Bool.self, forKey: .translatedToPT)) ?? false
+    translatedLang = try? c.decodeIfPresent(String.self, forKey: .translatedLang)
+  }
 }
 
 enum VisualizerStyle: String, CaseIterable, Codable, Identifiable {

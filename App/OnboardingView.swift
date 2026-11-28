@@ -306,7 +306,7 @@ struct OnboardingView: View {
       HStack {
         if canGoBack {
           Button { go(-1) } label: {
-            Image(systemName: "chevron.left")
+            Image(systemName: "chevron.backward")
               .font(.system(size: 17, weight: .semibold))
               .foregroundStyle(Theme.text)
               .frame(width: 44, height: 44)
@@ -547,7 +547,7 @@ private struct WelcomeStep: View {
           .padding(.top, 14)
           .opacity(appear ? 1 : 0)
           .animation(.easeOut(duration: 0.6).delay(0.9), value: appear)
-        PrismButton(title: loading ? "Preparando…" : "Começar", systemImage: loading ? nil : "arrow.right", height: 54, action: onStart)
+        PrismButton(title: loading ? L("Preparando…") : L("Começar"), systemImage: loading ? nil : "arrow.forward", height: 54, action: onStart)
           .disabled(loading)
           .padding(.horizontal, 28)
           .padding(.top, 28)
@@ -699,7 +699,7 @@ private struct GenresStep: View {
         .foregroundStyle(Theme.secondary)
         .contentTransition(.numericText())
         .animation(.snappy, value: selected.count)
-      PrismButton(title: L("Continuar"), systemImage: "arrow.right", height: 54, action: onNext)
+      PrismButton(title: L("Continuar"), systemImage: "arrow.forward", height: 54, action: onNext)
         .disabled(selected.isEmpty)
         .opacity(selected.isEmpty ? 0.4 : 1)
         .animation(.easeOut(duration: 0.25), value: selected.isEmpty)
@@ -871,7 +871,7 @@ private struct ArtistsStep: View {
   @State private var shown = false
 
   private var suggestions: [String] { ArtistSuggestions.list(for: genres) }
-  private var searchNames: [String] { model.results.map(\.name).filter { n in !suggestions.contains(n) } }
+  private var searchNames: [String] { model.results.map(\.name).uniqued().filter { n in !suggestions.contains(n) } }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -924,7 +924,7 @@ private struct ArtistsStep: View {
       .scrollBounceBehavior(.basedOnSize)
 
       VStack(spacing: 8) {
-        PrismButton(title: selected.isEmpty ? "Continuar sem escolher" : "Continuar · \(selected.count)", systemImage: "arrow.right", height: 54, action: onNext)
+        PrismButton(title: selected.isEmpty ? L("Continuar sem escolher") : L("Continuar · {0}", selected.count), systemImage: "arrow.forward", height: 54, action: onNext)
           .contentTransition(.numericText())
           .animation(.snappy, value: selected.count)
       }
@@ -1027,7 +1027,7 @@ private struct ImportStep: View {
 
       VStack(spacing: 8) {
         if importer.importedTracks > 0 {
-          PrismButton(title: L("Continuar"), systemImage: "arrow.right", height: 54, action: onNext)
+          PrismButton(title: L("Continuar"), systemImage: "arrow.forward", height: 54, action: onNext)
         } else {
           GlassButton(title: L("Agora não, importo depois"), height: 54, action: onNext)
         }

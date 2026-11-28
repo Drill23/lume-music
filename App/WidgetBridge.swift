@@ -47,6 +47,14 @@ final class WidgetBridge {
     started = true
     lastWritten = WidgetStore.read()
     lastCoverKey = lastWritten?.coverKey
+    syncStrings(reload: false)
+    LanguageManager.shared.$resolvedCode
+      .dropFirst()
+      .removeDuplicates()
+      .sink { [weak self] _ in
+        MainActor.assumeIsolated { self?.syncStrings(reload: true) }
+      }
+      .store(in: &cancellables)
     let p = AudioPlayer.shared
     Publishers.CombineLatest3(p.$currentTrack, p.$isPlaying, p.$currentArtwork)
       .debounce(for: .milliseconds(600), scheduler: RunLoop.main)
@@ -58,6 +66,18 @@ final class WidgetBridge {
     if lastWritten == nil, p.currentTrack == nil, let t = LibraryStore.shared.recentTracks.first {
       push(track: t, playing: false, artwork: "")
     }
+  }
+
+  func syncStrings(reload: Bool = true) {
+    WidgetStore.writeStrings(WidgetStrings(
+      nothingPlaying: L("Nada tocando"),
+      openHint: L("Abra o Lume Music e escolha uma música."),
+      openShort: L("Abra o Lume Music"),
+      nowPlayingTitle: L("Tocando agora"),
+      placeholderTitle: L("Nome da música"),
+      placeholderArtist: L("Artista")
+    ))
+    if reload { WidgetCenter.shared.reloadAllTimelines() }
   }
 
   private func push(track: Track?, playing: Bool, artwork: String) {
@@ -76,6 +96,7 @@ final class WidgetBridge {
       }
       let value = WidgetNowPlaying(title: t.title, artist: t.artist, isPlaying: playing,
                                    videoId: t.videoId, trackId: t.id, artworkURL: art.isEmpty ? nil : art, coverKey: key)
+      self.syncStrings(reload: false)
       guard value != self.lastWritten else { return }
       WidgetStore.write(value)
       self.lastWritten = value

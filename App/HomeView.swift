@@ -150,7 +150,7 @@ struct HomeView: View {
     if !recent.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
         SectionHeader(title: L("Continuar ouvindo"), actionLabel: L("Histórico")) {
-          app.push(.tracks(L("Histórico"), store.recentTracks))
+          app.push(.tracks(L("Histórico"), store.recentTracks, showRank: false))
         }
         HRow(spacing: 12) {
           ForEach(recent.uniqueById()) { tr in PlayCard(track: tr, queue: recent, size: 128) }
@@ -306,7 +306,7 @@ struct HomeView: View {
     return VStack(alignment: .leading, spacing: 14) {
       SectionHeader(
         title: place.title,
-        subtitle: home.current?.caption ?? (place.isGlobal ? L("Parada mundial · Deezer") : L("Carregando a parada…")),
+        subtitle: home.current?.caption ?? (place.isGlobal ? L("Parada mundial") : L("Carregando a parada…")),
         actionLabel: L("Top 50")
       ) {
         app.push(.country(place.chartCountry))

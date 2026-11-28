@@ -35,6 +35,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +50,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -86,34 +91,43 @@ fun AccessCodeEntry(
         if (!AccessService.isValidCodeFormat(code)) { error = L("O código tem 6 letras e números."); return }
         busy = true; error = null
         scope.launch {
-            when (val r = Access.service.activate(code, android.os.Build.MODEL)) {
-                is ActivateResult.Success -> onActivated(r.info)
-                is ActivateResult.Failure -> error = r.message
+            try {
+                when (val r = Access.service.activate(code, android.os.Build.MODEL)) {
+                    is ActivateResult.Success -> onActivated(r.info)
+                    is ActivateResult.Failure -> error = r.message
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                error = L("Sem conexão. Verifique a internet e tente de novo.")
+            } finally {
+                busy = false
             }
-            busy = false
         }
     }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text(title, style = Theme.font(26f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center)
         if (subtitle != null) Text(subtitle, style = Theme.font(15f, color = Theme.secondary), textAlign = TextAlign.Center)
-        Box(Modifier.fillMaxWidth().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { focus.requestFocus() }) {
-            BasicTextField(
-                raw, { raw = AccessService.normalizeCode(it).filter { c -> c.isLetterOrDigit() }.take(6); error = null },
-                modifier = Modifier.focusRequester(focus).size(1.dp), singleLine = true, cursorBrush = SolidColor(Color.Transparent),
-                textStyle = Theme.font(1f, color = Color.Transparent),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { closeKeyboard(); submit() }),
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (i in 0 until 6) {
-                    val ch = code.getOrNull(i)?.toString() ?: ""
-                    val active = i == code.length.coerceAtMost(5)
-                    Box(
-                        Modifier.weight(1f).height(60.dp).glass(RoundedCornerShape(16.dp))
-                            .then(if (active) Modifier.border(1.5.dp, Theme.prismDiagonal, RoundedCornerShape(16.dp)) else Modifier),
-                        contentAlignment = Alignment.Center,
-                    ) { Text(ch, style = Theme.rounded(26f, FontWeight.Bold, Theme.text)) }
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Box(Modifier.fillMaxWidth().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { focus.requestFocus() }) {
+                BasicTextField(
+                    raw, { raw = AccessService.normalizeCode(it).filter { c -> c.isLetterOrDigit() }.take(6); error = null },
+                    modifier = Modifier.focusRequester(focus).size(1.dp), singleLine = true, cursorBrush = SolidColor(Color.Transparent),
+                    textStyle = Theme.font(1f, color = Color.Transparent),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { closeKeyboard(); submit() }),
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (i in 0 until 6) {
+                        val ch = code.getOrNull(i)?.toString() ?: ""
+                        val active = i == code.length.coerceAtMost(5)
+                        Box(
+                            Modifier.weight(1f).height(60.dp).glass(RoundedCornerShape(16.dp))
+                                .then(if (active) Modifier.border(1.5.dp, Theme.prismDiagonal, RoundedCornerShape(16.dp)) else Modifier),
+                            contentAlignment = Alignment.Center,
+                        ) { Text(ch, style = Theme.rounded(26f, FontWeight.Bold, Theme.text)) }
+                    }
                 }
             }
         }
@@ -138,9 +152,16 @@ fun AccessGateExtras(prefill: String?) {
             else GlassButton(L("Restaurar compra"), "arrow.counterclockwise") {
                 busy = true; error = null
                 scope.launch {
-                    val r = com.adriano.lumemusic.access.Purchase.service.restore(prefill)
-                    if (r is ActivateResult.Failure) error = r.message
-                    busy = false
+                    try {
+                        val r = com.adriano.lumemusic.access.Purchase.service.restore(prefill)
+                        if (r is ActivateResult.Failure) error = r.message
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        error = L("Sem conexão. Verifique a internet e tente de novo.")
+                    } finally {
+                        busy = false
+                    }
                 }
             }
             error?.let { Text(it, style = Theme.font(13.5f, FontWeight.Medium, Theme.danger), textAlign = TextAlign.Center) }
@@ -169,6 +190,8 @@ fun AccessSuccessView(info: AccessInfo, buttonTitle: String, onContinue: () -> U
 fun AccessGateScreen() {
     val state by Access.service.state.collectAsState()
     var justActivated by remember { mutableStateOf<AccessInfo?>(null) }
+    LaunchedEffect(justActivated) { UpgradeModel.gateSuccessVisible = justActivated != null }
+    DisposableEffect(Unit) { onDispose { UpgradeModel.gateSuccessVisible = false } }
     val locked = (state as? AccessState.Locked)
         ?: if (UpgradeModel.debugTrialUsed) AccessState.Locked(L("Seu teste grátis já terminou neste aparelho. Garanta a Lume para sempre com o Vitalício.")) else null
     if (locked == null && justActivated == null) return

@@ -38,7 +38,7 @@ fun hex(v: Long, alpha: Float = 1f): Color = Color(
 
 /** Design system "Prisma" (espelha Theme.swift): canvas neutro + acento iridescente pêssego → rosa → lavanda → céu. */
 object Theme {
-    const val credit = "Desenvolvido por A.A · Demerzel Studio"
+    val credit: String get() = L("Desenvolvido por A.A · Demerzel Studio")
 
     @Composable @ReadOnlyComposable
     fun dyn(light: Long, dark: Long, la: Float = 1f, da: Float = 1f): Color =

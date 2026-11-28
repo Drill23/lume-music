@@ -59,6 +59,8 @@ final class AudioPlayer: ObservableObject {
   @Published var sessionHistory: [Track] = []
 
   private var player: AVPlayer?
+  private var fadingOutPlayer: AVPlayer?
+  private var fadeOutTask: Task<Void, Never>?
   private var timeObserver: Any?
   private var endObserver: NSObjectProtocol?
   private var failObserver: NSObjectProtocol?
@@ -78,6 +80,7 @@ final class AudioPlayer: ObservableObject {
   private var pendingFallbackURL: URL?
   /// App em segundo plano / tela bloqueada: não publica o relógio (ninguém está vendo).
   private var inBackground = false
+  private var wasPlayingBeforeInterruption = false
   private var lifecycleObservers: [NSObjectProtocol] = []
   private var radioFetching = false
   private var crossfadeTriggered = false
@@ -116,6 +119,58 @@ final class AudioPlayer: ObservableObject {
         }
       }
     })
+    lifecycleObservers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+      guard let info = note.userInfo,
+            let typeRaw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+            let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else { return }
+      let optRaw = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+      let options = AVAudioSession.InterruptionOptions(rawValue: optRaw)
+      MainActor.assumeIsolated { self?.handleAudioInterruption(type: type, options: options) }
+    })
+    lifecycleObservers.append(nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+      guard let info = note.userInfo,
+            let reasonRaw = info[AVAudioSessionRouteChangeReasonKey] as? UInt,
+            let reason = AVAudioSession.RouteChangeReason(rawValue: reasonRaw),
+            reason == .oldDeviceUnavailable else { return }
+      MainActor.assumeIsolated { self?.handleRouteOldDeviceUnavailable() }
+    })
+  }
+
+  private func handleAudioInterruption(type: AVAudioSession.InterruptionType, options: AVAudioSession.InterruptionOptions) {
+    switch type {
+    case .began:
+      wasPlayingBeforeInterruption = isPlaying || (player?.timeControlStatus == .playing)
+      cancelFadeOut()
+      player?.pause()
+      isPlaying = false
+      updateNowPlaying()
+    case .ended:
+      let resume = wasPlayingBeforeInterruption && options.contains(.shouldResume)
+      wasPlayingBeforeInterruption = false
+      if resume, let p = player {
+        configureAudioSession()
+        p.playImmediately(atRate: playbackRate)
+        isPlaying = true
+        updateNowPlaying()
+      }
+    @unknown default:
+      break
+    }
+  }
+
+  private func handleRouteOldDeviceUnavailable() {
+    wasPlayingBeforeInterruption = false
+    cancelFadeOut()
+    player?.pause()
+    isPlaying = false
+    updateNowPlaying()
+  }
+
+  private func cancelFadeOut() {
+    fadeOutTask?.cancel()
+    fadeOutTask = nil
+    fadingOutPlayer?.pause()
+    fadingOutPlayer = nil
   }
 
   /// Redesenha a arte da tela de bloqueio (ex.: o estilo mudou nos Ajustes).
@@ -165,6 +220,8 @@ final class AudioPlayer: ObservableObject {
   }
 
   func play(_ track: Track, in list: [Track]? = nil, context: String? = nil) {
+    cancelFadeOut()
+    shouldFadeInNext = false
     if let context { contextTitle = context } else if list == nil || list?.count == 1 { contextTitle = "" }
     let store = LibraryStore.shared
     store.register(track)
@@ -218,12 +275,20 @@ final class AudioPlayer: ObservableObject {
   }
 
   func togglePlayPause() {
+    if isLoading {
+      cancelFadeOut()
+      shouldFadeInNext = false
+      return
+    }
     guard let player else {
-      if isLoading { return }   // a faixa ainda está sendo resolvida: não reinicia a carga
+      cancelFadeOut()
+      shouldFadeInNext = false
       if let tr = currentTrack { play(tr, in: queue) }
       return
     }
     Haptics.light()
+    cancelFadeOut()
+    shouldFadeInNext = false
     if isPlaying {
       player.pause()
       isPlaying = false
@@ -244,9 +309,17 @@ final class AudioPlayer: ObservableObject {
     updateNowPlaying()
   }
 
-  func nextTrack() {
-    guard !queue.isEmpty else { return }
-    Haptics.light()
+  func nextTrack(fromCrossfade: Bool = false) {
+    if !fromCrossfade {
+      cancelFadeOut()
+      shouldFadeInNext = false
+    }
+    guard !queue.isEmpty else {
+      cancelFadeOut()
+      shouldFadeInNext = false
+      return
+    }
+    if !fromCrossfade { Haptics.light() }
     if shuffleEnabled && queue.count > 1 {
       var nextIdx = Int.random(in: 0..<queue.count)
       if nextIdx == currentIndex { nextIdx = (currentIndex + 1) % queue.count }
@@ -263,21 +336,29 @@ final class AudioPlayer: ObservableObject {
     } else if autoplayRadio, let cur = currentTrack {
       let gen = playGen
       Task {
-        await appendRadio(for: cur)
+        await appendRadio(for: cur, expectedGen: gen)
         // Se o usuário já tocou outra coisa enquanto o rádio carregava, não sequestra a reprodução.
         guard gen == self.playGen else { return }
         if self.currentIndex + 1 < self.queue.count {
           self.currentIndex += 1
           self.startCurrentTrack()
+        } else {
+          self.shouldFadeInNext = false
+          self.cancelFadeOut()
         }
       }
     } else {
+      cancelFadeOut()
+      shouldFadeInNext = false
       player?.pause()
       isPlaying = false
+      updateNowPlaying()
     }
   }
 
   func previousTrack() {
+    cancelFadeOut()
+    shouldFadeInNext = false
     Haptics.light()
     if currentTime > 3.5 {
       seek(to: 0)
@@ -340,6 +421,8 @@ final class AudioPlayer: ObservableObject {
 
   func jumpToQueueIndex(_ idx: Int) {
     guard idx >= 0 && idx < queue.count else { return }
+    cancelFadeOut()
+    shouldFadeInNext = false
     currentIndex = idx
     startCurrentTrack()
   }
@@ -388,6 +471,8 @@ final class AudioPlayer: ObservableObject {
             self.sleepTimer = nil
             self.sleepTimerOption = .off
             self.sleepRemainingSeconds = 0
+            self.cancelFadeOut()
+            self.shouldFadeInNext = false
             self.player?.pause()
             self.isPlaying = false
             self.player?.volume = LibraryStore.shared.soundProfile == .night ? 0.72 : 1.0
@@ -436,11 +521,34 @@ final class AudioPlayer: ObservableObject {
     artTask?.cancel()
     prefetchTask?.cancel()
     retriedTrackIds.remove(track.id)
-    // A faixa anterior não pode mais disparar "fim"/"falha"/retentativa (evita pular a faixa nova) e,
-    // fora do crossfade, para na hora (se a nova falhar ao resolver, a antiga não fica tocando "fantasma").
-    if shouldFadeInNext {
+    // A faixa anterior não pode mais disparar "fim"/"falha"/retentativa nem `handleTick`:
+    // no crossfade, move o player antigo para `fadingOutPlayer` com fade-out dedicado (~0,8 s) e zera `self.player`;
+    // fora do crossfade, para tudo imediatamente.
+    if shouldFadeInNext, let old = player {
+      cancelFadeOut()
       detachItemObservers()
+      if let obs = timeObserver {
+        old.removeTimeObserver(obs)
+        timeObserver = nil
+      }
+      self.player = nil
+      fadingOutPlayer = old
+      let startVol = old.volume
+      fadeOutTask = Task { @MainActor [weak self, weak old] in
+        for step in 1...10 {
+          try? await Task.sleep(for: .milliseconds(80))
+          guard !Task.isCancelled, let old else { return }
+          old.volume = max(0, startVol * (1.0 - Float(step) / 10.0))
+        }
+        guard !Task.isCancelled else { return }
+        old?.pause()
+        if let self, self.fadingOutPlayer === old {
+          self.fadingOutPlayer = nil
+          self.fadeOutTask = nil
+        }
+      }
     } else {
+      cancelFadeOut()
       cleanupPlayerObservers()
       player = nil
     }
@@ -484,7 +592,7 @@ final class AudioPlayer: ObservableObject {
       }
     }
 
-    // 2. Synced Karaoke Lyrics (LRCLIB) + optional auto-translation
+      // 2. Synced Karaoke Lyrics (LRCLIB) + optional auto-translation
     lyricsTask = Task {
       self.isLoadingLyrics = true
       var fetched = await LyricsService.shared.fetchLyrics(for: track)
@@ -505,7 +613,7 @@ final class AudioPlayer: ObservableObject {
       guard !Task.isCancelled, self.currentTrack?.id == track.id else { return }
       self.lyrics = fetched
       self.isLoadingLyrics = false
-      if LibraryStore.shared.autoTranslateLyrics, let fetched {
+      if LibraryStore.shared.autoTranslateLyrics, let fetched, !LyricsLanguage.matchesCurrentLanguage(fetched) {
         await self.translateCurrentLyrics(bundle: fetched)
       }
     }
@@ -524,7 +632,7 @@ final class AudioPlayer: ObservableObject {
           self.beginAVPlayback(asset: asset, track: track)
           if !store.offlineMode {
             if self.autoplayRadio && self.queue.count - self.currentIndex <= 2 {
-              Task { await self.appendRadio(for: track) }
+              Task { await self.appendRadio(for: track, expectedGen: gen) }
             }
             self.scheduleNextTrackPrefetch()
           }
@@ -535,7 +643,10 @@ final class AudioPlayer: ObservableObject {
       }
 
       if store.offlineMode {
+        self.shouldFadeInNext = false
+        self.cancelFadeOut()
         self.cleanupPlayerObservers()
+        self.player = nil
         self.isLoading = false
         self.isPlaying = false
         self.errorToast = L("Modo offline ativo. Baixe “{0}” para ouvir sem internet.", track.title)
@@ -545,6 +656,8 @@ final class AudioPlayer: ObservableObject {
       var working = track
       guard let vid = await MusicEngine.shared.resolveVideoId(for: working) else {
         guard !stale() else { return }
+        self.shouldFadeInNext = false
+        self.cancelFadeOut()
         self.isLoading = false
         self.errorToast = L("Áudio não encontrado para {0}.", track.title)
         return
@@ -559,6 +672,8 @@ final class AudioPlayer: ObservableObject {
 
       guard let resolved = await MusicEngine.shared.resolveStream(videoId: vid) else {
         guard !stale() else { return }
+        self.shouldFadeInNext = false
+        self.cancelFadeOut()
         self.isLoading = false
         self.errorToast = L("Não foi possível conectar ao stream de áudio.")
         return
@@ -574,7 +689,7 @@ final class AudioPlayer: ObservableObject {
 
       // Pre-populate autoplay radio silently if queue is short
       if self.autoplayRadio && self.queue.count - self.currentIndex <= 2 {
-        Task { await self.appendRadio(for: working) }
+        Task { await self.appendRadio(for: working, expectedGen: gen) }
       }
       self.scheduleNextTrackPrefetch()
     }
@@ -657,6 +772,8 @@ final class AudioPlayer: ObservableObject {
               return
             }
           }
+          self.shouldFadeInNext = false
+          self.cancelFadeOut()
           self.isLoading = false
           self.isPlaying = false
           self.errorToast = L("Erro no áudio: {0}", msg)
@@ -786,7 +903,7 @@ final class AudioPlayer: ObservableObject {
           shouldFadeInNext = true
           // O relógio pode estar congelado em segundo plano: sincroniza antes de trocar.
           clock.currentTime = now
-          nextTrack()
+          nextTrack(fromCrossfade: true)
         }
       } else if !crossfadeTriggered && sleepRemainingSeconds == 0 && pl.volume != baseVol {
         pl.volume = baseVol
@@ -862,7 +979,7 @@ final class AudioPlayer: ObservableObject {
     player?.pause()
   }
 
-  // MARK: - Lyrics Translation (1-click PT-BR)
+  // MARK: - Lyrics Translation (1-click, idioma atual)
 
   func toggleTranslation() {
     Haptics.selection()
@@ -872,14 +989,14 @@ final class AudioPlayer: ObservableObject {
     }
     showTranslation = true
     guard let cur = lyrics else { return }
-    if cur.translatedToPT { return }
+    if cur.effectiveTranslatedLang == LyricsService.targetTranslateCode() { return }
     Task { await translateCurrentLyrics(bundle: cur) }
   }
 
   private func translateCurrentLyrics(bundle: LyricsBundle) async {
     guard !isTranslatingLyrics else { return }
     isTranslatingLyrics = true
-    let translated = await LyricsService.shared.translateToPortuguese(bundle)
+    let translated = await LyricsService.shared.translateToUserLanguage(bundle)
     if self.lyrics?.trackKey == translated.trackKey {
       self.lyrics = translated
     }
@@ -888,11 +1005,12 @@ final class AudioPlayer: ObservableObject {
 
   // MARK: - Autoplay Radio
 
-  private func appendRadio(for track: Track) async {
+  private func appendRadio(for track: Track, expectedGen: Int) async {
     guard !radioFetching, let vid = track.videoId else { return }
     radioFetching = true
     defer { radioFetching = false }
     let more = await MusicEngine.shared.fetchRadioQueue(for: vid, limit: 18)
+    guard playGen == expectedGen else { return }
     let existing = Set(queue.map(\.id))
     let fresh = more.filter { !existing.contains($0.id) }
     for t in fresh { LibraryStore.shared.register(t) }

@@ -76,6 +76,12 @@ fun StageSwitcher(selection: PlayerSurfaceTab, onSelect: (PlayerSurfaceTab) -> U
     val tabs = PlayerSurfaceTab.entries
     BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         val compact = maxWidth < 350.dp
+        val maxLen = tabs.maxOf { L(it.raw).length }
+        val fontSize = when {
+            compact && maxLen > 7 -> 9.5f
+            compact || maxLen > 8 -> 10.5f
+            else -> 11.5f
+        }
         val cell = (maxWidth - 8.dp - 8.dp) / tabs.size   // padding 4+4 e 4 vãos de 2
         val idx = tabs.indexOf(selection)
         val x by animateDpAsState((cell + 2.dp) * idx, spring(0.84f, 220f), label = "stageInd")
@@ -92,8 +98,8 @@ fun StageSwitcher(selection: PlayerSurfaceTab, onSelect: (PlayerSurfaceTab) -> U
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
                     ) {
                         val c = if (active) Theme.onPrism else StageSecondary
-                        Icon(sf(t.icon), null, tint = c, modifier = Modifier.size(if (compact) 13.dp else 14.5.dp))
-                        Text(L(t.raw), style = Theme.font(if (compact) 10.5f else 11.5f, FontWeight.SemiBold, c), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = if (compact) 2.5.dp else 3.5.dp))
+                        Icon(sf(t.icon), null, tint = c, modifier = Modifier.size(if (compact || maxLen > 8) 12.5.dp else 14.5.dp))
+                        Text(L(t.raw), style = Theme.font(fontSize, FontWeight.SemiBold, c), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = if (compact || maxLen > 8) 2.dp else 3.5.dp))
                     }
                 }
             }

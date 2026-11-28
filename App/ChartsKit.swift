@@ -194,6 +194,6 @@ extension ChartList {
     f.locale = LumeI18n.locale
     f.unitsStyle = .short
     let when = abs(updatedAt.timeIntervalSinceNow) < 60 ? L("agora") : f.localizedString(for: updatedAt, relativeTo: Date())
-    return L("{0} · atualizado {1}", source, when)
+    return L("Parada atualizada {0}", when)
   }
 }

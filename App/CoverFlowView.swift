@@ -184,27 +184,31 @@ struct CoverFlowScreen: View {
     ZStack {
       CoverFlowBackdrop()
       GeometryReader { g in
-        let landscape = g.size.width > g.size.height
-        ZStack {
-          if landscape {
-            CoverFlowLandscapeLayout(size: g.size, items: items, source: $source, position: position, selection: selection,
-                                     tracks: trackStore, onClose: close, onPlay: playCurrent)
-              .transition(.opacity)
-          } else if choosePortrait {
-            CoverFlowPortraitLayout(size: g.size, items: items, source: $source, position: position, selection: selection,
-                                    tracks: trackStore, onClose: close, onPlay: playCurrent)
-              .transition(.opacity)
-          } else {
-            CoverFlowRotatePrompt(onContinue: {
-              Haptics.light()
-              withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { choosePortrait = true }
-            }, onClose: close)
-              .transition(.opacity)
+        if g.size.width <= 1 || g.size.height <= 1 {
+          Color.clear
+        } else {
+          let landscape = g.size.width > g.size.height
+          ZStack {
+            if landscape {
+              CoverFlowLandscapeLayout(size: g.size, items: items, source: $source, position: position, selection: selection,
+                                       tracks: trackStore, onClose: close, onPlay: playCurrent)
+                .transition(.opacity)
+            } else if choosePortrait {
+              CoverFlowPortraitLayout(size: g.size, items: items, source: $source, position: position, selection: selection,
+                                      tracks: trackStore, onClose: close, onPlay: playCurrent)
+                .transition(.opacity)
+            } else {
+              CoverFlowRotatePrompt(onContinue: {
+                Haptics.light()
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { choosePortrait = true }
+              }, onClose: close)
+                .transition(.opacity)
+            }
           }
+          .frame(width: g.size.width, height: g.size.height)
+          .animation(.easeInOut(duration: 0.3), value: landscape)
+          .animation(.easeInOut(duration: 0.3), value: choosePortrait)
         }
-        .frame(width: g.size.width, height: g.size.height)
-        .animation(.easeInOut(duration: 0.3), value: landscape)
-        .animation(.easeInOut(duration: 0.3), value: choosePortrait)
       }
     }
     .environment(\.colorScheme, .dark)
@@ -425,26 +429,30 @@ struct CoverFlowMetrics {
 
   var sideGap: CGFloat { cover * 0.88 }
   var step: CGFloat { cover * 0.38 }
-  var dragSpacing: CGFloat { cover * 0.52 }
+  var dragSpacing: CGFloat { max(1, cover * 0.52) }
   var flipShift: CGFloat { flipCenterY - (coverTop + cover / 2) }
 
   static let barHeight: CGFloat = 44
 
   static func landscape(_ s: CGSize) -> CoverFlowMetrics {
+    let w = max(1, s.width)
+    let h = max(1, s.height)
     let barBottom: CGFloat = 8 + barHeight
-    let cover = min(s.height * 0.54, s.width * 0.27)
+    let cover = max(48, min(h * 0.54, w * 0.27))
     let coverTop = barBottom + 8
-    let flipCenterY = (barBottom + s.height) / 2
-    let scale = min(1.6, (s.height - barBottom - 8) / cover)
-    return CoverFlowMetrics(width: s.width, height: s.height, cover: cover, coverTop: coverTop, backAspect: 1.55,
-                            flipScale: scale, flipCenterY: flipCenterY, interactTop: barBottom, interactBottom: s.height, artPixel: 460)
+    let flipCenterY = (barBottom + h) / 2
+    let scale = max(1, min(1.6, max(1, h - barBottom - 8) / cover))
+    return CoverFlowMetrics(width: w, height: h, cover: cover, coverTop: coverTop, backAspect: 1.55,
+                            flipScale: scale, flipCenterY: flipCenterY, interactTop: barBottom, interactBottom: h, artPixel: 460)
   }
 
   static func portrait(_ s: CGSize) -> CoverFlowMetrics {
+    let w = max(1, s.width)
+    let h = max(1, s.height)
     let coverTop = portraitCoverTop
-    let cover = min(s.width * 0.64, (s.height - coverTop) * 0.36)
-    let scale = min(1.5, (s.width * 0.92) / cover)
-    return CoverFlowMetrics(width: s.width, height: s.height, cover: cover, coverTop: coverTop, backAspect: 1.0,
+    let cover = max(48, min(w * 0.64, max(48, h - coverTop) * 0.36))
+    let scale = max(1, min(1.5, max(1, w * 0.92) / cover))
+    return CoverFlowMetrics(width: w, height: h, cover: cover, coverTop: coverTop, backAspect: 1.0,
                             flipScale: scale, flipCenterY: coverTop + cover * scale / 2, interactTop: coverTop - 8,
                             interactBottom: coverTop + cover * 1.28, artPixel: 560)
   }
@@ -596,6 +604,8 @@ struct CoverFlowSourcePicker: View {
         } label: {
           Text(s.label)
             .font(Theme.font(13, .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
             .foregroundStyle(active ? Theme.onPrism : .white.opacity(0.85))
             .padding(.horizontal, 14)
             .frame(height: 36)
@@ -621,26 +631,30 @@ struct CoverFlowCaption: View {
   @ObservedObject var selection: CoverFlowSelection
 
   var body: some View {
-    let i = min(max(0, selection.index), max(0, items.count - 1))
-    let cur = items[i]
-    VStack(spacing: 3) {
-      Text(cur.title)
-        .font(Theme.rounded(17, .bold))
-        .foregroundStyle(.white)
-        .lineLimit(1)
-      Text(L("{0}  ·  {1} de {2}", cur.subtitle, i + 1, items.count))
-        .font(Theme.font(13, .medium))
-        .foregroundStyle(.white.opacity(0.62))
-        .lineLimit(1)
-        .monospacedDigit()
+    if items.isEmpty {
+      Color.clear
+    } else {
+      let i = min(max(0, selection.index), items.count - 1)
+      let cur = items[i]
+      VStack(spacing: 3) {
+        Text(cur.title)
+          .font(Theme.rounded(17, .bold))
+          .foregroundStyle(.white)
+          .lineLimit(1)
+        Text(L("{0}  ·  {1} de {2}", cur.subtitle, i + 1, items.count))
+          .font(Theme.font(13, .medium))
+          .foregroundStyle(.white.opacity(0.62))
+          .lineLimit(1)
+          .monospacedDigit()
+      }
+      .padding(.horizontal, 22)
+      .frame(maxWidth: 440, maxHeight: .infinity)
+      .glass(22)
+      .padding(.horizontal, 24)
+      .id(cur.id)
+      .transition(.opacity)
+      .animation(.easeOut(duration: 0.18), value: cur.id)
     }
-    .padding(.horizontal, 22)
-    .frame(maxWidth: 440, maxHeight: .infinity)
-    .glass(22)
-    .padding(.horizontal, 24)
-    .id(cur.id)
-    .transition(.opacity)
-    .animation(.easeOut(duration: 0.18), value: cur.id)
   }
 }
 
@@ -670,6 +684,7 @@ struct CoverFlowScrubber: View {
         }
       }
     )
+    .environment(\.layoutDirection, .leftToRight)
     .tint(.white.opacity(0.85))
     .frame(height: 36)
   }
@@ -1186,32 +1201,36 @@ struct CoverFlowTrackPanel: View {
   @ObservedObject private var player = AudioPlayer.shared
 
   var body: some View {
-    let i = min(max(0, selection.index), max(0, items.count - 1))
-    let item = items[i]
-    let isChart = item.track != nil
-    VStack(spacing: 0) {
-      HStack(spacing: 10) {
-        VStack(alignment: .leading, spacing: 1) {
-          Text(isChart ? L("Em alta agora") : L("Faixas"))
-            .font(Theme.rounded(16, .bold)).foregroundStyle(.white)
-          Text(isChart ? L("{0} músicas", items.count) : item.title)
-            .font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+    if items.isEmpty {
+      Color.clear
+    } else {
+      let i = min(max(0, selection.index), items.count - 1)
+      let item = items[i]
+      let isChart = item.track != nil
+      VStack(spacing: 0) {
+        HStack(spacing: 10) {
+          VStack(alignment: .leading, spacing: 1) {
+            Text(isChart ? L("Em alta agora") : L("Faixas"))
+              .font(Theme.rounded(16, .bold)).foregroundStyle(.white)
+            Text(isChart ? L("{0} músicas", items.count) : item.title)
+              .font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+          }
+          Spacer(minLength: 0)
         }
-        Spacer(minLength: 0)
-      }
-      .padding(.horizontal, 16)
-      .frame(height: 52)
+        .padding(.horizontal, 16)
+        .frame(height: 52)
 
-      Divider().overlay(.white.opacity(0.12))
+        Divider().overlay(.white.opacity(0.12))
 
-      if isChart {
-        chartList(current: i)
-      } else {
-        albumList(item)
+        if isChart {
+          chartList(current: i)
+        } else {
+          albumList(item)
+        }
       }
+      .glass(26)
+      .id(isChart)
     }
-    .glass(26)
-    .id(isChart)
   }
 
   @ViewBuilder

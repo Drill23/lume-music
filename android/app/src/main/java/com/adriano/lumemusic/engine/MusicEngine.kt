@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.engine
 
+import com.adriano.lumemusic.i18n.L
 import com.adriano.lumemusic.i18n.N
 import com.adriano.lumemusic.data.AlbumShowcase
 import com.adriano.lumemusic.data.HomeFeed
@@ -24,6 +25,10 @@ object MusicEngine {
     private val videoIdCache = ConcurrentHashMap<String, String>()
     private val animatedCache = ConcurrentHashMap<String, String>()
     @Volatile private var animatedLoaded = false
+
+    private fun <K, V> trimMap(m: ConcurrentHashMap<K, V>, maxSize: Int = 400) {
+        if (m.size > maxSize) m.keys.take(m.size - maxSize + 50).forEach { m.remove(it) }
+    }
 
     private val animatedFile get() = DiscNet.caches("lume_music_animated_art.json")
     private val feedFile get() = DiscNet.caches("lume_music_home_feed.json")
@@ -172,7 +177,7 @@ object MusicEngine {
         val browseId = if (listId.startsWith("VL")) listId else "VL$listId"
         val json = ytPost("browse", ytBody("browseId" to browseId)) ?: return "YouTube Music" to emptyList()
         val tracks = InnerTube.extractResponsiveListTracks(json, "YouTube Music")
-        val title = InnerTube.extractFirstTitle(json) ?: "Playlist YouTube Music"
+        val title = InnerTube.extractFirstTitle(json) ?: L("Playlist YouTube Music")
         return title to tracks
     }
 
@@ -183,7 +188,7 @@ object MusicEngine {
         videoIdCache[track.id]?.let { return it }
         val hits = searchSongs(track.searchQuery, 5)
         val best = hits.firstOrNull { it.videoId != null }?.videoId
-        if (best != null) videoIdCache[track.id] = best
+        if (best != null) { trimMap(videoIdCache); videoIdCache[track.id] = best }
         return best
     }
 
@@ -195,12 +200,12 @@ object MusicEngine {
             "clientName" to "ANDROID", "clientVersion" to "20.10.38", "osName" to "Android", "osVersion" to "14",
             "androidSdkVersion" to 34, "hl" to "pt", "gl" to "BR",
         )
-        requestPlayerStream(videoId, androidClient, InnerTube.ANDROID_UA)?.let { streamCache[videoId] = it; return it }
+        requestPlayerStream(videoId, androidClient, InnerTube.ANDROID_UA)?.let { trimMap(streamCache); streamCache[videoId] = it; return it }
         val iosClient = mapOf(
             "clientName" to "IOS", "clientVersion" to "21.02.3", "deviceMake" to "Apple", "deviceModel" to "iPhone16,2",
             "osName" to "iPhone", "osVersion" to "18.3.2.22D82", "hl" to "pt", "gl" to "BR",
         )
-        requestPlayerStream(videoId, iosClient, InnerTube.IOS_UA)?.let { streamCache[videoId] = it; return it }
+        requestPlayerStream(videoId, iosClient, InnerTube.IOS_UA)?.let { trimMap(streamCache); streamCache[videoId] = it; return it }
         return null
     }
 
@@ -257,6 +262,7 @@ object MusicEngine {
         val search = DiscNet.json("https://itunes.apple.com/search?term=$term&entity=album&country=br&limit=1")
         val page = search["results"].objs().firstOrNull()?.get("collectionViewUrl").str()
         if (page == null) {
+            trimMap(animatedCache)
             animatedCache[key] = ""
             withContext(Dispatchers.IO) { saveAnimated() }
             return null
@@ -264,6 +270,7 @@ object MusicEngine {
         val html = DiscNet.text(page, 7, mapOf("User-Agent" to InnerTube.WEB_UA)) ?: return null
         val matches = Regex("""https://mvod\.itunes\.apple\.com/[^"'\\<>]+\.m3u8""").findAll(html).map { it.value }.toList()
         val best = matches.firstOrNull { it.contains("default.m3u8") } ?: matches.firstOrNull()
+        trimMap(animatedCache)
         animatedCache[key] = best ?: ""
         withContext(Dispatchers.IO) { saveAnimated() }
         return best

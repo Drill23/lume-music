@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">Офлайн-завантаження</string>
+    <string name="widget_description_4x1">Поточний трек із кнопками попередній, грати/пауза та наступний.</string>
+    <string name="widget_description_4x2">Велика обкладинка, поточний трек і керування відтворенням.</string>
+    <string name="widget_prev">Попередній</string>
+    <string name="widget_play_pause">Грати або пауза</string>
+    <string name="widget_next">Наступна</string>
+    <string name="widget_idle_subtitle">Натисніть, щоб відкрити</string>
+</resources>

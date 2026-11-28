@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">Offline stažení</string>
+    <string name="widget_description_4x1">Aktuální skladba s ovládáním předchozí, přehrát/pozastavit a další.</string>
+    <string name="widget_description_4x2">Velký obal, aktuální skladba a ovládání přehrávání.</string>
+    <string name="widget_prev">Předchozí</string>
+    <string name="widget_play_pause">Přehrát nebo pozastavit</string>
+    <string name="widget_next">Další</string>
+    <string name="widget_idle_subtitle">Klepnutím otevřeš</string>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">Descărcări offline</string>
+    <string name="widget_description_4x1">Piesa curentă cu anterioară, redare/pauză și următoare.</string>
+    <string name="widget_description_4x2">Copertă mare, piesa curentă și comenzi de redare.</string>
+    <string name="widget_prev">Anterioară</string>
+    <string name="widget_play_pause">Redă sau pune pe pauză</string>
+    <string name="widget_next">Următoarea</string>
+    <string name="widget_idle_subtitle">Atinge pentru a deschide</string>
+</resources>

@@ -343,7 +343,7 @@ struct SectionHeader: View {
         } label: {
           HStack(spacing: 3) {
             Text(actionLabel ?? L("Ver tudo")).font(Theme.font(14, .medium))
-            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+            Image(systemName: "chevron.forward").font(.system(size: 11, weight: .semibold))
           }
           .foregroundStyle(Theme.secondary)
         }

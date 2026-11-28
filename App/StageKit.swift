@@ -98,7 +98,7 @@ struct StageSwitcher: View {
             Text(t.label)
               .font(Theme.font(12.5, .semibold))
               .lineLimit(1)
-              .minimumScaleFactor(0.8)
+              .minimumScaleFactor(0.75)
           }
           .foregroundStyle(active ? Theme.onPrism : Theme.secondary)
           .frame(maxWidth: .infinity)
@@ -366,7 +366,7 @@ struct StageStyleOrb<Content: View>: View {
   private func panel(maxH: CGFloat) -> some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack {
-        Label(title ?? "Estilos", systemImage: icon)
+        Label(title ?? L("Estilos"), systemImage: icon)
           .font(Theme.font(14, .bold))
           .foregroundStyle(Theme.text)
           .labelStyle(.titleAndIcon)

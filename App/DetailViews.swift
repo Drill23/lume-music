@@ -17,8 +17,12 @@ enum DetailFormat {
   /// "2,1 mi de fãs", "850 mil fãs".
   static func fans(_ n: Int) -> String {
     if n >= 1_000_000 {
-      var s = String(format: "%.1f", Double(n) / 1_000_000).replacingOccurrences(of: ".", with: ",")
-      if s.hasSuffix(",0") { s.removeLast(2) }
+      let nf = NumberFormatter()
+      nf.locale = LumeI18n.locale
+      nf.numberStyle = .decimal
+      nf.maximumFractionDigits = 1
+      nf.minimumFractionDigits = 0
+      let s = nf.string(from: NSNumber(value: Double(n) / 1_000_000)) ?? String(format: "%.1f", Double(n) / 1_000_000)
       return L("{0} mi de fãs", s)
     }
     if n >= 1000 { return L("{0} mil fãs", n / 1000) }
@@ -267,6 +271,7 @@ struct ArtistView: View {
   @State private var loading = true
   @State private var expandTop = false
   @State private var discogFilter: DiscogFilter = .all
+  @State private var retryNonce = 0
 
   enum DiscogFilter: String, CaseIterable, Identifiable {
     case all = "Todos"
@@ -302,7 +307,7 @@ struct ArtistView: View {
     .lumeTabScroll()
     .background(Theme.canvas.ignoresSafeArea())
     .lumeDetailChrome(title: detail?.artist.name ?? name, threshold: 260, veilAfter: 80)
-    .task(id: name) { await load() }
+    .task(id: "\(name)|\(deezerId.map(String.init) ?? "")|\(retryNonce)") { await load() }
   }
 
   private func load() async {
@@ -402,7 +407,7 @@ struct ArtistView: View {
       Spacer().frame(height: 140)
       EmptyStateView(icon: "wifi.exclamationmark", title: L("Não foi possível carregar"), message: L("Não encontramos as informações de {0} agora. Confira sua conexão e tente de novo.", name))
       GlassButton(title: L("Tentar de novo"), systemImage: "arrow.clockwise", height: 48) {
-        Task { await load() }
+        retryNonce += 1
       }
       .frame(maxWidth: 220)
     }
@@ -599,7 +604,7 @@ struct PlaylistView: View {
           } label: { Label(L("Renomear"), systemImage: "pencil") }
           Button {
             withAnimation(.snappy) { editing.toggle() }
-          } label: { Label(editing ? "Concluir edição" : "Editar ordem e faixas", systemImage: editing ? "checkmark" : "arrow.up.arrow.down") }
+          } label: { Label(editing ? L("Concluir edição") : L("Editar ordem e faixas"), systemImage: editing ? "checkmark" : "arrow.up.arrow.down") }
           Divider()
           Button(role: .destructive) { confirmDelete = true } label: { Label(L("Excluir playlist"), systemImage: "trash") }
         } label: {
@@ -767,9 +772,7 @@ struct PlaylistView: View {
 struct TrackListView: View {
   let title: String
   let tracks: [Track]
-
-  /// Posição só faz sentido em listas ranqueadas (paradas, mais ouvidas...).
-  private var showRank: Bool { !["Curtidas", "Baixadas", "Histórico"].contains(title) }
+  var showRank: Bool = true
 
   var body: some View {
     ScrollView(showsIndicators: false) {
@@ -1029,7 +1032,7 @@ private struct ReleaseRow: View {
             .lineLimit(1)
         }
         Spacer(minLength: 6)
-        Image(systemName: "chevron.right")
+        Image(systemName: "chevron.forward")
           .font(.system(size: 12, weight: .semibold))
           .foregroundStyle(Theme.tertiary)
       }
@@ -1042,7 +1045,7 @@ private struct ReleaseRow: View {
   }
 
   private var meta: String {
-    let kind = album.kind ?? "Álbum"
+    let kind = L(album.kind ?? "Álbum")
     let when = Theme.shortDate(album.releaseDate)
     return when.isEmpty ? kind : "\(kind) · \(when)"
   }

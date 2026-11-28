@@ -454,7 +454,8 @@ private fun ServiceLinkSheet(kind: ImportServiceKind, onDismiss: () -> Unit, onS
                 }
             }
 
-            if (clipLink != null) {
+            val link = clipLink
+            if (link != null) {
                 Column(
                     Modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp), tint = Theme.lavender).padding(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -463,7 +464,7 @@ private fun ServiceLinkSheet(kind: ImportServiceKind, onDismiss: () -> Unit, onS
                     PrismButton(L("Colar link e importar"), "link", height = 50.dp) {
                         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         val full = cm?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
-                        onSubmit(full.ifBlank { clipLink!! })
+                        onSubmit(full.ifBlank { link })
                     }
                 }
             } else {

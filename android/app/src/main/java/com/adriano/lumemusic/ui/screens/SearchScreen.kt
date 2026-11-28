@@ -95,6 +95,7 @@ fun SearchScreen(bottomInset: Dp) {
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var results by remember { mutableStateOf<Results?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var searchNonce by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var browse by remember { mutableStateOf("Gêneros") }
     val focus = remember { FocusRequester() }
     val fm = LocalFocusManager.current
@@ -108,9 +109,9 @@ fun SearchScreen(bottomInset: Dp) {
         val found = safely(emptyList<String>()) { SearchService.suggestions(query) }
         if (query.trim().length >= 2) suggestions = found
     }
-    LaunchedEffect(submitted, scope) {
+    LaunchedEffect(submitted, scope, searchNonce) {
         val q = submitted
-        if (q.isBlank()) return@LaunchedEffect
+        if (q.isBlank()) { loading = false; return@LaunchedEffect }
         loading = true
         results = null
         var acc = Results(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
@@ -147,7 +148,7 @@ fun SearchScreen(bottomInset: Dp) {
         loading = false
     }
     val closeKeyboard = rememberKeyboardCloser()
-    fun submit(q: String) { query = q; submitted = q.trim(); suggestions = emptyList(); LibraryStore.addSearchTerm(q); closeKeyboard() }
+    fun submit(q: String) { query = q; submitted = q.trim(); searchNonce++; suggestions = emptyList(); LibraryStore.addSearchTerm(q); closeKeyboard() }
     LaunchedEffect(AppModel.searchPrefillToken) { if (AppModel.searchPrefillToken > 0 && AppModel.searchPrefill.isNotBlank()) submit(AppModel.searchPrefill) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -160,7 +161,7 @@ fun SearchScreen(bottomInset: Dp) {
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { if (query.isBlank()) closeKeyboard() else submit(query) }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus))
             }
-            if (query.isNotEmpty()) Box(Modifier.size(40.dp).pressable(0.85f) { query = ""; submitted = ""; results = null }, contentAlignment = Alignment.Center) {
+            if (query.isNotEmpty()) Box(Modifier.size(40.dp).pressable(0.85f) { query = ""; submitted = ""; results = null; loading = false }, contentAlignment = Alignment.Center) {
                 Icon(sf("xmark.circle.fill"), L("Limpar"), tint = Theme.tertiary, modifier = Modifier.size(19.dp))
             }
         }
@@ -246,7 +247,7 @@ fun SearchScreen(bottomInset: Dp) {
                     if (r.artists.isNotEmpty()) item {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             SectionHeader(L("Artistas"))
-                            HRow { items(r.artists.distinctBy { it.id }, key = { it.id }) { a -> ArtistBubble(a) { AppModel.openArtist(a.name, a.deezerId) } } }
+                            HRow { items(r.artists.distinctBy { it.id }, key = { it.id }) { a -> ArtistBubble(a) { AppModel.openArtist(a.name, a.deezerId, alreadySingle = true) } } }
                         }
                     }
                     if (r.albums.isNotEmpty()) item {

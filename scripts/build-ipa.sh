@@ -31,6 +31,9 @@ APPEX="$APP/PlugIns/LumeWidget.appex"
 [ -d "$APP" ] || { echo "App não encontrado em $APP" >&2; exit 1; }
 [ -d "$APPEX" ] || { echo "Extensão do widget não encontrada em $APPEX" >&2; exit 1; }
 
+# Remove arquivos auxiliares de desenvolvimento do bundle de idiomas antes de assinar.
+rm -f "$APP/i18n/strings.pt.json" "$APP/i18n/README.md"
+
 has_group() { codesign -d --entitlements :- "$1" 2>/dev/null | grep -q "group.com.adriano.lumemusic"; }
 echo "==> Assinando ad-hoc com entitlements (primeiro a extensão, depois o app)"
 codesign -f -s - --entitlements LumeWidget/LumeWidget.entitlements "$APPEX"

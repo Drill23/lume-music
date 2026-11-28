@@ -1,7 +1,9 @@
 package com.adriano.lumemusic.engine
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -18,7 +20,7 @@ object ArtworkResolver {
     private val store = HashMap<String, Entry>()
     private var loaded = false
     private val lock = Mutex()
-    private val inflight = HashMap<String, CompletableDeferred<String?>>()
+    private val inflight = java.util.concurrent.ConcurrentHashMap<String, CompletableDeferred<String?>>()
     private const val NEGATIVE_TTL = 3L * 24 * 3600 * 1000
     private const val POSITIVE_TTL = 60L * 24 * 3600 * 1000
 
@@ -72,25 +74,40 @@ object ArtworkResolver {
 
     private suspend fun cached(key: String, work: suspend () -> String?): String? {
         val now = System.currentTimeMillis()
-        var mine: CompletableDeferred<String?>? = null
-        var wait: CompletableDeferred<String?>? = null
         lock.withLock {
             loadIfNeeded()
             store[key]?.let { e ->
                 if (e.url != null && now - e.ts < POSITIVE_TTL) return e.url
                 if (e.url == null && now - e.ts < NEGATIVE_TTL) return null
             }
-            val running = inflight[key]
-            if (running != null) wait = running else { mine = CompletableDeferred(); inflight[key] = mine!! }
         }
-        wait?.let { return it.await() }
-        val result = try { work() } catch (_: Exception) { null }
-        lock.withLock {
-            inflight.remove(key)
-            store[key] = Entry(result, now)
+        val fresh = CompletableDeferred<String?>()
+        val existing = inflight.putIfAbsent(key, fresh)
+        if (existing != null) return existing.await()
+        var result: String? = null
+        var completed = false
+        try {
+            result = work()
+            completed = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            result = null
+            completed = true
+        } finally {
+            inflight.remove(key, fresh)
+            fresh.complete(if (completed) result else null)
         }
-        withContext(Dispatchers.IO) { lock.withLock { persist() } }
-        mine?.complete(result)
+        if (completed) {
+            lock.withLock {
+                if (store.size > 500) {
+                    val removeKeys = store.entries.sortedBy { it.value.ts }.take(store.size - 450).map { it.key }
+                    removeKeys.forEach { store.remove(it) }
+                }
+                store[key] = Entry(result, now)
+            }
+            withContext(Dispatchers.IO) { lock.withLock { persist() } }
+        }
         return result
     }
 

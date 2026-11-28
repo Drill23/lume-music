@@ -57,9 +57,7 @@ struct SettingsView: View {
       .listRowBackground(Theme.canvasRaised)
 
       Section {
-        NavigationLink {
-          LanguageSettingsScreen()
-        } label: {
+        NavigationLink(value: LumeRoute.language) {
           LabeledContent {
             Text(lang.currentName)
           } label: {
@@ -100,7 +98,12 @@ struct SettingsView: View {
           Label(L("Capas animadas"), systemImage: "sparkles.tv")
         }
         Toggle(isOn: $store.autoTranslateLyrics) {
-          Label(L("Traduzir letras automaticamente"), systemImage: "translate")
+          VStack(alignment: .leading, spacing: 2) {
+            Label(L("Traduzir letras automaticamente"), systemImage: "translate")
+            Text(L("Mostra a tradução no seu idioma abaixo de cada linha"))
+              .font(Theme.font(12))
+              .foregroundStyle(Theme.secondary)
+          }
         }
         Picker(selection: $store.visualizerStyle) {
           ForEach(VisualizerStyle.activeStyles) { Text($0.title).tag($0) }
@@ -235,7 +238,7 @@ struct SettingsView: View {
           }
         } label: {
           HStack {
-            Label(update.checking ? "Verificando atualizações…" : "Verificar atualizações", systemImage: "arrow.down.circle")
+            Label(update.checking ? L("Verificando atualizações…") : L("Verificar atualizações"), systemImage: "arrow.down.circle")
               .foregroundStyle(Theme.text)
             Spacer()
             if update.checking {
@@ -261,7 +264,7 @@ struct SettingsView: View {
           Text(Theme.credit)
             .font(Theme.font(14, .medium))
             .foregroundStyle(Theme.text)
-          Text(L("Fontes: Apple Music · Deezer · YouTube Music · LRCLIB · NetEase · Letras.mus.br"))
+          Text(L("Fontes: catálogos e bases de dados públicos de música e letras"))
             .font(Theme.font(12.5))
             .foregroundStyle(Theme.secondary)
         }
@@ -294,7 +297,7 @@ struct SettingsView: View {
     let v = info?["CFBundleShortVersionString"] as? String
     let b = info?["CFBundleVersion"] as? String
     if let v, let b { return "\(v) (\(b))" }
-    return "5.2.4 (20)"
+    return "5.3.1 (22)"
   }
 
   private func clearCache() {

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">オフラインダウンロード</string>
+    <string name="widget_description_4x1">再生中の曲と前へ・再生/一時停止・次へボタン。</string>
+    <string name="widget_description_4x2">大きなジャケット、再生中の曲、再生コントロール。</string>
+    <string name="widget_prev">前へ</string>
+    <string name="widget_play_pause">再生または一時停止</string>
+    <string name="widget_next">次へ</string>
+    <string name="widget_idle_subtitle">タップして開く</string>
+</resources>

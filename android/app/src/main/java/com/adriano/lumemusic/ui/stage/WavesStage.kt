@@ -279,7 +279,8 @@ private fun SpectrumVisualizer(style: VisualizerStyle, vibrant: Color, vibrant2:
                 val d = min(maxWidth.value, maxHeight.value) * 0.5f
                 Box(Modifier.align(Alignment.Center).size((d * 1.5f).dp), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.fillMaxSize().graphicsLayer { scaleX = 1 + kickState * 0.06f; scaleY = 1 + kickState * 0.06f }) {
-                        val r = size.minDimension / 2
+                        if (size.width <= 0f || size.height <= 0f) return@Canvas
+                        val r = (size.minDimension / 2f).coerceAtLeast(1f)
                         drawCircle(Brush.radialGradient(listOf(vibrant.copy(0.55f), Color.Transparent), center, r), r)   // brilho barato
                     }
                     ArtworkImage(artworkURL, Modifier.size(d.dp).graphicsLayer { scaleX = 1 + kickState * 0.06f; scaleY = 1 + kickState * 0.06f }, shape = CircleShape)
@@ -287,6 +288,7 @@ private fun SpectrumVisualizer(style: VisualizerStyle, vibrant: Color, vibrant2:
             }
         }
         Canvas(Modifier.fillMaxSize()) {
+            if (size.width <= 0f || size.height <= 0f) return@Canvas
             tick.let { }
             val f = builder.frame
             val t = System.nanoTime() / 1e9
@@ -333,7 +335,7 @@ private class DrawCtx(
         val maxAmp = h * 0.36f
 
         if (kick > 0.02) {
-            val r = w * (0.42f + 0.22f * kick.toFloat())
+            val r = (w * (0.42f + 0.22f * kick.toFloat())).coerceAtLeast(1f)
             val k = kick.toFloat()
             s.drawOval(
                 Brush.radialGradient(listOf(vibrant.copy((if (dark) 0.26f else 0.18f) * k), vibrant2.copy(0.08f * k), Color.Transparent), Offset(w / 2, mid), r),

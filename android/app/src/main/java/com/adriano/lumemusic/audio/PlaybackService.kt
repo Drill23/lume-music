@@ -46,6 +46,9 @@ class SessionPlayer(p: Player) : ForwardingPlayer(p) {
     override fun isCommandAvailable(command: Int): Boolean = availableCommands.contains(command)
     override fun hasNextMediaItem() = true
     override fun hasPreviousMediaItem() = true
+    override fun play() {
+        if (mediaItemCount == 0) AudioPlayer.togglePlayPause() else super.play()
+    }
     override fun seekToNext() = AudioPlayer.nextTrack()
     override fun seekToNextMediaItem() = AudioPlayer.nextTrack()
     override fun seekToPrevious() = AudioPlayer.previousTrack()
@@ -68,6 +71,11 @@ class SessionPlayer(p: Player) : ForwardingPlayer(p) {
  * (MediaLibrarySession). Também atualiza o widget da tela inicial quando a faixa ou o estado mudam.
  */
 class PlaybackService : MediaLibraryService() {
+    companion object {
+        @Volatile private var instance: PlaybackService? = null
+        fun notifyLanguageChanged() { instance?.onLanguageChanged() }
+    }
+
     private var session: MediaLibrarySession? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + com.adriano.lumemusic.engine.LumeCoroutineHandler)
 
@@ -188,6 +196,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         PlayerHolder.init(this)
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -216,6 +225,18 @@ class PlaybackService : MediaLibraryService() {
         watch(LibraryBrowseTree.RECENT) { LibraryStore.recentIds }
     }
 
+    private fun onLanguageChanged() {
+        scope.launch {
+            for (parent in listOf(
+                LibraryBrowseTree.ROOT, LibraryBrowseTree.NOW, LibraryBrowseTree.LIKED,
+                LibraryBrowseTree.PLAYLISTS, LibraryBrowseTree.DOWNLOADED, LibraryBrowseTree.RECENT,
+            )) {
+                try { session?.notifyChildrenChanged(parent, 0, null) } catch (_: Exception) {}
+            }
+            LumeWidget.requestUpdate(applicationContext)
+        }
+    }
+
     /** Widget: atualiza quando muda a faixa, a capa ou tocar/pausar (leitura do estado do AudioPlayer, sem tocar no player). */
     private fun observeForWidget() {
         val app = applicationContext
@@ -233,6 +254,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         scope.cancel()
         session?.release()
         session = null

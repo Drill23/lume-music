@@ -90,7 +90,10 @@ object AudioPlayer {
     private var prefetchJob: Job? = null
     private var advanceJob: Job? = null
     private var fadeJob: Job? = null
+    private var radioJob: Job? = null
+    private var radioJobGen = 0
     private var radioFetching = false
+    private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
     /** Geração de reprodução: sobe a cada faixa iniciada. Tarefas assíncronas antigas (rádio, avanço, fade) são descartadas se ela mudou. */
     private var playGeneration = 0
     private var crossfadeTriggered = false
@@ -126,13 +129,17 @@ object AudioPlayer {
             override fun onIsPlayingChanged(isPlaying: Boolean) { syncState() }
             override fun onPlayerError(error: PlaybackException) { handleError(error) }
         })
-        // Liga o serviço de mídia (notificação e tela de bloqueio) ao processo.
-        try {
-            val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
-            MediaController.Builder(app, token).buildAsync()
-        } catch (_: Exception) {}
         applyVolume()
         applyAudioPrefs()
+    }
+
+    /** Conecta a sessão de mídia sob demanda no primeiro play (em vez de disparar no Application.onCreate). */
+    private fun ensureMediaSession() {
+        if (controllerFuture != null) return
+        try {
+            val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
+            controllerFuture = MediaController.Builder(app, token).buildAsync()
+        } catch (_: Exception) {}
     }
 
     // ---------------- Volume igual / limitador / pular silêncio ----------------
@@ -216,7 +223,9 @@ object AudioPlayer {
 
     private fun syncState() {
         val p = player
-        val playing = p.playWhenReady && (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_BUFFERING)
+        val playing = p.playWhenReady &&
+            p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
+            (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_BUFFERING)
         if (isPlaying != playing) isPlaying = playing
         val loading = p.playbackState == Player.STATE_BUFFERING && p.playWhenReady
         if (isLoading != loading && currentTrack != null) isLoading = loading
@@ -264,7 +273,7 @@ object AudioPlayer {
                     shouldFadeInNext = true
                     nextTrack()
                 }
-            } else if (!crossfadeTriggered && sleepRemainingSeconds == 0) p.volume = base
+            } else if (!crossfadeTriggered && sleepRemainingSeconds == 0 && fadeJob?.isActive != true) p.volume = base
         }
     }
 
@@ -307,12 +316,22 @@ object AudioPlayer {
     }
 
     fun togglePlayPause() {
-        if (player.mediaItemCount == 0) { currentTrack?.let { play(it, queue) }; return }
+        val cur = currentTrack
+        if (player.mediaItemCount == 0) {
+            if (cur != null) play(cur, queue)
+            else LibraryStore.recentTracks.takeIf { it.isNotEmpty() }?.let { play(it.first(), it, L("Recentes")) }
+            return
+        }
         Haptics.light()
-        if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause()
-        else {
+        if (player.playWhenReady && player.playbackState != Player.STATE_ENDED && player.playbackState != Player.STATE_IDLE) {
+            player.pause()
+        } else {
+            if (player.playbackState == Player.STATE_IDLE && cur != null) {
+                retriedTrackIds.remove(cur.id)
+                startCurrentTrack()
+                return
+            }
             if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
-            if (player.playbackState == Player.STATE_IDLE) player.prepare()
             player.play()
         }
         syncState()
@@ -343,7 +362,11 @@ object AudioPlayer {
                 if (advanceJob?.isActive == true) return
                 val gen = playGeneration
                 advanceJob = scope.launch {
-                    appendRadio(cur, gen)
+                    if (radioJob?.isActive == true && radioJobGen == gen) {
+                        try { radioJob?.join() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {}
+                    }
+                    if (gen != playGeneration) return@launch
+                    if (currentIndex + 1 >= queue.size) appendRadio(cur, gen)
                     if (gen != playGeneration) return@launch
                     if (currentIndex + 1 < queue.size) { currentIndex += 1; startCurrentTrack() }
                     else { player.pause(); syncState() }
@@ -369,19 +392,24 @@ object AudioPlayer {
 
     fun moveQueue(from: Int, to: Int) {
         if (from !in queue.indices) return
-        val curId = currentTrack?.id
         val q = queue.toMutableList()
+        val clampedTo = to.coerceIn(0, q.size - 1)
+        if (from == clampedTo) return
         val item = q.removeAt(from)
-        q.add(to.coerceIn(0, q.size), item)
+        q.add(clampedTo, item)
         queue = q
-        curId?.let { id -> q.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { currentIndex = it } }
+        currentIndex = when {
+            currentIndex == from -> clampedTo
+            from < currentIndex && clampedTo >= currentIndex -> currentIndex - 1
+            from > currentIndex && clampedTo <= currentIndex -> currentIndex + 1
+            else -> currentIndex
+        }
     }
 
     fun removeFromQueue(index: Int) {
         if (index !in queue.indices || index == currentIndex) return
-        val curId = currentTrack?.id
         queue = queue.toMutableList().also { it.removeAt(index) }
-        curId?.let { id -> queue.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { currentIndex = it } }
+        if (index < currentIndex) currentIndex -= 1
     }
 
     fun clearUpcoming() {
@@ -442,6 +470,7 @@ object AudioPlayer {
                 sleepJob = scope.launch {
                     while (isActive) {
                         delay(1000)
+                        if (!isPlaying) continue
                         if (sleepRemainingSeconds <= 1) {
                             sleepTimerOption = SleepTimerOption.OFF; sleepRemainingSeconds = 0
                             player.pause(); applyVolume(); syncState()
@@ -510,6 +539,8 @@ object AudioPlayer {
         val track = queue[currentIndex]
         playGeneration++
         advanceJob?.cancel(); advanceJob = null
+        fadeJob?.cancel(); fadeJob = null
+        radioJob?.cancel(); radioJob = null
         currentTrack = track
         isLoading = true
         isPlaying = false
@@ -529,6 +560,24 @@ object AudioPlayer {
         currentLoudnessDb = LoudnessStore.get(track.id)   // do cache/download; o stream atualiza ao resolver
         updateGain()
         silenceEpoch = -1; silencePendingEpoch = -1
+
+        // Checa modo offline ANTES de disparar rede de capa/letra.
+        val hasLocalFile = LibraryStore.isDownloaded(track.id) && LibraryStore.localAudioFile(track.id).exists()
+        if (LibraryStore.isDownloaded(track.id) && !hasLocalFile) {
+            LibraryStore.removeDownload(track.id)
+        }
+        if (hasLocalFile) {
+            currentBitrateLabel = L("Offline · AAC")
+        } else {
+            if (LibraryStore.offlineMode) {
+                isLoading = false; isPlaying = false
+                errorToast = L("Modo offline ativo. Baixe “{0}” para ouvir sem internet.", track.title)
+                player.stop()
+                player.clearMediaItems()
+                return
+            }
+            currentBitrateLabel = "AAC"
+        }
 
         // 1. Capa real + paleta ambiente + capa animada
         artJob = scope.launch {
@@ -577,24 +626,13 @@ object AudioPlayer {
         }
 
         // 3. Áudio: arquivo offline ou stream (resolvido pela fonte de dados do ExoPlayer)
-        val hasLocalFile = LibraryStore.isDownloaded(track.id) && LibraryStore.localAudioFile(track.id).exists()
-        if (LibraryStore.isDownloaded(track.id) && !hasLocalFile) {
-            LibraryStore.removeDownload(track.id)
-        }
-        if (hasLocalFile) {
-            currentBitrateLabel = L("Offline · AAC")
-        } else {
-            if (LibraryStore.offlineMode) {
-                isLoading = false; isPlaying = false
-                errorToast = L("Modo offline ativo. Baixe “{0}” para ouvir sem internet.", track.title)
-                player.stop()
-                player.clearMediaItems()
-                return
-            }
-            currentBitrateLabel = "AAC"
-        }
+        ensureMediaSession()
         beginPlayback(track, 0L)
-        if (autoplayRadio && queue.size - currentIndex <= 2) { val gen = playGeneration; scope.launch { appendRadio(track, gen) } }
+        if (autoplayRadio && queue.size - currentIndex <= 2) {
+            val gen = playGeneration
+            radioJobGen = gen
+            radioJob = scope.launch { appendRadio(track, gen) }
+        }
         scheduleNextTrackPrefetch()
     }
 
@@ -629,6 +667,7 @@ object AudioPlayer {
             beginPlayback(track, pos)
             return
         }
+        player.playWhenReady = false
         isLoading = false; isPlaying = false
         val msg = StreamResolver.lastError?.takeIf { StreamResolver.lastErrorFor == track.id } ?: (error.cause?.message ?: error.message ?: L("Falha ao reproduzir esta faixa."))
         errorToast = L("Erro no áudio: {0}", msg)
@@ -666,22 +705,26 @@ object AudioPlayer {
         if (showTranslation) { showTranslation = false; return }
         showTranslation = true
         val cur = lyrics ?: return
-        if (cur.translatedToPT) return
+        if (LyricsService.isTranslatedFor(cur)) return
         scope.launch { translateCurrentLyrics(cur) }
     }
 
     private suspend fun translateCurrentLyrics(bundle: LyricsBundle) {
         if (isTranslatingLyrics) return
         isTranslatingLyrics = true
-        val translated = LyricsService.translateToPortuguese(bundle)
-        if (lyrics?.trackKey == translated.trackKey) lyrics = translated
-        isTranslatingLyrics = false
+        try {
+            val translated = LyricsService.translate(bundle)
+            if (lyrics?.trackKey == translated.trackKey) lyrics = translated
+        } finally {
+            isTranslatingLyrics = false
+        }
     }
 
     // ---------------- Rádio ----------------
 
     private suspend fun appendRadio(track: Track, gen: Int = playGeneration) {
-        val vid = track.videoId ?: return
+        val vid = track.videoId ?: MusicEngine.resolveVideoId(track) ?: return
+        if (gen != playGeneration) return
         if (radioFetching) return
         radioFetching = true
         try {

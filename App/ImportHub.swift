@@ -300,7 +300,7 @@ struct ImportHubPanel: View {
           .multilineTextAlignment(.leading)
       }
       Spacer(minLength: 0)
-      Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.tertiary)
+      Image(systemName: "chevron.forward").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.tertiary)
     }
     .padding(14)
     .frame(maxWidth: .infinity, minHeight: 76)

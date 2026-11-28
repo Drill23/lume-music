@@ -49,6 +49,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.adriano.lumemusic.ui.pressable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -122,7 +125,26 @@ object LyricsStage : PlayerStage {
                         Text(L("Tentar de novo"), style = Theme.font(15f, FontWeight.SemiBold, Color.White))
                     }
                 }
-                else -> LyricsList(bundle)
+                else -> {
+                    LyricsList(bundle)
+                    val active = AudioPlayer.showTranslation
+                    Row(
+                        Modifier.align(Alignment.BottomEnd).padding(horizontal = 16.dp, vertical = 8.dp)
+                            .height(Chrome.minTouch)
+                            .glass(RoundedCornerShape(50), if (active) Theme.rose.copy(0.38f) else null)
+                            .pressable(0.94f) { AudioPlayer.toggleTranslation() }
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (AudioPlayer.isTranslatingLyrics) {
+                            CircularProgressIndicator(Modifier.size(15.dp), color = Color.White, strokeWidth = 2.dp)
+                        } else {
+                            Icon(sf("translate"), L("Traduzir"), tint = if (active) Theme.rose else Color.White, modifier = Modifier.size(16.dp))
+                        }
+                        Text(L("Traduzir"), style = Theme.font(13f, FontWeight.SemiBold, Color.White), maxLines = 1, softWrap = false)
+                    }
+                }
             }
         }
     }
@@ -146,6 +168,7 @@ private fun LyricsList(bundle: com.adriano.lumemusic.data.LyricsBundle) {
     LaunchedEffect(active) {
         if (active >= 0) state.animateScrollToItem(active, scrollOffset = -with(density) { 120.dp.roundToPx() })
     }
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     LazyColumn(
         state = state,
         // Máscara de esmaecimento do iOS (LyricsStage): topo 0→8%, base 82%→100%; as linhas somem antes de tocar a pílula de palcos.
@@ -162,12 +185,12 @@ private fun LyricsList(bundle: com.adriano.lumemusic.data.LyricsBundle) {
             val isActive = i == active
             val a by animateFloatAsState(if (!bundle.synced) 0.92f else if (isActive) 1f else if (active >= 0 && i < active) 0.38f else 0.5f, tween(300), label = "la")
             val s by animateFloatAsState(if (isActive) 1.04f else 1f, spring(0.8f, Spring.StiffnessMedium), label = "ls")
-            Column(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null) { if (bundle.synced) AudioPlayer.seek(l.time) }.graphicsLayer { alpha = a; scaleX = s; scaleY = s; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f) }) {
+            Column(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null) { if (bundle.synced) AudioPlayer.seek(l.time) }.graphicsLayer { alpha = a; scaleX = s; scaleY = s; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (isRtl) 1f else 0f, 0.5f) }) {
                 Text(l.text, style = Theme.font(if (isActive) 26f else 24f, FontWeight.Bold, if (isActive) Color.White else Color.White.copy(0.9f)).copy(lineHeight = 31.sp))
                 if (AudioPlayer.showTranslation && l.translated != null) Text(l.translated, style = Theme.font(15.5f, FontWeight.Medium, Theme.peach), modifier = Modifier.padding(top = 3.dp))
             }
         }
-        item { Text(L(bundle.source), style = Theme.font(12f, color = Color.White.copy(0.45f)), modifier = Modifier.padding(top = 24.dp)) }
+        item { Text(if (bundle.synced) L("Letra sincronizada") else L("Letra"), style = Theme.font(12f, color = Color.White.copy(0.45f)), modifier = Modifier.padding(top = 24.dp)) }
     }
 }
 

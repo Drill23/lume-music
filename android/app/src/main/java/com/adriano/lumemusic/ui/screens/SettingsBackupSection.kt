@@ -58,10 +58,16 @@ fun SettingsBackupSection() {
             GlassButton(if (busy) L("Aguarde…") else L("Fazer backup agora"), "cloud") {
                 if (busy) return@GlassButton
                 scope.launch {
-                    when (val r = LibraryBackup.backup(manual = true)) {
-                        is BackupOutcome.Done -> AppModel.showToast(L("Backup feito"))
-                        is BackupOutcome.Failed -> AppModel.showToast(r.message)
-                        BackupOutcome.Skipped -> AppModel.showToast(L("Não foi possível fazer o backup agora"))
+                    try {
+                        when (val r = LibraryBackup.backup(manual = true)) {
+                            is BackupOutcome.Done -> AppModel.showToast(L("Backup feito"))
+                            is BackupOutcome.Failed -> AppModel.showToast(r.message)
+                            BackupOutcome.Skipped -> AppModel.showToast(L("Não foi possível fazer o backup agora"))
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        AppModel.showToast(L("Não foi possível fazer o backup agora"))
                     }
                 }
             }
@@ -76,11 +82,17 @@ fun SettingsBackupSection() {
         confirmButton = { TextButton({
             confirmRestore = false
             scope.launch {
-                when (val r = LibraryBackup.restore(manual = true)) {
-                    is BackupOutcome.Done -> AppModel.showToast(
-                        if (r.changed) L("Biblioteca restaurada e mesclada") else if (r.savedAt > 0) L("Sua biblioteca já está igual ao backup") else L("Ainda não há backup guardado"))
-                    is BackupOutcome.Failed -> AppModel.showToast(r.message)
-                    BackupOutcome.Skipped -> AppModel.showToast(L("Não foi possível restaurar agora"))
+                try {
+                    when (val r = LibraryBackup.restore(manual = true)) {
+                        is BackupOutcome.Done -> AppModel.showToast(
+                            if (r.changed) L("Biblioteca restaurada e mesclada") else if (r.savedAt > 0) L("Sua biblioteca já está igual ao backup") else L("Ainda não há backup guardado"))
+                        is BackupOutcome.Failed -> AppModel.showToast(r.message)
+                        BackupOutcome.Skipped -> AppModel.showToast(L("Não foi possível restaurar agora"))
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    AppModel.showToast(L("Não foi possível restaurar agora"))
                 }
             }
         }) { Text(L("Restaurar"), color = Theme.accent) } },

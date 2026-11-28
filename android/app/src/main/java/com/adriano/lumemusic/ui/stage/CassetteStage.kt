@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +64,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -87,6 +90,7 @@ import com.adriano.lumemusic.ui.pressable
 import com.adriano.lumemusic.ui.screens.PlayerStage
 import com.adriano.lumemusic.ui.theme.Theme
 import com.adriano.lumemusic.ui.theme.reduceMotion
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -126,13 +130,15 @@ private fun CassetteStageContent(track: Track, artwork: String, modifier: Modifi
     // aquece o outro lado para o flip não piscar
     LaunchedEffect(style) {
         val px = (380 * density.density).toInt()
-        withContext(Dispatchers.Default) { StageTextures.cassetteLayers(style, true, px) }
+        withContext(Dispatchers.Default) {
+            try { StageTextures.cassetteLayers(style, true, px) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        }
     }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val gw = maxWidth.value; val gh = maxHeight.value
         val availH = (gh - 82f).coerceAtLeast(110f)
-        val w = min(min(gw - 28f, availH * TapeGeo.aspect), 420f)
+        val w = min(min(gw - 28f, availH * TapeGeo.aspect), 420f).coerceAtLeast(48f)
         val flip by animateFloatAsState(if (sideB) 180f else 0f, spring(0.82f, 80f), label = "k7flip")
         val artBack = ArtworkStore.photo(track.artist) ?: artwork
 
@@ -231,16 +237,20 @@ private fun VUDock(modifier: Modifier) {
             }
         }
     }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     BoxWithConstraints(modifier.height(44.dp).glass(RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
-        val w = min(64f, (maxWidth.value - 30f) / 2f)
+        val w = min(64f, (maxWidth.value - 30f) / 2f).coerceAtLeast(16f)
         val h = w * 0.62f
         val face by androidx.compose.runtime.produceState<Bitmap?>(null, (w * density.density).roundToInt()) {
-            value = withContext(Dispatchers.Default) { StageTextures.vuFace((w * density.density).roundToInt().coerceAtLeast(8)) }
+            value = withContext(Dispatchers.Default) {
+                try { StageTextures.vuFace((w * density.density).roundToInt().coerceAtLeast(8)) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Dial(face, w, h, level.first)
             Dial(face, w, h, level.second)
         }
+    }
     }
 }
 
@@ -265,8 +275,9 @@ private fun vuLevels(t: Double, playing: Boolean): Pair<Double, Double> {
 private fun Dial(face: Bitmap?, w: Float, h: Float, level: Double) {
     val img = remember(face) { face?.asImageBitmap() }
     Canvas(Modifier.size(w.dp, h.dp).clip(RoundedCornerShape((h * 0.16f).dp))) {
+        if (size.width <= 0f || size.height <= 0f) return@Canvas
         val pw = size.width; val ph = size.height
-        if (img != null) drawImage(img, dstSize = androidx.compose.ui.unit.IntSize(pw.roundToInt(), ph.roundToInt()), filterQuality = FilterQuality.Medium)
+        if (img != null) drawImage(img, dstSize = androidx.compose.ui.unit.IntSize(pw.roundToInt().coerceAtLeast(1), ph.roundToInt().coerceAtLeast(1)), filterQuality = FilterQuality.Medium)
         val lv = level.coerceIn(0.0, 1.0).toFloat()
         val needleW = 1.3f * density
         rotate(-48f + 96f * lv, Offset(pw / 2, ph)) {
@@ -288,12 +299,17 @@ fun CassetteTape(
     val px = (w * density.density).roundToInt()
     var layers by remember(style, sideB, px) { mutableStateOf(StageTextures.cachedCassette(style, sideB, px)) }
     LaunchedEffect(style, sideB, px) {
-        if (layers == null) layers = withContext(Dispatchers.Default) { StageTextures.cassetteLayers(style, sideB, px) }
+        if (layers == null) layers = withContext(Dispatchers.Default) {
+            try { StageTextures.cassetteLayers(style, sideB, px) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        }
     }
     val parts by androidx.compose.runtime.produceState<Pair<Bitmap, Bitmap>?>(null) {
-        value = withContext(Dispatchers.Default) { StageTextures.hub() to StageTextures.pack() }
+        value = withContext(Dispatchers.Default) {
+            try { StageTextures.hub() to StageTextures.pack() } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        }
     }
     val L = layers
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Box(modifier.size(w.dp, h.dp)) {
         if (L != null) {
             val sw = w * (1 + 2 * TapeGeo.shadowMarginX)
@@ -310,6 +326,7 @@ fun CassetteTape(
         } else {
             Box(Modifier.size(w.dp, h.dp).clip(RoundedCornerShape((w * 0.034f).dp)).background(Color.White.copy(0.08f)))
         }
+    }
     }
 }
 
@@ -356,6 +373,7 @@ private fun Reels(w: Float, h: Float, hub: Bitmap, pack: Bitmap) {
         }
     }
     Canvas(Modifier.size(w.dp, h.dp)) {
+        if (size.width <= 0f || size.height <= 0f) return@Canvas
         tick.let { }
         val dur = max(1.0, PlaybackClock.duration)
         val p = if (playing) live else (PlaybackClock.currentTime / dur).coerceIn(0.0, 1.0).toFloat()

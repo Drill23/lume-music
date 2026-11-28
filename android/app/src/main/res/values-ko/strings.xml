@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">오프라인 다운로드</string>
+    <string name="widget_description_4x1">이전, 재생/일시정지, 다음 버튼과 현재 재생 중인 곡.</string>
+    <string name="widget_description_4x2">큰 앨범 커버, 현재 곡 및 재생 컨트롤.</string>
+    <string name="widget_prev">이전</string>
+    <string name="widget_play_pause">재생 또는 일시정지</string>
+    <string name="widget_next">다음</string>
+    <string name="widget_idle_subtitle">눌러서 열기</string>
+</resources>

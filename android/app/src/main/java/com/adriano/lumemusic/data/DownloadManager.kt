@@ -1,6 +1,7 @@
 package com.adriano.lumemusic.data
 
 import com.adriano.lumemusic.i18n.L
+import com.adriano.lumemusic.i18n.N
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.getValue
@@ -158,13 +159,13 @@ object DownloadManager {
         val job = scope.launch {
             try {
                 val vid = MusicEngine.resolveVideoId(track)
-                if (vid == null) { markFailed(track, L("Áudio não localizado")); return@launch }
+                if (vid == null) { markFailed(track, N("Áudio não localizado")); return@launch }
                 ensureActive()
                 val working = track.copy(videoId = vid)
                 LibraryStore.updateVideoId(vid, track.id)
                 statesById[track.id] = DownloadState.Resolving; progressById[track.id] = 0.16
                 val resolved = MusicEngine.resolveStream(vid)
-                if (resolved == null) { markFailed(working, L("Stream indisponível")); return@launch }
+                if (resolved == null) { markFailed(working, N("Stream indisponível")); return@launch }
                 ensureActive()
                 // Guarda a sonoridade para o "Volume igual" valer também offline.
                 resolved.loudnessDb?.let { com.adriano.lumemusic.audio.LoudnessStore.put(track.id, it) }
@@ -182,11 +183,11 @@ object DownloadManager {
                     throw e
                 } catch (_: Exception) {
                     withContext(Dispatchers.IO) { part.delete() }
-                    markFailed(working, L("Falha de rede")); return@launch
+                    markFailed(working, N("Falha de rede")); return@launch
                 }
                 if (bytes <= 32768) {
                     withContext(Dispatchers.IO) { part.delete() }
-                    markFailed(working, L("Arquivo incompleto")); return@launch
+                    markFailed(working, N("Arquivo incompleto")); return@launch
                 }
 
                 if (statesById[track.id]?.isActive == true) {
@@ -267,10 +268,10 @@ object DownloadManager {
         }
     }
 
-    private fun markFailed(track: Track, reason: String) {
+    private fun markFailed(track: Track, reasonKey: String) {
         progressById.remove(track.id)
-        statesById[track.id] = DownloadState.Failed(reason)
+        statesById[track.id] = DownloadState.Failed(reasonKey)
         failed[track.id] = track
-        lastMessage = L("Erro ao baixar {0}: {1}", track.title, reason)
+        lastMessage = L("Erro ao baixar {0}: {1}", track.title, L(reasonKey))
     }
 }

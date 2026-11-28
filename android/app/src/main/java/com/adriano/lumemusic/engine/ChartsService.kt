@@ -99,7 +99,7 @@ data class ChartList(
     val isFresh: Boolean get() = System.currentTimeMillis() - updatedAt < ChartsService.FRESH_FOR_MS
 
     /** "Apple Music · atualizado há 5 min" — para o usuário saber de onde vem cada ranking. */
-    val caption: String get() = L("{0} · atualizado {1}", source, relativeAgo(updatedAt))
+    val caption: String get() = L("Parada atualizada {0}", relativeAgo(updatedAt))
 
     companion object {
         fun relativeAgo(at: Long, now: Long = System.currentTimeMillis()): String {
@@ -298,7 +298,7 @@ object ChartsService {
     private const val GENRE_FRESH_MS = 3 * 3600_000L
 
     private val memory = ConcurrentHashMap<String, ChartList>()
-    private val inflight = HashMap<String, Deferred<ChartList?>>()
+    private val inflight = ConcurrentHashMap<String, Deferred<ChartList?>>()
     private val lock = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.adriano.lumemusic.engine.LumeCoroutineHandler)
     private val genreMemory = ConcurrentHashMap<String, Pair<List<Track>, Long>>()
@@ -326,13 +326,16 @@ object ChartsService {
         if (!force) cached(place)?.let { if (it.isFresh) return it }
         val task: Deferred<ChartList?> = lock.withLock {
             inflight[place.id] ?: scope.async {
-                val result = fetch(place)
-                lock.withLock { inflight.remove(place.id) }
-                if (result != null) {
-                    memory[place.id] = result
-                    try { diskFile(place.id).writeText(LumeJson.encodeToString(ChartList.serializer(), result)) } catch (_: Exception) {}
+                try {
+                    val result = fetch(place)
+                    if (result != null) {
+                        memory[place.id] = result
+                        try { diskFile(place.id).writeText(LumeJson.encodeToString(ChartList.serializer(), result)) } catch (_: Exception) {}
+                    }
+                    result
+                } finally {
+                    inflight.remove(place.id)
                 }
-                result
             }.also { inflight[place.id] = it }
         }
         return task.await() ?: cached(place)

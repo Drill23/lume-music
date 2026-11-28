@@ -18,7 +18,8 @@ enum LumeRoute: Hashable {
   case replay
   case equalizer
   case settings
-  case tracks(String, [Track])
+  case language
+  case tracks(String, [Track], showRank: Bool = true)
   case albums(String, [AlbumShowcase])
   case artists(String, [ArtistInfo])
 }
@@ -486,7 +487,8 @@ struct RouteView: View {
       case .replay: ReplayView()
       case .equalizer: EqualizerView()
       case .settings: SettingsView()
-      case .tracks(let title, let tracks): TrackListView(title: title, tracks: tracks)
+      case .language: LanguageSettingsScreen()
+      case .tracks(let title, let tracks, let showRank): TrackListView(title: title, tracks: tracks, showRank: showRank)
       case .albums(let title, let albums): AlbumGridView(title: title, albums: albums)
       case .artists(let title, let artists): ArtistGridView(title: title, artists: artists)
       }
@@ -519,6 +521,8 @@ struct BottomBar: View {
                   .frame(height: 24)
                 Text(t.label)
                   .font(Theme.font(10.5, .semibold))
+                  .lineLimit(1)
+                  .minimumScaleFactor(0.75)
               }
               .foregroundStyle(active ? Theme.accent : Theme.text.opacity(0.92))
               .frame(maxWidth: .infinity)
@@ -604,30 +608,33 @@ struct MiniPlayer: View {
       .buttonStyle(PressableStyle(scale: 0.85))
       .accessibilityLabel(fav ? L("Remover das curtidas") : L("Curtir"))
 
-      Button { player.togglePlayPause() } label: {
-        ZStack {
-          if player.isLoading {
-            ProgressView().controlSize(.small).tint(Theme.text)
-          } else {
-            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-              .font(.system(size: 20, weight: .semibold))
-              .foregroundStyle(Theme.text)
-              .contentTransition(.symbolEffect(.replace))
+      HStack(spacing: 0) {
+        Button { player.togglePlayPause() } label: {
+          ZStack {
+            if player.isLoading {
+              ProgressView().controlSize(.small).tint(Theme.text)
+            } else {
+              Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Theme.text)
+                .contentTransition(.symbolEffect(.replace))
+            }
           }
-        }
-        .frame(width: 44, height: 44)
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(PressableStyle(scale: 0.85))
-
-      Button { player.nextTrack() } label: {
-        Image(systemName: "forward.fill")
-          .font(.system(size: 18, weight: .semibold))
-          .foregroundStyle(Theme.text)
           .frame(width: 44, height: 44)
           .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle(scale: 0.85))
+
+        Button { player.nextTrack() } label: {
+          Image(systemName: "forward.fill")
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(Theme.text)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle(scale: 0.85))
       }
-      .buttonStyle(PressableStyle(scale: 0.85))
+      .environment(\.layoutDirection, .leftToRight)
     }
     .padding(.leading, 8)
     .padding(.trailing, 10)
@@ -662,12 +669,17 @@ private struct MiniPlayerProgressBar: View {
 
   var body: some View {
     GeometryReader { g in
-      let frac = clock.duration > 0 ? min(1, clock.currentTime / clock.duration) : 0
-      Capsule().fill(Theme.text.opacity(0.10))
-        .overlay(alignment: .leading) {
-          Capsule().fill(Theme.prism).frame(width: g.size.width * frac)
-        }
+      if g.size.width <= 1 || g.size.height <= 1 {
+        Color.clear
+      } else {
+        let frac = clock.duration > 0 ? max(0, min(1, clock.currentTime / clock.duration)) : 0
+        Capsule().fill(Theme.text.opacity(0.10))
+          .overlay(alignment: .leading) {
+            Capsule().fill(Theme.prism).frame(width: max(0, g.size.width * frac))
+          }
+      }
     }
+    .environment(\.layoutDirection, .leftToRight)
     .frame(height: 2.5)
   }
 }

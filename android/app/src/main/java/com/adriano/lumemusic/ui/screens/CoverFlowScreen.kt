@@ -86,6 +86,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,6 +109,8 @@ import com.adriano.lumemusic.ui.pressable
 import com.adriano.lumemusic.ui.theme.LocalDark
 import com.adriano.lumemusic.ui.theme.Theme
 import com.adriano.lumemusic.ui.theme.sf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -136,8 +140,15 @@ private class CoverFlowTrackStore {
         item.track?.let { cache[item.id] = listOf(it); return }
         val album = item.album ?: return
         if (!inflight.add(item.id)) return
-        cache[item.id] = try { DiscoveryService.albumTracks(album) } catch (_: Exception) { emptyList() }
-        inflight.remove(item.id)
+        try {
+            cache[item.id] = DiscoveryService.albumTracks(album)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            cache[item.id] = emptyList()
+        } finally {
+            inflight.remove(item.id)
+        }
     }
 }
 
@@ -148,7 +159,7 @@ private class Metrics(
 ) {
     val sideGap get() = cover * 0.88f
     val step get() = cover * 0.38f
-    val dragSpacing get() = cover * 0.52f
+    val dragSpacing get() = (cover * 0.52f).coerceAtLeast(1f)
     val flipShift get() = flipCenterY - (coverTop + cover / 2)
 
     companion object {
@@ -156,16 +167,16 @@ private class Metrics(
         const val portraitCoverTop = 4f + barHeight + 8f + barHeight + 18f
         fun landscape(w: Float, h: Float): Metrics {
             val barBottom = 8f + barHeight
-            val cover = min(h * 0.54f, w * 0.27f)
+            val cover = min(h * 0.54f, w * 0.27f).coerceAtLeast(48f)
             val coverTop = barBottom + 8f
             val flipCenterY = (barBottom + h) / 2
-            val scale = min(1.6f, (h - barBottom - 8f) / cover)
+            val scale = min(1.6f, ((h - barBottom - 8f) / cover).coerceAtLeast(1f))
             return Metrics(w, h, cover, coverTop, 1.55f, scale, flipCenterY, barBottom, h)
         }
         fun portrait(w: Float, h: Float): Metrics {
             val coverTop = portraitCoverTop
-            val cover = min(w * 0.64f, (h - coverTop) * 0.36f)
-            val scale = min(1.5f, (w * 0.92f) / cover)
+            val cover = min(w * 0.64f, (h - coverTop) * 0.36f).coerceAtLeast(48f)
+            val scale = min(1.5f, ((w * 0.92f) / cover).coerceAtLeast(1f))
             return Metrics(w, h, cover, coverTop, 1f, scale, coverTop + cover * scale / 2, coverTop - 8f, coverTop + cover * 1.28f)
         }
     }
@@ -186,6 +197,7 @@ fun CoverFlowScreen() {
     val pos = remember { Animatable(0f) }
     var selIndex by remember { mutableIntStateOf(0) }
     var flippedId by remember { mutableStateOf<String?>(null) }
+    var playJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val feed = AppModel.feed
 
@@ -225,7 +237,8 @@ fun CoverFlowScreen() {
 
     fun playCurrent() {
         val item = items.getOrNull(selIndex) ?: return
-        scope.launch {
+        playJob?.cancel()
+        playJob = scope.launch {
             item.track?.let { Haptics.medium(); AudioPlayer.play(it, items.mapNotNull { i -> i.track }); return@launch }
             tracks.load(item)
             val list = tracks.cache[item.id]
@@ -256,7 +269,7 @@ private fun buildItems(source: FlowSource): List<CoverFlowItem> {
                 if (!seen.add(a.id)) null else CoverFlowItem(a.id, a.title, a.artist, a.artworkURL, album = a)
             }
         }
-        FlowSource.TRENDING -> (feed?.topBrazil ?: emptyList()).map { t -> CoverFlowItem(t.id, t.title, t.artist, ArtworkStore.url(t), track = t) }
+        FlowSource.TRENDING -> (feed?.topBrazil ?: emptyList()).distinctBy { it.id }.map { t -> CoverFlowItem(t.id, t.title, t.artist, ArtworkStore.url(t), track = t) }
         FlowSource.LIBRARY -> {
             val groups = LinkedHashMap<String, MutableList<Track>>()
             for (t in LibraryStore.favoriteTracks + LibraryStore.recentTracks + LibraryStore.playlists.flatMap { LibraryStore.tracks(it) }) {
@@ -278,8 +291,10 @@ private fun buildItems(source: FlowSource): List<CoverFlowItem> {
 private fun CoverFlowBackdrop() {
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(white = 0.11f), Color(white = 0.02f), Color.Black)))) {
         Box(Modifier.fillMaxSize().drawWithContent {
-            drawRect(Brush.radialGradient(listOf(Theme.lavender.copy(0.16f), Color.Transparent), Offset(size.width * 0.5f, size.height * 0.42f), 380f * density))
-            drawRect(Brush.radialGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(0.85f), center = center, radius = kotlin.math.hypot(size.width, size.height) / 2f))
+            drawContent()
+            if (size.width <= 0f || size.height <= 0f) return@drawWithContent
+            drawRect(Brush.radialGradient(listOf(Theme.lavender.copy(0.16f), Color.Transparent), Offset(size.width * 0.5f, size.height * 0.42f), (380f * density).coerceAtLeast(1f)))
+            drawRect(Brush.radialGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(0.85f), center = center, radius = (kotlin.math.hypot(size.width, size.height) / 2f).coerceAtLeast(1f)))
         })
     }
 }
@@ -362,19 +377,25 @@ private fun PortraitLayout(
                 CoverFlowCaption(items, sel, Modifier.fillMaxSize())
             }
             // scrubber
-            Slider(
-                value = pos.value.coerceIn(0f, max(1f, (items.size - 1).toFloat())),
-                onValueChange = { v ->
-                    setFlipped(null)
-                    scope.launch { pos.snapTo(v) }
-                    val idx = v.roundToInt().coerceIn(0, max(0, items.size - 1))
-                    if (idx != sel) { setSel(idx); Haptics.selection() }
-                },
-                valueRange = 0f..max(1f, (items.size - 1).toFloat()),
-                onValueChangeFinished = { scope.launch { pos.animateTo(pos.value.roundToInt().toFloat(), springFor(0.38f, 1f)) } },
-                colors = SliderDefaults.colors(thumbColor = Color.White.copy(0.95f), activeTrackColor = Color.White.copy(0.85f), inactiveTrackColor = Color.White.copy(0.22f)),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(top = sliderY.dp).height(36.dp),
-            )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Slider(
+                    value = (pos.value.takeIf { it.isFinite() } ?: 0f).coerceIn(0f, max(1f, (items.size - 1).toFloat())),
+                    onValueChange = { v ->
+                        if (!v.isFinite()) return@Slider
+                        setFlipped(null)
+                        scope.launch { pos.snapTo(v) }
+                        val idx = v.roundToInt().coerceIn(0, max(0, items.size - 1))
+                        if (idx != sel) { setSel(idx); Haptics.selection() }
+                    },
+                    valueRange = 0f..max(1f, (items.size - 1).toFloat()),
+                    onValueChangeFinished = {
+                        val target = (pos.value.takeIf { it.isFinite() } ?: 0f).roundToInt().coerceIn(0, max(0, items.size - 1)).toFloat()
+                        scope.launch { pos.animateTo(target, springFor(0.38f, 1f)) }
+                    },
+                    colors = SliderDefaults.colors(thumbColor = Color.White.copy(0.95f), activeTrackColor = Color.White.copy(0.85f), inactiveTrackColor = Color.White.copy(0.22f)),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(top = sliderY.dp).height(36.dp),
+                )
+            }
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = panelY.dp).height(panelH.dp)) {
                 CoverFlowTrackPanel(items, sel, tracks)
             }
@@ -388,15 +409,21 @@ private fun PortraitLayout(
 
 @Composable
 private fun CoverFlowSourcePicker(source: FlowSource, onSource: (FlowSource) -> Unit) {
-    Row(Modifier.height(Chrome.minTouch).glass(RoundedCornerShape(50)).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    val totalChars = FlowSource.entries.sumOf { L(it.title).length }
+    val fontSize = if (totalChars > 34) 11.5f else 13f
+    val hPad = if (totalChars > 34) 10.dp else 14.dp
+    Row(
+        Modifier.widthIn(max = 360.dp).height(Chrome.minTouch).glass(RoundedCornerShape(50)).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         for (s in FlowSource.entries) {
             val active = source == s
             Box(
-                Modifier.height(Chrome.minTouch).pressable(0.97f) { if (!active) { Haptics.selection(); onSource(s) } },
+                Modifier.weight(1f, fill = false).height(Chrome.minTouch).pressable(0.97f) { if (!active) { Haptics.selection(); onSource(s) } },
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.height(36.dp).clip(RoundedCornerShape(50)).then(if (active) Modifier.background(Theme.prismDiagonal) else Modifier).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                    Text(L(s.title), style = Theme.font(13f, FontWeight.SemiBold, if (active) Theme.onPrism else Color.White.copy(0.85f)), maxLines = 1)
+                Box(Modifier.height(36.dp).clip(RoundedCornerShape(50)).then(if (active) Modifier.background(Theme.prismDiagonal) else Modifier).padding(horizontal = hPad), contentAlignment = Alignment.Center) {
+                    Text(L(s.title), style = Theme.font(fontSize, FontWeight.SemiBold, if (active) Theme.onPrism else Color.White.copy(0.85f)), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -433,12 +460,18 @@ private fun CoverFlowStage(
     val density = LocalDensity.current
     val dragEnabled = flippedId == null
     val liveCenter by remember(items.size) {
-        derivedStateOf { if (items.isEmpty()) 0 else pos.value.roundToInt().coerceIn(0, items.size - 1) }
+        derivedStateOf {
+            if (items.isEmpty()) 0
+            else (pos.value.takeIf { it.isFinite() } ?: 0f).roundToInt().coerceIn(0, items.size - 1)
+        }
     }
     val visibleRange by remember(items.size) {
         derivedStateOf {
             if (items.isEmpty()) IntRange.EMPTY
-            else max(0, floor(pos.value).toInt() - 5)..min(items.size - 1, ceil(pos.value).toInt() + 5)
+            else {
+                val p = pos.value.takeIf { it.isFinite() } ?: 0f
+                max(0, floor(p).toInt() - 5)..min(items.size - 1, ceil(p).toInt() + 5)
+            }
         }
     }
     var lastHapticMs by remember { mutableStateOf(0L) }
@@ -483,19 +516,21 @@ private fun CoverFlowStage(
                         }
                         if (started) {
                             ch.consume()
-                            val raw = startPos - totalDx / density.density / m.dragSpacing
+                            val spacing = m.dragSpacing.coerceAtLeast(1f)
+                            val raw = startPos - totalDx / density.density / spacing
                             val maxV = max(0, items.size - 1).toFloat()
                             val rb = if (raw < 0) raw * 0.28f else if (raw > maxV) maxV + (raw - maxV) * 0.28f else raw
-                            scope.launch { pos.snapTo(rb) }
+                            if (rb.isFinite()) scope.launch { pos.snapTo(rb) }
                         }
                     }
                     if (started) {
                         val vx = vt.calculateVelocity().x
-                        val velItems = (-vx / density.density / m.dragSpacing).coerceIn(-12f, 12f)
-                        val from = pos.value
+                        val spacing = m.dragSpacing.coerceAtLeast(1f)
+                        val velItems = (-vx / density.density / spacing).takeIf { it.isFinite() }?.coerceIn(-12f, 12f) ?: 0f
+                        val from = pos.value.takeIf { it.isFinite() } ?: 0f
                         val projected = from + velItems * 0.26f
                         val clampedJump = min(from + 6f, max(from - 6f, projected))
-                        val target = clampedJump.roundToInt().coerceIn(0, max(0, items.size - 1)).toFloat()
+                        val target = (if (clampedJump.isFinite()) clampedJump.roundToInt() else 0).coerceIn(0, max(0, items.size - 1)).toFloat()
                         val distance = abs(target - from)
                         val response = 0.36f + min(0.28f, distance * 0.045f)
                         scope.launch { pos.animateTo(target, springFor(response, 1f), initialVelocity = velItems) }
@@ -691,7 +726,7 @@ private fun CoverFlowBack(item: CoverFlowItem, wide: Boolean, store: CoverFlowTr
             .border(1.dp, Brush.linearGradient(Theme.glassStrokeColors), shape),
     ) {
         // Fundo ambiente suave: capa borrada + véu escuro legível (nunca atrapalha a leitura das faixas).
-        ArtworkImage(item.artworkURL, Modifier.fillMaxSize().scale(1.25f).blur(28.dp), cornerRadius = 0.dp)
+        ArtworkImage(item.artworkURL, Modifier.fillMaxSize().scale(1.25f).blur(28.dp), cornerRadius = 0.dp, sizePx = 128)
         Box(Modifier.fillMaxSize().background(Color(0xFF0A0A12).copy(0.76f)))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.White.copy(0.10f), 0.35f to Color.Transparent, 1f to Color.Black.copy(0.25f))))
 

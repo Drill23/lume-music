@@ -920,7 +920,7 @@ struct AccessCodeView: View {
         } label: {
           HStack(spacing: 8) {
             Text(L("Ativar")).font(Theme.font(16, .semibold))
-            Image(systemName: "arrow.right").font(.system(size: 14, weight: .bold))
+            Image(systemName: "arrow.forward").font(.system(size: 14, weight: .bold))
           }
           .foregroundStyle(Theme.onPrism)
           .frame(maxWidth: .infinity, minHeight: 48)
@@ -984,6 +984,7 @@ struct AccessCodeView: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.75), value: isCurrent)
       }
     }
+    .environment(\.layoutDirection, .leftToRight)
     .contentShape(Rectangle())
   }
 
@@ -1082,7 +1083,7 @@ struct AccessSuccessView: View {
       .opacity(appear ? 1 : 0)
       .offset(y: appear ? 0 : 12)
 
-      PrismButton(title: buttonTitle, systemImage: "arrow.right", height: 52) {
+      PrismButton(title: buttonTitle, systemImage: "arrow.forward", height: 52) {
         onContinue()
         if showsWelcome { Popups.shared.welcomeAfterActivation(info) }
       }

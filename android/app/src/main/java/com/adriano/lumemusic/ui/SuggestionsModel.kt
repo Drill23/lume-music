@@ -24,6 +24,7 @@ object SuggestionsModel {
     suspend fun ensure(track: Track, debounceMs: Long = 0) {
         if (trackId == track.id && (data != null || loading || failed)) return
         if (debounceMs > 0) delay(debounceMs)   // pular faixas rápido não dispara rede (o efeito é cancelado durante a espera)
+        if (trackId == track.id && (data != null || loading || failed)) return
         trackId = track.id; data = null; failed = false; loading = true
         try {
             val r = SuggestionService.load(track)

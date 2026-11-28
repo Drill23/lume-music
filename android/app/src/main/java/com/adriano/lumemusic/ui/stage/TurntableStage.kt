@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -64,6 +65,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -86,6 +89,7 @@ import com.adriano.lumemusic.ui.screens.PlayerStage
 import com.adriano.lumemusic.ui.theme.Theme
 import com.adriano.lumemusic.ui.theme.reduceMotion
 import com.adriano.lumemusic.ui.theme.sf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -121,7 +125,7 @@ private fun TurntableStage(track: Track, artwork: String, modifier: Modifier) {
         val thick = if (store.turntable3D) 0.035f else 0f
         val availH = (gh - 78f).coerceAtLeast(110f)
         // largura útil inclui as margens da base (sombra/pés): base = w·(1 + 2·marginX/aspect)
-        val w = min(min((gw - 16f) / (1f + 2f * DeckGeo.marginX / DeckGeo.aspect), availH / (1 + thick) * DeckGeo.aspect), 520f)
+        val w = min(min((gw - 16f) / (1f + 2f * DeckGeo.marginX / DeckGeo.aspect), availH / (1 + thick) * DeckGeo.aspect), 520f).coerceAtLeast(48f)
         val h = w / DeckGeo.aspect
 
         Column(Modifier.fillMaxSize().padding(top = 6.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -181,6 +185,7 @@ private fun PlayDockButton(playing: Boolean) {
 private fun PitchSlider(value: Float, modifier: Modifier, onChange: (Float) -> Unit) {
     val shape = RoundedCornerShape(50)
     val cur by rememberUpdatedState(value)
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     BoxWithConstraints(
         modifier.height(44.dp).glass(shape)
             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { Haptics.medium(); onChange(0f) }) }
@@ -213,10 +218,11 @@ private fun PitchSlider(value: Float, modifier: Modifier, onChange: (Float) -> U
         // polegar
         Box(Modifier.align(Alignment.BottomStart).padding(bottom = 1.dp).offset(x = x - 11.dp).size(22.dp).shadow(3.dp, CircleShape).background(Color.White, CircleShape))
         Text(
-            "PITCH %+.1f%%".format(value * 8), textAlign = TextAlign.Center,
+            String.format(com.adriano.lumemusic.i18n.Lang.locale(), "PITCH %+.1f%%", value * 8), textAlign = TextAlign.Center,
             style = Theme.font(10.5f, FontWeight.ExtraBold, if (abs(value) < 0.02f) StageSecondary else Theme.rose, letterSpacing = spF(0.4f)),
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 5.dp),
         )
+    }
     }
 }
 
@@ -230,7 +236,11 @@ private fun TurntablePanel() {
         StageSectionHeader(L("MESA"), L(s.turntableFinish.raw))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             for (f in TurntableFinish.entries) {
-                val bmp by produceState<Bitmap?>(null, f) { value = withContext(Dispatchers.Default) { StageTextures.surfaceFor(f) } }
+                val bmp by produceState<Bitmap?>(null, f) {
+                    value = withContext(Dispatchers.Default) {
+                        try { StageTextures.surfaceFor(f) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+                    }
+                }
                 StageSwatch(s.turntableFinish == f, L(f.raw), { s.turntableFinish = f }) {
                     bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
                 }
@@ -288,11 +298,24 @@ private fun TurntableDeck(
     LaunchedEffect(finish, edition, is3D, platterPx, basePx) {
         StageTextures.cachedDeck(finish, is3D, basePx)?.let { baseBmp = it }
         StageTextures.cachedRecord(edition, platterPx)?.let { recBmp = it }
-        val (r, b) = withContext(Dispatchers.Default) { StageTextures.record(edition, platterPx) to StageTextures.deckBase(finish, is3D, basePx) }
-        recBmp = r; baseBmp = b
+        val (r, b) = withContext(Dispatchers.Default) {
+            val rec = try { StageTextures.record(edition, platterPx) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            val base = try { StageTextures.deckBase(finish, is3D, basePx) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            rec to base
+        }
+        if (r != null) recBmp = r
+        if (b != null) baseBmp = b
     }
-    val arm by produceState<ArmImages?>(null) { value = withContext(Dispatchers.Default) { StageTextures.arm() } }
-    val sheen by produceState<Bitmap?>(null, edition) { value = withContext(Dispatchers.Default) { StageTextures.sheen(edition == VinylEdition.PRISM_CRYSTAL, 360) } }
+    val arm by produceState<ArmImages?>(null) {
+        value = withContext(Dispatchers.Default) {
+            try { StageTextures.arm() } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        }
+    }
+    val sheen by produceState<Bitmap?>(null, edition) {
+        value = withContext(Dispatchers.Default) {
+            try { StageTextures.sheen(edition == VinylEdition.PRISM_CRYSTAL, 360) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        }
+    }
 
     // ---- braço
     val armAngle = remember { Animatable(if (playing) DeckGeo.angle(progress).toFloat() else DeckGeo.restAngle.toFloat()) }
@@ -342,6 +365,7 @@ private fun TurntableDeck(
         }
     }
 
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Box(modifier) {
         val mx = DeckGeo.marginX * h; val mt = DeckGeo.marginTop * h; val mb = DeckGeo.marginBottom * h
         // base estática
@@ -351,7 +375,9 @@ private fun TurntableDeck(
         val lampA by animateFloatAsState(if (playing) 1f else 0f, tween(500), label = "lamp")
         Box(Modifier.offset(x = (1.17f * h - h * 0.09f).dp, y = (0.80f * h - h * 0.09f).dp).size((h * 0.18f).dp).graphicsLayer { alpha = lampA }) {
             Canvas(Modifier.fillMaxSize()) {
-                drawCircle(Brush.radialGradient(listOf(Theme.peach.copy(0.85f), Theme.peach.copy(0f)), center, size.minDimension / 2), size.minDimension / 2)
+                if (size.width <= 0f || size.height <= 0f) return@Canvas
+                val r = (size.minDimension / 2f).coerceAtLeast(1f)
+                drawCircle(Brush.radialGradient(listOf(Theme.peach.copy(0.85f), Theme.peach.copy(0f)), center, r), r)
                 drawCircle(Color(1f, 0.85f, 0.7f), h * 0.010f * dens, center)
             }
         }
@@ -404,9 +430,10 @@ private fun TurntableDeck(
         // pino central
         val sd = h * 0.030f
         Canvas(Modifier.offset(x = (DeckGeo.platterCx * h - sd / 2 - 2).dp, y = (DeckGeo.platterCy * h - sd / 2 - 2).dp).size((sd + 4).dp)) {
-            val c = center; val r = sd * dens / 2
+            if (size.width <= 0f || size.height <= 0f) return@Canvas
+            val c = center; val r = (sd * dens / 2f).coerceAtLeast(1f)
             drawCircle(Color.Black.copy(0.35f), r + 1.2f * dens, c + Offset(0f, 1f * dens))
-            drawCircle(Brush.radialGradient(listOf(G(1f), G(0.62f), G(0.22f)), c + Offset(-r * 0.3f, -r * 0.4f), r * 1.4f), r, c)
+            drawCircle(Brush.radialGradient(listOf(G(1f), G(0.62f), G(0.22f)), c + Offset(-r * 0.3f, -r * 0.4f), (r * 1.4f).coerceAtLeast(1f)), r, c)
             drawCircle(Color.Black.copy(0.5f), r, c, style = Stroke(0.6f * dens))
         }
 
@@ -452,11 +479,12 @@ private fun TurntableDeck(
 
         if (scratching) {
             val secs = scratchDelta / degPerSec
-            val label = (if (secs >= 0) "+" else "−") + "%.1fs".format(abs(secs)) + "  ·  " + Theme.formatTime(max(0.0, PlaybackClock.currentTime + secs))
+            val label = (if (secs >= 0) "+" else "−") + String.format(com.adriano.lumemusic.i18n.Lang.locale(), "%.1fs", abs(secs)) + "  ·  " + Theme.formatTime(max(0.0, PlaybackClock.currentTime + secs))
             Box(Modifier.offset(x = (DeckGeo.platterCx * h - 70).dp, y = (h * 0.06f - 17).dp).width(140.dp).height(34.dp).glass(RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
                 Text(label, style = Theme.font(13f, FontWeight.SemiBold, StageText), maxLines = 1)
             }
         }
+    }
     }
 }
 
@@ -472,7 +500,8 @@ fun VinylLabel(diameter: Float, artworkURL: String, rpmText: String) {
         ArtworkImage(artworkURL, Modifier.size(d.dp), shape = CircleShape)
         // véu de papel + aros impressos
         Canvas(Modifier.size(d.dp)) {
-            val r = size.minDimension / 2
+            if (size.width <= 0f || size.height <= 0f) return@Canvas
+            val r = (size.minDimension / 2f).coerceAtLeast(1f)
             drawCircle(Brush.radialGradient(0f to Color.Transparent, 0.5f to Color.Transparent, 1f to Color.Black.copy(0.30f), center = center, radius = r), r)
             drawCircle(Brush.linearGradient(listOf(Color.White.copy(0.10f), Color.Transparent, Color.Black.copy(0.10f)), Offset.Zero, Offset(size.width, size.height)), r)
             drawCircle(Color.Black.copy(0.28f), r * 0.62f, center, style = Stroke(max(0.6f, d * 0.006f) * density))

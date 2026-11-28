@@ -251,14 +251,14 @@ fun LumeWordmark(size: Float = 26f) {
 // ============================================================ Imagens
 
 @Composable
-fun ArtworkImage(url: String, modifier: Modifier = Modifier, cornerRadius: Dp = 12.dp, icon: String = "music.note", shape: Shape? = null) {
+fun ArtworkImage(url: String, modifier: Modifier = Modifier, cornerRadius: Dp = 12.dp, icon: String = "music.note", shape: Shape? = null, sizePx: Int? = null) {
     val sh = shape ?: RoundedCornerShape(cornerRadius)
     val ctx = LocalContext.current
     Box(modifier.clip(sh).background(Brush.linearGradient(listOf(Theme.fillStrong, Theme.fill))), contentAlignment = Alignment.Center) {
         Icon(sf(icon), null, tint = Theme.tertiary, modifier = Modifier.size(22.dp))
         if (url.isNotEmpty()) {
             AsyncImage(
-                model = remember(url) { ImageRequest.Builder(ctx).data(url).build() },
+                model = remember(url, sizePx) { ImageRequest.Builder(ctx).data(url).apply { if (sizePx != null) size(sizePx) }.build() },
                 contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
             )
         }

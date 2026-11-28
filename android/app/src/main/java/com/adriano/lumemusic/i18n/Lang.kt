@@ -63,6 +63,8 @@ object Lang {
         preference = c
         try { appContext?.getSharedPreferences("lume_prefs", Context.MODE_PRIVATE)?.edit()?.putString(PREF_KEY, c)?.apply() } catch (_: Exception) {}
         apply()
+        try { appContext?.let { com.adriano.lumemusic.widget.LumeWidget.requestUpdate(it) } } catch (_: Throwable) {}
+        try { com.adriano.lumemusic.audio.PlaybackService.notifyLanguageChanged() } catch (_: Throwable) {}
     }
 
     private fun apply() {

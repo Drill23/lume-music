@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">Unduhan offline</string>
+    <string name="widget_description_4x1">Lagu saat ini dengan tombol sebelumnya, putar/jeda, dan berikutnya.</string>
+    <string name="widget_description_4x2">Sampul besar, lagu saat ini, dan kontrol pemutaran.</string>
+    <string name="widget_prev">Sebelumnya</string>
+    <string name="widget_play_pause">Putar atau jeda</string>
+    <string name="widget_next">Berikutnya</string>
+    <string name="widget_idle_subtitle">Ketuk untuk membuka</string>
+</resources>

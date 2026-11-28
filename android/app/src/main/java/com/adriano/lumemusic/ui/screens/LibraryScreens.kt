@@ -200,7 +200,7 @@ fun LibraryScreen(bottomInset: Dp) {
                 SectionHeader(L("Artistas"))
                 if (store.followedArtists.isEmpty()) EmptyState("person.fill", L("Nenhum artista encontrado"), L("Siga artistas pela página deles."))
                 else store.followedArtists.forEach { a ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).pressable(0.98f) { AppModel.openArtist(a) }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).pressable(0.98f) { AppModel.openArtist(a, alreadySingle = true) }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         ArtistAvatar(a, 48.dp); Text(a, style = Theme.font(16f, color = Theme.text), maxLines = 1, modifier = Modifier.weight(1f)); Icon(sf("chevron.right"), null, tint = Theme.tertiary)
                     }
                 }
@@ -356,7 +356,7 @@ fun DownloadsScreen(bottomInset: Dp) {
                 item { SectionHeader(L("Falharam"), actionLabel = L("Tentar todas"), onAction = { DownloadManager.retryAllFailed() }) }
                 items(failed.distinctBy { it.first.id }, key = { "f${it.first.id}" }) { (t, reason) ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Column(Modifier.weight(1f)) { Text(t.title, style = Theme.font(15f, color = Theme.text), maxLines = 1); Text(reason, style = Theme.font(12.5f, color = Theme.danger)) }
+                        Column(Modifier.weight(1f)) { Text(t.title, style = Theme.font(15f, color = Theme.text), maxLines = 1); Text(L(reason), style = Theme.font(12.5f, color = Theme.danger)) }
                         Box(Modifier.size(Chrome.minTouch).pressable(0.85f) { DownloadManager.retry(t.id) }, contentAlignment = Alignment.Center) { Icon(sf("arrow.clockwise"), L("Tentar de novo"), tint = Theme.accent) }
                     }
                 }
@@ -416,7 +416,7 @@ fun ReplayScreen(bottomInset: Dp) {
                 }
                 item { SectionHeader(L("Seus artistas")) }
                 items(s.topArtists.size) { i -> val (name, n) = s.topArtists[i]
-                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).pressable(0.98f) { AppModel.openArtist(name) }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).pressable(0.98f) { AppModel.openArtist(name, alreadySingle = true) }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Text("${i + 1}", style = Theme.font(14.5f, FontWeight.Bold, Theme.secondary), modifier = Modifier.width(26.dp))
                         ArtistAvatar(name, 46.dp); Text(name, style = Theme.font(16f, color = Theme.text), maxLines = 1, modifier = Modifier.weight(1f)); Text("$n×", style = Theme.font(13f, color = Theme.secondary))
                     }

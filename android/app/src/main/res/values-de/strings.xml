@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">Offline-Downloads</string>
+    <string name="widget_description_4x1">Aktueller Titel mit Zurück, Wiedergabe/Pause und Weiter.</string>
+    <string name="widget_description_4x2">Großes Cover, aktueller Titel und Wiedergabesteuerung.</string>
+    <string name="widget_prev">Zurück</string>
+    <string name="widget_play_pause">Abspielen oder pausieren</string>
+    <string name="widget_next">Weiter</string>
+    <string name="widget_idle_subtitle">Zum Öffnen tippen</string>
+</resources>

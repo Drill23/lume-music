@@ -17,7 +17,7 @@ struct SettingsBackupSection: View {
         backup.message = nil
         Task { await backup.backupNow(manual: true) }
       } label: {
-        row("Fazer backup agora", icon: "icloud.and.arrow.up")
+        row(L("Fazer backup agora"), icon: "icloud.and.arrow.up")
       }
       .buttonStyle(.plain)
       .disabled(!ready || backup.busy)
@@ -26,7 +26,7 @@ struct SettingsBackupSection: View {
         backup.message = nil
         confirmRestore = true
       } label: {
-        row("Restaurar do backup", icon: "icloud.and.arrow.down")
+        row(L("Restaurar do backup"), icon: "icloud.and.arrow.down")
       }
       .buttonStyle(.plain)
       .disabled(!ready || backup.busy)

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">ऑफ़लाइन डाउनलोड</string>
+    <string name="widget_description_4x1">पिछला, चलाएँ/रोकें और अगला नियंत्रणों के साथ वर्तमान गाना।</string>
+    <string name="widget_description_4x2">बड़ा कवर आर्ट, वर्तमान गाना और प्लेबैक नियंत्रण।</string>
+    <string name="widget_prev">पिछला</string>
+    <string name="widget_play_pause">बजाएँ या रोकें</string>
+    <string name="widget_next">अगला</string>
+    <string name="widget_idle_subtitle">खोलने के लिए टैप करें</string>
+</resources>

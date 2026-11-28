@@ -171,8 +171,8 @@ struct ExploreView: View {
     // Em alta no YouTube Music Brasil
     if !feed.trending.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: L("Em alta no YouTube Music"), subtitle: L("Vídeos de música em alta no Brasil"), actionLabel: L("Ver tudo")) {
-          app.push(.tracks(L("Em alta · YouTube Music Brasil"), feed.trending))
+        SectionHeader(title: L("Vídeos musicais em alta"), subtitle: L("Vídeos de música em alta no Brasil"), actionLabel: L("Ver tudo")) {
+          app.push(.tracks(L("Vídeos musicais em alta · Brasil"), feed.trending))
         }
         HRow(spacing: 12) {
           ForEach(feed.trending.prefix(12).uniqueById()) { tr in PlayCard(track: tr, queue: feed.trending) }

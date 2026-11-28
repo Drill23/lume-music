@@ -10,7 +10,7 @@ object DiscText {
         RegexOption.IGNORE_CASE,
     )
     private val reFeat = Regex("""\s(feat\.?|ft\.?|featuring|part\.?|com)\s.*$""", RegexOption.IGNORE_CASE)
-    private val reNonAlnum = Regex("""[^a-z0-9]+""")
+    private val reNonAlnum = Regex("""[^\p{L}\p{Nd}]+""")
     private val reSplitFeat = Regex("""\s(feat\.?|ft\.?|x|e|and|com|part\.?)\s""", RegexOption.IGNORE_CASE)
 
     private val reMarks = Regex("""\p{M}+""")
@@ -24,7 +24,7 @@ object DiscText {
         out = out.replace(reBrackets, " ")
         out = out.replace(reSuffixVersion, "")
         out = out.replace(reFeat, "")
-        out = fold(out).lowercase()
+        out = fold(out).lowercase(java.util.Locale.ROOT)
         out = out.replace("&", " e ")
         out = out.replace(reNonAlnum, " ")
         return out.trim()
@@ -35,7 +35,14 @@ object DiscText {
         val na = normalize(a)
         val nb = normalize(b)
         if (na.isEmpty() || nb.isEmpty()) return false
-        if (na == nb || na.contains(nb) || nb.contains(na)) return true
+        if (na == nb) return true
+        val minLen = minOf(na.length, nb.length)
+        if (minLen > 4 && (na.contains(nb) || nb.contains(na))) return true
+        if (minLen <= 4) {
+            val short = if (na.length <= nb.length) na else nb
+            val long = if (na.length <= nb.length) nb else na
+            if (long.split(' ').any { it == short }) return true
+        }
         val partsA = splitArtists(a)
         val partsB = splitArtists(b)
         for (x in partsA) for (y in partsB) if (x == y) return true
@@ -44,7 +51,8 @@ object DiscText {
 
     fun splitArtists(s: String): List<String> =
         s.replace(reSplitFeat, ",")
-            .split(',', '&', ';', '/')
+            .replace(" / ", ",")
+            .split(',', '&', ';')
             .map { normalize(it) }
             .filter { it.isNotEmpty() }
 

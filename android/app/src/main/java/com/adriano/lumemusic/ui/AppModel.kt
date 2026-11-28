@@ -67,6 +67,7 @@ object AppModel {
     var playerTab by mutableStateOf(PlayerSurfaceTab.ARTWORK)
     var showQueue by mutableStateOf(false)
     var showSuggestions by mutableStateOf(false)
+    var suggestionsTrack by mutableStateOf<Track?>(null)
     var showCoverFlow by mutableStateOf(false)
     var playlistPickerTrack by mutableStateOf<Track?>(null)
     var menuTrack by mutableStateOf<Track?>(null)
@@ -141,7 +142,8 @@ object AppModel {
         scope.launch { delay(300); push(route) }
     }
 
-    fun openArtist(name: String, deezerId: Long? = null) = push(LumeRoute.Artist(LibraryStore.mainArtist(name), deezerId))
+    fun openArtist(name: String, deezerId: Long? = null, alreadySingle: Boolean = false) =
+        push(LumeRoute.Artist(if (alreadySingle) name.trim() else LibraryStore.mainArtist(name), deezerId))
 
     // ---------- Feed ----------
 

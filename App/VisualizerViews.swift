@@ -451,8 +451,8 @@ struct LyricsStage: View {
   var body: some View {
     VStack(spacing: 6) {
       HStack(spacing: 8) {
-        if let src = player.lyrics?.source {
-          Text(L(src)).font(Theme.font(12, .medium)).foregroundStyle(Theme.tertiary)
+        if let lyr = player.lyrics, !lyr.source.isEmpty {
+          Text(lyr.synced ? L("Letra sincronizada") : L("Letra")).font(Theme.font(12, .medium)).foregroundStyle(Theme.tertiary)
         }
         Spacer()
         if let lyr = player.lyrics, !lyr.lines.isEmpty {
@@ -477,7 +477,7 @@ struct LyricsStage: View {
           .buttonStyle(.plain)
           .accessibilityLabel(L("Criar cartão com a letra"))
         }
-        if let lyr = player.lyrics, !LyricsLanguage.isPortuguese(lyr) {
+        if let lyr = player.lyrics, !LyricsLanguage.matchesCurrentLanguage(lyr) {
           Button { player.toggleTranslation() } label: {
             HStack(spacing: 5) {
               if player.isTranslatingLyrics {
@@ -485,7 +485,7 @@ struct LyricsStage: View {
               } else {
                 Image(systemName: "translate").font(.system(size: 12, weight: .semibold))
               }
-              Text(player.showTranslation ? "Tradução" : "Traduzir").font(Theme.font(12.5, .semibold))
+              Text(player.showTranslation ? L("Tradução") : L("Traduzir")).font(Theme.font(12.5, .semibold))
             }
             .foregroundStyle(player.showTranslation ? Theme.onPrism : Theme.text)
             .padding(.horizontal, 12)
@@ -512,7 +512,7 @@ struct LyricsStage: View {
       } else {
         VStack(spacing: 14) {
           Spacer()
-          EmptyStateView(icon: "quote.bubble", title: L("Letra indisponível"), message: L("Procuramos em LRCLIB, NetEase, YouTube Music e Letras.mus.br e não encontramos esta letra ainda."))
+          EmptyStateView(icon: "quote.bubble", title: L("Letra indisponível"), message: L("Procuramos em várias bases públicas de letras e ainda não encontramos esta."))
           Button { player.reloadLyrics() } label: {
             Label(L("Tentar de novo"), systemImage: "arrow.clockwise")
               .font(Theme.font(14, .semibold))
@@ -763,17 +763,39 @@ struct LoopingVideoLayer: UIViewRepresentable {
   }
 }
 
-/// Detects whether lyrics are already in Portuguese (then the translate button is hidden).
+/// Detects the dominant language of lyrics so the translate button is hidden only when already in the user's language.
 enum LyricsLanguage {
-  private static var cache: [String: Bool] = [:]
-  static func isPortuguese(_ b: LyricsBundle) -> Bool {
+  private static var cache: [String: NLLanguage] = [:]
+  private static var unknown: Set<String> = []
+
+  static func dominantLanguage(_ b: LyricsBundle) -> NLLanguage? {
     if let hit = cache[b.trackKey] { return hit }
+    if unknown.contains(b.trackKey) { return nil }
     let sample = b.lines.prefix(40).map(\.text).joined(separator: " ")
     let r = NLLanguageRecognizer()
     r.processString(sample)
-    let pt = r.dominantLanguage == .portuguese
-    cache[b.trackKey] = pt
-    return pt
+    if let lang = r.dominantLanguage {
+      cache[b.trackKey] = lang
+      return lang
+    }
+    unknown.insert(b.trackKey)
+    return nil
+  }
+
+  static func isPortuguese(_ b: LyricsBundle) -> Bool {
+    dominantLanguage(b) == .portuguese
+  }
+
+  static func matchesCurrentLanguage(_ b: LyricsBundle) -> Bool {
+    guard let detected = dominantLanguage(b) else { return false }
+    let target = LyricsService.targetTranslateCode().lowercased()
+    let det = detected.rawValue.lowercased()
+    if target == "zh-cn" || target == "zh-tw" {
+      return det == target || det.hasPrefix("zh")
+    }
+    let baseTarget = target.split(separator: "-").first.map(String.init) ?? target
+    let baseDet = det.split(separator: "-").first.map(String.init) ?? det
+    return baseTarget == baseDet
   }
 }
 

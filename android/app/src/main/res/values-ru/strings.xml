@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">Офлайн-загрузки</string>
+    <string name="widget_description_4x1">Текущий трек с кнопками назад, играть/пауза и вперёд.</string>
+    <string name="widget_description_4x2">Большая обложка, текущий трек и управление воспроизведением.</string>
+    <string name="widget_prev">Назад</string>
+    <string name="widget_play_pause">Играть или пауза</string>
+    <string name="widget_next">Следующая</string>
+    <string name="widget_idle_subtitle">Нажмите, чтобы открыть</string>
+</resources>

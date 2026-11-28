@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">ดาวน์โหลดออฟไลน์</string>
+    <string name="widget_description_4x1">เพลงปัจจุบันพร้อมปุ่มก่อนหน้า เล่น/หยุดชั่วคราว และถัดไป</string>
+    <string name="widget_description_4x2">ปกขนาดใหญ่ เพลงปัจจุบัน และปุ่มควบคุมการเล่น</string>
+    <string name="widget_prev">ก่อนหน้า</string>
+    <string name="widget_play_pause">เล่นหรือหยุดชั่วคราว</string>
+    <string name="widget_next">ถัดไป</string>
+    <string name="widget_idle_subtitle">แตะเพื่อเปิด</string>
+</resources>

@@ -47,33 +47,37 @@ struct CassetteStage: View {
 
   var body: some View {
     GeometryReader { g in
-      let dockH: CGFloat = 44
-      let availH = max(150, g.size.height - dockH - 40)
-      let W = min(g.size.width - 28, availH * TapeGeo.aspect, 420)
-      ZStack {
-        VStack(spacing: 18) {
-          Spacer(minLength: 0)
-          freeCassette(W)
-          dock
-            .padding(.trailing, 52)
-            .padding(.horizontal, 14)
-            .frame(height: dockH)
-        }
-        .padding(.bottom, 8)
-        .frame(width: g.size.width, height: g.size.height)
+      if g.size.width <= 1 || g.size.height <= 1 {
+        Color.clear
+      } else {
+        let dockH: CGFloat = 44
+        let availH = max(150, g.size.height - dockH - 40)
+        let W = max(1, min(g.size.width - 28, availH * TapeGeo.aspect, 420))
+        ZStack {
+          VStack(spacing: 18) {
+            Spacer(minLength: 0)
+            freeCassette(W)
+            dock
+              .padding(.trailing, 52)
+              .padding(.horizontal, 14)
+              .frame(height: dockH)
+          }
+          .padding(.bottom, 8)
+          .frame(width: g.size.width, height: g.size.height)
 
-        StageStyleOrb(icon: "recordingtape", accessibilityLabel: L("Estilo da fita K7"), title: nil, placement: .bottomTrailing) { _ in
-          VStack(alignment: .leading, spacing: 8) {
-            StageSectionHeader(title: L("FITA"), trailing: store.cassetteStyle.label)
-            ForEach(CassetteStyle.allCases) { st in
-              StageOptionRow(title: st.label, subtitle: subtitle(for: st), selected: store.cassetteStyle == st) {
-                Circle().fill(swatch(for: st)).overlay(Circle().stroke(Color.white.opacity(0.45), lineWidth: 0.8))
-              } action: {
-                withAnimation(.easeInOut(duration: 0.3)) { store.cassetteStyle = st }
+          StageStyleOrb(icon: "recordingtape", accessibilityLabel: L("Estilo da fita K7"), title: nil, placement: .bottomTrailing) { _ in
+            VStack(alignment: .leading, spacing: 8) {
+              StageSectionHeader(title: L("FITA"), trailing: store.cassetteStyle.label)
+              ForEach(CassetteStyle.allCases) { st in
+                StageOptionRow(title: st.label, subtitle: subtitle(for: st), selected: store.cassetteStyle == st) {
+                  Circle().fill(swatch(for: st)).overlay(Circle().stroke(Color.white.opacity(0.45), lineWidth: 0.8))
+                } action: {
+                  withAnimation(.easeInOut(duration: 0.3)) { store.cassetteStyle = st }
+                }
               }
             }
+            .padding(.bottom, 4)
           }
-          .padding(.bottom, 4)
         }
       }
     }
@@ -170,18 +174,23 @@ private struct VUDock: View {
 
   var body: some View {
     GeometryReader { g in
-      let w = min(64, (g.size.width - 30) / 2)
-      let face = LumeTextures.shared.vuFace(px: Int(w * displayScale))
-      TimelineView(.animation(minimumInterval: gov.reduced ? 1.0 / 20.0 : 1.0 / 30.0, paused: !gov.isActive || !player.isPlaying)) { tl in
-        let raw = levels(at: tl.date)
-        let s = phys.step(now: tl.date.timeIntervalSinceReferenceDate, targetL: raw.0, targetR: raw.1)
-        HStack(spacing: 10) {
-          dial(face, w: w, level: s.0)
-          dial(face, w: w, level: s.1)
+      if g.size.width <= 1 || g.size.height <= 1 {
+        Color.clear
+      } else {
+        let w = max(1, min(64, (g.size.width - 30) / 2))
+        let face = LumeTextures.shared.vuFace(px: max(2, Int(w * displayScale)))
+        TimelineView(.animation(minimumInterval: gov.reduced ? 1.0 / 20.0 : 1.0 / 30.0, paused: !gov.isActive || !player.isPlaying)) { tl in
+          let raw = levels(at: tl.date)
+          let s = phys.step(now: tl.date.timeIntervalSinceReferenceDate, targetL: raw.0, targetR: raw.1)
+          HStack(spacing: 10) {
+            dial(face, w: w, level: s.0)
+            dial(face, w: w, level: s.1)
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
+    .environment(\.layoutDirection, .leftToRight)
     .frame(height: 44)
     .glassCapsule()
     .accessibilityHidden(true)
@@ -285,11 +294,12 @@ struct CassetteTape: View {
   @State private var layers: CassetteLayers?
   @State private var reels = ReelState()
 
-  private var px: Int { Int((width * displayScale).rounded()) }
+  private var safeWidth: CGFloat { max(1, width) }
+  private var px: Int { max(2, Int((safeWidth * displayScale).rounded())) }
 
   var body: some View {
-    let w = width
-    let h = w / TapeGeo.aspect
+    let w = safeWidth
+    let h = max(1, w / TapeGeo.aspect)
     let L = layers ?? LumeTextures.shared.cachedCassette(style: style, sideB: sideB, px: px)
     let parts = LumeTextures.shared.tapeParts()
     ZStack {
@@ -307,6 +317,7 @@ struct CassetteTape: View {
         RoundedRectangle(cornerRadius: w * 0.034, style: .continuous).fill(Color.white.opacity(0.08)).frame(width: w, height: h)
       }
     }
+    .environment(\.layoutDirection, .leftToRight)
     .frame(width: w, height: h)
     .task(id: "\(style.rawValue)|\(sideB)|\(px)") {
       if let hit = LumeTextures.shared.cachedCassette(style: style, sideB: sideB, px: px) { layers = hit; return }

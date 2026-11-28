@@ -1,6 +1,7 @@
 package com.adriano.lumemusic.ui
 
 import com.adriano.lumemusic.i18n.L
+import com.adriano.lumemusic.i18n.N
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -211,7 +212,7 @@ object HomeStore {
     // ---- "Para você" por gênero ----
 
     fun mix(g: MusicGenre, tracks: List<com.adriano.lumemusic.data.Track>) = PersonalizedMix(
-        id = "genre_${g.id}", title = g.title, subtitle = g.subtitle, tag = L("PARA VOCÊ"), icon = g.icon,
+        id = "genre_${g.id}", title = g.title, subtitle = g.subtitle, tag = N("PARA VOCÊ"), icon = g.icon,
         hexA = g.hexA, hexB = g.hexB, tracks = tracks.take(30),
     )
 

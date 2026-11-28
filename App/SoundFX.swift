@@ -38,8 +38,8 @@ final class SoundFX {
   func begin() {
     guard !started else { return }
     let session = AVAudioSession.sharedInstance()
-    // Só mexe na sessão se o Lume não estiver tocando música agora.
-    if !AudioPlayer.shared.isPlaying {
+    // Só mexe na sessão se o Lume não estiver tocando ou carregando música agora.
+    if !AudioPlayer.shared.isPlaying && !AudioPlayer.shared.isLoading && AudioPlayer.shared.currentTrack == nil {
       previousCategory = (session.category, session.mode, session.categoryOptions)
       try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
       try? session.setActive(true)
@@ -71,7 +71,10 @@ final class SoundFX {
     for v in voices { engine.detach(v) }
     voices.removeAll()
     started = false
-    if let p = previousCategory {
+    if let p = previousCategory,
+       !AudioPlayer.shared.isPlaying,
+       !AudioPlayer.shared.isLoading,
+       AudioPlayer.shared.currentTrack == nil {
       let session = AVAudioSession.sharedInstance()
       try? session.setCategory(p.0, mode: p.1, options: p.2)
       try? session.setActive(true)

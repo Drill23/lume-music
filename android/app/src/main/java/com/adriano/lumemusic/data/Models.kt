@@ -116,6 +116,7 @@ data class LyricsBundle(
     val lines: List<LyricLine>,
     val source: String,
     val translatedToPT: Boolean = false,
+    val translatedLang: String? = null,
 )
 
 @Serializable
@@ -184,7 +185,10 @@ data class PersonalizedMix(
     val hexA: Long,
     val hexB: Long,
     val tracks: List<Track>,
-)
+    val subtitleArg: String? = null,
+) {
+    fun displaySubtitle(): String = if (subtitleArg != null) com.adriano.lumemusic.i18n.L(subtitle, subtitleArg) else com.adriano.lumemusic.i18n.L(subtitle)
+}
 
 // ---- Enums persistidos (raw values NUNCA mudam; só adicionar casos) ----
 

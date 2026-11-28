@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">Offline downloads</string>
+    <string name="widget_description_4x1">Current track with previous, play/pause, and next controls.</string>
+    <string name="widget_description_4x2">Large cover art, current track, and playback controls.</string>
+    <string name="widget_prev">Previous</string>
+    <string name="widget_play_pause">Play or pause</string>
+    <string name="widget_next">Next</string>
+    <string name="widget_idle_subtitle">Tap to open</string>
+</resources>

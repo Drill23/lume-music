@@ -48,12 +48,27 @@ actor LyricsService {
     return result
   }
 
+  nonisolated static func targetTranslateCode() -> String {
+    let code = LumeI18n.currentCode
+    switch code {
+    case "pt-BR": return "pt"
+    case "zh-Hans": return "zh-CN"
+    case "zh-Hant": return "zh-TW"
+    default: return code
+    }
+  }
+
   func translateToPortuguese(_ bundle: LyricsBundle) async -> LyricsBundle {
-    if bundle.translatedToPT { return bundle }
+    await translateToUserLanguage(bundle)
+  }
+
+  func translateToUserLanguage(_ bundle: LyricsBundle, target: String = LyricsService.targetTranslateCode()) async -> LyricsBundle {
+    if bundle.effectiveTranslatedLang == target { return bundle }
     let nonEmptyIndices = bundle.lines.indices.filter { !bundle.lines[$0].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     guard !nonEmptyIndices.isEmpty else { return bundle }
 
     var updated = bundle
+    for idx in updated.lines.indices { updated.lines[idx].translated = nil }
     // Batch lines into ~1400-char chunks preserving exact 1-to-1 line alignment
     var i = 0
     while i < nonEmptyIndices.count {
@@ -70,7 +85,7 @@ actor LyricsService {
         i += 1
       }
       let joined = batchText.joined(separator: "\n")
-      if let translated = await translateChunk(joined) {
+      if let translated = await translateChunk(joined, target: target) {
         let outLines = translated.components(separatedBy: "\n")
         for (pos, lineIdx) in batchIdx.enumerated() where pos < outLines.count {
           let tr = outLines[pos].trimmingCharacters(in: .whitespacesAndNewlines)
@@ -80,17 +95,18 @@ actor LyricsService {
         }
       }
     }
-    updated.translatedToPT = true
+    updated.translatedLang = target
+    updated.translatedToPT = (target == "pt")
     save(updated)
     return updated
   }
 
-  private func translateChunk(_ text: String) async -> String? {
+  private func translateChunk(_ text: String, target: String) async -> String? {
     var comps = URLComponents(string: "https://translate.googleapis.com/translate_a/single")
     comps?.queryItems = [
       URLQueryItem(name: "client", value: "gtx"),
       URLQueryItem(name: "sl", value: "auto"),
-      URLQueryItem(name: "tl", value: "pt"),
+      URLQueryItem(name: "tl", value: target),
       URLQueryItem(name: "dt", value: "t"),
       URLQueryItem(name: "q", value: text),
     ]

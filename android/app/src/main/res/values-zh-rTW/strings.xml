@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">離線下載</string>
+    <string name="widget_description_4x1">目前歌曲及上一首、播放/暫停與下一首控制。</string>
+    <string name="widget_description_4x2">大封面、目前歌曲與播放控制。</string>
+    <string name="widget_prev">上一首</string>
+    <string name="widget_play_pause">播放或暫停</string>
+    <string name="widget_next">下一首</string>
+    <string name="widget_idle_subtitle">點一下開啟</string>
+</resources>

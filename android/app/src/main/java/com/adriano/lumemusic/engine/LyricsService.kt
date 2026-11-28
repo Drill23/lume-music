@@ -1,11 +1,14 @@
 package com.adriano.lumemusic.engine
 
+import com.adriano.lumemusic.i18n.Lang
 import com.adriano.lumemusic.i18n.N
 import com.adriano.lumemusic.data.LyricLine
 import com.adriano.lumemusic.data.LyricsBundle
 import com.adriano.lumemusic.data.Track
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -22,8 +25,12 @@ import java.util.concurrent.ConcurrentHashMap
 object LyricsService {
     private val memCache = ConcurrentHashMap<String, LyricsBundle>()
     private val negCache = ConcurrentHashMap<String, Long>()
-    private val inflight = HashMap<String, CompletableDeferred<LyricsBundle?>>()
+    private val inflight = ConcurrentHashMap<String, CompletableDeferred<LyricsBundle?>>()
     private val lock = Mutex()
+
+    private fun <K, V> trimMap(m: ConcurrentHashMap<K, V>, maxSize: Int = 400) {
+        if (m.size > maxSize) m.keys.take(m.size - maxSize + 50).forEach { m.remove(it) }
+    }
 
     private val cacheDir: File
         get() = File(DiscNet.cacheDir, "LumeMusicLyrics").also { it.mkdirs() }
@@ -41,24 +48,37 @@ object LyricsService {
                 if (f.exists()) LumeJson.decodeFromString(LyricsBundle.serializer(), f.readText()) else null
             } catch (_: Exception) { null }
         }
-        if (fromDisk != null) { memCache[key] = fromDisk; return fromDisk }
+        if (fromDisk != null) { trimMap(memCache); memCache[key] = fromDisk; return fromDisk }
         negCache[key]?.let { if (System.currentTimeMillis() - it < 24 * 3600_000L) return null }
 
-        var mine: CompletableDeferred<LyricsBundle?>? = null
-        var wait: CompletableDeferred<LyricsBundle?>? = null
-        lock.withLock {
-            val running = inflight[key]
-            if (running != null) wait = running else { mine = CompletableDeferred(); inflight[key] = mine!! }
+        val fresh = CompletableDeferred<LyricsBundle?>()
+        val existing = inflight.putIfAbsent(key, fresh)
+        if (existing != null) return existing.await()
+        var result: LyricsBundle? = null
+        var completed = false
+        try {
+            result = search(track, key)
+            completed = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            result = null
+            completed = true
+        } finally {
+            inflight.remove(key, fresh)
+            fresh.complete(if (completed) result else null)
         }
-        wait?.let { return it.await() }
-        val result = try { search(track, key) } catch (_: Exception) { null }
-        lock.withLock { inflight.remove(key) }
-        if (result != null) save(result) else negCache[key] = System.currentTimeMillis()
-        mine?.complete(result)
+        if (completed) {
+            if (result != null) save(result) else {
+                trimMap(negCache)
+                negCache[key] = System.currentTimeMillis()
+            }
+        }
         return result
     }
 
     private suspend fun save(bundle: LyricsBundle) {
+        trimMap(memCache)
         memCache[bundle.trackKey] = bundle
         withContext(Dispatchers.IO) {
             try { diskFile(bundle.trackKey).writeText(LumeJson.encodeToString(LyricsBundle.serializer(), bundle)) } catch (_: Exception) {}
@@ -67,9 +87,22 @@ object LyricsService {
 
     // ---------------- Tradução ----------------
 
-    suspend fun translateToPortuguese(bundle: LyricsBundle): LyricsBundle {
-        if (bundle.translatedToPT) return bundle
-        val lines = bundle.lines.toMutableList()
+    fun targetLang(code: String = Lang.resolved): String = when (code) {
+        "pt-BR", "pt" -> "pt"
+        "zh-Hans" -> "zh-CN"
+        "zh-Hant" -> "zh-TW"
+        else -> code
+    }
+
+    fun isTranslatedFor(bundle: LyricsBundle, lang: String = targetLang()): Boolean =
+        if (bundle.translatedLang != null) bundle.translatedLang == lang
+        else bundle.translatedToPT && lang == "pt"
+
+    suspend fun translateToPortuguese(bundle: LyricsBundle): LyricsBundle = translate(bundle, "pt")
+
+    suspend fun translate(bundle: LyricsBundle, target: String = targetLang()): LyricsBundle {
+        if (isTranslatedFor(bundle, target)) return bundle
+        val lines = bundle.lines.map { it.copy(translated = null) }.toMutableList()
         val nonEmpty = lines.indices.filter { lines[it].text.isNotBlank() }
         if (nonEmpty.isEmpty()) return bundle
         var i = 0
@@ -83,7 +116,7 @@ object LyricsService {
                 if (batchIdx.isNotEmpty() && chars + t.length + 2 > 1400) break
                 batchIdx.add(idx); batchText.add(t); chars += t.length + 2; i++
             }
-            val translated = translateChunk(batchText.joinToString("\n"))
+            val translated = translateChunk(batchText.joinToString("\n"), target)
             if (translated != null) {
                 val out = translated.split("\n")
                 for ((pos, lineIdx) in batchIdx.withIndex()) {
@@ -95,13 +128,13 @@ object LyricsService {
                 }
             }
         }
-        val updated = bundle.copy(lines = lines, translatedToPT = true)
+        val updated = bundle.copy(lines = lines, translatedToPT = (target == "pt"), translatedLang = target)
         save(updated)
         return updated
     }
 
-    private suspend fun translateChunk(text: String): String? {
-        val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=pt&dt=t&q=${DiscNet.enc(text)}"
+    private suspend fun translateChunk(text: String, tl: String): String? {
+        val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${DiscNet.enc(tl)}&dt=t&q=${DiscNet.enc(text)}"
         val arr = DiscNet.json(url, headers = mapOf("User-Agent" to "Mozilla/5.0")) as? JsonArray ?: return null
         val segments = arr.firstOrNull() as? JsonArray ?: return null
         val sb = StringBuilder()

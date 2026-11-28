@@ -61,12 +61,17 @@ struct NowPlayingView: View {
         .presentationBackground(.ultraThinMaterial)
     }
     .sheet(isPresented: $showSuggestions) {
-      if let suggestions {
-        SuggestionsSheet(suggestions: suggestions, currentTitle: player.currentTrack?.title ?? "")
-          .presentationDetents([.medium, .large])
-          .presentationDragIndicator(.visible)
-          .presentationBackground(.ultraThinMaterial)
+      Group {
+        if let suggestions {
+          SuggestionsSheet(suggestions: suggestions, currentTitle: player.currentTrack?.title ?? "")
+        } else {
+          ProgressView()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
       }
+      .presentationDetents([.medium, .large])
+      .presentationDragIndicator(.visible)
+      .presentationBackground(.ultraThinMaterial)
     }
     // Sugestões: só recarrega quando a faixa muda (debounce de 600 ms para não disparar a cada "próxima" rápido).
     .task(id: player.currentTrack?.id) {
@@ -256,6 +261,7 @@ struct NowPlayingView: View {
           .frame(width: 44, height: 44)
       }
     }
+    .environment(\.layoutDirection, .leftToRight)
   }
 
   private var bottomRow: some View {
@@ -355,29 +361,33 @@ struct ProgressScrubber: View {
     let frac = min(1, max(0, cur / total))
     VStack(spacing: 6) {
       GeometryReader { g in
-        let h: CGFloat = scrubbing ? 12 : 6
-        ZStack(alignment: .leading) {
-          Capsule().fill(Theme.text.opacity(0.18))
-          Capsule().fill(Theme.text.opacity(scrubbing ? 1 : 0.82))
-            .frame(width: max(h, g.size.width * frac))
+        if g.size.width <= 1 || g.size.height <= 1 {
+          Color.clear
+        } else {
+          let h: CGFloat = scrubbing ? 12 : 6
+          ZStack(alignment: .leading) {
+            Capsule().fill(Theme.text.opacity(0.18))
+            Capsule().fill(Theme.text.opacity(scrubbing ? 1 : 0.82))
+              .frame(width: max(h, max(1, g.size.width) * frac))
+          }
+          .frame(height: h)
+          .frame(maxHeight: .infinity)
+          .contentShape(Rectangle())
+          .gesture(
+            DragGesture(minimumDistance: 0)
+              .onChanged { v in
+                if !scrubbing { Haptics.soft(); scrubbing = true }
+                value = min(1, max(0, v.location.x / max(1, g.size.width))) * total
+              }
+              .onEnded { v in
+                let target = min(1, max(0, v.location.x / max(1, g.size.width))) * total
+                player.seek(to: target)
+                value = target
+                scrubbing = false
+              }
+          )
+          .animation(.spring(response: 0.25, dampingFraction: 0.8), value: scrubbing)
         }
-        .frame(height: h)
-        .frame(maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .gesture(
-          DragGesture(minimumDistance: 0)
-            .onChanged { v in
-              if !scrubbing { Haptics.soft(); scrubbing = true }
-              value = min(1, max(0, v.location.x / max(1, g.size.width))) * total
-            }
-            .onEnded { v in
-              let target = min(1, max(0, v.location.x / max(1, g.size.width))) * total
-              player.seek(to: target)
-              value = target
-              scrubbing = false
-            }
-        )
-        .animation(.spring(response: 0.25, dampingFraction: 0.8), value: scrubbing)
       }
       .frame(height: 22)
 
@@ -395,6 +405,7 @@ struct ProgressScrubber: View {
       .font(Theme.font(12, .medium))
       .foregroundStyle(Theme.secondary)
     }
+    .environment(\.layoutDirection, .leftToRight)
   }
 }
 
@@ -419,19 +430,23 @@ struct VolumeRow: View {
       .accessibilityLabel(L("Diminuir volume"))
 
       GeometryReader { g in
-        let barH: CGFloat = dragging ? 10 : 6
-        ZStack(alignment: .leading) {
-          Capsule().fill(Theme.text.opacity(0.18))
-            .frame(height: barH)
-          Capsule().fill(Theme.text.opacity(dragging ? 0.98 : 0.78))
-            .frame(width: max(barH, g.size.width * CGFloat(volume.level)), height: barH)
-            .animation(.easeOut(duration: 0.08), value: volume.level)
-          // MPVolumeView real com largura total: recebe o toque/arraste real do usuário no iOS 18–26.
-          VolumeViewHost(volume: volume, dragging: $dragging)
-            .frame(width: g.size.width, height: 28)
+        if g.size.width <= 1 || g.size.height <= 1 {
+          Color.clear
+        } else {
+          let barH: CGFloat = dragging ? 10 : 6
+          ZStack(alignment: .leading) {
+            Capsule().fill(Theme.text.opacity(0.18))
+              .frame(height: barH)
+            Capsule().fill(Theme.text.opacity(dragging ? 0.98 : 0.78))
+              .frame(width: max(barH, max(1, g.size.width) * CGFloat(volume.level)), height: barH)
+              .animation(.easeOut(duration: 0.08), value: volume.level)
+            // MPVolumeView real com largura total: recebe o toque/arraste real do usuário no iOS 18–26.
+            VolumeViewHost(volume: volume, dragging: $dragging)
+              .frame(width: max(1, g.size.width), height: 28)
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .animation(.spring(response: 0.25, dampingFraction: 0.8), value: dragging)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.spring(response: 0.25, dampingFraction: 0.8), value: dragging)
       }
       .frame(height: 28)
 
@@ -447,6 +462,7 @@ struct VolumeRow: View {
       .buttonStyle(.plain)
       .accessibilityLabel(L("Aumentar volume"))
     }
+    .environment(\.layoutDirection, .leftToRight)
     .foregroundStyle(Theme.secondary)
   }
 }
@@ -613,30 +629,34 @@ struct ArtworkStage: View {
 
   var body: some View {
     GeometryReader { g in
-      let side = min(g.size.width - 48, g.size.height - 24, 390)
-      AnimatedArtworkView(
-        staticURL: player.currentArtwork,
-        animatedURL: player.currentAnimatedArtURL,
-        isPlaying: player.isPlaying,
-        cornerRadius: 16,
-        enableLiveMotion: store.animatedArtEnabled
-      )
-      .frame(width: side, height: side)
-      .scaleEffect(player.isPlaying ? 1 : 0.84)
-      .shadow(color: .black.opacity(player.isPlaying ? 0.38 : 0.22), radius: player.isPlaying ? 30 : 16, y: player.isPlaying ? 20 : 10)
-      .offset(x: swipe)
-      .rotation3DEffect(.degrees(Double(swipe) / 12), axis: (0, 1, 0), perspective: 0.6)
-      .animation(.spring(response: 0.5, dampingFraction: 0.72), value: player.isPlaying)
-      .position(x: g.size.width / 2, y: g.size.height / 2)
-      .gesture(
-        DragGesture(minimumDistance: 20)
-          .onChanged { v in if abs(v.translation.width) > abs(v.translation.height) { swipe = v.translation.width * 0.6 } }
-          .onEnded { v in
-            if v.translation.width < -80 { player.nextTrack() } else if v.translation.width > 80 { player.previousTrack() }
-            withAnimation(.spring(response: 0.36, dampingFraction: 0.8)) { swipe = 0 }
-          }
-      )
-      .onTapGesture(count: 2) { store.toggleFavorite(track) }
+      if g.size.width <= 1 || g.size.height <= 1 {
+        Color.clear
+      } else {
+        let side = max(1, min(g.size.width - 48, g.size.height - 24, 390))
+        AnimatedArtworkView(
+          staticURL: player.currentArtwork,
+          animatedURL: player.currentAnimatedArtURL,
+          isPlaying: player.isPlaying,
+          cornerRadius: 16,
+          enableLiveMotion: store.animatedArtEnabled
+        )
+        .frame(width: side, height: side)
+        .scaleEffect(player.isPlaying ? 1 : 0.84)
+        .shadow(color: .black.opacity(player.isPlaying ? 0.38 : 0.22), radius: player.isPlaying ? 30 : 16, y: player.isPlaying ? 20 : 10)
+        .offset(x: swipe)
+        .rotation3DEffect(.degrees(Double(swipe) / 12), axis: (0, 1, 0), perspective: 0.6)
+        .animation(.spring(response: 0.5, dampingFraction: 0.72), value: player.isPlaying)
+        .position(x: g.size.width / 2, y: g.size.height / 2)
+        .gesture(
+          DragGesture(minimumDistance: 20)
+            .onChanged { v in if abs(v.translation.width) > abs(v.translation.height) { swipe = v.translation.width * 0.6 } }
+            .onEnded { v in
+              if v.translation.width < -80 { player.nextTrack() } else if v.translation.width > 80 { player.previousTrack() }
+              withAnimation(.spring(response: 0.36, dampingFraction: 0.8)) { swipe = 0 }
+            }
+        )
+        .onTapGesture(count: 2) { store.toggleFavorite(track) }
+      }
     }
   }
 }
@@ -880,7 +900,7 @@ struct PlayerOptionsSheet: View {
               } label: {
                 VStack(spacing: 6) {
                   Image(systemName: o.icon).font(.system(size: 19, weight: .semibold))
-                  Text(L(o.title).replacingOccurrences(of: " clássica", with: ""))
+                  Text(L(o.shortTitle))
                     .font(Theme.font(11.5, .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -909,12 +929,9 @@ struct PlayerOptionsSheet: View {
 
         Section(L("Velocidade")) {
           Picker(L("Velocidade"), selection: Binding(get: { player.playbackRate }, set: { player.setRate($0) })) {
-            Text("0,75×").tag(Float(0.75))
-            Text("0,85×").tag(Float(0.85))
-            Text("1×").tag(Float(1.0))
-            Text("1,15×").tag(Float(1.15))
-            Text("1,25×").tag(Float(1.25))
-            Text("1,5×").tag(Float(1.5))
+            ForEach([Float(0.75), 0.85, 1.0, 1.15, 1.25, 1.5], id: \.self) { rate in
+              Text(Self.formatRate(rate)).tag(rate)
+            }
           }
           .pickerStyle(.segmented)
         }
@@ -973,6 +990,16 @@ struct PlayerOptionsSheet: View {
           .presentationDragIndicator(.visible)
       }
     }
+  }
+
+  private static func formatRate(_ rate: Float) -> String {
+    let nf = NumberFormatter()
+    nf.locale = LumeI18n.locale
+    nf.numberStyle = .decimal
+    nf.minimumFractionDigits = 0
+    nf.maximumFractionDigits = 2
+    let s = nf.string(from: NSNumber(value: rate)) ?? "\(rate)"
+    return "\(s)×"
   }
 }
 
@@ -1134,14 +1161,15 @@ struct AddToPlaylistSheet: View {
 struct PlayerStyleOption: Identifiable {
   let style: PlayerSurfaceTab
   let title: String
+  let shortTitle: String
   let subtitle: String
   let icon: String
   var id: String { style.rawValue }
 
   static let all: [PlayerStyleOption] = [
-    PlayerStyleOption(style: .artwork, title: N("Capa clássica"), subtitle: N("A capa grande, limpa, com capas animadas"), icon: "square.fill"),
-    PlayerStyleOption(style: .vinyl, title: N("Vinil"), subtitle: N("Toca-discos com a capa no selo do disco"), icon: "record.circle"),
-    PlayerStyleOption(style: .cassette, title: N("Fita K7"), subtitle: N("Deck com a capa na fita e VU analógico"), icon: "recordingtape"),
-    PlayerStyleOption(style: .waves, title: N("Ondas 3D"), subtitle: N("Visualizador que reage ao som de verdade"), icon: "waveform"),
+    PlayerStyleOption(style: .artwork, title: N("Capa clássica"), shortTitle: N("Capa"), subtitle: N("A capa grande, limpa, com capas animadas"), icon: "square.fill"),
+    PlayerStyleOption(style: .vinyl, title: N("Vinil"), shortTitle: N("Vinil"), subtitle: N("Toca-discos com a capa no selo do disco"), icon: "record.circle"),
+    PlayerStyleOption(style: .cassette, title: N("Fita K7"), shortTitle: N("Fita K7"), subtitle: N("Deck com a capa na fita e VU analógico"), icon: "recordingtape"),
+    PlayerStyleOption(style: .waves, title: N("Ondas 3D"), shortTitle: N("Ondas 3D"), subtitle: N("Visualizador que reage ao som de verdade"), icon: "waveform"),
   ]
 }

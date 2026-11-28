@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">Download offline</string>
+    <string name="widget_description_4x1">Brano attuale con precedente, riproduci/pausa e successivo.</string>
+    <string name="widget_description_4x2">Copertina grande, brano attuale e controlli di riproduzione.</string>
+    <string name="widget_prev">Precedente</string>
+    <string name="widget_play_pause">Riproduci o metti in pausa</string>
+    <string name="widget_next">Successiva</string>
+    <string name="widget_idle_subtitle">Tocca per aprire</string>
+</resources>

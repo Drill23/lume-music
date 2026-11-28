@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">Téléchargements hors connexion</string>
+    <string name="widget_description_4x1">Titre en cours avec précédent, lecture/pause et suivant.</string>
+    <string name="widget_description_4x2">Grande pochette, titre en cours et commandes de lecture.</string>
+    <string name="widget_prev">Précédent</string>
+    <string name="widget_play_pause">Lire ou mettre en pause</string>
+    <string name="widget_next">Suivant</string>
+    <string name="widget_idle_subtitle">Touchez pour ouvrir</string>
+</resources>

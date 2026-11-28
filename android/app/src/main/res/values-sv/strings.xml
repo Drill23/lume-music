@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">Offlinenedladdningar</string>
+    <string name="widget_description_4x1">Aktuell låt med föregående, spela/pausa och nästa.</string>
+    <string name="widget_description_4x2">Stort omslag, aktuell låt och uppspelningskontroller.</string>
+    <string name="widget_prev">Föregående</string>
+    <string name="widget_play_pause">Spela eller pausa</string>
+    <string name="widget_next">Nästa</string>
+    <string name="widget_idle_subtitle">Tryck för att öppna</string>
+</resources>

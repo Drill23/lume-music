@@ -1,7 +1,10 @@
 package com.adriano.lumemusic.engine
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -100,12 +103,19 @@ object DiscNet {
         if (timeout == 7L) client else client.newBuilder().callTimeout(timeout + 6, TimeUnit.SECONDS).readTimeout(timeout, TimeUnit.SECONDS).build()
 
     private suspend fun execute(req: Request, timeout: Long): String? = withContext(Dispatchers.IO) {
+        val call = clientFor(timeout).newCall(req)
+        val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) call.cancel() }
         try {
-            clientFor(timeout).newCall(req).execute().use { r ->
+            call.execute().use { r ->
                 if (!r.isSuccessful) null else r.body?.string()
             }
+        } catch (e: CancellationException) {
+            call.cancel()
+            throw e
         } catch (_: Exception) {
             null
+        } finally {
+            cancelHandle?.dispose()
         }
     }
 

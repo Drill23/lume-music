@@ -82,21 +82,21 @@ enum DiscText {
   private static let reFeat = try! NSRegularExpression(
     pattern: #"\s(feat\.?|ft\.?|featuring|part\.?|com)\s.*$"#,
     options: .caseInsensitive)
-  private static let reNonAlnum = try! NSRegularExpression(pattern: #"[^a-z0-9]+"#)
+  private static let reNonAlnum = try! NSRegularExpression(pattern: #"[^\p{L}\p{Nd}]+"#)
   private static let reSplitFeat = try! NSRegularExpression(
     pattern: #"\s(feat\.?|ft\.?|x|e|and|com|part\.?)\s"#,
     options: .caseInsensitive)
   private static let reSearchParens = try! NSRegularExpression(pattern: #"\s*[\(\[][^\)\]]*[\)\]]"#)
   private static let reSearchDash = try! NSRegularExpression(pattern: #"\s[-–—|]\s.*$"#)
   private static let enUSLocale = Locale(identifier: "en_US")
-  private static let artistSepSet = CharacterSet(charactersIn: ",&;/")
+  private static let artistSepSet = CharacterSet(charactersIn: ",&;")
 
   private static func replace(_ regex: NSRegularExpression, in s: String, with template: String) -> String {
     let range = NSRange(s.startIndex..<s.endIndex, in: s)
     return regex.stringByReplacingMatches(in: s, options: [], range: range, withTemplate: template)
   }
 
-  /// minúsculas, sem acentos, sem (feat ...), "- Ao Vivo", parênteses/colchetes e pontuação.
+  /// minúsculas, sem acentos, sem (feat ...), "- Ao Vivo", parênteses/colchetes e pontuação (preserva letras/dígitos Unicode).
   static func normalize(_ s: String) -> String {
     var out = replace(reBrackets, in: s, with: " ")
     out = replace(reSuffixVersion, in: out, with: "")
@@ -108,19 +108,26 @@ enum DiscText {
     return out.trimmingCharacters(in: .whitespaces)
   }
 
-  /// Verdadeiro se os nomes de artista batem (igual, um contém o outro, ou algum artista de uma lista "A, B & C" bate).
+  /// Verdadeiro se os nomes de artista batem (nomes curtos ≤4 exigem igualdade ou fronteira de palavra).
   static func artistMatches(_ a: String, _ b: String) -> Bool {
     if a.caseInsensitiveCompare(b) == .orderedSame { return !a.isEmpty }
     let na = normalize(a), nb = normalize(b)
     if na.isEmpty || nb.isEmpty { return false }
-    if na == nb || na.contains(nb) || nb.contains(na) { return true }
+    if na == nb { return true }
+    let short = na.count <= nb.count ? na : nb
+    let long = na.count <= nb.count ? nb : na
+    if short.count <= 4 {
+      if " \(long) ".contains(" \(short) ") { return true }
+    } else if long.contains(short) {
+      return true
+    }
     let partsA = splitArtists(a), partsB = splitArtists(b)
     for x in partsA { for y in partsB where x == y { return true } }
     return false
   }
 
   static func splitArtists(_ s: String) -> [String] {
-    replace(reSplitFeat, in: s, with: ",")
+    replace(reSplitFeat, in: s.replacingOccurrences(of: " / ", with: ","), with: ",")
       .components(separatedBy: artistSepSet)
       .map { normalize($0) }
       .filter { !$0.isEmpty }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">Tải xuống ngoại tuyến</string>
+    <string name="widget_description_4x1">Bài hát hiện tại với nút trước, phát/tạm dừng và tiếp theo.</string>
+    <string name="widget_description_4x2">Ảnh bìa lớn, bài hát hiện tại và điều khiển phát nhạc.</string>
+    <string name="widget_prev">Trước</string>
+    <string name="widget_play_pause">Phát hoặc tạm dừng</string>
+    <string name="widget_next">Tiếp</string>
+    <string name="widget_idle_subtitle">Chạm để mở</string>
+</resources>

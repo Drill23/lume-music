@@ -180,9 +180,9 @@ fun SettingsScreen(bottomInset: Dp) {
             }
             run {
                 Card(L("Letras e capas")) {
-                    ToggleRow("photo.on.rectangle.angled", L("Capas animadas"), L("Usa as capas em movimento do Apple Music quando existirem"), s.animatedArtEnabled) { s.animatedArtEnabled = it }
+                    ToggleRow("photo.on.rectangle.angled", L("Capas animadas"), L("Usa capas em movimento quando existirem"), s.animatedArtEnabled) { s.animatedArtEnabled = it }
                     CardDivider()
-                    ToggleRow("translate", L("Traduzir letras automaticamente"), L("Mostra a tradução em português abaixo de cada linha"), s.autoTranslateLyrics) { s.autoTranslateLyrics = it }
+                    ToggleRow("translate", L("Traduzir letras automaticamente"), L("Mostra a tradução no seu idioma abaixo de cada linha"), s.autoTranslateLyrics) { s.autoTranslateLyrics = it }
                 }
             }
             run {
@@ -259,7 +259,7 @@ fun SettingsScreen(bottomInset: Dp) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(L("Lume Music {0} ({1})", BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE), style = Theme.font(16f, FontWeight.SemiBold, Theme.text))
                         Text(Theme.credit, style = Theme.font(13.5f, color = Theme.secondary))
-                        Text(L("Fontes: Apple Music · Deezer · YouTube Music · LRCLIB · NetEase · Letras.mus.br"), style = Theme.font(12.5f, color = Theme.tertiary))
+                        Text(L("Fontes: catálogos e bases de dados públicos de música e letras"), style = Theme.font(12.5f, color = Theme.tertiary))
                     }
                 }
             }
@@ -305,12 +305,19 @@ fun SettingsScreen(bottomInset: Dp) {
     )
 }
 
-private val bandLabels = listOf("60 Hz", "230 Hz", "910 Hz", "3,6 kHz", "14 kHz")
+private fun bandLabel(i: Int): String = when (i) {
+    0 -> "60 Hz"
+    1 -> "230 Hz"
+    2 -> "910 Hz"
+    3 -> String.format(com.adriano.lumemusic.i18n.Lang.locale(), "%.1f kHz", 3.6)
+    else -> "14 kHz"
+}
 
 @Composable
 fun EqualizerScreen(bottomInset: Dp) {
     val s = LibraryStore
     val gains = s.effectiveEQGains
+    val locale = com.adriano.lumemusic.i18n.Lang.locale()
     Column(Modifier.fillMaxSize()) {
         DetailHeader(L("Equalizador"))
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -325,13 +332,13 @@ fun EqualizerScreen(bottomInset: Dp) {
                 Card(L("Bandas")) {
                     for (i in 0 until 5) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(bandLabels[i], style = Theme.font(13.5f, FontWeight.Medium, Theme.secondary), modifier = Modifier.width(64.dp))
+                            Text(bandLabel(i), style = Theme.font(13.5f, FontWeight.Medium, Theme.secondary), modifier = Modifier.width(64.dp))
                             Slider(
                                 value = gains[i], onValueChange = { v -> AudioPlayer.applyCustomEQ(gains.toMutableList().also { it[i] = Math.round(v * 2) / 2f }) },
                                 valueRange = -12f..12f, modifier = Modifier.weight(1f),
                                 colors = SliderDefaults.colors(thumbColor = Theme.rose, activeTrackColor = Theme.rose, inactiveTrackColor = Theme.fillStrong),
                             )
-                            Text("%+.1f dB".format(gains[i]), style = Theme.font(13f, FontWeight.SemiBold, Theme.text), modifier = Modifier.width(62.dp))
+                            Text(String.format(locale, "%+.1f dB", gains[i]), style = Theme.font(13f, FontWeight.SemiBold, Theme.text), modifier = Modifier.width(62.dp))
                         }
                     }
                 }

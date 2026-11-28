@@ -15,38 +15,42 @@ struct TurntableStage: View {
 
   var body: some View {
     GeometryReader { g in
-      let dockH: CGFloat = 44
-      let thick: CGFloat = store.turntable3D ? 0.035 : 0
-      let availH = max(170, g.size.height - dockH - 36)
-      let W = min(g.size.width - 24, availH / (1 + thick) * DeckGeo.aspect, 520)
-      let H = W / DeckGeo.aspect
-      let progress = clock.duration > 0 ? min(1, max(0, clock.currentTime / clock.duration)) : 0
+      if g.size.width <= 1 || g.size.height <= 1 {
+        Color.clear
+      } else {
+        let dockH: CGFloat = 44
+        let thick: CGFloat = store.turntable3D ? 0.035 : 0
+        let availH = max(170, g.size.height - dockH - 36)
+        let W = max(1, min(g.size.width - 24, availH / (1 + thick) * DeckGeo.aspect, 520))
+        let H = max(1, W / DeckGeo.aspect)
+        let progress = clock.duration > 0 ? min(1, max(0, clock.currentTime / clock.duration)) : 0
 
-      ZStack {
-        VStack(spacing: 14) {
-          Spacer(minLength: 0)
-          TurntableDeck(
-            height: H,
-            artworkURL: player.currentArtwork,
-            isPlaying: player.isPlaying,
-            progress: (progress * 400).rounded() / 400,
-            finish: store.turntableFinish,
-            edition: store.vinylEdition,
-            is3D: store.turntable3D,
-            rpm45: rpm45,
-            pitch: pitch
-          )
-          .frame(width: W, height: H * (1 + thick), alignment: .top)
-          dock
-            .padding(.trailing, 52)
-            .padding(.horizontal, 14)
-            .frame(height: dockH)
-        }
-        .padding(.bottom, 8)
-        .frame(width: g.size.width, height: g.size.height)
+        ZStack {
+          VStack(spacing: 14) {
+            Spacer(minLength: 0)
+            TurntableDeck(
+              height: H,
+              artworkURL: player.currentArtwork,
+              isPlaying: player.isPlaying,
+              progress: (progress * 400).rounded() / 400,
+              finish: store.turntableFinish,
+              edition: store.vinylEdition,
+              is3D: store.turntable3D,
+              rpm45: rpm45,
+              pitch: pitch
+            )
+            .frame(width: W, height: H * (1 + thick), alignment: .top)
+            dock
+              .padding(.trailing, 52)
+              .padding(.horizontal, 14)
+              .frame(height: dockH)
+          }
+          .padding(.bottom, 8)
+          .frame(width: g.size.width, height: g.size.height)
 
-        StageStyleOrb(icon: "slider.horizontal.3", accessibilityLabel: L("Personalizar toca-discos"), title: nil, placement: .bottomTrailing) { _ in
-          orbPanel
+          StageStyleOrb(icon: "slider.horizontal.3", accessibilityLabel: L("Personalizar toca-discos"), title: nil, placement: .bottomTrailing) { _ in
+            orbPanel
+          }
         }
       }
     }
@@ -183,51 +187,56 @@ private struct PitchSlider: View {
 
   var body: some View {
     GeometryReader { g in
-      let pad: CGFloat = 18
-      let trackW = max(1, g.size.width - pad * 2)
-      let x = pad + CGFloat((value + 1) / 2) * trackW
-      ZStack(alignment: .leading) {
-        Capsule().fill(Color.white.opacity(0.18)).frame(height: 4).padding(.horizontal, pad)
-        Capsule().fill(Theme.prismDiagonal)
-          .frame(width: abs(x - (pad + trackW / 2)), height: 4)
-          .offset(x: min(x, pad + trackW / 2))
-        Rectangle().fill(Color.white.opacity(0.55)).frame(width: 1.5, height: 12).offset(x: pad + trackW / 2 - 0.75)
-        Circle()
-          .fill(Color.white)
-          .frame(width: 22, height: 22)
-          .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
-          .offset(x: x - 11)
-      }
-      .frame(maxHeight: .infinity, alignment: .bottom)
-      .padding(.bottom, 8)
-      .overlay(alignment: .top) {
-        Text(String(format: "PITCH %+.1f%%", value * 8))
-          .font(Theme.font(10.5, .heavy))
-          .tracking(0.4)
-          .monospacedDigit()
-          .foregroundStyle(abs(value) < 0.02 ? Theme.secondary : Theme.accent)
-          .padding(.top, 5)
-      }
-      .contentShape(Rectangle())
-      .gesture(
-        DragGesture(minimumDistance: 0)
-          .onChanged { v in
-            var nv = Double((v.location.x - pad) / trackW) * 2 - 1
-            nv = min(1, max(-1, nv))
-            if abs(nv) < 0.07 { nv = 0 }
-            if (nv == 0) != (value == 0) { Haptics.rigid() }
-            value = nv
-            onChange(nv)
-          }
-      )
-      .simultaneousGesture(
-        TapGesture(count: 2).onEnded {
-          Haptics.medium()
-          withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { value = 0 }
-          onChange(0)
+      if g.size.width <= 1 || g.size.height <= 1 {
+        Color.clear
+      } else {
+        let pad: CGFloat = 18
+        let trackW = max(1, g.size.width - pad * 2)
+        let x = pad + CGFloat((value + 1) / 2) * trackW
+        ZStack(alignment: .leading) {
+          Capsule().fill(Color.white.opacity(0.18)).frame(height: 4).padding(.horizontal, pad)
+          Capsule().fill(Theme.prismDiagonal)
+            .frame(width: abs(x - (pad + trackW / 2)), height: 4)
+            .offset(x: min(x, pad + trackW / 2))
+          Rectangle().fill(Color.white.opacity(0.55)).frame(width: 1.5, height: 12).offset(x: pad + trackW / 2 - 0.75)
+          Circle()
+            .fill(Color.white)
+            .frame(width: 22, height: 22)
+            .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
+            .offset(x: x - 11)
         }
-      )
+        .frame(maxHeight: .infinity, alignment: .bottom)
+        .padding(.bottom, 8)
+        .overlay(alignment: .top) {
+          Text(String(format: "PITCH %+.1f%%", value * 8))
+            .font(Theme.font(10.5, .heavy))
+            .tracking(0.4)
+            .monospacedDigit()
+            .foregroundStyle(abs(value) < 0.02 ? Theme.secondary : Theme.accent)
+            .padding(.top, 5)
+        }
+        .contentShape(Rectangle())
+        .gesture(
+          DragGesture(minimumDistance: 0)
+            .onChanged { v in
+              var nv = Double((v.location.x - pad) / trackW) * 2 - 1
+              nv = min(1, max(-1, nv))
+              if abs(nv) < 0.07 { nv = 0 }
+              if (nv == 0) != (value == 0) { Haptics.rigid() }
+              value = nv
+              onChange(nv)
+            }
+        )
+        .simultaneousGesture(
+          TapGesture(count: 2).onEnded {
+            Haptics.medium()
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { value = 0 }
+            onChange(0)
+          }
+        )
+      }
     }
+    .environment(\.layoutDirection, .leftToRight)
     .frame(height: 44)
     .glassCapsule()
     .accessibilityElement()
@@ -268,10 +277,10 @@ struct TurntableDeck: View {
   @State private var armLift: Double = 1
   @State private var armTask: Task<Void, Never>?
 
-  private var H: CGFloat { height }
-  private var W: CGFloat { height * DeckGeo.aspect }
-  private var platterPx: Int { Int((H * DeckGeo.platterD * displayScale / 2).rounded()) * 2 }
-  private var basePx: Int { Int((W * displayScale).rounded()) }
+  private var H: CGFloat { max(1, height) }
+  private var W: CGFloat { max(1, H * DeckGeo.aspect) }
+  private var platterPx: Int { max(2, Int((H * DeckGeo.platterD * displayScale / 2).rounded()) * 2) }
+  private var basePx: Int { max(2, Int((W * displayScale).rounded())) }
   private var degPerSec: Double { (rpm45 ? 45 : 33.3333) * 6 * (1 + pitch * 0.08) }
   private var spinTarget: Double { (isPlaying && !scratching && !reduceMotion) ? degPerSec : 0 }
   private var loadKey: String { "\(finish.rawValue)|\(edition.rawValue)|\(is3D)|\(platterPx)|\(basePx)" }
@@ -288,6 +297,7 @@ struct TurntableDeck: View {
       pitchKnob
       if scratching { scratchBadge }
     }
+    .environment(\.layoutDirection, .leftToRight)
     .frame(width: W, height: H, alignment: .topLeading)
     .task(id: loadKey) { await load() }
     .onAppear {
@@ -570,8 +580,8 @@ struct RecordDisc: View {
   @State private var image: UIImage?
 
   var body: some View {
-    let D = side * 0.83
-    let px = Int((D * displayScale / 2).rounded()) * 2
+    let D = max(2, side * 0.83)
+    let px = max(2, Int((D * displayScale / 2).rounded()) * 2)
     ZStack {
       if let image { Image(uiImage: image).resizable().frame(width: D, height: D) }
       VinylLabel(diameter: D * DeckGeo.labelD / DeckGeo.platterD, artworkURL: artworkURL, rpmText: L("LADO A · 33⅓ RPM"))

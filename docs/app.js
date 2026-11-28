@@ -36,7 +36,7 @@
     }
   };
 
-  // Vídeos tocam sempre em loop (pedido do Adriano), inclusive com "Reduzir movimento";
+  // Vídeos tocam sempre em loop, inclusive com "Reduzir movimento";
   // nesse caso só os efeitos de movimento (parallax, aurora, inclinação) ficam desligados.
   if ('IntersectionObserver' in window) {
     const vio = new IntersectionObserver((entries) => {
@@ -370,7 +370,7 @@
     };
     d.addEventListener('visibilitychange', () => { if (!d.hidden && order && order.status !== 'paid' && !polling) check(); });
 
-    /* modo manual (chave Pix + Já paguei) x automático (Pix do Mercado Pago confirmado sozinho) */
+    /* modo manual (chave Pix + Já paguei) x automático (Pix com confirmação automática) */
     const setManual = (manual) => {
       if (btnPaid) btnPaid.hidden = !manual;
       const k = $('pix-key'); if (k) k.hidden = !manual;

@@ -361,7 +361,7 @@ struct CountryChartView: View {
     case .trending:
       if b.trending.isEmpty {
         EmptyStateView(icon: "play.rectangle", title: L("Sem vídeos em alta"),
-                       message: L("O YouTube Music não trouxe vídeos em alta para este lugar agora."))
+                       message: L("Não encontramos vídeos em alta para este lugar agora."))
       } else {
         VStack(spacing: 14) {
           PlayShuffleBar(tracks: b.trending, context: L("Em alta · {0}", b.country.localizedName))

@@ -104,7 +104,7 @@ struct TrackMenuItems: View {
     Button { player.startRadio(from: track) } label: { Label(L("Iniciar rádio"), systemImage: "dot.radiowaves.left.and.right") }
     Divider()
     Button { store.toggleFavorite(track) } label: {
-      Label(store.isFavorite(track.id) ? "Remover das curtidas" : "Curtir", systemImage: store.isFavorite(track.id) ? "heart.slash" : "heart")
+      Label(store.isFavorite(track.id) ? L("Remover das curtidas") : L("Curtir"), systemImage: store.isFavorite(track.id) ? "heart.slash" : "heart")
     }
     Button { app.playlistPickerTrack = track } label: { Label(L("Adicionar a uma playlist"), systemImage: "text.badge.plus") }
     if store.isDownloaded(track.id) {

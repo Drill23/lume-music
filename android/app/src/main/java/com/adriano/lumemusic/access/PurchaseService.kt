@@ -78,7 +78,7 @@ class PurchaseService(
 
         /** NFD sem acentos, minúsculas, trim e espaços repetidos viram um só ("  Bób " → "bob"). Igual ao painel e ao iPhone. */
         fun normalizeAnswer(raw: String): String =
-            java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD).replace(reMarks, "").lowercase().trim().replace(reSpaces, " ")
+            java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD).replace(reMarks, "").lowercase(java.util.Locale.ROOT).trim().replace(reSpaces, " ")
 
         /** SHA256("lume|<deviceId>|rec|" + normalizar(resposta)) em hexa minúsculo (mesmo padrão do pinDigest do iPhone). */
         fun recoveryDigest(deviceId: String, answer: String): String =
@@ -263,6 +263,13 @@ class PurchaseService(
 
     /** Neste aparelho (acesso ativo) o PIN novo passa a valer também no cofre local. */
     fun rememberPinLocally(pin: String) { if (isValidPin(pin)) { savePinLocally(pin); setPinPending(false) } }
+
+    /** Salva pergunta e resposta de recuperação no cofre local após recuperação confirmada pelo painel. */
+    fun rememberRecoveryLocally(question: String, answer: String) {
+        if (question.isNotBlank() && answer.isNotBlank() && normalizeAnswer(answer).isNotEmpty()) {
+            saveRecoveryLocally(question, answer)
+        }
+    }
 
     /**
      * "Ver meu código": exige o PIN. Com PIN conhecido localmente e código salvo, mostra direto; senão pergunta ao painel

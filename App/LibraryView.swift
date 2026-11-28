@@ -184,7 +184,7 @@ struct LibraryView: View {
             .foregroundStyle(Theme.secondary)
         }
         Spacer()
-        Image(systemName: "chevron.right")
+        Image(systemName: "chevron.forward")
           .font(.system(size: 12, weight: .semibold))
           .foregroundStyle(Theme.tertiary)
       }
@@ -211,7 +211,7 @@ struct LibraryView: View {
     let artists = store.topListenedArtists
     return [
       Shortcut(id: "fav", icon: "heart.fill", title: L("Curtidas"), count: store.favoriteIds.count,
-               colors: [Theme.rose, Theme.peach], route: .tracks(L("Curtidas"), store.favoriteTracks)),
+               colors: [Theme.rose, Theme.peach], route: .tracks(L("Curtidas"), store.favoriteTracks, showRank: false)),
       Shortcut(id: "dl", icon: "arrow.down.circle.fill", title: L("Baixadas"), subtitle: store.offlineStorageFormatted,
                count: store.downloadedTracks.count, colors: [Theme.sky, Theme.mint], route: .downloads),
       Shortcut(id: "alb", icon: "square.stack.fill", title: L("Álbuns salvos"), count: store.savedAlbums.count,
@@ -219,7 +219,7 @@ struct LibraryView: View {
       Shortcut(id: "top", icon: "chart.bar.fill", title: L("Mais ouvidas"), count: store.mostPlayedTracks.count,
                colors: [Theme.peach, Theme.rose], route: .tracks(L("Mais ouvidas"), store.mostPlayedTracks)),
       Shortcut(id: "hist", icon: "clock.fill", title: L("Histórico"), count: store.recentIds.count,
-               colors: [Theme.lavender, Theme.sky], route: .tracks(L("Histórico"), store.recentTracks)),
+               colors: [Theme.lavender, Theme.sky], route: .tracks(L("Histórico"), store.recentTracks, showRank: false)),
       Shortcut(id: "art", icon: "music.mic", title: L("Artistas"), count: artists.count,
                colors: [Theme.rose, Theme.lavender],
                route: .artists(L("Seus artistas"), artists.map { ArtistInfo(id: "lib_" + $0, name: $0, pictureURL: "", deezerId: nil, fans: nil, rank: nil) })),
@@ -259,7 +259,7 @@ struct LibraryView: View {
               .font(Theme.font(16))
               .foregroundStyle(Theme.secondary)
               .monospacedDigit()
-            Image(systemName: "chevron.right")
+            Image(systemName: "chevron.forward")
               .font(.system(size: 12, weight: .semibold))
               .foregroundStyle(Theme.tertiary)
           }
@@ -361,7 +361,7 @@ struct LibraryView: View {
     if !tracks.isEmpty && q.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
         SectionHeader(title: L("Tocadas recentemente"), actionLabel: L("Histórico")) {
-          app.push(.tracks(L("Histórico"), store.recentTracks))
+          app.push(.tracks(L("Histórico"), store.recentTracks, showRank: false))
         }
         HRow(spacing: 12) {
           ForEach(tracks.uniqueById()) { tr in PlayCard(track: tr, queue: tracks) }
@@ -444,7 +444,7 @@ private struct LibraryDownloadBanner: View {
             }
           }
           Spacer()
-          Image(systemName: "chevron.right")
+          Image(systemName: "chevron.forward")
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(Theme.tertiary)
         }

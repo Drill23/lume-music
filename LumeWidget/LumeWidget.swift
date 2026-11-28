@@ -15,11 +15,13 @@ struct LumeEntry: TimelineEntry {
   let date: Date
   let data: WidgetNowPlaying?
   let cover: UIImage?
+  let strings: WidgetStrings
 }
 
 struct LumeProvider: TimelineProvider {
   func placeholder(in context: Context) -> LumeEntry {
-    LumeEntry(date: Date(), data: WidgetNowPlaying(title: "Nome da música", artist: "Artista", isPlaying: true), cover: nil)
+    let s = WidgetStore.readStrings()
+    return LumeEntry(date: Date(), data: WidgetNowPlaying(title: s.placeholderTitle, artist: s.placeholderArtist, isPlaying: true), cover: nil, strings: s)
   }
 
   func getSnapshot(in context: Context, completion: @escaping (LumeEntry) -> Void) {
@@ -33,7 +35,7 @@ struct LumeProvider: TimelineProvider {
 
   private func current() -> LumeEntry {
     let cover = WidgetStore.coverPath().flatMap { UIImage(contentsOfFile: $0) }
-    return LumeEntry(date: Date(), data: WidgetStore.read(), cover: cover)
+    return LumeEntry(date: Date(), data: WidgetStore.read(), cover: cover, strings: WidgetStore.readStrings())
   }
 }
 
@@ -42,8 +44,8 @@ struct LumeNowPlayingWidget: Widget {
     StaticConfiguration(kind: WidgetStore.kind, provider: LumeProvider()) { entry in
       LumeWidgetView(entry: entry)
     }
-    .configurationDisplayName("Tocando agora")
-    .description("A música atual do Lume Music, com os controles.")
+    .configurationDisplayName(LocalizedStringResource("Tocando agora"))
+    .description(LocalizedStringResource("A música atual do Lume Music, com os controles."))
     .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular])
     .contentMarginsDisabled()
   }
@@ -141,14 +143,15 @@ struct LumeWidgetView: View {
       Spacer(minLength: 4)
       glassButton("forward.fill", intent: LumeNextIntent(), size: 34)
     }
+    .environment(\.layoutDirection, .leftToRight)
   }
 
   private var emptyText: some View {
     VStack(alignment: .leading, spacing: 3) {
-      Text("Nada tocando")
+      Text(entry.strings.nothingPlaying)
         .font(.system(size: 14, weight: .bold, design: .rounded))
         .foregroundStyle(ink)
-      Text("Abra o Lume Music e escolha uma música.")
+      Text(entry.strings.openHint)
         .font(.system(size: 11.5, weight: .medium, design: .rounded))
         .foregroundStyle(inkSoft)
         .lineLimit(2)
@@ -214,8 +217,8 @@ struct LumeWidgetView: View {
           Text(d.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
           Text(d.artist).font(.system(size: 12)).opacity(0.75).lineLimit(1)
         } else {
-          Text("Nada tocando").font(.system(size: 14, weight: .semibold))
-          Text("Abra o Lume Music").font(.system(size: 12)).opacity(0.75)
+          Text(entry.strings.nothingPlaying).font(.system(size: 14, weight: .semibold))
+          Text(entry.strings.openShort).font(.system(size: 12)).opacity(0.75)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)

@@ -68,7 +68,7 @@ object CatalogExplorerService {
                 if (!f.exists()) return@withContext null
                 val d = LumeJson.decodeFromString(CountryDisk.serializer(), f.readText())
                 if (d.topSongs.isEmpty()) return@withContext null
-                CountryChartBundle(country, d.topSongs, d.topAlbums, d.topArtists, d.trending, d.updatedAt).also { countryCache[country.code] = it }
+                CountryChartBundle(country, d.topSongs, d.topAlbums, dedupeArtistsById(d.topArtists), d.trending, d.updatedAt).also { countryCache[country.code] = it }
             } catch (_: Exception) { null }
         }
     }
@@ -126,7 +126,7 @@ object CatalogExplorerService {
                 if (!f.exists()) return@withContext null
                 val d = LumeJson.decodeFromString(GenreDisk.serializer(), f.readText())
                 if (d.topSongs.isEmpty()) return@withContext null
-                GenreHubBundle(genre, d.topSongs, d.topAlbums, d.topArtists, d.playlists, d.updatedAt).also { genreCache[genre.id] = it }
+                GenreHubBundle(genre, d.topSongs, d.topAlbums, dedupeArtistsById(d.topArtists), d.playlists, d.updatedAt).also { genreCache[genre.id] = it }
             } catch (_: Exception) { null }
         }
     }
@@ -198,7 +198,7 @@ object CatalogExplorerService {
             val extra = br.filter { it.id !in matchIds }.take(10)
             val tracks = dedupeTracks(matching + extra)
             if (tracks.isNotEmpty()) mixes.add(
-                PersonalizedMix("mix_daily1", L("Mix Diário 1"), L("{0} e sons na mesma vibe", first), L("PARA VOCÊ"), "sparkles", 0x7CC8FF, 0x6366F1, tracks.take(25)),
+                PersonalizedMix("mix_daily1", N("Mix Diário 1"), N("{0} e sons na mesma vibe"), N("PARA VOCÊ"), "sparkles", 0x7CC8FF, 0x6366F1, tracks.take(25), subtitleArg = first),
             )
         }
         if (topArtists.size >= 2) {
@@ -208,7 +208,7 @@ object CatalogExplorerService {
             val extra = gl.filter { it.id !in matchIds }.take(10)
             val tracks = dedupeTracks(matching + extra)
             if (tracks.isNotEmpty()) mixes.add(
-                PersonalizedMix("mix_daily2", L("Mix Diário 2"), L("Com {0} e sucessos", second), N("DESCOBERTA"), "waveform.path.ecg", 0xFFB27A, 0xE0457B, tracks.take(25)),
+                PersonalizedMix("mix_daily2", N("Mix Diário 2"), N("Com {0} e sucessos"), N("DESCOBERTA"), "waveform.path.ecg", 0xFFB27A, 0xE0457B, tracks.take(25), subtitleArg = second),
             )
         }
         if (favorites.isNotEmpty()) mixes.add(

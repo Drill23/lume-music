@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">Λήψεις εκτός σύνδεσης</string>
+    <string name="widget_description_4x1">Τρέχον κομμάτι με προηγούμενο, αναπαραγωγή/παύση και επόμενο.</string>
+    <string name="widget_description_4x2">Μεγάλο εξώφυλλο, τρέχον κομμάτι και έλεγχος αναπαραγωγής.</string>
+    <string name="widget_prev">Προηγούμενο</string>
+    <string name="widget_play_pause">Αναπαραγωγή ή παύση</string>
+    <string name="widget_next">Επόμενο</string>
+    <string name="widget_idle_subtitle">Πάτα για άνοιγμα</string>
+</resources>

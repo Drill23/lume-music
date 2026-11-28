@@ -31,6 +31,7 @@ struct PinBoxes: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.75), value: current)
       }
     }
+    .environment(\.layoutDirection, .leftToRight)
     .modifier(ShakeEffect(shakes: shake))
     .contentShape(Rectangle())
     .onTapGesture { focused = true }
@@ -140,6 +141,7 @@ struct PinSetupView: View {
   @State private var fixedMode: PinSetupMode?
   private var resolved: PinSetupMode { mode ?? fixedMode ?? (purchase.pinSet ? .change : .create) }
   private var isReset: Bool { if case .reset = resolved { return true }; if case .recoverRemote = resolved { return true }; return false }
+  private var isAddQuestion: Bool { if case .addQuestion = resolved { return true }; return false }
   private var needsQuestionStep: Bool {
     switch resolved { case .create, .change: return true; default: return false }
   }
@@ -156,9 +158,11 @@ struct PinSetupView: View {
       VStack(spacing: 12) {
         HStack {
           Spacer()
-          if !mandatory && stage != .done {
+          if stage != .done {
             Button { onDone() } label: {
-              Text(L("Cancelar")).font(Theme.font(15, .semibold)).foregroundStyle(Theme.text)
+              Text(mandatory ? L("Criar depois") : L("Cancelar"))
+                .font(Theme.font(mandatory ? 14 : 15, mandatory ? .medium : .semibold))
+                .foregroundStyle(mandatory ? Theme.secondary : Theme.text)
                 .padding(.horizontal, 16).frame(minHeight: 44).glassCapsule(interactive: true)
             }
             .buttonStyle(PressableStyle())
@@ -247,7 +251,7 @@ struct PinSetupView: View {
         GlassButton(title: L("OK"), systemImage: "keyboard.chevron.compact.down", height: 46) { LumeKeyboard.dismiss() }
       }
       if stage == .confirm {
-        GlassButton(title: L("Voltar"), systemImage: "chevron.left", height: 46) { pin = ""; first = ""; stage = .enter; errorText = nil }
+        GlassButton(title: L("Voltar"), systemImage: "chevron.backward", height: 46) { pin = ""; first = ""; stage = .enter; errorText = nil }
       }
     }
   }
@@ -274,7 +278,7 @@ struct PinSetupView: View {
       } label: {
         HStack(spacing: 8) {
           if stage == .saving { PrismSpinner(size: 18) }
-          Text(L("Salvar PIN")).font(Theme.font(16, .semibold))
+          Text(isAddQuestion ? L("Salvar pergunta") : L("Salvar PIN")).font(Theme.font(16, .semibold))
         }
         .foregroundStyle(Theme.onPrism).frame(maxWidth: .infinity, minHeight: 52)
         .background(Capsule().fill(Theme.prismDiagonal))
@@ -284,7 +288,7 @@ struct PinSetupView: View {
       .disabled(!questionReady || stage == .saving)
       .opacity(questionReady ? 1 : 0.45)
       if stage != .saving, case .addQuestion = resolved {} else if stage != .saving {
-        GlassButton(title: L("Voltar"), systemImage: "chevron.left", height: 46) { pin = ""; first = ""; stage = .enter; errorText = nil }
+        GlassButton(title: L("Voltar"), systemImage: "chevron.backward", height: 46) { pin = ""; first = ""; stage = .enter; errorText = nil }
       }
     }
   }
@@ -298,10 +302,13 @@ struct PinSetupView: View {
           .scaleEffect(appear ? 1 : 0.3)
       }
       .frame(height: 120)
-      Text(L("PIN criado!")).font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
-      Text(L("Guarde-o em um lugar seguro. Você vai precisar dele para trazer sua conta a outro celular se perder este."))
+      Text(isAddQuestion ? L("Pergunta de recuperação salva") : L("PIN criado!"))
+        .font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
+      Text(isAddQuestion
+           ? L("Se um dia você esquecer o PIN, é só responder esta pergunta para criar um novo.")
+           : L("Guarde-o em um lugar seguro. Você vai precisar dele para trazer sua conta a outro celular se perder este."))
         .font(Theme.font(14.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
-      PrismButton(title: L("Concluir"), systemImage: "arrow.right", height: 52) { onDone() }
+      PrismButton(title: L("Concluir"), systemImage: "arrow.forward", height: 52) { onDone() }
     }
     .onAppear { withAnimation(.spring(response: 0.6, dampingFraction: 0.7)) { appear = true } }
   }
@@ -402,10 +409,10 @@ struct TransferCodeView: View {
                 .padding(.horizontal, 18).padding(.vertical, 14)
                 .glass(20, tint: Theme.lavender.opacity(0.3))
                 .accessibilityLabel(L("Código de transferência {0}", code.map(String.init).joined(separator: " ")))
-              Label(String(format: "Vale por mais %02d:%02d", left / 60, left % 60), systemImage: "timer")
+              Label(L("Vale por mais {0}", String(format: "%02d:%02d", left / 60, left % 60)), systemImage: "timer")
                 .font(Theme.font(14, .semibold)).foregroundStyle(left < 60 ? Theme.danger : Theme.secondary)
                 .monospacedDigit()
-              GlassButton(title: copied ? "Copiado" : "Copiar", systemImage: copied ? "checkmark" : "doc.on.doc", height: 50) {
+              GlassButton(title: copied ? L("Copiado") : L("Copiar"), systemImage: copied ? "checkmark" : "doc.on.doc", height: 50) {
                 UIPasteboard.general.string = code
                 Haptics.success(); copied = true
                 Task { try? await Task.sleep(for: .seconds(1.6)); copied = false }
@@ -837,12 +844,12 @@ struct RevealCodeSheet: View {
         Text(L("Pedido {0}", order)).font(.system(size: 17, weight: .semibold, design: .monospaced)).foregroundStyle(Theme.text)
       }
       VStack(spacing: 10) {
-        GlassButton(title: copiedCode ? "Código copiado" : "Copiar código", systemImage: copiedCode ? "checkmark" : "doc.on.doc", height: 48) {
+        GlassButton(title: copiedCode ? L("Código copiado") : L("Copiar código"), systemImage: copiedCode ? "checkmark" : "doc.on.doc", height: 48) {
           UIPasteboard.general.string = code; Haptics.success(); copiedCode = true
           Task { try? await Task.sleep(for: .seconds(1.6)); copiedCode = false }
         }
         if let order {
-          GlassButton(title: copiedOrder ? "Pedido copiado" : "Copiar nº do pedido", systemImage: copiedOrder ? "checkmark" : "doc.on.doc", height: 48) {
+          GlassButton(title: copiedOrder ? L("Pedido copiado") : L("Copiar nº do pedido"), systemImage: copiedOrder ? "checkmark" : "doc.on.doc", height: 48) {
             UIPasteboard.general.string = order; Haptics.success(); copiedOrder = true
             Task { try? await Task.sleep(for: .seconds(1.6)); copiedOrder = false }
           }
@@ -920,6 +927,7 @@ struct ForgotPinView: View {
     case loading
     case answer(question: String, local: Bool)
     case noRecovery
+    case error(String)
     case newPin(PinSetupMode)
   }
 
@@ -983,6 +991,12 @@ struct ForgotPinView: View {
       if let errorText { errorLine(errorText) }
       PrismButton(title: L("Criar PIN novo"), systemImage: "lock.shield.fill", height: 52) { phase = .newPin(.create) }
       cancelButton
+    case .error(let msg):
+      errorLine(msg)
+      PrismButton(title: L("Tentar de novo"), systemImage: "arrow.clockwise", height: 52) {
+        Task { await start(keepError: false) }
+      }
+      cancelButton
     case .newPin:
       EmptyView()
     }
@@ -1015,8 +1029,12 @@ struct ForgotPinView: View {
       let q = try await purchase.fetchRecoveryQuestion(order: order, code: order == nil ? code : nil)
       phase = .answer(question: q, local: false)
     } catch {
-      if (error as? AccessError)?.code == "no_recovery" { phase = .noRecovery }
-      else { errorText = (error as? AccessError)?.message ?? error.localizedDescription; phase = .noRecovery }
+      if (error as? AccessError)?.code == "no_recovery" {
+        phase = .noRecovery
+      } else {
+        let msg = (error as? AccessError)?.message ?? error.localizedDescription
+        phase = .error(msg)
+      }
     }
   }
 
@@ -1059,12 +1077,25 @@ private struct RemotePinRecoveryView: View {
   @State private var loading = false
   @State private var errorText: String?
 
-  private var orderNorm: String? {
-    let raw = orderText.uppercased().filter { $0.isLetter || $0.isNumber }
-    return AccessService.normalizeOrder(raw.count == 6 ? "LM" + raw : raw)
+  private var cleanedInput: String {
+    orderText.uppercased().filter { $0.isLetter || $0.isNumber }
   }
-  private var usesCode: Bool { orderNorm == nil && initialCode.count == 6 && orderText.isEmpty }
-  private var canAsk: Bool { orderNorm != nil || usesCode }
+  private var orderNorm: String? {
+    let trimmed = orderText.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    let raw = cleanedInput
+    if trimmed.hasPrefix("LM-") || (raw.count == 8 && raw.hasPrefix("LM")) {
+      return AccessService.normalizeOrder(raw)
+    }
+    return nil
+  }
+  private var codeNorm: String? {
+    guard orderNorm == nil else { return nil }
+    let raw = cleanedInput
+    if raw.count == 6 { return raw }
+    if raw.isEmpty, initialCode.count == 6 { return initialCode }
+    return nil
+  }
+  private var canAsk: Bool { orderNorm != nil || codeNorm != nil }
   private var canRecover: Bool {
     !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && newPin.count == 6 && newPin == newPin2
   }
@@ -1092,10 +1123,10 @@ private struct RemotePinRecoveryView: View {
           Text(L("Os PINs não são iguais. Tente de novo.")).font(Theme.font(13, .medium)).foregroundStyle(Theme.danger)
         }
       } else {
-        Text(L("Digite o número do pedido (LM-XXXXXX) para ver a sua pergunta de recuperação."))
+        Text(L("Digite o número do pedido (LM-XXXXXX) ou o código vitalício (6 caracteres) para ver a sua pergunta de recuperação."))
           .font(Theme.font(14.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
-        GlassCodeField(title: "LM-______", text: $orderText, length: 8)
+        GlassCodeField(title: L("Código ou LM-XXXXXX"), text: $orderText, length: 8)
       }
       if let errorText {
         Label(L(errorText), systemImage: "exclamationmark.circle.fill")
@@ -1122,7 +1153,11 @@ private struct RemotePinRecoveryView: View {
       }
       .buttonStyle(.plain)
     }
-    .onAppear { if orderText.isEmpty { orderText = initialOrder } }
+    .onAppear {
+      if orderText.isEmpty {
+        orderText = !initialOrder.isEmpty ? initialOrder : initialCode
+      }
+    }
   }
 
   private func message(_ error: Error) -> String {
@@ -1134,7 +1169,7 @@ private struct RemotePinRecoveryView: View {
     loading = true; errorText = nil
     defer { loading = false }
     do {
-      let q = try await purchase.fetchRecoveryQuestion(order: orderNorm, code: orderNorm == nil ? initialCode : nil)
+      let q = try await purchase.fetchRecoveryQuestion(order: orderNorm, code: codeNorm)
       withAnimation { question = q }
     } catch {
       errorText = message(error)
@@ -1142,12 +1177,12 @@ private struct RemotePinRecoveryView: View {
   }
 
   private func recover() async {
-    guard question != nil else { return }
+    guard let question else { return }
     loading = true; errorText = nil
     defer { loading = false }
     let a = answer.trimmingCharacters(in: .whitespacesAndNewlines)
     do {
-      try await purchase.recoverPin(order: orderNorm, code: orderNorm == nil ? initialCode : nil, answer: a, newPin: newPin)
+      try await purchase.recoverPin(order: orderNorm, code: codeNorm, answer: a, newPin: newPin)
     } catch {
       errorText = message(error)
       UINotificationFeedbackGenerator().notificationOccurred(.error)
@@ -1157,7 +1192,9 @@ private struct RemotePinRecoveryView: View {
     do {
       let info: AccessInfo
       if let o = orderNorm { info = try await access.transfer(order: o, pin: newPin) }
-      else { info = try await access.transfer(code: initialCode, pin: newPin) }
+      else if let c = codeNorm { info = try await access.transfer(code: c, pin: newPin) }
+      else { throw AccessError(code: "invalid", message: L("Informe o número do pedido ou o código vitalício."), isDenial: true) }
+      purchase.adoptRecoveredPin(newPin, question: question, answer: a)
       SoundFX.shared.play(.success); Haptics.success()
       onSuccess(info)
     } catch {

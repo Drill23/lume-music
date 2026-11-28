@@ -47,6 +47,7 @@ object UpgradeModel {
     var showRecover by mutableStateOf(false)
     var showRestore by mutableStateOf(false)
     var showCodeEntry by mutableStateOf(false)
+    var gateSuccessVisible by mutableStateOf(false)
 
     // ---- pedido ----
     var order by mutableStateOf<PurchaseOrder?>(null); private set

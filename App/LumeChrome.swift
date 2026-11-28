@@ -138,7 +138,7 @@ struct DetailHeader<Trailing: View>: View {
 
   var body: some View {
     HStack(spacing: 10) {
-      GlassIconButton(systemName: "chevron.left", size: 44, iconSize: 17) { dismiss() }
+      GlassIconButton(systemName: "chevron.backward", size: 44, iconSize: 17) { dismiss() }
         .accessibilityLabel(L("Voltar"))
 
       Text(title)

@@ -257,11 +257,11 @@ final class LibraryBackupService: ObservableObject {
     f.locale = LumeI18n.locale
     f.calendar = calendar
     f.timeZone = calendar.timeZone
-    f.dateFormat = "HH:mm"
+    f.setLocalizedDateFormatFromTemplate("jjmm")
     let hm = f.string(from: date)
     if calendar.isDate(date, inSameDayAs: now) { return L("Último backup: hoje às {0}", hm) }
     if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: y) { return L("Último backup: ontem às {0}", hm) }
-    f.dateFormat = "dd/MM"
+    f.setLocalizedDateFormatFromTemplate("ddMM")
     return L("Último backup: {0} às {1}", f.string(from: date), hm)
   }
 }

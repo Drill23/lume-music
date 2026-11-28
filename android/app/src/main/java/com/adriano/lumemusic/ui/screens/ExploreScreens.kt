@@ -207,15 +207,15 @@ fun ExploreScreen(bottomInset: Dp) {
                                 }
                             }
                         }
-                        HRow(spacing = 16.dp) { items(artists.distinctBy { it.id }.take(20), key = { it.id }) { a -> ArtistBubble(a) { AppModel.openArtist(a.name, a.deezerId) } } }
+                        HRow(spacing = 16.dp) { items(artists.distinctBy { it.id }.take(20), key = { it.id }) { a -> ArtistBubble(a) { AppModel.openArtist(a.name, a.deezerId, alreadySingle = true) } } }
                     }
                 }
 
                 // Em alta no YouTube Music Brasil
                 if (feed.trending.isNotEmpty()) item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionHeader(L("Em alta no YouTube Music"), L("Vídeos de música em alta no Brasil"), L("Ver tudo"),
-                            onAction = { AppModel.push(LumeRoute.Tracks(L("Em alta · YouTube Music Brasil"), feed.trending)) })
+                        SectionHeader(L("Vídeos musicais em alta"), L("Vídeos de música em alta no Brasil"), L("Ver tudo"),
+                            onAction = { AppModel.push(LumeRoute.Tracks(L("Vídeos musicais em alta · Brasil"), feed.trending)) })
                         HRow(spacing = 12.dp) { items(feed.trending.distinctBy { it.id }.take(12), key = { it.id }) { t -> TallTrackCard(t, queue = feed.trending, width = 128.dp) } }
                     }
                 }
@@ -362,13 +362,13 @@ fun CountryChartScreen(country: ChartCountry, bottomInset: Dp) {
                     if (b.topArtists.isEmpty()) item { EmptyState("music.mic", L("Sem artistas"), L("Nenhum artista ranqueado disponível agora.")) }
                     else items(b.topArtists.chunked(3)) { trio ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            trio.forEach { a -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { ArtistBubble(a, size = 92.dp) { AppModel.openArtist(a.name, a.deezerId) } } }
+                            trio.forEach { a -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { ArtistBubble(a, size = 92.dp) { AppModel.openArtist(a.name, a.deezerId, alreadySingle = true) } } }
                             repeat(3 - trio.size) { Box(Modifier.weight(1f)) {} }
                         }
                     }
                 }
                 CountryScope.TRENDING -> {
-                    if (b.trending.isEmpty()) item { EmptyState("play.rectangle", L("Sem vídeos em alta"), L("O YouTube Music não trouxe vídeos em alta para este lugar agora.")) }
+                    if (b.trending.isEmpty()) item { EmptyState("play.rectangle", L("Sem vídeos em alta"), L("Não encontramos vídeos em alta para este lugar agora.")) }
                     else {
                         item { PlayShuffleRow(b.trending, L("Em alta · {0}", L(b.country.name))) }
                         itemsIndexed(b.trending, key = { i, t -> "$i|${t.id}" }) { i, t -> TrackRow(t, rank = i + 1, queue = b.trending) }
@@ -422,7 +422,7 @@ fun GenreHubScreen(genre: MusicGenre, bottomInset: Dp) {
                 if (h.topArtists.isNotEmpty()) item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SectionHeader(L("Principais artistas"), actionLabel = L("Ver todos"), onAction = { AppModel.push(LumeRoute.Artists(L("Artistas · {0}", L(genre.title)), h.topArtists)) })
-                        HRow(spacing = 16.dp) { items(h.topArtists.distinctBy { it.id }.take(16), key = { it.id }) { a -> ArtistBubble(a) { AppModel.openArtist(a.name, a.deezerId) } } }
+                        HRow(spacing = 16.dp) { items(h.topArtists.distinctBy { it.id }.take(16), key = { it.id }) { a -> ArtistBubble(a) { AppModel.openArtist(a.name, a.deezerId, alreadySingle = true) } } }
                     }
                 }
                 if (h.topSongs.isNotEmpty()) item {

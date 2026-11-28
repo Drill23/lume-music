@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">Offline downloads</string>
+    <string name="widget_description_4x1">Huidig nummer met vorige, afspelen/pauzeren en volgende.</string>
+    <string name="widget_description_4x2">Grote hoes, huidig nummer en afspeelbediening.</string>
+    <string name="widget_prev">Vorige</string>
+    <string name="widget_play_pause">Afspelen of pauzeren</string>
+    <string name="widget_next">Volgende</string>
+    <string name="widget_idle_subtitle">Tik om te openen</string>
+</resources>

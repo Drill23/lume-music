@@ -34,7 +34,11 @@ object StreamResolver {
     @Volatile var lastErrorFor: String? = null
     var onResolved: ((trackId: String, videoId: String, bitrate: Int, itag: Int, loudnessDb: Double?) -> Unit)? = null
 
-    fun uriFor(track: Track): Uri { tracks[track.id] = track; return Uri.parse("$SCHEME://stream/${Uri.encode(track.id)}") }
+    fun uriFor(track: Track): Uri {
+        if (tracks.size > 300) tracks.keys.take(100).forEach { tracks.remove(it) }
+        tracks[track.id] = track
+        return Uri.parse("$SCHEME://stream/${Uri.encode(track.id)}")
+    }
 
     @Throws(IOException::class)
     fun resolve(trackId: String): String {

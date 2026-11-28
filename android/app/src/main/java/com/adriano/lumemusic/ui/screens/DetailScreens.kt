@@ -78,10 +78,23 @@ import com.adriano.lumemusic.ui.theme.Theme
 
 @Composable
 fun AlbumScreen(album: AlbumShowcase, bottomInset: Dp) {
-    val tracks by produceState(album.tracks, album.id) {
-        if (album.tracks.isEmpty()) value = com.adriano.lumemusic.engine.safely(emptyList<Track>()) {
+    var tracks by remember(album.id) { mutableStateOf(album.tracks) }
+    var loading by remember(album.id) { mutableStateOf(album.tracks.isEmpty()) }
+    var failed by remember(album.id) { mutableStateOf(false) }
+    var retryNonce by remember(album.id) { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(album.id, retryNonce) {
+        if (tracks.isNotEmpty()) { loading = false; failed = false; return@LaunchedEffect }
+        loading = true; failed = false
+        val found = try {
             DiscoveryService.albumTracks(album).ifEmpty { com.adriano.lumemusic.engine.MusicEngine.fetchAlbumTracks(album.title, album.artist, album.artworkURL) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            emptyList()
         }
+        tracks = found
+        failed = found.isEmpty()
+        loading = false
     }
     val saved = LibraryStore.isAlbumSaved(album.id)
     val listState = rememberLazyListState()
@@ -109,7 +122,13 @@ fun AlbumScreen(album: AlbumShowcase, bottomInset: Dp) {
                     }
                 }
             }
-            if (tracks.isEmpty()) item { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { repeat(6) { Skeleton(Modifier.fillMaxWidth().height(56.dp)) } } }
+            if (loading && tracks.isEmpty()) item { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { repeat(6) { Skeleton(Modifier.fillMaxWidth().height(56.dp)) } } }
+            else if (failed && tracks.isEmpty()) item {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EmptyState("wifi.exclamationmark", L("Sem conexão"), L("Não foi possível carregar as faixas deste álbum agora."))
+                    GlassButton(L("Tentar de novo"), "arrow.clockwise") { retryNonce++ }
+                }
+            }
             items(tracks.size) { i -> tracks.getOrNull(i)?.let { TrackRow(it, rank = i + 1, queue = tracks) } }
         }
     }
@@ -117,13 +136,29 @@ fun AlbumScreen(album: AlbumShowcase, bottomInset: Dp) {
 
 @Composable
 fun ArtistScreen(name: String, deezerId: Long?, bottomInset: Dp) {
-    val detail by produceState<ArtistDetail?>(null, name, deezerId) { value = com.adriano.lumemusic.engine.safely<ArtistDetail?>(null) { DiscoveryService.artistDetail(name, deezerId) } }
-    val following = LibraryStore.isFollowing(name)
+    var detail by remember(name, deezerId) { mutableStateOf<ArtistDetail?>(null) }
+    var loading by remember(name, deezerId) { mutableStateOf(true) }
+    var failed by remember(name, deezerId) { mutableStateOf(false) }
+    var retryNonce by remember(name, deezerId) { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(name, deezerId, retryNonce) {
+        loading = true; failed = false
+        val loaded = try {
+            DiscoveryService.artistDetail(name, deezerId)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+        detail = loaded
+        failed = loaded == null
+        loading = false
+    }
+    val d = detail
+    val following = LibraryStore.isFollowing(d?.artist?.name ?: name)
     var expandTop by remember(name) { mutableStateOf(false) }
     var discogFilter by remember(name) { mutableStateOf("Todos") }
     val listState = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
-        val d = detail
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(24.dp)) {
             // Cabeçalho de artista full-bleed até o topo (por trás da barra de status e botão voltar de vidro, idêntico ao iPhone)
             item {
@@ -145,8 +180,14 @@ fun ArtistScreen(name: String, deezerId: Long?, bottomInset: Dp) {
                     }
                 }
             }
-            if (d == null) item { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { repeat(6) { Skeleton(Modifier.fillMaxWidth().height(56.dp)) } } }
-            else {
+            if (d == null && loading) item { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { repeat(6) { Skeleton(Modifier.fillMaxWidth().height(56.dp)) } } }
+            else if (d == null && failed) item {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EmptyState("wifi.exclamationmark", L("Sem conexão"), L("Não foi possível carregar este artista agora."))
+                    GlassButton(L("Tentar de novo"), "arrow.clockwise") { retryNonce++ }
+                }
+            }
+            else if (d != null) {
                 // Ações: Tocar (prisma) · Rádio · Seguir (compacto sem quebrar linha em telas de 360dp)
                 item {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -205,7 +246,7 @@ fun ArtistScreen(name: String, deezerId: Long?, bottomInset: Dp) {
                 if (d.related.isNotEmpty()) item {
                     Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         SectionHeader(L("Artistas parecidos"))
-                        HRow(spacing = 16.dp) { items(d.related.distinctBy { it.id }, key = { it.id }) { a -> ArtistBubble(a) { AppModel.openArtist(a.name, a.deezerId) } } }
+                        HRow(spacing = 16.dp) { items(d.related.distinctBy { it.id }, key = { it.id }) { a -> ArtistBubble(a) { AppModel.openArtist(a.name, a.deezerId, alreadySingle = true) } } }
                     }
                 }
             }
@@ -256,7 +297,7 @@ fun MixScreen(mix: PersonalizedMix, bottomInset: Dp) {
     Column(Modifier.fillMaxSize()) {
         DetailHeader(L(mix.title), listState, 100.dp)
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            item { GradientCard(L(mix.title), L(mix.subtitle), mix.icon, mix.hexA, mix.hexB, Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(130.dp)) {} }
+            item { GradientCard(L(mix.title), mix.displaySubtitle(), mix.icon, mix.hexA, mix.hexB, Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(130.dp)) {} }
             item { PlayShuffleRow(mix.tracks, L(mix.title)) }
             items(mix.tracks.size) { TrackRow(mix.tracks[it], queue = mix.tracks) }
         }
@@ -335,7 +376,7 @@ fun ArtistGridScreen(title: String, artists: List<ArtistInfo>, bottomInset: Dp) 
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             items(artists.distinctBy { it.id }, key = { it.id }) { a ->
                 BoxWithConstraints(contentAlignment = Alignment.Center) {
-                    ArtistBubble(a, size = (maxWidth - 8.dp).coerceIn(76.dp, 106.dp)) { AppModel.openArtist(a.name, a.deezerId) }
+                    ArtistBubble(a, size = (maxWidth - 8.dp).coerceIn(76.dp, 106.dp)) { AppModel.openArtist(a.name, a.deezerId, alreadySingle = true) }
                 }
             }
         }

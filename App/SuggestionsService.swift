@@ -42,7 +42,11 @@ actor SuggestionsService {
       let (top, radio) = await (topTask, radioTask)
       guard !Task.isCancelled else { return nil }
       var radioItems = radio
-      if radioItems.count < 3 {
+      let otherArtistCount = radioItems.filter { it in
+        if let id = it.artistId, id == artistId { return false }
+        return !DiscText.artistMatches(it.artistName, main)
+      }.count
+      if otherArtistCount < 4 {
         radioItems += await relatedFallback(artistId: artistId, main: main)
       }
       guard !Task.isCancelled else { return nil }
@@ -98,8 +102,22 @@ actor SuggestionsService {
         let art = d["artist"] as? [String: Any]
         return DiscText.artistMatches((art?["name"] as? String) ?? "", mainArtist)
           && DiscText.titleLooselyMatches((d["title"] as? String) ?? "", track.title)
-      } ?? data.first { d in
-        DiscText.artistMatches(((d["artist"] as? [String: Any])?["name"] as? String) ?? "", mainArtist)
+      }
+      if let art = hit?["artist"] as? [String: Any], let id = Self.int(art["id"]) {
+        artistIdByKey[key] = id
+        return id
+      }
+    }
+    guard !Task.isCancelled else { return nil }
+
+    // 1b) Busca livre por artista + título, exigindo match de artista E título aproximado.
+    let freeQ = DiscNet.enc("\(a) \(t)")
+    if let obj = await DiscNet.json("https://api.deezer.com/search?q=\(freeQ)&limit=8") as? [String: Any],
+       let data = obj["data"] as? [[String: Any]] {
+      let hit = data.first { d in
+        let art = d["artist"] as? [String: Any]
+        return DiscText.artistMatches((art?["name"] as? String) ?? "", mainArtist)
+          && DiscText.titleLooselyMatches((d["title"] as? String) ?? "", track.title)
       }
       if let art = hit?["artist"] as? [String: Any], let id = Self.int(art["id"]) {
         artistIdByKey[key] = id

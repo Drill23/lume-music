@@ -29,6 +29,10 @@ object SuggestionService {
     private val artistIdCache = ConcurrentHashMap<String, Long>()
     private val cache = ConcurrentHashMap<Long, Raw>()
 
+    private fun <K, V> trimMap(m: ConcurrentHashMap<K, V>, maxSize: Int = 400) {
+        if (m.size > maxSize) m.keys.take(m.size - maxSize + 50).forEach { m.remove(it) }
+    }
+
     /** Busca (com cache de 30 min por artista). Qualquer falha de rede/JSON vira null: a interface simplesmente não mostra a seção. */
     suspend fun load(track: Track): TrackSuggestions? {
         return try {
@@ -36,7 +40,12 @@ object SuggestionService {
             if (artist.isEmpty() || track.title.isEmpty()) return null
             val id = findArtistId(artist, track.title) ?: return null
             val now = System.currentTimeMillis()
-            val raw = cache[id]?.takeIf { now - it.at < TTL } ?: fetch(id, artist).also { cache[id] = it }
+            val raw = cache[id]?.takeIf { now - it.at < TTL } ?: fetch(id, artist).also {
+                if (it.top.isNotEmpty() || it.similar.isNotEmpty()) {
+                    trimMap(cache)
+                    cache[id] = it
+                }
+            }
             val result = TrackSuggestions(
                 artist, id,
                 moreFrom(raw.top, track),
@@ -48,18 +57,26 @@ object SuggestionService {
 
     private suspend fun findArtistId(artist: String, title: String): Long? {
         val key = DiscText.normalize(artist)
+        if (key.isEmpty()) return null
         artistIdCache[key]?.let { return it }
         // 1) a própria faixa: o resultado cujo artista E título batem dá o id certo mesmo com nomes repetidos.
-        val q = "artist:\"${artist.replace('"', ' ')}\" track:\"${DiscText.searchTitle(title).replace('"', ' ')}\""
+        val cleanTitle = DiscText.searchTitle(title)
+        val q = "artist:\"${artist.replace('"', ' ')}\" track:\"${cleanTitle.replace('"', ' ')}\""
         val obj = DiscNet.json("https://api.deezer.com/search?q=${DiscNet.enc(q)}&limit=5")
         val hits = obj["data"].objs()
         val hit = hits.firstOrNull { DiscText.artistMatches(it["artist"]["name"].str() ?: "", artist) && DiscText.titleMatches(it["title"].str() ?: "", title) }
             ?: hits.firstOrNull { DiscText.artistMatches(it["artist"]["name"].str() ?: "", artist) && DiscText.titleLooselyMatches(it["title"].str() ?: "", title) }
-        hit?.get("artist")["id"].lng()?.let { artistIdCache[key] = it; return it }
+        hit?.get("artist")["id"].lng()?.let { trimMap(artistIdCache); artistIdCache[key] = it; return it }
+        // 1b) busca livre (ajuda quando aspas estruturadas do Deezer falham por pontuação/subtítulo).
+        val freeObj = DiscNet.json("https://api.deezer.com/search?q=${DiscNet.enc("$artist $cleanTitle")}&limit=8")
+        val freeHits = freeObj["data"].objs()
+        val freeHit = freeHits.firstOrNull { DiscText.artistMatches(it["artist"]["name"].str() ?: "", artist) && DiscText.titleMatches(it["title"].str() ?: "", title) }
+            ?: freeHits.firstOrNull { DiscText.artistMatches(it["artist"]["name"].str() ?: "", artist) && DiscText.titleLooselyMatches(it["title"].str() ?: "", title) }
+        freeHit?.get("artist")["id"].lng()?.let { trimMap(artistIdCache); artistIdCache[key] = it; return it }
         // 2) reserva: busca de artista, só nome IDÊNTICO (nada de aproximado, para não sugerir o artista errado).
         val byName = DiscNet.json("https://api.deezer.com/search/artist?q=${DiscNet.enc(artist)}&limit=5")
         val exact = byName["data"].objs().firstOrNull { DiscText.normalize(it["name"].str() ?: "") == key }
-        exact?.get("id").lng()?.let { artistIdCache[key] = it; return it }
+        exact?.get("id").lng()?.let { trimMap(artistIdCache); artistIdCache[key] = it; return it }
         return null
     }
 

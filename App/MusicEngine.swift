@@ -157,7 +157,7 @@ actor MusicEngine {
   }
 
   func fetchAlbumTracks(albumTitle: String, artist: String, fallbackArtwork: String) async -> [Track] {
-    let q = "\(albumTitle) \(artist)".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+    let q = DiscNet.enc("\(albumTitle) \(artist)")
     guard let url = URL(string: "https://itunes.apple.com/search?term=\(q)&entity=album&country=br&limit=1") else { return [] }
     do {
       let (data, _) = try await session.data(from: url)
@@ -430,8 +430,7 @@ actor MusicEngine {
     if let hit = animatedCache[key] {
       return hit.isEmpty ? nil : hit
     }
-    let term = (album.isEmpty ? "\(title) \(artist)" : "\(album) \(artist)")
-      .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+    let term = DiscNet.enc(album.isEmpty ? "\(title) \(artist)" : "\(album) \(artist)")
     guard let searchURL = URL(string: "https://itunes.apple.com/search?term=\(term)&entity=album&country=br&limit=1") else { return nil }
     do {
       let (sdata, _) = try await session.data(from: searchURL)

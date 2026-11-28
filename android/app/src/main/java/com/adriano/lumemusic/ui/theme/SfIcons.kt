@@ -3,6 +3,7 @@ package com.adriano.lumemusic.ui.theme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -149,7 +150,7 @@ fun sf(name: String): ImageVector = when (name) {
     "arrow.up.left" -> Icons.Rounded.ArrowUpward
     "chevron.down" -> Icons.Rounded.KeyboardArrowDown
     "chevron.up" -> Icons.Rounded.KeyboardArrowUp
-    "chevron.right" -> Icons.Rounded.ChevronRight
+    "chevron.right" -> Icons.AutoMirrored.Rounded.KeyboardArrowRight
     "chevron.left" -> Icons.AutoMirrored.Rounded.ArrowBack
     "bell" -> Icons.Rounded.NotificationsActive
     "bell.slash" -> Icons.Rounded.NotificationsOff

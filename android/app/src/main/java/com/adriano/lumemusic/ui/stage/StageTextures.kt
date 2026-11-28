@@ -97,22 +97,39 @@ class ArmImages(val arm: Bitmap, val shadow: Bitmap)
 // ============================================================ API estável (com cache; gerar fora da main thread)
 
 object StageTextures {
-    private val lruBytes = 56 * 1024 * 1024
-    private val lru = object : LruCache<String, Bitmap>(lruBytes) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
-    }
-    private val pinned = ConcurrentHashMap<String, Bitmap>()
+    private const val LOW_RAM_BYTES = 20 * 1024 * 1024
+    private const val NORMAL_BYTES = 40 * 1024 * 1024
+
+    @Volatile private var lru: LruCache<String, Bitmap> = createLru(
+        if (Runtime.getRuntime().maxMemory() <= 256L * 1024 * 1024) LOW_RAM_BYTES else NORMAL_BYTES
+    )
     private val locks = ConcurrentHashMap<String, Any>()
 
-    private fun get(key: String): Bitmap? = pinned[key] ?: synchronized(lru) { lru.get(key) }
+    private fun createLru(maxBytes: Int): LruCache<String, Bitmap> = object : LruCache<String, Bitmap>(maxBytes) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
 
-    private inline fun cached(key: String, pin: Boolean = false, make: () -> Bitmap): Bitmap {
+    /** Ajusta o teto do cache de texturas conforme a RAM do aparelho (20 MB em aparelhos low-RAM, 40 MB nos demais). */
+    fun init(ctx: android.content.Context) {
+        val am = ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val low = am != null && (am.isLowRamDevice || am.memoryClass <= 256)
+        val cap = if (low) LOW_RAM_BYTES else NORMAL_BYTES
+        synchronized(this) {
+            if (lru.maxSize() != cap) lru = createLru(cap)
+        }
+    }
+
+    private fun get(key: String): Bitmap? = synchronized(this) { lru.get(key) }
+
+    private fun put(key: String, b: Bitmap) = synchronized(this) { lru.put(key, b) }
+
+    private inline fun cached(key: String, make: () -> Bitmap): Bitmap {
         get(key)?.let { return it }
         val lock = locks.getOrPut(key) { Any() }
         synchronized(lock) {
             get(key)?.let { return it }
             val b = make()
-            if (pin) pinned[key] = b else synchronized(lru) { lru.put(key, b) }
+            put(key, b)
             return b
         }
     }
@@ -122,7 +139,7 @@ object StageTextures {
     fun cachedRecord(edition: VinylEdition, px: Int): Bitmap? = get("rec_${edition.ordinal}_$px")
 
     /** Reflexo "gravata borboleta" parado (px × px). */
-    fun sheen(prism: Boolean, px: Int = 360): Bitmap = cached("sheen_${prism}_$px", pin = true) { renderSheen(prism, px) }
+    fun sheen(prism: Boolean, px: Int = 360): Bitmap = cached("sheen_${prism}_$px") { renderSheen(prism, px) }
 
     /** Chassi do deck (inclui margens de sombra/espessura). pxW = largura do deck em px. */
     fun deckBase(finish: TurntableFinish, thick: Boolean, pxW: Int): Bitmap =
@@ -138,7 +155,7 @@ object StageTextures {
             val a2 = get("arm_v50"); val s2 = get("armshadow_v50")
             if (a2 != null && s2 != null) return ArmImages(a2, s2)
             val (na, ns) = renderArm()
-            pinned["arm_v50"] = na; pinned["armshadow_v50"] = ns
+            put("arm_v50", na); put("armshadow_v50", ns)
             return ArmImages(na, ns)
         }
     }
@@ -153,7 +170,7 @@ object StageTextures {
             val b2 = get(kb); val f2 = get(kf); val s2 = get(ks)
             if (b2 != null && f2 != null && s2 != null) return CassetteLayers(b2, f2, s2)
             val r = renderCassette(style, sideB, wpx)
-            synchronized(lru) { lru.put(kb, r.back); lru.put(kf, r.front); lru.put(ks, r.shadow) }
+            put(kb, r.back); put(kf, r.front); put(ks, r.shadow)
             return r
         }
     }
@@ -163,16 +180,16 @@ object StageTextures {
     }
 
     /** Carretel (hub) com dentes brancos. */
-    fun hub(px: Int = 360): Bitmap = cached("k7hub_v50_$px", pin = true) { renderHub(px) }
+    fun hub(px: Int = 360): Bitmap = cached("k7hub_v50_$px") { renderHub(px) }
 
     /** Rolo de fita marrom. */
-    fun pack(px: Int = 420): Bitmap = cached("k7pack_v50_$px", pin = true) { renderPack(px) }
+    fun pack(px: Int = 420): Bitmap = cached("k7pack_v50_$px") { renderPack(px) }
 
     /** Mostrador do VU analógico (a agulha é dinâmica). */
-    fun vuFace(w: Int, h: Int = (w * 0.62).toInt()): Bitmap = cached("vu_${w}_$h", pin = true) { renderVUFace(w, h) }
+    fun vuFace(w: Int, h: Int = (w * 0.62).toInt()): Bitmap = cached("vu_${w}_$h") { renderVUFace(w, h) }
 
     /** Superfície escovada do chassi (0 prata, 1 obsidiana, 2 nogueira, 3 titânio dourado). */
-    fun surface(styleId: Int, size: Int = 512): Bitmap = cached("surf_${styleId}_$size", pin = true) { renderBrushedSurface(styleId, size) }
+    fun surface(styleId: Int, size: Int = 512): Bitmap = cached("surf_${styleId}_$size") { renderBrushedSurface(styleId, size) }
     fun surfaceFor(f: TurntableFinish): Bitmap = surface(shaderIndex(f))
 
     fun shaderIndex(f: TurntableFinish): Int = when (f) {

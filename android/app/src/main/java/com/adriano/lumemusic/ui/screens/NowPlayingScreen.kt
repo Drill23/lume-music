@@ -56,6 +56,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -214,20 +216,22 @@ private fun PlayerDownloadButton(track: Track) {
 @Composable
 private fun Transport(lyrics: Boolean) {
     val playSize = if (lyrics) 70.dp else 84.dp
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        TransportIcon("shuffle", L("Aleatório"), 48.dp, 20.dp, if (AudioPlayer.shuffleEnabled) Theme.rose else Color.White.copy(0.62f)) { Haptics.selection(); AudioPlayer.shuffleEnabled = !AudioPlayer.shuffleEnabled }
-        TransportIcon("backward.fill", L("Anterior"), 60.dp, 34.dp, Color.White, 0.82f) { AudioPlayer.previousTrack() }
-        Box(Modifier.size(playSize).pressable(0.9f) { AudioPlayer.togglePlayPause() }.glass(CircleShape), contentAlignment = Alignment.Center) {
-            if (AudioPlayer.isLoading) CircularProgressIndicator(Modifier.size(32.dp), color = Color.White, strokeWidth = 3.dp)
-            else Icon(
-                sf(if (AudioPlayer.isPlaying) "pause.fill" else "play.fill"),
-                if (AudioPlayer.isPlaying) L("Pausar") else L("Tocar"),
-                tint = Color.White,
-                modifier = Modifier.size(38.dp).offset(x = if (AudioPlayer.isPlaying) 0.dp else 2.dp),
-            )
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            TransportIcon("shuffle", L("Aleatório"), 48.dp, 20.dp, if (AudioPlayer.shuffleEnabled) Theme.rose else Color.White.copy(0.62f)) { Haptics.selection(); AudioPlayer.shuffleEnabled = !AudioPlayer.shuffleEnabled }
+            TransportIcon("backward.fill", L("Anterior"), 60.dp, 34.dp, Color.White, 0.82f) { AudioPlayer.previousTrack() }
+            Box(Modifier.size(playSize).pressable(0.9f) { AudioPlayer.togglePlayPause() }.glass(CircleShape), contentAlignment = Alignment.Center) {
+                if (AudioPlayer.isLoading) CircularProgressIndicator(Modifier.size(32.dp), color = Color.White, strokeWidth = 3.dp)
+                else Icon(
+                    sf(if (AudioPlayer.isPlaying) "pause.fill" else "play.fill"),
+                    if (AudioPlayer.isPlaying) L("Pausar") else L("Tocar"),
+                    tint = Color.White,
+                    modifier = Modifier.size(38.dp).offset(x = if (AudioPlayer.isPlaying) 0.dp else 2.dp),
+                )
+            }
+            TransportIcon("forward.fill", L("Próxima"), 60.dp, 34.dp, Color.White, 0.82f) { AudioPlayer.nextTrack() }
+            TransportIcon(if (AudioPlayer.repeatMode == RepeatMode.ONE) "repeat.1" else "repeat", L("Repetir"), 48.dp, 20.dp, if (AudioPlayer.repeatMode != RepeatMode.OFF) Theme.rose else Color.White.copy(0.62f)) { Haptics.selection(); AudioPlayer.repeatMode = AudioPlayer.repeatMode.next }
         }
-        TransportIcon("forward.fill", L("Próxima"), 60.dp, 34.dp, Color.White, 0.82f) { AudioPlayer.nextTrack() }
-        TransportIcon(if (AudioPlayer.repeatMode == RepeatMode.ONE) "repeat.1" else "repeat", L("Repetir"), 48.dp, 20.dp, if (AudioPlayer.repeatMode != RepeatMode.OFF) Theme.rose else Color.White.copy(0.62f)) { Haptics.selection(); AudioPlayer.repeatMode = AudioPlayer.repeatMode.next }
     }
 }
 
@@ -236,47 +240,57 @@ private fun TransportIcon(name: String, desc: String, box: Dp, icon: Dp, tint: C
     Box(Modifier.size(box).pressable(press) { onClick() }, contentAlignment = Alignment.Center) { Icon(sf(name), desc, tint = tint, modifier = Modifier.size(icon)) }
 }
 
-/** Fileira de baixo: Letra, timer, velocidade, equalizador e fila (o AirPlay do iOS não existe no Android). */
+/** Fileira de baixo: Letra, timer, velocidade, equalizador, sugestões e fila (slots flexíveis para nunca estourar 312 dp). */
 @Composable
 private fun BottomRow() {
     val lyricsOn = AppModel.playerTab == PlayerSurfaceTab.LYRICS
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        BottomIcon("quote.bubble", L("Letra"), if (lyricsOn) Theme.rose else Color.White.copy(0.62f)) {
+    val showSuggest = !com.adriano.lumemusic.ui.SuggestionsModel.unavailable(AudioPlayer.currentTrack)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        BottomIcon("quote.bubble", L("Letra"), if (lyricsOn) Theme.rose else Color.White.copy(0.62f), Modifier.weight(1f)) {
             Haptics.selection(); AppModel.playerTab = if (lyricsOn) AppModel.playerStyle else PlayerSurfaceTab.LYRICS
         }
-        if (lyricsOn && AudioPlayer.lyrics != null) BottomIcon("translate", L("Traduzir"), if (AudioPlayer.showTranslation) Theme.rose else Color.White.copy(0.62f)) { AudioPlayer.toggleTranslation() }
-        Row(
-            Modifier.height(Chrome.minTouch).widthIn(min = 48.dp).pressable(0.9f) { Haptics.light(); AppModel.tabletSheet = "sleep" }.padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        Box(
+            Modifier.weight(1f).height(Chrome.minTouch).pressable(0.9f) { Haptics.light(); AppModel.tabletSheet = "sleep" },
+            contentAlignment = Alignment.Center,
         ) {
             val on = AudioPlayer.sleepTimerOption != SleepTimerOption.OFF
-            Icon(sf("moon.zzz"), L("Timer de dormir"), tint = if (on) Theme.rose else Color.White.copy(0.62f), modifier = Modifier.size(22.dp))
-            if (AudioPlayer.sleepRemainingSeconds > 0) Text(Theme.formatTime(AudioPlayer.sleepRemainingSeconds.toDouble()), style = Theme.font(12f, FontWeight.SemiBold, Theme.rose))
+            val hasRem = AudioPlayer.sleepRemainingSeconds > 0
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Icon(sf("moon.zzz"), L("Timer de dormir"), tint = if (on) Theme.rose else Color.White.copy(0.62f), modifier = Modifier.size(if (hasRem) 19.dp else 22.dp))
+                if (hasRem) {
+                    Text(
+                        Theme.formatTime(AudioPlayer.sleepRemainingSeconds.toDouble()),
+                        style = Theme.font(10f, FontWeight.Bold, Theme.rose),
+                        maxLines = 1, softWrap = false,
+                    )
+                }
+            }
         }
-        SpeedButton()
-        BottomIcon("slider.vertical.3", L("Equalizador"), Color.White.copy(0.62f)) { AppModel.navigateFromPlayer(LumeRoute.Equalizer) }
-        // Sugestões: escondido se não há o que sugerir; também sai de cena na Letra com tradução (a fileira não comporta mais um ícone).
-        val showSuggest = !(lyricsOn && AudioPlayer.lyrics != null) && !com.adriano.lumemusic.ui.SuggestionsModel.unavailable(AudioPlayer.currentTrack)
-        if (showSuggest) BottomIcon("sparkles", L("Sugestões de músicas"), Color.White.copy(0.62f)) { Haptics.light(); AppModel.showSuggestions = true }
-        BottomIcon("list.bullet", L("Fila"), Color.White.copy(0.62f)) { Haptics.light(); AppModel.showQueue = true }
+        SpeedButton(Modifier.weight(1f))
+        BottomIcon("slider.vertical.3", L("Equalizador"), Color.White.copy(0.62f), Modifier.weight(1f)) { AppModel.navigateFromPlayer(LumeRoute.Equalizer) }
+        if (showSuggest) BottomIcon("sparkles", L("Sugestões de músicas"), Color.White.copy(0.62f), Modifier.weight(1f)) {
+            Haptics.light(); AppModel.suggestionsTrack = null; AppModel.showSuggestions = true
+        }
+        BottomIcon("list.bullet", L("Fila"), Color.White.copy(0.62f), Modifier.weight(1f)) { Haptics.light(); AppModel.showQueue = true }
     }
 }
 
 @Composable
-private fun BottomIcon(name: String, desc: String, tint: Color, onClick: () -> Unit) {
-    Box(Modifier.size(48.dp, 48.dp).pressable(0.9f) { onClick() }, contentAlignment = Alignment.Center) { Icon(sf(name), desc, tint = tint, modifier = Modifier.size(22.dp)) }
+private fun BottomIcon(name: String, desc: String, tint: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(modifier.height(48.dp).pressable(0.9f) { onClick() }, contentAlignment = Alignment.Center) { Icon(sf(name), desc, tint = tint, modifier = Modifier.size(22.dp)) }
 }
 
 @Composable
-private fun SpeedButton() {
+private fun SpeedButton(modifier: Modifier = Modifier) {
     val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
     val r = AudioPlayer.playbackRate
-    Box(Modifier.size(48.dp, 48.dp).pressable(0.9f) {
+    Box(modifier.height(48.dp).pressable(0.9f) {
         Haptics.selection()
         val i = speeds.indexOfFirst { abs(it - r) < 0.01f }
         AudioPlayer.setRate(speeds[(if (i < 0) 1 else i + 1) % speeds.size])
     }, contentAlignment = Alignment.Center) {
-        Text(if (abs(r - 1f) < 0.01f) "1×" else "${"%.2f".format(r).trimEnd('0').trimEnd('.')}×", style = Theme.font(14f, FontWeight.Bold, if (abs(r - 1f) > 0.01f) Theme.rose else Color.White.copy(0.62f)))
+        val label = if (abs(r - 1f) < 0.01f) "1×" else "${String.format(com.adriano.lumemusic.i18n.Lang.locale(), "%.2f", r).trimEnd('0').trimEnd('.', ',')}×"
+        Text(label, style = Theme.font(14f, FontWeight.Bold, if (abs(r - 1f) > 0.01f) Theme.rose else Color.White.copy(0.62f)), maxLines = 1, softWrap = false)
     }
 }
 
@@ -289,30 +303,32 @@ private fun SeekBar(modifier: Modifier) {
     val dur = PlaybackClock.duration
     val frac = if (dragging) dragFrac else if (dur > 0) (PlaybackClock.currentTime / dur).toFloat().coerceIn(0f, 1f) else 0f
     val h by animateDpAsState(if (dragging) 12.dp else 6.dp, spring(0.8f, 600f), label = "seekH")
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(
-            Modifier.fillMaxWidth().height(30.dp).onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
-                .pointerInput(dur) { detectTapGestures { o -> if (dur > 0) AudioPlayer.seek(dur * (o.x / width).coerceIn(0f, 1f)) } }
-                .pointerInput(dur) {
-                    detectDragGestures(
-                        onDragStart = { o -> Haptics.light(); dragging = true; dragFrac = (o.x / width).coerceIn(0f, 1f) },
-                        onDragEnd = { if (dur > 0) AudioPlayer.seek(dur * dragFrac); dragging = false },
-                        onDragCancel = { dragging = false },
-                    ) { change, _ -> dragFrac = (change.position.x / width).coerceIn(0f, 1f); change.consume() }
-                },
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Box(Modifier.fillMaxWidth().height(h).clip(CircleShape).background(Color.White.copy(0.18f)))
-            Box(Modifier.fillMaxWidth(frac).height(h).clip(CircleShape).background(Color.White.copy(if (dragging) 1f else 0.82f)))
-        }
-        val cur = if (dragging) dur * dragFrac else PlaybackClock.currentTime
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(Theme.formatTime(cur), style = Theme.font(12f, FontWeight.Medium, Color.White.copy(0.62f)))
-            Spacer(Modifier.weight(1f))
-            Text(AudioPlayer.currentBitrateLabel, style = Theme.font(10.5f, FontWeight.Bold, Color.White.copy(0.62f)),
-                modifier = Modifier.border(0.8.dp, Color.White.copy(0.4f), CircleShape).padding(horizontal = 7.dp, vertical = 2.dp))
-            Spacer(Modifier.weight(1f))
-            Text("-" + Theme.formatTime(maxOf(0.0, dur - cur)), style = Theme.font(12f, FontWeight.Medium, Color.White.copy(0.62f)))
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                Modifier.fillMaxWidth().height(30.dp).onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
+                    .pointerInput(dur) { detectTapGestures { o -> if (dur > 0) AudioPlayer.seek(dur * (o.x / width).coerceIn(0f, 1f)) } }
+                    .pointerInput(dur) {
+                        detectDragGestures(
+                            onDragStart = { o -> Haptics.light(); dragging = true; dragFrac = (o.x / width).coerceIn(0f, 1f) },
+                            onDragEnd = { if (dur > 0) AudioPlayer.seek(dur * dragFrac); dragging = false },
+                            onDragCancel = { dragging = false },
+                        ) { change, _ -> dragFrac = (change.position.x / width).coerceIn(0f, 1f); change.consume() }
+                    },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Box(Modifier.fillMaxWidth().height(h).clip(CircleShape).background(Color.White.copy(0.18f)))
+                Box(Modifier.fillMaxWidth(frac).height(h).clip(CircleShape).background(Color.White.copy(if (dragging) 1f else 0.82f)))
+            }
+            val cur = if (dragging) dur * dragFrac else PlaybackClock.currentTime
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(Theme.formatTime(cur), style = Theme.font(12f, FontWeight.Medium, Color.White.copy(0.62f)))
+                Spacer(Modifier.weight(1f))
+                Text(AudioPlayer.currentBitrateLabel, style = Theme.font(10.5f, FontWeight.Bold, Color.White.copy(0.62f)),
+                    modifier = Modifier.border(0.8.dp, Color.White.copy(0.4f), CircleShape).padding(horizontal = 7.dp, vertical = 2.dp))
+                Spacer(Modifier.weight(1f))
+                Text("-" + Theme.formatTime(maxOf(0.0, dur - cur)), style = Theme.font(12f, FontWeight.Medium, Color.White.copy(0.62f)))
+            }
         }
     }
 }
@@ -339,21 +355,23 @@ private fun VolumeRow() {
         am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, Math.round(c * maxV), 0)
     }
     fun set(x: Float) = applyLevel(x / width)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(36.dp).pressable(0.88f) { Haptics.light(); applyLevel(level - 0.1f) }, contentAlignment = Alignment.Center) {
-            Icon(sf("speaker.fill"), L("Diminuir volume"), tint = Color.White.copy(0.65f), modifier = Modifier.size(15.dp))
-        }
-        Box(
-            Modifier.weight(1f).height(32.dp).onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
-                .pointerInput(Unit) { detectTapGestures { set(it.x) } }
-                .pointerInput(Unit) { detectDragGestures(onDragStart = { dragging = true; set(it.x) }, onDragEnd = { dragging = false }, onDragCancel = { dragging = false }) { c, _ -> set(c.position.x); c.consume() } },
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Box(Modifier.fillMaxWidth().height(barH).clip(CircleShape).background(Color.White.copy(0.18f)))
-            Box(Modifier.fillMaxWidth(level).height(barH).clip(CircleShape).background(Color.White.copy(if (dragging) 0.98f else 0.78f)))
-        }
-        Box(Modifier.size(36.dp).pressable(0.88f) { Haptics.light(); applyLevel(level + 0.1f) }, contentAlignment = Alignment.Center) {
-            Icon(sf("speaker.wave.3.fill"), L("Aumentar volume"), tint = Color.White.copy(0.65f), modifier = Modifier.size(16.dp))
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.size(36.dp).pressable(0.88f) { Haptics.light(); applyLevel(level - 0.1f) }, contentAlignment = Alignment.Center) {
+                Icon(sf("speaker.fill"), L("Diminuir volume"), tint = Color.White.copy(0.65f), modifier = Modifier.size(15.dp))
+            }
+            Box(
+                Modifier.weight(1f).height(32.dp).onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
+                    .pointerInput(Unit) { detectTapGestures { set(it.x) } }
+                    .pointerInput(Unit) { detectDragGestures(onDragStart = { dragging = true; set(it.x) }, onDragEnd = { dragging = false }, onDragCancel = { dragging = false }) { c, _ -> set(c.position.x); c.consume() } },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Box(Modifier.fillMaxWidth().height(barH).clip(CircleShape).background(Color.White.copy(0.18f)))
+                Box(Modifier.fillMaxWidth(level).height(barH).clip(CircleShape).background(Color.White.copy(if (dragging) 0.98f else 0.78f)))
+            }
+            Box(Modifier.size(36.dp).pressable(0.88f) { Haptics.light(); applyLevel(level + 0.1f) }, contentAlignment = Alignment.Center) {
+                Icon(sf("speaker.wave.3.fill"), L("Aumentar volume"), tint = Color.White.copy(0.65f), modifier = Modifier.size(16.dp))
+            }
         }
     }
 }

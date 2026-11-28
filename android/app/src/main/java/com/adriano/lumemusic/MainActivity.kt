@@ -31,6 +31,24 @@ class MainActivity : ComponentActivity() {
                         delay(com.adriano.lumemusic.access.AccessConfig.CHECK_INTERVAL_MS)
                     }
                 }
+                LaunchedEffect(Unit) {
+                    com.adriano.lumemusic.engine.guarded {
+                        com.adriano.lumemusic.ui.AppModel.loadFeed()
+                        com.adriano.lumemusic.ui.AppModel.refreshArtistReleases()
+                    }
+                }
+                LaunchedEffect(com.adriano.lumemusic.data.DownloadManager.lastMessage) {
+                    com.adriano.lumemusic.data.DownloadManager.lastMessage?.let { msg ->
+                        com.adriano.lumemusic.data.DownloadManager.lastMessage = null
+                        com.adriano.lumemusic.ui.AppModel.showToast(msg)
+                    }
+                }
+                LaunchedEffect(com.adriano.lumemusic.audio.AudioPlayer.errorToast) {
+                    com.adriano.lumemusic.audio.AudioPlayer.errorToast?.let { msg ->
+                        com.adriano.lumemusic.audio.AudioPlayer.errorToast = null
+                        com.adriano.lumemusic.ui.AppModel.showToast(msg)
+                    }
+                }
                 // Idioma: layout RTL (árabe) e `key` no idioma resolvido, para a interface inteira se redesenhar na troca.
                 // O estado que importa (fila/música tocando, navegação, aviso legal) mora em singletons e não se perde.
                 androidx.compose.runtime.CompositionLocalProvider(

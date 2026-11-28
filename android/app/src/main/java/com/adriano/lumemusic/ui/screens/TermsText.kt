@@ -40,22 +40,22 @@ internal object TermsText {
             TermsPara(N("Músicas salvas para ouvir sem internet ficam apenas no seu aparelho, para seu uso pessoal."))
         ),
         N("5. Pagamento de acesso") to listOf(
-            TermsPara(N("O valor pago no Lume Music (como o acesso Vitalício) remunera o uso do software, seus recursos e sua manutenção. Ele não é a compra, o aluguel nem a licença de nenhuma música, álbum ou conteúdo de terceiros."))
+            TermsPara(N("O valor pago no Lume Music (como o acesso Vitalício) remunera o uso do software, seus recursos e sua manutenção. Ele não é a compra, o aluguel nem a licença de nenhuma música, álbum ou conteúdo de terceiros. O acesso Vitalício vale enquanto o aplicativo estiver mantido e disponível, para uso em um aparelho ativo por vez (com transferência permitida pelo app). Conforme o Código de Defesa do Consumidor (art. 49), você pode pedir o cancelamento e reembolso integral em até 7 dias corridos após a compra, entrando em contato pelo canal oficial de suporte (GitHub Issues do projeto)."))
         ),
         N("6. Conteúdo de terceiros e disponibilidade") to listOf(
             TermsPara(N("Como o conteúdo vem de fontes públicas de terceiros, alguma música pode ficar indisponível, mudar ou ser removida a qualquer momento, sem aviso. O Lume Music não garante a disponibilidade, a qualidade nem a exatidão de conteúdos e informações de terceiros."))
         ),
         N("7. Direitos autorais") to listOf(
-            TermsPara(N("Se você é titular de direitos e acredita que algum conteúdo exibido pelo app viola seus direitos, entre em contato pelo site oficial do Lume Music. Como o app não hospeda conteúdo, a remoção deve ser pedida também na fonte original; mesmo assim, vamos analisar e, quando cabível, bloquear a exibição daquele item no app."))
+            TermsPara(N("Se você é titular de direitos e acredita que algum conteúdo exibido pelo app viola seus direitos, entre em contato pelo GitHub Issues do projeto (github.com/Drill23/lume-music/issues), informando sua identificação e o item específico. Como o app não hospeda conteúdo, a remoção deve ser pedida também na fonte original; mesmo assim, vamos analisar e, quando cabível, bloquear a exibição daquele item no app."))
         ),
         N("8. Privacidade") to listOf(
-            TermsPara(N("O Lume Music não vende seus dados. O app guarda no próprio aparelho sua biblioteca, playlists e preferências. Para controlar o acesso e o teste grátis, usamos um identificador do aparelho. O backup da biblioteca na nuvem e a integração com serviços de histórico de reprodução só funcionam se você ativar."))
+            TermsPara(N("O Lume Music é mantido por Demerzel Studio (A.A) e não vende seus dados. O app guarda no próprio aparelho sua biblioteca, playlists e preferências. Para controlar o acesso, o teste grátis e a segurança contra abusos (execução de contrato e legítimo interesse), tratamos um identificador do aparelho, hash de hardware/IP, dados do pedido de pagamento e hashes do PIN e da pergunta de recuperação. O backup da biblioteca na nuvem e a integração com serviços de histórico de reprodução só funcionam se você ativar (mediante consentimento). Você pode solicitar acesso, correção ou exclusão dos seus dados pelo GitHub Issues do projeto, conforme a LGPD (Lei nº 13.709/2018)."))
         ),
         N("9. Isenção de garantias e limitação de responsabilidade") to listOf(
-            TermsPara(N("O Lume Music é oferecido \"no estado em que se encontra\", sem garantias de qualquer tipo. Na máxima extensão permitida pela lei, os desenvolvedores não respondem por danos diretos ou indiretos decorrentes do uso ou da impossibilidade de uso do app, nem pelo uso que cada pessoa faz do conteúdo que escuta, baixa ou compartilha."))
+            TermsPara(N("O conteúdo e os catálogos de terceiros são exibidos \"no estado em que se encontram\", sem garantias de disponibilidade ou exatidão. Na máxima extensão permitida pela lei — e sem prejuízo das garantias legais previstas no Código de Defesa do Consumidor quanto ao software —, os desenvolvedores não respondem por danos decorrentes de serviços de terceiros nem pelo uso que cada pessoa faz do conteúdo que escuta, baixa ou compartilha."))
         ),
         N("10. Mudanças nestes termos") to listOf(
-            TermsPara(N("Estes termos podem ser atualizados. A versão mais recente fica sempre disponível no app (Ajustes › Termos de Uso) e no site oficial. Continuar usando o app depois de uma mudança significa concordar com a nova versão."))
+            TermsPara(N("Estes termos podem ser atualizados. A versão mais recente fica sempre disponível no app (Ajustes › Termos de Uso) e no site oficial. Em mudanças relevantes, avisaremos no próprio aplicativo antes ou ao entrarem em vigor."))
         ),
         N("11. Lei aplicável") to listOf(
             TermsPara(N("Estes termos seguem as leis da República Federativa do Brasil, sem prejuízo dos direitos garantidos ao consumidor pela legislação do país onde você mora."))

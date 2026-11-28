@@ -85,11 +85,18 @@ fun SettingsScrobbleSection() {
                     if (busy) return@GlassButton
                     busy = true
                     scope.launch {
-                        when (val r = ListenBrainz.connect(token)) {
-                            is LbConnect.Ok -> { token = ""; AppModel.showToast(L("Conectado como {0}", r.user)) }
-                            is LbConnect.Failed -> error = r.message
+                        try {
+                            when (val r = ListenBrainz.connect(token)) {
+                                is LbConnect.Ok -> { token = ""; AppModel.showToast(L("Conectado como {0}", r.user)) }
+                                is LbConnect.Failed -> error = r.message
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            error = L("Sem conexão. Tente de novo mais tarde.")
+                        } finally {
+                            busy = false
                         }
-                        busy = false
                     }
                 }
             }

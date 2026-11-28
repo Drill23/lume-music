@@ -49,8 +49,8 @@ class HomeEngineTest {
 
     @Test fun captionShowsSourceAndAge() {
         val now = System.currentTimeMillis()
-        assertTrue(ChartList("br", emptyList(), emptyList(), "Apple Music", now).caption.endsWith("atualizado agora"))
-        assertEquals("Apple Music · atualizado há 5 min", ChartList("br", emptyList(), emptyList(), "Apple Music", now - 5 * 60_000L).caption)
+        assertEquals("Parada atualizada agora", ChartList("br", emptyList(), emptyList(), "Apple Music", now).caption)
+        assertEquals("Parada atualizada há 5 min", ChartList("br", emptyList(), emptyList(), "Apple Music", now - 5 * 60_000L).caption)
         assertEquals("há 2 h", ChartList.relativeAgo(now - 2 * 3600_000L, now))
     }
 

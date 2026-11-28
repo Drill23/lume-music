@@ -130,9 +130,13 @@ object LockArtRender {
         small.getPixels(px, 0, small.width, 0, 0, small.width, small.height)
         boxBlur(px, small.width, small.height, 8)   // ≈ sigma 14 do iOS
         val blurred = Bitmap.createBitmap(px, small.width, small.height, Bitmap.Config.ARGB_8888)
-        c.drawBitmap(blurred, null, RectF(-s * 0.15f, -s * 0.15f, s * 1.15f, s * 1.15f), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
-        c.drawRect(0f, 0f, s, s, linear(0f, 0f, 0f, s, intArrayOf(rgb(0f, 0f, 0f, 0.30f), rgb(0f, 0f, 0f, 0.62f))))
-        if (small !== cover) small.recycle()
+        try {
+            c.drawBitmap(blurred, null, RectF(-s * 0.15f, -s * 0.15f, s * 1.15f, s * 1.15f), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            c.drawRect(0f, 0f, s, s, linear(0f, 0f, 0f, s, intArrayOf(rgb(0f, 0f, 0f, 0.30f), rgb(0f, 0f, 0f, 0.62f))))
+        } finally {
+            blurred.recycle()
+            if (small !== cover) small.recycle()
+        }
     }
 
     // ---------------- Vinil ----------------

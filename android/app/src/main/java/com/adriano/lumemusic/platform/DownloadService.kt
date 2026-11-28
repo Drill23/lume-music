@@ -65,9 +65,7 @@ class DownloadService : Service() {
 
     private fun ensureChannel() {
         val nm = getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, L("Downloads offline"), NotificationManager.IMPORTANCE_LOW))
-        }
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, L("Downloads offline"), NotificationManager.IMPORTANCE_LOW))
     }
 
     private fun notification(): Notification {

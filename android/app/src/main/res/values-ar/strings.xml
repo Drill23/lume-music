@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">التنزيلات دون اتصال</string>
+    <string name="widget_description_4x1">المقطع الحالي مع أزرار السابق والتشغيل/الإيقاف المؤقت والتالي.</string>
+    <string name="widget_description_4x2">غلاف كبير والمقطع الحالي وأزرار التحكم في التشغيل.</string>
+    <string name="widget_prev">السابق</string>
+    <string name="widget_play_pause">تشغيل أو إيقاف مؤقت</string>
+    <string name="widget_next">التالي</string>
+    <string name="widget_idle_subtitle">اضغط للفتح</string>
+</resources>

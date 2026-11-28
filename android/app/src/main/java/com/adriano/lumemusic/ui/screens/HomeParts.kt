@@ -115,7 +115,7 @@ fun PersonalizedMixCard(mix: PersonalizedMix) {
             }
             Spacer(Modifier.weight(1f))
             Text(L(mix.title), style = Theme.rounded(20f, FontWeight.ExtraBold, Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(L(mix.subtitle), style = Theme.font(12f, FontWeight.Medium, Color.White.copy(0.84f)), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(mix.displaySubtitle(), style = Theme.font(12f, FontWeight.Medium, Color.White.copy(0.84f)), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -157,7 +157,7 @@ private fun ReleaseHeroCard(album: AlbumShowcase, strip: List<AlbumShowcase>, ki
             .pressable(0.98f) { Haptics.medium(); AppModel.push(LumeRoute.Album(album)) },
     ) {
         // fundo: a capa ampliada e desfocada + véus
-        ArtworkImage(album.artworkURL, Modifier.fillMaxSize().scale(1.5f).blur(34.dp), cornerRadius = 0.dp)
+        ArtworkImage(album.artworkURL, Modifier.fillMaxSize().scale(1.5f).blur(34.dp), cornerRadius = 0.dp, sizePx = 128)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(0.05f), Color.Black.copy(0.35f)))))
         Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Theme.lavender.copy(0.18f), Theme.rose.copy(0.12f)))))
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {

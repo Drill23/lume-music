@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_channel_downloads">Pobrane offline</string>
+    <string name="widget_description_4x1">Bieżący utwór z przyciskami poprzedni, odtwórz/wstrzymaj i następny.</string>
+    <string name="widget_description_4x2">Duża okładka, bieżący utwór i sterowanie odtwarzaniem.</string>
+    <string name="widget_prev">Poprzedni</string>
+    <string name="widget_play_pause">Odtwórz lub wstrzymaj</string>
+    <string name="widget_next">Następna</string>
+    <string name="widget_idle_subtitle">Dotknij, aby otworzyć</string>
+</resources>

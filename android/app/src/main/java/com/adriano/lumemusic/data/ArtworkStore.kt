@@ -2,6 +2,8 @@ package com.adriano.lumemusic.data
 
 import androidx.compose.runtime.mutableStateMapOf
 import com.adriano.lumemusic.engine.ArtworkResolver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Capas hi-res (upgrade de thumbs do YouTube) e fotos de artistas, observáveis pelo Compose. */
 object ArtworkStore {
@@ -24,8 +26,10 @@ object ArtworkStore {
         try {
             val cover = ArtworkResolver.albumCover(t.title, LibraryStore.mainArtist(t.artist), t.album)
             if (cover != null) {
-                upgraded[t.id] = cover
-                LibraryStore.updateArtwork(cover, t.id)
+                withContext(Dispatchers.Main.immediate) {
+                    upgraded[t.id] = cover
+                    LibraryStore.updateArtwork(cover, t.id)
+                }
             }
         } finally { synchronized(pending) { pending.remove(t.id) } }
     }
@@ -43,7 +47,9 @@ object ArtworkStore {
         synchronized(pendingArtists) { if (!pendingArtists.add(key)) return }
         try {
             val url = ArtworkResolver.artistPicture(name)
-            if (url != null) artistPhotos[key] = url else missingArtists.add(key)
+            withContext(Dispatchers.Main.immediate) {
+                if (url != null) artistPhotos[key] = url else missingArtists.add(key)
+            }
         } finally { synchronized(pendingArtists) { pendingArtists.remove(key) } }
     }
 }

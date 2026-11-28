@@ -33,6 +33,7 @@ object ArtworkColors {
         val res = loader.execute(req) as? SuccessResult ?: return ArtworkPalette.Fallback
         val bmp = try { res.image.toBitmap() } catch (_: Exception) { return ArtworkPalette.Fallback }
         val pal = extract(bmp) ?: return ArtworkPalette.Fallback
+        if (cache.size > 300) cache.keys.take(50).forEach { cache.remove(it) }
         cache[url] = pal
         return pal
     }
