@@ -12,6 +12,8 @@ struct NowPlayingView: View {
 
   @State private var showQueue = false
   @State private var showOptions = false
+  @State private var showSuggestions = false
+  @State private var suggestions: TrackSuggestions?
   @State private var dragY: CGFloat = 0
 
   private var mode: PlayerSurfaceTab { app.playerTab }
@@ -58,6 +60,25 @@ struct NowPlayingView: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(.ultraThinMaterial)
     }
+    .sheet(isPresented: $showSuggestions) {
+      if let suggestions {
+        SuggestionsSheet(suggestions: suggestions, currentTitle: player.currentTrack?.title ?? "")
+          .presentationDetents([.medium, .large])
+          .presentationDragIndicator(.visible)
+          .presentationBackground(.ultraThinMaterial)
+      }
+    }
+    // Sugestões: só recarrega quando a faixa muda (debounce de 600 ms para não disparar a cada "próxima" rápido).
+    .task(id: player.currentTrack?.id) {
+      suggestions = nil
+      guard let track = player.currentTrack else { return }
+      try? await Task.sleep(for: .milliseconds(600))
+      guard !Task.isCancelled else { return }
+      let found = await SuggestionsService.shared.suggestions(for: track)
+      guard !Task.isCancelled, player.currentTrack?.id == track.id else { return }
+      withAnimation(.easeOut(duration: 0.2)) { suggestions = found }
+      if found == nil { showSuggestions = false }
+    }
     .statusBarHidden(false)
     .onAppear {
       if app.debugOpenQueue { app.debugOpenQueue = false; showQueue = true }
@@ -88,10 +109,10 @@ struct NowPlayingView: View {
           app.showPlayer = false
           dismiss()
         }
-        .accessibilityLabel("Fechar player")
+        .accessibilityLabel(L("Fechar player"))
         Spacer()
         VStack(spacing: 1) {
-          Text("TOCANDO AGORA")
+          Text(L("TOCANDO AGORA"))
             .font(Theme.font(10.5, .semibold))
             .tracking(1.2)
             .foregroundStyle(Theme.secondary)
@@ -129,7 +150,7 @@ struct NowPlayingView: View {
         case .lyrics: LyricsStage().transition(StageTransition())
         }
       } else {
-        EmptyStateView(icon: "music.note", title: "Nada tocando", message: "Escolha uma música para começar.")
+        EmptyStateView(icon: "music.note", title: L("Nada tocando"), message: L("Escolha uma música para começar."))
       }
     }
   }
@@ -262,6 +283,16 @@ struct NowPlayingView: View {
       AirPlayButton()
         .frame(width: 48, height: 40)
       Spacer()
+      if suggestions != nil {
+        Button { showSuggestions = true; Haptics.light() } label: {
+          Image(systemName: "sparkles")
+            .font(.system(size: 19, weight: .semibold))
+            .foregroundStyle(Theme.secondary)
+            .frame(width: 48, height: 40)
+        }
+        .accessibilityLabel(L("Sugestões de músicas"))
+        Spacer()
+      }
       Button { showQueue = true; Haptics.light() } label: {
         Image(systemName: "list.bullet")
           .font(.system(size: 19, weight: .semibold))
@@ -282,7 +313,7 @@ private struct DownloadActionButton: View {
     Button {
       if store.isDownloaded(track.id) {
         Haptics.selection()
-        AppModel.shared.showToast("Esta música já está salva no iPhone")
+        AppModel.shared.showToast(L("Esta música já está salva no iPhone"))
       } else if downloads.isDownloading(track.id) {
         downloads.cancel(track.id)
       } else {
@@ -385,7 +416,7 @@ struct VolumeRow: View {
           .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
-      .accessibilityLabel("Diminuir volume")
+      .accessibilityLabel(L("Diminuir volume"))
 
       GeometryReader { g in
         let barH: CGFloat = dragging ? 10 : 6
@@ -414,7 +445,7 @@ struct VolumeRow: View {
           .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
-      .accessibilityLabel("Aumentar volume")
+      .accessibilityLabel(L("Aumentar volume"))
     }
     .foregroundStyle(Theme.secondary)
   }
@@ -610,6 +641,42 @@ struct ArtworkStage: View {
   }
 }
 
+// MARK: - Sugestões (mais do artista + parecidas)
+
+struct SuggestionsSheet: View {
+  let suggestions: TrackSuggestions
+  let currentTitle: String
+
+  var body: some View {
+    ScrollView(showsIndicators: false) {
+      VStack(alignment: .leading, spacing: 26) {
+        if !suggestions.moreFromArtist.isEmpty {
+          row(title: L("Mais de {0}", suggestions.artistName), tracks: suggestions.moreFromArtist)
+        }
+        if !suggestions.similar.isEmpty {
+          row(title: L("Parecidas com {0}", currentTitle), tracks: suggestions.similar)
+        }
+      }
+      .padding(.top, 28)
+      .padding(.bottom, 24)
+    }
+    .environment(\.lumeFlatGlass, true)   // cartões dentro de uma folha de vidro: sem vidro sobre vidro
+  }
+
+  private func row(title: String, tracks: [Track]) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      SectionHeader(title: title)
+        .padding(.horizontal, 20)
+      ScrollView(.horizontal, showsIndicators: false) {
+        LazyHStack(alignment: .top, spacing: 14) {
+          ForEach(tracks.uniqueById()) { tr in PlayCard(track: tr, queue: tracks, size: 128) }
+        }
+        .padding(.horizontal, 20)
+      }
+    }
+  }
+}
+
 // MARK: - Queue sheet
 
 struct QueueSheet: View {
@@ -620,14 +687,20 @@ struct QueueSheet: View {
     case upNext = "Fila"
     case history = "Histórico"
     var id: String { rawValue }
+    var label: String {
+      switch self {
+      case .upNext: return L("Fila")
+      case .history: return L("Histórico")
+      }
+    }
   }
 
   var body: some View {
     NavigationStack {
       List {
         Section {
-          Picker("Modo", selection: $tab) {
-            ForEach(QueueTab.allCases) { Text($0.rawValue).tag($0) }
+          Picker(L("Modo"), selection: $tab) {
+            ForEach(QueueTab.allCases) { Text($0.label).tag($0) }
           }
           .pickerStyle(.segmented)
           .listRowBackground(Color.clear)
@@ -637,15 +710,15 @@ struct QueueSheet: View {
         if tab == .upNext {
           Section {
             HStack(spacing: 10) {
-              QueueToggle(title: "Aleatório", icon: "shuffle", on: player.shuffleEnabled) { player.shuffleEnabled.toggle() }
-              QueueToggle(title: "Repetir", icon: player.repeatMode.icon, on: player.repeatMode != .off) { player.repeatMode = player.repeatMode.next }
-              QueueToggle(title: "Rádio", icon: "infinity", on: player.autoplayRadio) { player.autoplayRadio.toggle() }
+              QueueToggle(title: L("Aleatório"), icon: "shuffle", on: player.shuffleEnabled) { player.shuffleEnabled.toggle() }
+              QueueToggle(title: L("Repetir"), icon: player.repeatMode.icon, on: player.repeatMode != .off) { player.repeatMode = player.repeatMode.next }
+              QueueToggle(title: L("Rádio"), icon: "infinity", on: player.autoplayRadio) { player.autoplayRadio.toggle() }
             }
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
           }
           if let cur = player.currentTrack {
-            Section("Tocando agora") {
+            Section(L("Tocando agora")) {
               QueueRow(track: cur, current: true)
             }
           }
@@ -667,21 +740,21 @@ struct QueueSheet: View {
             }
           } header: {
             HStack {
-              Text("A seguir")
+              Text(L("A seguir"))
               Spacer()
-              if player.autoplayRadio { Text("rádio automática ligada").textCase(nil) }
+              if player.autoplayRadio { Text(L("rádio automática ligada")).textCase(nil) }
             }
           }
         } else {
           if player.sessionHistory.isEmpty {
             Section {
-              Text("Nenhuma música tocada ainda nesta sessão.")
+              Text(L("Nenhuma música tocada ainda nesta sessão."))
                 .font(Theme.font(14))
                 .foregroundStyle(Theme.secondary)
             }
           } else {
-            Section("Tocadas nesta sessão") {
-              ForEach(player.sessionHistory) { tr in
+            Section(L("Tocadas nesta sessão")) {
+              ForEach(player.sessionHistory.uniqueById()) { tr in
                 QueueRow(track: tr, current: tr.id == player.currentTrack?.id)
                   .contentShape(Rectangle())
                   .onTapGesture { player.play(tr, in: player.sessionHistory) }
@@ -693,7 +766,7 @@ struct QueueSheet: View {
       .listStyle(.insetGrouped)
       .scrollContentBackground(.hidden)
       .environment(\.editMode, .constant(tab == .upNext ? .active : .inactive))
-      .navigationTitle(tab.rawValue)
+      .navigationTitle(tab.label)
       .navigationBarTitleDisplayMode(.inline)
     }
   }
@@ -785,19 +858,19 @@ struct PlayerOptionsSheet: View {
                 Text(tr.artist).font(Theme.font(14)).foregroundStyle(Theme.secondary).lineLimit(1)
               }
             }
-            Button { playlistTrack = tr } label: { Label("Adicionar a uma playlist", systemImage: "text.badge.plus") }
-            Button { dismiss(); app.navigateFromPlayer(.artist(LibraryStore.mainArtist(tr.artist), nil)) } label: { Label("Ver artista", systemImage: "music.mic") }
-            Button { player.startRadio(from: tr); dismiss() } label: { Label("Iniciar rádio desta música", systemImage: "dot.radiowaves.left.and.right") }
+            Button { playlistTrack = tr } label: { Label(L("Adicionar a uma playlist"), systemImage: "text.badge.plus") }
+            Button { dismiss(); app.navigateFromPlayer(.artist(LibraryStore.mainArtist(tr.artist), nil)) } label: { Label(L("Ver artista"), systemImage: "music.mic") }
+            Button { player.startRadio(from: tr); dismiss() } label: { Label(L("Iniciar rádio desta música"), systemImage: "dot.radiowaves.left.and.right") }
             Button { showShareCard = true } label: {
-              Label("Compartilhar cartão da música", systemImage: "photo.on.rectangle.angled")
+              Label(L("Compartilhar cartão da música"), systemImage: "photo.on.rectangle.angled")
             }
-            ShareLink(item: "Ouvindo \(tr.title) — \(tr.artist) no Lume Music 🎧") {
-              Label("Compartilhar link", systemImage: "square.and.arrow.up")
+            ShareLink(item: L("Ouvindo {0} — {1} no Lume Music 🎧", tr.title, tr.artist)) {
+              Label(L("Compartilhar link"), systemImage: "square.and.arrow.up")
             }
           }
         }
 
-        Section("Estilo do Tocando agora") {
+        Section(L("Estilo do Tocando agora")) {
           HStack(spacing: 8) {
             ForEach(PlayerStyleOption.all) { o in
               let active = app.playerStyle == o.style
@@ -807,7 +880,7 @@ struct PlayerOptionsSheet: View {
               } label: {
                 VStack(spacing: 6) {
                   Image(systemName: o.icon).font(.system(size: 19, weight: .semibold))
-                  Text(o.title.replacingOccurrences(of: " clássica", with: ""))
+                  Text(L(o.title).replacingOccurrences(of: " clássica", with: ""))
                     .font(Theme.font(11.5, .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -826,16 +899,16 @@ struct PlayerOptionsSheet: View {
           .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
         }
 
-        Section("Temporizador") {
+        Section(L("Temporizador")) {
           Picker(selection: Binding(get: { player.sleepTimerOption }, set: { player.setSleepTimer($0) })) {
             ForEach(SleepTimerOption.allCases) { Text($0.label).tag($0) }
           } label: {
-            Label("Parar de tocar", systemImage: "moon.zzz")
+            Label(L("Parar de tocar"), systemImage: "moon.zzz")
           }
         }
 
-        Section("Velocidade") {
-          Picker("Velocidade", selection: Binding(get: { player.playbackRate }, set: { player.setRate($0) })) {
+        Section(L("Velocidade")) {
+          Picker(L("Velocidade"), selection: Binding(get: { player.playbackRate }, set: { player.setRate($0) })) {
             Text("0,75×").tag(Float(0.75))
             Text("0,85×").tag(Float(0.85))
             Text("1×").tag(Float(1.0))
@@ -846,46 +919,46 @@ struct PlayerOptionsSheet: View {
           .pickerStyle(.segmented)
         }
 
-        Section("Som & Equalizador") {
+        Section(L("Som & Equalizador")) {
           Picker(selection: Binding(get: { store.soundProfile }, set: { player.applySoundProfile($0) })) {
             ForEach(SoundProfile.allCases) { p in
-              Text(p.rawValue).tag(p)
+              Text(p.label).tag(p)
             }
           } label: {
-            Label("Perfil de som", systemImage: "slider.vertical.3")
+            Label(L("Perfil de som"), systemImage: "slider.vertical.3")
           }
           Button {
             dismiss()
             app.navigateFromPlayer(.equalizer)
           } label: {
-            Label("Abrir Equalizador (5 bandas)", systemImage: "dial.medium")
+            Label(L("Abrir Equalizador (5 bandas)"), systemImage: "dial.medium")
           }
           Picker(selection: $store.crossfadeSeconds) {
-            Text("Desligado").tag(0.0)
-            Text("3 segundos").tag(3.0)
-            Text("6 segundos").tag(6.0)
-            Text("9 segundos").tag(9.0)
+            Text(L("Desligado")).tag(0.0)
+            Text(L("3 segundos")).tag(3.0)
+            Text(L("6 segundos")).tag(6.0)
+            Text(L("9 segundos")).tag(9.0)
           } label: {
-            Label("Crossfade", systemImage: "waveform.path")
+            Label(L("Crossfade"), systemImage: "waveform.path")
           }
         }
 
-        Section("Visual") {
-          Toggle(isOn: $store.animatedArtEnabled) { Label("Capas animadas", systemImage: "sparkles.tv") }
-          Toggle(isOn: $store.autoTranslateLyrics) { Label("Traduzir letras automaticamente", systemImage: "translate") }
+        Section(L("Visual")) {
+          Toggle(isOn: $store.animatedArtEnabled) { Label(L("Capas animadas"), systemImage: "sparkles.tv") }
+          Toggle(isOn: $store.autoTranslateLyrics) { Label(L("Traduzir letras automaticamente"), systemImage: "translate") }
           Picker(selection: $store.visualizerStyle) {
             ForEach(VisualizerStyle.activeStyles) { Text($0.title).tag($0) }
           } label: {
-            Label("Estilo das ondas", systemImage: "waveform")
+            Label(L("Estilo das ondas"), systemImage: "waveform")
           }
         }
       }
       .scrollContentBackground(.hidden)
       .tint(Theme.accent)
-      .navigationTitle("Opções")
+      .navigationTitle(L("Opções"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        ToolbarItem(placement: .confirmationAction) { Button("OK") { dismiss() } }
+        ToolbarItem(placement: .confirmationAction) { Button(L("OK")) { dismiss() } }
       }
       .sheet(isPresented: $showShareCard) {
         if let tr = player.currentTrack {
@@ -919,7 +992,7 @@ private struct TrackShareCardSheet: View {
           .shadow(color: .black.opacity(0.4), radius: 24, y: 12)
         if let rendered {
           ShareLink(item: Image(uiImage: rendered), preview: SharePreview("\(track.title) — \(track.artist)", image: Image(uiImage: rendered))) {
-            Label("Compartilhar imagem", systemImage: "square.and.arrow.up")
+            Label(L("Compartilhar imagem"), systemImage: "square.and.arrow.up")
               .font(Theme.font(16, .bold))
               .foregroundStyle(Theme.onPrism)
               .frame(maxWidth: .infinity)
@@ -935,9 +1008,9 @@ private struct TrackShareCardSheet: View {
       .lumeSheetScroll()
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(Theme.canvas.ignoresSafeArea())
-      .navigationTitle("Cartão da música")
+      .navigationTitle(L("Cartão da música"))
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { dismiss() } } }
+      .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("Fechar")) { dismiss() } } }
       .task {
         if !artworkURL.isEmpty {
           coverImage = await ImagePipeline.shared.image(artworkURL, maxPixel: 600)
@@ -975,7 +1048,7 @@ private struct TrackShareCardSheet: View {
           .lineLimit(1)
       }
       HStack {
-        Text("Ouvindo no Lume Music")
+        Text(L("Ouvindo no Lume Music"))
           .font(Theme.font(11.5, .bold))
           .foregroundStyle(.white.opacity(0.8))
         Spacer()
@@ -1006,22 +1079,22 @@ struct AddToPlaylistSheet: View {
       List {
         Section {
           HStack(spacing: 10) {
-            TextField("Nova playlist", text: $newName)
+            TextField(L("Nova playlist"), text: $newName)
               .submitLabel(.done)
               .onSubmit(create)
-            Button("Criar", action: create)
+            Button(L("Criar"), action: create)
               .fontWeight(.semibold)
               .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
           }
         }
         if !store.playlists.isEmpty {
-          Section("Suas playlists") {
+          Section(L("Suas playlists")) {
             ForEach(store.playlists) { pl in
               let already = pl.trackIds.contains(track.id)
               Button {
                 store.addTrack(track, toPlaylist: pl.id)
                 Haptics.success()
-                AppModel.shared.showToast("Adicionada em \(pl.name)")
+                AppModel.shared.showToast(L("Adicionada em {0}", pl.name))
                 dismiss()
               } label: {
                 HStack(spacing: 12) {
@@ -1029,7 +1102,7 @@ struct AddToPlaylistSheet: View {
                     .frame(width: 44, height: 44)
                   VStack(alignment: .leading) {
                     Text(pl.name).foregroundStyle(Theme.text)
-                    Text("\(pl.trackIds.count) músicas").font(Theme.font(13)).foregroundStyle(Theme.secondary)
+                    Text(L("{0} músicas", pl.trackIds.count)).font(Theme.font(13)).foregroundStyle(Theme.secondary)
                   }
                   Spacer()
                   Image(systemName: already ? "checkmark.circle.fill" : "plus.circle")
@@ -1041,9 +1114,9 @@ struct AddToPlaylistSheet: View {
         }
       }
       .lumeSheetScroll()
-      .navigationTitle("Adicionar à playlist")
+      .navigationTitle(L("Adicionar à playlist"))
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } } }
+      .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("Cancelar")) { dismiss() } } }
     }
   }
 
@@ -1052,7 +1125,7 @@ struct AddToPlaylistSheet: View {
     guard !clean.isEmpty else { return }
     store.createPlaylist(name: clean, tracks: [track])
     Haptics.success()
-    AppModel.shared.showToast("Playlist “\(clean)” criada")
+    AppModel.shared.showToast(L("Playlist “{0}” criada", clean))
     dismiss()
   }
 }
@@ -1066,9 +1139,9 @@ struct PlayerStyleOption: Identifiable {
   var id: String { style.rawValue }
 
   static let all: [PlayerStyleOption] = [
-    PlayerStyleOption(style: .artwork, title: "Capa clássica", subtitle: "A capa grande, limpa, com capas animadas", icon: "square.fill"),
-    PlayerStyleOption(style: .vinyl, title: "Vinil", subtitle: "Toca-discos com a capa no selo do disco", icon: "record.circle"),
-    PlayerStyleOption(style: .cassette, title: "Fita K7", subtitle: "Deck com a capa na fita e VU analógico", icon: "recordingtape"),
-    PlayerStyleOption(style: .waves, title: "Ondas 3D", subtitle: "Visualizador que reage ao som de verdade", icon: "waveform"),
+    PlayerStyleOption(style: .artwork, title: N("Capa clássica"), subtitle: N("A capa grande, limpa, com capas animadas"), icon: "square.fill"),
+    PlayerStyleOption(style: .vinyl, title: N("Vinil"), subtitle: N("Toca-discos com a capa no selo do disco"), icon: "record.circle"),
+    PlayerStyleOption(style: .cassette, title: N("Fita K7"), subtitle: N("Deck com a capa na fita e VU analógico"), icon: "recordingtape"),
+    PlayerStyleOption(style: .waves, title: N("Ondas 3D"), subtitle: N("Visualizador que reage ao som de verdade"), icon: "waveform"),
   ]
 }

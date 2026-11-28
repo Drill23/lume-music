@@ -27,6 +27,16 @@ struct SearchView: View {
     case playlists = "Playlists"
     case lyrics = "Letras"
     var id: String { rawValue }
+    var label: String {
+      switch self {
+      case .all: return L("Tudo")
+      case .songs: return L("Músicas")
+      case .artists: return L("Artistas")
+      case .albums: return L("Álbuns")
+      case .playlists: return L("Playlists")
+      case .lyrics: return L("Letras")
+      }
+    }
   }
 
   enum BrowseTab: String, CaseIterable, Identifiable {
@@ -35,6 +45,14 @@ struct SearchView: View {
     case countries = "Países"
     case decades = "Décadas"
     var id: String { rawValue }
+    var label: String {
+      switch self {
+      case .genres: return L("Gêneros")
+      case .moods: return L("Climas")
+      case .countries: return L("Países")
+      case .decades: return L("Décadas")
+      }
+    }
   }
 
   private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -46,7 +64,7 @@ struct SearchView: View {
     ScrollView(showsIndicators: false) {
       LazyVStack(alignment: .leading, spacing: 24) {
         VStack(alignment: .leading, spacing: 14) {
-          Text("Buscar")
+          Text(L("Buscar"))
             .font(Theme.font(34, .bold))
             .foregroundStyle(Theme.text)
           searchField
@@ -87,7 +105,7 @@ struct SearchView: View {
       Image(systemName: scope == .lyrics ? "quote.bubble.fill" : "magnifyingglass")
         .font(.system(size: 16, weight: .semibold))
         .foregroundStyle(scope == .lyrics ? Theme.accent : Theme.secondary)
-      TextField(scope == .lyrics ? "Digite um verso da música…" : "Músicas, artistas, álbuns ou letra", text: $query)
+      TextField(scope == .lyrics ? L("Digite um verso da música…") : L("Músicas, artistas, álbuns ou letra"), text: $query)
         .font(Theme.font(16))
         .foregroundStyle(Theme.text)
         .focused($focused)
@@ -110,7 +128,7 @@ struct SearchView: View {
             .frame(width: 30, height: 40)
             .contentShape(Rectangle())
         }
-        .accessibilityLabel("Limpar busca")
+        .accessibilityLabel(L("Limpar busca"))
       }
     }
     .padding(.horizontal, 18)
@@ -122,7 +140,7 @@ struct SearchView: View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: 8) {
         ForEach(Scope.allCases) { s in
-          PrismChip(title: s.rawValue, active: scope == s) { scope = s }
+          PrismChip(title: s.label, active: scope == s) { scope = s }
         }
       }
       .padding(.vertical, 4)
@@ -134,7 +152,7 @@ struct SearchView: View {
 
   private var suggestionsBlock: some View {
     VStack(spacing: 0) {
-      ForEach(suggestions.prefix(6), id: \.self) { sug in
+      ForEach(suggestions.prefix(6).uniqued(), id: \.self) { sug in
         HStack(spacing: 12) {
           Image(systemName: "magnifyingglass")
             .font(.system(size: 14, weight: .medium))
@@ -173,10 +191,10 @@ struct SearchView: View {
   private var idleContent: some View {
     if let feed = app.feed, !feed.topBrazil.isEmpty {
       VStack(alignment: .leading, spacing: 10) {
-        SectionHeader(title: "Em alta nas buscas")
+        SectionHeader(title: L("Em alta nas buscas"))
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: 8) {
-            ForEach(Array(feed.topBrazil.prefix(8)), id: \.id) { tr in
+            ForEach(feed.topBrazil.prefix(8).uniqueById()) { tr in
               Button {
                 Haptics.light()
                 query = tr.title
@@ -206,12 +224,12 @@ struct SearchView: View {
 
     if !store.searchHistory.isEmpty {
       VStack(alignment: .leading, spacing: 8) {
-        SectionHeader(title: "Buscas recentes", actionLabel: "Limpar") {
+        SectionHeader(title: L("Buscas recentes"), actionLabel: L("Limpar")) {
           store.searchHistory.removeAll()
           store.save()
         }
         VStack(spacing: 0) {
-          ForEach(store.searchHistory, id: \.self) { term in
+          ForEach(store.searchHistory.uniqued(), id: \.self) { term in
             HStack(spacing: 12) {
               Image(systemName: "clock")
                 .font(.system(size: 15, weight: .medium))
@@ -235,7 +253,7 @@ struct SearchView: View {
                   .frame(width: 44, height: 44)
                   .contentShape(Rectangle())
               }
-              .accessibilityLabel("Remover \(term)")
+              .accessibilityLabel(L("Remover {0}", term))
             }
             .frame(minHeight: 48)
             .contentShape(Rectangle())
@@ -254,11 +272,11 @@ struct SearchView: View {
     }
 
     VStack(alignment: .leading, spacing: 14) {
-      SectionHeader(title: "Navegar por categorias")
+      SectionHeader(title: L("Navegar por categorias"))
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 8) {
           ForEach(BrowseTab.allCases) { tab in
-            PrismChip(title: tab.rawValue, active: browseTab == tab) { browseTab = tab }
+            PrismChip(title: tab.label, active: browseTab == tab) { browseTab = tab }
           }
         }
         .padding(.horizontal, 20)
@@ -301,7 +319,7 @@ struct SearchView: View {
           .frame(maxWidth: .infinity)
           .padding(.top, 60)
       } else {
-        EmptyStateView(icon: "magnifyingglass", title: "Nada encontrado", message: "Não achamos resultados para “\(trimmed)”. Confira a grafia ou tente outro termo.")
+        EmptyStateView(icon: "magnifyingglass", title: L("Nada encontrado"), message: L("Não achamos resultados para “{0}”. Confira a grafia ou tente outro termo.", trimmed))
           .padding(.top, 20)
       }
     } else {
@@ -322,9 +340,9 @@ struct SearchView: View {
 
     if !songs.isEmpty {
       VStack(alignment: .leading, spacing: 8) {
-        SectionHeader(title: "Músicas", actionLabel: songs.count > 6 ? "Ver tudo" : nil, action: songs.count > 6 ? { scope = .songs } : nil)
+        SectionHeader(title: L("Músicas"), actionLabel: songs.count > 6 ? L("Ver tudo") : nil, action: songs.count > 6 ? { scope = .songs } : nil)
         VStack(spacing: 0) {
-          ForEach(songs.prefix(6)) { tr in
+          ForEach(songs.prefix(6).uniqueById()) { tr in
             TrackRow(track: tr, queue: songs) {
               store.addSearchTerm(trimmed)
               player.play(tr, in: songs)
@@ -337,9 +355,9 @@ struct SearchView: View {
 
     if !artists.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: "Artistas", actionLabel: artists.count > 3 ? "Ver tudo" : nil, action: artists.count > 3 ? { scope = .artists } : nil)
+        SectionHeader(title: L("Artistas"), actionLabel: artists.count > 3 ? L("Ver tudo") : nil, action: artists.count > 3 ? { scope = .artists } : nil)
         HRow(spacing: 16) {
-          ForEach(artists) { a in
+          ForEach(artists.uniqueById()) { a in
             ArtistBubble(name: a.name, pictureURL: a.pictureURL, deezerId: a.deezerId)
               .simultaneousGesture(TapGesture().onEnded { store.addSearchTerm(trimmed) })
           }
@@ -349,9 +367,9 @@ struct SearchView: View {
 
     if !albums.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: "Álbuns", actionLabel: albums.count > 2 ? "Ver tudo" : nil, action: albums.count > 2 ? { scope = .albums } : nil)
+        SectionHeader(title: L("Álbuns"), actionLabel: albums.count > 2 ? L("Ver tudo") : nil, action: albums.count > 2 ? { scope = .albums } : nil)
         HRow {
-          ForEach(albums) { a in
+          ForEach(albums.uniqueById()) { a in
             AlbumTile(album: a, width: 150)
               .simultaneousGesture(TapGesture().onEnded { store.addSearchTerm(trimmed) })
           }
@@ -361,9 +379,9 @@ struct SearchView: View {
 
     if !playlists.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: "Playlists", actionLabel: playlists.count > 2 ? "Ver tudo" : nil, action: playlists.count > 2 ? { scope = .playlists } : nil)
+        SectionHeader(title: L("Playlists"), actionLabel: playlists.count > 2 ? L("Ver tudo") : nil, action: playlists.count > 2 ? { scope = .playlists } : nil)
         HRow {
-          ForEach(playlists) { pl in
+          ForEach(playlists.uniqueById()) { pl in
             RemotePlaylistCard(playlist: pl)
               .simultaneousGesture(TapGesture().onEnded { store.addSearchTerm(trimmed) })
           }
@@ -373,9 +391,9 @@ struct SearchView: View {
 
     if !lyricHits.isEmpty {
       VStack(alignment: .leading, spacing: 10) {
-        SectionHeader(title: "Trechos de letras", actionLabel: lyricHits.count > 3 ? "Ver tudo" : nil, action: lyricHits.count > 3 ? { scope = .lyrics } : nil)
+        SectionHeader(title: L("Trechos de letras"), actionLabel: lyricHits.count > 3 ? L("Ver tudo") : nil, action: lyricHits.count > 3 ? { scope = .lyrics } : nil)
         VStack(spacing: 10) {
-          ForEach(lyricHits.prefix(3)) { hit in
+          ForEach(lyricHits.prefix(3).uniqueById()) { hit in
             lyricHitCard(hit)
           }
         }
@@ -386,7 +404,7 @@ struct SearchView: View {
 
   private func songsList(_ list: [Track]) -> some View {
     VStack(spacing: 0) {
-      ForEach(list) { tr in
+      ForEach(list.uniqueById()) { tr in
         TrackRow(track: tr, queue: list) {
           store.addSearchTerm(trimmed)
           player.play(tr, in: list)
@@ -399,10 +417,10 @@ struct SearchView: View {
   @ViewBuilder
   private var artistsGrid: some View {
     if artists.isEmpty {
-      EmptyStateView(icon: "music.mic", title: "Nenhum artista", message: "Não encontramos artistas para essa busca.")
+      EmptyStateView(icon: "music.mic", title: L("Nenhum artista"), message: L("Não encontramos artistas para essa busca."))
     } else {
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 22) {
-        ForEach(artists) { a in
+        ForEach(artists.uniqueById()) { a in
           ArtistBubble(name: a.name, pictureURL: a.pictureURL, deezerId: a.deezerId, size: 96)
             .simultaneousGesture(TapGesture().onEnded { store.addSearchTerm(trimmed) })
         }
@@ -414,10 +432,10 @@ struct SearchView: View {
   @ViewBuilder
   private var albumsGrid: some View {
     if albums.isEmpty {
-      EmptyStateView(icon: "square.stack", title: "Nenhum álbum", message: "Não encontramos álbuns para essa busca.")
+      EmptyStateView(icon: "square.stack", title: L("Nenhum álbum"), message: L("Não encontramos álbuns para essa busca."))
     } else {
       LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 20) {
-        ForEach(albums) { a in
+        ForEach(albums.uniqueById()) { a in
           GeometryReader { g in
             AlbumTile(album: a, width: g.size.width)
           }
@@ -432,10 +450,10 @@ struct SearchView: View {
   @ViewBuilder
   private var playlistsGrid: some View {
     if playlists.isEmpty {
-      EmptyStateView(icon: "music.note.list", title: "Nenhuma playlist", message: "Não encontramos playlists para essa busca.")
+      EmptyStateView(icon: "music.note.list", title: L("Nenhuma playlist"), message: L("Não encontramos playlists para essa busca."))
     } else {
       LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 20) {
-        ForEach(playlists) { pl in
+        ForEach(playlists.uniqueById()) { pl in
           GeometryReader { g in
             RemotePlaylistCard(playlist: pl, width: g.size.width)
           }
@@ -450,10 +468,10 @@ struct SearchView: View {
   @ViewBuilder
   private var lyricsList: some View {
     if lyricHits.isEmpty {
-      EmptyStateView(icon: "quote.bubble", title: "Nenhuma letra encontrada", message: "Digite algumas palavras exatas de um verso da música.")
+      EmptyStateView(icon: "quote.bubble", title: L("Nenhuma letra encontrada"), message: L("Digite algumas palavras exatas de um verso da música."))
     } else {
       VStack(spacing: 12) {
-        ForEach(lyricHits) { hit in
+        ForEach(lyricHits.uniqueById()) { hit in
           lyricHitCard(hit)
         }
       }
@@ -531,7 +549,7 @@ struct SearchView: View {
   @ViewBuilder
   private func bestCard(_ best: Best) -> some View {
     VStack(alignment: .leading, spacing: 10) {
-      SectionHeader(title: "Melhor resultado")
+      SectionHeader(title: L("Melhor resultado"))
       switch best {
       case .artist(let a):
         Button {
@@ -550,7 +568,7 @@ struct SearchView: View {
                 .font(Theme.font(20, .bold))
                 .foregroundStyle(Theme.text)
                 .lineLimit(2)
-              Text("Artista")
+              Text(L("Artista"))
                 .font(Theme.font(14))
                 .foregroundStyle(Theme.secondary)
             }
@@ -582,7 +600,7 @@ struct SearchView: View {
                 .font(Theme.font(19, .bold))
                 .foregroundStyle(Theme.text)
                 .lineLimit(2)
-              Text("Música · \(t.artist)")
+              Text(L("Música · {0}", t.artist))
                 .font(Theme.font(14))
                 .foregroundStyle(Theme.secondary)
                 .lineLimit(1)

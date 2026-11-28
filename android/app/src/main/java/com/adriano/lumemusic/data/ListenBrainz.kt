@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.data
 
+import com.adriano.lumemusic.i18n.L
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
@@ -111,7 +112,7 @@ object ListenBrainz {
     private lateinit var appContext: Context
     private lateinit var prefs: SharedPreferences
     private var ready = false
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.adriano.lumemusic.engine.LumeCoroutineHandler)
     private var loop: Job? = null
     private val flushMutex = Mutex()
     private val queueLock = Any()
@@ -139,11 +140,11 @@ object ListenBrainz {
     /** Valida o token em GET /validate-token; se valer, guarda e liga o registro. */
     suspend fun connect(raw: String): LbConnect {
         val t = raw.trim().removePrefix("Token ").trim()
-        if (t.isEmpty()) return LbConnect.Failed("Cole o seu token do ListenBrainz.")
+        if (t.isEmpty()) return LbConnect.Failed(L("Cole o seu token do ListenBrainz."))
         val req = Request.Builder().url("$API/validate-token").header("Authorization", "Token $t").build()
         val r = try {
             withContext(Dispatchers.IO) { http.newCall(req).execute().use { it.code to it.body?.string() } }
-        } catch (_: Exception) { return LbConnect.Failed("Sem conexão. Verifique a internet e tente de novo.") }
+        } catch (_: Exception) { return LbConnect.Failed(L("Sem conexão. Verifique a internet e tente de novo.")) }
         val o = try { r.second?.let { json.parseToJsonElement(it) as? JsonObject } } catch (_: Exception) { null }
         val valid = (o?.get("valid") as? JsonPrimitive)?.booleanOrNull == true
         val user = (o?.get("user_name") as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
@@ -153,8 +154,8 @@ object ListenBrainz {
             startLoop()
             return LbConnect.Ok(user)
         }
-        if (r.first >= 500) return LbConnect.Failed("O ListenBrainz está fora do ar agora. Tente de novo em instantes.")
-        return LbConnect.Failed("Token inválido. Confira se copiou o token inteiro.")
+        if (r.first >= 500) return LbConnect.Failed(L("O ListenBrainz está fora do ar agora. Tente de novo em instantes."))
+        return LbConnect.Failed(L("Token inválido. Confira se copiou o token inteiro."))
     }
 
     fun disconnect() {

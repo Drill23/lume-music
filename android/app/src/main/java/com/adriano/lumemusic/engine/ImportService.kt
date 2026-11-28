@@ -1,5 +1,7 @@
 package com.adriano.lumemusic.engine
 
+import com.adriano.lumemusic.i18n.L
+import com.adriano.lumemusic.i18n.N
 import android.content.Context
 import android.provider.MediaStore
 import com.adriano.lumemusic.data.Track
@@ -81,8 +83,8 @@ object ImportService {
                 while (c.moveToNext() && tracks.size < 1000) {
                     val title = c.getString(0) ?: continue
                     if (title.isBlank()) continue
-                    var artist = c.getString(1) ?: "Artista"
-                    if (artist == "<unknown>") artist = "Artista"
+                    var artist = c.getString(1) ?: L("Artista")
+                    if (artist == "<unknown>") artist = L("Artista")
                     tracks.add(newTrack(
                         title = title, artist = artist, album = c.getString(2) ?: "",
                         duration = c.getLong(3) / 1000.0, sourceService = "Aparelho",
@@ -90,32 +92,32 @@ object ImportService {
                 }
             }
         } catch (_: SecurityException) {
-            throw ImportException("Permita o acesso às músicas do aparelho para importar.")
+            throw ImportException(L("Permita o acesso às músicas do aparelho para importar."))
         }
         if (tracks.isEmpty()) {
-            throw ImportException("Nenhuma música salva encontrada neste aparelho. Para trazer do Spotify, YouTube Music ou Deezer, escolha o serviço abaixo.")
+            throw ImportException(L("Nenhuma música salva encontrada neste aparelho. Para trazer do Spotify, YouTube Music ou Deezer, escolha o serviço abaixo."))
         }
-        listOf(ImportResult("Músicas do Aparelho", "Aparelho", "", tracks))
+        listOf(ImportResult(N("Músicas do Aparelho"), N("Aparelho"), "", tracks))
     }
 
     // 2. Um ou vários links de uma vez
     suspend fun importMultipleURLs(rawInput: String, onProgress: ((String) -> Unit)? = null): List<ImportResult> {
         val links = extractLinks(rawInput)
-        if (links.isEmpty()) throw ImportException("Link inválido. Cole o link completo de uma playlist ou álbum.")
+        if (links.isEmpty()) throw ImportException(L("Link inválido. Cole o link completo de uma playlist ou álbum."))
         if (links.size == 1) return listOf(importFromURL(links.first(), onProgress))
         val results = mutableListOf<ImportResult>()
         var lastErr: String? = null
         for ((i, u) in links.withIndex()) {
-            onProgress?.invoke("Importando playlist ${i + 1} de ${links.size}…")
+            onProgress?.invoke(L("Importando playlist {0} de {1}…", i + 1, links.size))
             try {
                 results.add(importFromURL(u, onProgress))
             } catch (e: ImportException) {
                 lastErr = e.message
             } catch (_: Exception) {
-                lastErr = "Não foi possível ler um dos links."
+                lastErr = L("Não foi possível ler um dos links.")
             }
         }
-        if (results.isEmpty()) throw ImportException(lastErr ?: "Não foi possível importar os links informados.")
+        if (results.isEmpty()) throw ImportException(lastErr ?: L("Não foi possível importar os links informados."))
         return results
     }
 
@@ -126,11 +128,11 @@ object ImportService {
             if (parts.size >= 3) trimmed = "https://open.spotify.com/${parts[parts.size - 2]}/${parts[parts.size - 1]}"
         }
         var uri = try { URI(trimmed) } catch (_: Exception) { null }
-        var host = uri?.host?.lowercase() ?: throw ImportException("Link inválido. Cole o link completo de uma playlist ou álbum.")
+        var host = uri?.host?.lowercase() ?: throw ImportException(L("Link inválido. Cole o link completo de uma playlist ou álbum."))
 
         // Links curtos (spotify.link, link.deezer.com, amzn.to…): segue o redirecionamento real.
         if (shortHosts.any { host == it || host.endsWith(".$it") }) {
-            onProgress?.invoke("Abrindo link…")
+            onProgress?.invoke(L("Abrindo link…"))
             val resolved = resolveRedirect(trimmed)
             if (resolved != null) {
                 val rUri = try { URI(resolved) } catch (_: Exception) { null }
@@ -142,8 +144,8 @@ object ImportService {
             }
         }
 
-        val finalUri = uri ?: throw ImportException("Link inválido. Cole o link completo de uma playlist ou álbum.")
-        onProgress?.invoke("Lendo a playlist…")
+        val finalUri = uri ?: throw ImportException(L("Link inválido. Cole o link completo de uma playlist ou álbum."))
+        onProgress?.invoke(L("Lendo a playlist…"))
         return when {
             host.contains("spotify.com") -> importSpotify(finalUri)
             host.contains("deezer.com") || host.contains("deezer.page.link") -> importDeezer(finalUri, onProgress)
@@ -151,7 +153,7 @@ object ImportService {
             host.contains("music.apple.com") -> importAppleMusicURL(finalUri)
             host.contains("tidal.com") -> importGenericMusicPage(trimmed, "Tidal")
             host.contains("amazon.") -> importGenericMusicPage(trimmed, "Amazon Music")
-            else -> importGenericMusicPage(trimmed, "Importada")
+            else -> importGenericMusicPage(trimmed, N("Importada"))
         }
     }
 
@@ -183,13 +185,13 @@ object ImportService {
                 tracks.add(newTrack(title = b, artist = a, sourceService = "Lista"))
             } else tracks.add(newTrack(title = clean, artist = "", sourceService = "Lista"))
         }
-        return ImportResult(name.ifEmpty { "Playlist Importada" }, "Importada", "", tracks)
+        return ImportResult(name.ifEmpty { L("Playlist Importada") }, N("Importada"), "", tracks)
     }
 
     // 4. Arquivo CSV (Exportify, TuneMyMusic, Soundiiz…), M3U ou TXT
     fun importFromFile(text: String, filename: String): ImportResult {
-        if (text.isBlank()) throw ImportException("Não consegui ler esse arquivo. Use CSV, M3U ou TXT.")
-        val base = filename.substringAfterLast('/').substringBeforeLast('.').ifBlank { "Playlist Importada" }
+        if (text.isBlank()) throw ImportException(L("Não consegui ler esse arquivo. Use CSV, M3U ou TXT."))
+        val base = filename.substringAfterLast('/').substringBeforeLast('.').ifBlank { L("Playlist Importada") }
         val ext = filename.substringAfterLast('.', "").lowercase()
         val result = if (ext == "csv" || (ext != "m3u" && ext != "m3u8" && looksLikeCSV(text))) {
             importFromCSV(text, base)
@@ -197,9 +199,9 @@ object ImportService {
             importFromText(text, base)
         }
         if (result.tracks.isEmpty()) {
-            throw ImportException("Não encontrei músicas nesse arquivo. Ele precisa ter uma música por linha (Artista - Música) ou um CSV com título e artista.")
+            throw ImportException(L("Não encontrei músicas nesse arquivo. Ele precisa ter uma música por linha (Artista - Música) ou um CSV com título e artista."))
         }
-        return ImportResult(result.playlistName, "Arquivo", "", result.tracks)
+        return ImportResult(result.playlistName, N("Arquivo"), "", result.tracks)
     }
 
     private fun looksLikeCSV(text: String): Boolean {
@@ -211,7 +213,7 @@ object ImportService {
         val firstLine = text.lineSequence().firstOrNull() ?: ""
         val delimiter = if (firstLine.count { it == ';' } > firstLine.count { it == ',' }) ';' else ','
         val rows = parseCSV(text, delimiter)
-        val header = rows.firstOrNull() ?: return ImportResult(name, "Arquivo", "", emptyList())
+        val header = rows.firstOrNull() ?: return ImportResult(name, N("Arquivo"), "", emptyList())
         val h = header.map { it.lowercase().trim() }
 
         fun col(keys: List<String>, exclude: List<String> = emptyList()): Int? {
@@ -244,7 +246,7 @@ object ImportService {
                 tracks.add(newTrack(title = a, artist = b, sourceService = "Arquivo"))
             }
         }
-        return ImportResult(name, "Arquivo", "", tracks)
+        return ImportResult(name, N("Arquivo"), "", tracks)
     }
 
     internal fun parseCSV(text: String, delimiter: Char = ','): List<List<String>> {
@@ -283,7 +285,7 @@ object ImportService {
         val idx = comps.indexOfFirst { it == "playlist" || it == "album" || it == "track" }
         val id = if (idx >= 0 && idx + 1 < comps.size) comps[idx + 1].filter { it.isDigit() }.toLongOrNull() else null
         if (idx < 0 || id == null) {
-            throw ImportException("Use o link de uma playlist, álbum ou faixa pública do Deezer (Compartilhar › Copiar link).")
+            throw ImportException(L("Use o link de uma playlist, álbum ou faixa pública do Deezer (Compartilhar › Copiar link)."))
         }
         val kind = comps[idx]
 
@@ -303,19 +305,19 @@ object ImportService {
 
         if (kind == "track") {
             val d = DiscNet.json("https://api.deezer.com/track/$id", 10, retries = 1).obj()
-            if (d == null || d["error"] != null) throw ImportException("Não consegui abrir essa faixa do Deezer.")
-            val t = mapTrack(d) ?: throw ImportException("Não consegui abrir essa faixa do Deezer.")
+            if (d == null || d["error"] != null) throw ImportException(L("Não consegui abrir essa faixa do Deezer."))
+            val t = mapTrack(d) ?: throw ImportException(L("Não consegui abrir essa faixa do Deezer."))
             return ImportResult(t.title, "Deezer", t.artworkURL, listOf(t))
         }
 
         val isAlbum = kind == "album"
         val meta = DiscNet.json("https://api.deezer.com/$kind/$id", 10, retries = 1).obj()
         if (meta == null || meta["error"] != null) {
-            throw ImportException("Playlist privada ou indisponível no Deezer. Deixe-a pública para importar.")
+            throw ImportException(L("Playlist privada ou indisponível no Deezer. Deixe-a pública para importar."))
         }
-        val title = meta["title"].str() ?: if (isAlbum) "Álbum Deezer" else "Playlist Deezer"
+        val title = meta["title"].str() ?: if (isAlbum) L("Álbum Deezer") else L("Playlist Deezer")
         val cover = meta["cover_xl"].str() ?: meta["picture_xl"].str() ?: meta["cover_big"].str() ?: meta["picture_big"].str() ?: ""
-        onProgress?.invoke("Lendo $title…")
+        onProgress?.invoke(L("Lendo {0}…", title))
 
         val tracks = mutableListOf<Track>()
         var index = 0
@@ -326,10 +328,10 @@ object ImportService {
             if (data.isEmpty()) break
             for (d in data) mapTrack(d, if (isAlbum) cover else "")?.let { tracks.add(it) }
             index += data.size
-            onProgress?.invoke("$title · ${tracks.size} músicas")
+            onProgress?.invoke(L("{0} · {1} músicas", title, tracks.size))
             if (page["next"] == null || data.size < pageSize) break
         }
-        if (tracks.isEmpty()) throw ImportException("Nenhuma faixa encontrada nessa lista do Deezer.")
+        if (tracks.isEmpty()) throw ImportException(L("Nenhuma faixa encontrada nessa lista do Deezer."))
         return ImportResult(title, "Deezer", cover, tracks)
     }
 
@@ -337,7 +339,7 @@ object ImportService {
 
     private suspend fun importSpotify(uri: URI): ImportResult {
         val comps = uri.path.split("/").filter { it.isNotEmpty() }
-        if (comps.size < 2) throw ImportException("Use o link de uma playlist ou álbum público do Spotify.")
+        if (comps.size < 2) throw ImportException(L("Use o link de uma playlist ou álbum público do Spotify."))
         val idx = comps.indexOfFirst { it == "playlist" || it == "album" || it == "track" }
         val kind: String
         val id: String
@@ -346,11 +348,11 @@ object ImportService {
         val open = "<script id=\"__NEXT_DATA__\" type=\"application/json\">"
         val s = html?.indexOf(open) ?: -1
         val e = if (s >= 0) html!!.indexOf("</script>", s + open.length) else -1
-        if (html == null || s < 0 || e < 0) throw ImportException("Playlist privada ou indisponível no Spotify. Deixe-a pública para importar.")
-        val root = DiscNet.parse(html.substring(s + open.length, e)) ?: throw ImportException("Não foi possível extrair as faixas do Spotify.")
+        if (html == null || s < 0 || e < 0) throw ImportException(L("Playlist privada ou indisponível no Spotify. Deixe-a pública para importar."))
+        val root = DiscNet.parse(html.substring(s + open.length, e)) ?: throw ImportException(L("Não foi possível extrair as faixas do Spotify."))
         val entity = root["props"]["pageProps"]["state"]["data"]["entity"].obj()
-            ?: throw ImportException("Não foi possível extrair as faixas do Spotify.")
-        val title = entity["name"].str() ?: entity["title"].str() ?: "Playlist Spotify"
+            ?: throw ImportException(L("Não foi possível extrair as faixas do Spotify."))
+        val title = entity["name"].str() ?: entity["title"].str() ?: L("Playlist Spotify")
         val cover = entity["visualIdentity"]["image"].objs().firstOrNull()?.get("url").str()
             ?: entity["coverArt"]["sources"].objs().firstOrNull()?.get("url").str() ?: ""
         val tracks = mutableListOf<Track>()
@@ -371,7 +373,7 @@ object ImportService {
                 tracks.add(newTrack(title = t, artist = artist, artworkURL = cover, sourceService = "Spotify"))
             }
         }
-        if (tracks.isEmpty()) throw ImportException("Nenhuma faixa encontrada nessa playlist do Spotify.")
+        if (tracks.isEmpty()) throw ImportException(L("Nenhuma faixa encontrada nessa playlist do Spotify."))
         return ImportResult(title, "Spotify", cover, tracks)
     }
 
@@ -382,10 +384,10 @@ object ImportService {
             .firstOrNull { it[0] == "list" && it.size == 2 }?.get(1)
         if (!listId.isNullOrEmpty()) {
             val (name, tracks) = MusicEngine.fetchYTMPlaylist(listId)
-            if (tracks.isEmpty()) throw ImportException("Playlist do YouTube Music vazia ou privada. Deixe-a pública ou não listada.")
+            if (tracks.isEmpty()) throw ImportException(L("Playlist do YouTube Music vazia ou privada. Deixe-a pública ou não listada."))
             return ImportResult(name, "YouTube Music", tracks.first().artworkURL, tracks)
         }
-        throw ImportException("Cole um link de playlist do YouTube Music contendo '?list=...'.")
+        throw ImportException(L("Cole um link de playlist do YouTube Music contendo '?list=...'."))
     }
 
     // ---- Apple Music ----
@@ -396,7 +398,7 @@ object ImportService {
             val obj = DiscNet.json("https://itunes.apple.com/lookup?id=$last&entity=song&country=br")
             val items = obj["results"].objs()
             if (items.isNotEmpty()) {
-                val albTitle = items.first()["collectionName"].str() ?: "Álbum Apple Music"
+                val albTitle = items.first()["collectionName"].str() ?: L("Álbum Apple Music")
                 val albArt = (items.first()["artworkUrl100"].str() ?: "").replace("100x100bb", "1400x1400bb")
                 val tracks = items.mapNotNull { it ->
                     if (it["wrapperType"].str() != "track") return@mapNotNull null
@@ -422,8 +424,8 @@ object ImportService {
 
     private suspend fun importGenericMusicPage(url: String, badge: String): ImportResult {
         val html = DiscNet.text(url, 12, mapOf("User-Agent" to InnerTube.WEB_UA))
-            ?: throw ImportException("Não foi possível abrir essa página.")
-        var playlistTitle = "Playlist $badge"
+            ?: throw ImportException(L("Não foi possível abrir essa página."))
+        var playlistTitle = L("Playlist {0}", badge)
         var cover = ""
         reOgTitle.find(html)?.let { playlistTitle = it.groupValues[1].replace(" no Apple Music", "").replace(" on Apple Music", "") }
         reOgImage.find(html)?.let { cover = it.groupValues[1] }
@@ -443,7 +445,7 @@ object ImportService {
             }
         }
         if (tracks.isEmpty()) {
-            throw ImportException("O $badge não deixa o Lume ler esse link automaticamente. Sem problema: exporte em CSV (Exportify / TuneMyMusic) e escolha “Arquivo”, ou cole na lista de texto.")
+            throw ImportException(L("O {0} não deixa o Lume ler esse link automaticamente. Sem problema: exporte em CSV (Exportify / TuneMyMusic) e escolha “Arquivo”, ou cole na lista de texto.", badge))
         }
         return ImportResult(playlistTitle, badge, cover, tracks)
     }

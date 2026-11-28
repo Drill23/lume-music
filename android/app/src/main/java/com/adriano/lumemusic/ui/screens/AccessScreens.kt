@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.i18n.L
 import androidx.compose.foundation.layout.heightIn
 import com.adriano.lumemusic.ui.rememberImeVisible
 import com.adriano.lumemusic.ui.keyboardDismissing
@@ -68,7 +69,7 @@ import kotlinx.coroutines.launch
 /** Caixas do código (6 caracteres) + botão. Reutilizada no portão e no onboarding. */
 @Composable
 fun AccessCodeEntry(
-    title: String, subtitle: String?, buttonTitle: String = "Ativar", prefill: String? = null,
+    title: String, subtitle: String?, buttonTitle: String = L("Ativar"), prefill: String? = null,
     extra: (@Composable () -> Unit)? = null, onActivated: (AccessInfo) -> Unit,
 ) {
     var raw by remember { mutableStateOf(prefill ?: "") }
@@ -81,7 +82,7 @@ fun AccessCodeEntry(
 
     fun submit() {
         if (busy) return
-        if (!AccessService.isValidCodeFormat(code)) { error = "O código tem 6 letras e números."; return }
+        if (!AccessService.isValidCodeFormat(code)) { error = L("O código tem 6 letras e números."); return }
         busy = true; error = null
         scope.launch {
             when (val r = Access.service.activate(code, android.os.Build.MODEL)) {
@@ -133,7 +134,7 @@ fun AccessGateExtras(prefill: String?) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (prefill != null) {
             if (busy) CircularProgressIndicator(Modifier.size(24.dp), color = Theme.rose, strokeWidth = 2.5.dp)
-            else GlassButton("Restaurar compra", "arrow.counterclockwise") {
+            else GlassButton(L("Restaurar compra"), "arrow.counterclockwise") {
                 busy = true; error = null
                 scope.launch {
                     val r = com.adriano.lumemusic.access.Purchase.service.restore(prefill)
@@ -143,9 +144,9 @@ fun AccessGateExtras(prefill: String?) {
             }
             error?.let { Text(it, style = Theme.font(13.5f, FontWeight.Medium, Theme.danger), textAlign = TextAlign.Center) }
         }
-        GlassButton("Comprar vitalício · ${UpgradeModel.shortPrice}", "sparkles") { UpgradeModel.openUpgrade() }
+        GlassButton(L("Comprar vitalício · {0}", UpgradeModel.shortPrice), "sparkles") { UpgradeModel.openUpgrade() }
         Box(Modifier.heightIn(min = 48.dp).pressable(0.96f) { UpgradeModel.showRecover = true }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-            Text("Já sou vitalício", style = Theme.font(15f, FontWeight.SemiBold, Theme.accent))
+            Text(L("Já sou vitalício"), style = Theme.font(15f, FontWeight.SemiBold, Theme.accent))
         }
     }
 }
@@ -168,7 +169,7 @@ fun AccessGateScreen() {
     val state by Access.service.state.collectAsState()
     var justActivated by remember { mutableStateOf<AccessInfo?>(null) }
     val locked = (state as? AccessState.Locked)
-        ?: if (UpgradeModel.debugTrialUsed) AccessState.Locked("Seu teste grátis já terminou neste aparelho. Garanta a Lume para sempre com o Vitalício.") else null
+        ?: if (UpgradeModel.debugTrialUsed) AccessState.Locked(L("Seu teste grátis já terminou neste aparelho. Garanta a Lume para sempre com o Vitalício.")) else null
     if (locked == null && justActivated == null) return
     val scroll = androidx.compose.foundation.rememberScrollState()
     val imeOpen = rememberImeVisible()
@@ -180,19 +181,19 @@ fun AccessGateScreen() {
         Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
             LumeWordmark(34f)
             AnimatedContent(justActivated, transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(200)) }, label = "gate") { ja ->
-                if (ja != null) AccessSuccessView(ja, "Entrar na Lume") { justActivated = null; UpgradeModel.onActivated(ja) }
+                if (ja != null) AccessSuccessView(ja, L("Entrar na Lume")) { justActivated = null; UpgradeModel.onActivated(ja) }
                 else AccessCodeEntry(
                     title = when {
-                        UpgradeModel.debugTrialUsed || Access.service.trialUsedMessage() != null -> "Seu teste grátis terminou"
-                        locked?.message == null -> "Digite seu código de acesso"
-                        else -> "Precisamos do seu código"
+                        UpgradeModel.debugTrialUsed || Access.service.trialUsedMessage() != null -> L("Seu teste grátis terminou")
+                        locked?.message == null -> L("Digite seu código de acesso")
+                        else -> L("Precisamos do seu código")
                     },
                     subtitle = if (UpgradeModel.debugTrialUsed || Access.service.trialUsedMessage() != null)
-                        "Garanta a Lume para sempre com o Vitalício. Se você recebeu um código, digite-o abaixo." else locked?.message, prefill = locked?.prefillCode,
+                        L("Garanta a Lume para sempre com o Vitalício. Se você recebeu um código, digite-o abaixo.") else locked?.message, prefill = locked?.prefillCode,
                     extra = { AccessGateExtras(locked?.prefillCode) },
                 ) { justActivated = it }
             }
-            Text("Sua biblioteca continua guardada neste aparelho.", style = Theme.font(13f, FontWeight.Medium, Theme.secondary))
+            Text(L("Sua biblioteca continua guardada neste aparelho."), style = Theme.font(13f, FontWeight.Medium, Theme.secondary))
         }
     }
 }
@@ -207,15 +208,15 @@ fun AccessStatusCard() {
     androidx.compose.runtime.LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(1500); copied = false } }
     val days = info.daysLeft(System.currentTimeMillis())
     val status = when {
-        info.lifetime -> "Vitalício"
-        days != null -> "Grátis · " + if (days <= 0) "vence hoje" else if (days == 1) "falta 1 dia" else "faltam $days dias"
-        else -> "Ativo"
+        info.lifetime -> L("Vitalício")
+        days != null -> L("Grátis · ") + if (days <= 0) L("vence hoje") else if (days == 1) L("falta 1 dia") else L("faltam {0} dias", days)
+        else -> L("Ativo")
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).glass(RoundedCornerShape(22.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Icon(sf("checkmark.seal.fill"), null, tint = Theme.ok, modifier = Modifier.size(30.dp))
             Column(Modifier.weight(1f)) {
-                Text("Seu acesso", style = Theme.font(16f, FontWeight.SemiBold, Theme.text))
+                Text(L("Seu acesso"), style = Theme.font(16f, FontWeight.SemiBold, Theme.text))
                 Text(status, style = Theme.font(13.5f, color = Theme.secondary))
             }
         }
@@ -227,28 +228,28 @@ fun AccessStatusCard() {
                     Modifier.fillMaxWidth().height(52.dp).glass(RoundedCornerShape(16.dp)).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("Código  ••••••", style = Theme.rounded(20f, FontWeight.Bold, Theme.text), modifier = Modifier.weight(1f))
+                    Text(L("Código  ••••••"), style = Theme.rounded(20f, FontWeight.Bold, Theme.text), modifier = Modifier.weight(1f))
                 }
-                GlassButton("Ver meu código", "lock.fill") { UpgradeModel.showReveal = true }
+                GlassButton(L("Ver meu código"), "lock.fill") { UpgradeModel.showReveal = true }
             } else {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 52.dp).pressable(0.98f) { com.adriano.lumemusic.ui.screens.copyToClipboard(ctx, rev.first, sensitive = true); copied = true }.glass(RoundedCornerShape(16.dp)).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(rev.first, style = Theme.rounded(22f, FontWeight.Bold, Theme.text), modifier = Modifier.weight(1f))
-                    Text(if (copied) "Copiado ✓" else "Toque para copiar", style = Theme.font(12.5f, FontWeight.Medium, Theme.secondary))
+                    Text(if (copied) L("Copiado ✓") else L("Toque para copiar"), style = Theme.font(12.5f, FontWeight.Medium, Theme.secondary))
                 }
-                (rev.second ?: info.purchase)?.let { Text("Pedido $it", style = Theme.font(15f, FontWeight.SemiBold, Theme.text)) }
+                (rev.second ?: info.purchase)?.let { Text(L("Pedido {0}", it), style = Theme.font(15f, FontWeight.SemiBold, Theme.text)) }
             }
-            Text("Guarde este código: com ele você recupera a Lume em outro celular ou se reinstalar", style = Theme.font(13f, color = Theme.secondary))
-            GlassButton("Transferir para outro aparelho", "arrow.left.arrow.right") { UpgradeModel.showTransfer = true }
-            GlassButton("Trocar PIN", "lock.fill") { UpgradeModel.pinMode = "change" }
-            GlassButton("Restaurar compra", "arrow.counterclockwise") { UpgradeModel.showRestore = true }
+            Text(L("Guarde este código: com ele você recupera a Lume em outro celular ou se reinstalar"), style = Theme.font(13f, color = Theme.secondary))
+            GlassButton(L("Transferir para outro aparelho"), "arrow.left.arrow.right") { UpgradeModel.showTransfer = true }
+            GlassButton(L("Trocar PIN"), "lock.fill") { UpgradeModel.pinMode = "change" }
+            GlassButton(L("Restaurar compra"), "arrow.counterclockwise") { UpgradeModel.showRestore = true }
         } else {
-            PrismButton("Fazer upgrade para o Vitalício · ${UpgradeModel.shortPrice}", "sparkles") { UpgradeModel.openUpgrade() }
-            GlassButton("Tenho um código", "key.fill") { UpgradeModel.showCodeEntry = true }
-            GlassButton("Já sou vitalício", "arrow.left.arrow.right") { UpgradeModel.showRecover = true }
-            GlassButton("Restaurar compra", "arrow.counterclockwise") { UpgradeModel.showRestore = true }
+            PrismButton(L("Fazer upgrade para o Vitalício · {0}", UpgradeModel.shortPrice), "sparkles") { UpgradeModel.openUpgrade() }
+            GlassButton(L("Tenho um código"), "key.fill") { UpgradeModel.showCodeEntry = true }
+            GlassButton(L("Já sou vitalício"), "arrow.left.arrow.right") { UpgradeModel.showRecover = true }
+            GlassButton(L("Restaurar compra"), "arrow.counterclockwise") { UpgradeModel.showRestore = true }
         }
     }
 }

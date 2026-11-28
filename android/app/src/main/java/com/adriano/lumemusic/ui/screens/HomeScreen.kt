@@ -1,5 +1,7 @@
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.i18n.L
+import com.adriano.lumemusic.i18n.N
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -62,7 +64,7 @@ import java.util.Calendar
 
 fun greeting(): String {
     val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    return when { h < 5 -> "Boa madrugada"; h < 12 -> "Bom dia"; h < 18 -> "Boa tarde"; else -> "Boa noite" }
+    return when { h < 5 -> L("Boa madrugada"); h < 12 -> L("Bom dia"); h < 18 -> L("Boa tarde"); else -> L("Boa noite") }
 }
 
 /**
@@ -73,10 +75,10 @@ fun greeting(): String {
 fun HomeScreen(bottomInset: Dp) {
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { HomeStore.start() }
+    LaunchedEffect(Unit) { com.adriano.lumemusic.engine.guarded { HomeStore.start() } }
     PullToRefreshBox(
         refreshing,
-        onRefresh = { scope.launch { refreshing = true; HomeStore.refresh(); AppModel.refreshArtistReleases(); refreshing = false } },
+        onRefresh = { scope.launch { refreshing = true; com.adriano.lumemusic.engine.guarded { HomeStore.refresh(); AppModel.refreshArtistReleases() }; refreshing = false } },
         modifier = Modifier.fillMaxSize(),
     ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 6.dp, bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(32.dp)) {
@@ -103,14 +105,14 @@ private fun Header() {
             if (LibraryStore.offlineMode) {
                 Row(Modifier.height(24.dp).clip(RoundedCornerShape(50)).background(Theme.fillStrong).padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(sf("airplane"), null, tint = Theme.accent, modifier = Modifier.size(12.dp))
-                    Text("Offline", style = Theme.font(11f, FontWeight.SemiBold, Theme.accent))
+                    Text(L("Offline"), style = Theme.font(11f, FontWeight.SemiBold, Theme.accent))
                 }
             }
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlassIconButton("sparkles", size = 40.dp, desc = "Lume Replay") { AppModel.push(LumeRoute.Replay) }
-                GlassIconButton("bell", size = 40.dp, badge = AppModel.hasUnseenReleases, desc = "Novidades dos seus artistas") { AppModel.push(LumeRoute.Releases) }
-                GlassIconButton("gearshape", size = 40.dp, desc = "Ajustes") { AppModel.push(LumeRoute.Settings) }
+                GlassIconButton("sparkles", size = 40.dp, desc = L("Lume Replay")) { AppModel.push(LumeRoute.Replay) }
+                GlassIconButton("bell", size = 40.dp, badge = AppModel.hasUnseenReleases, desc = L("Novidades dos seus artistas")) { AppModel.push(LumeRoute.Releases) }
+                GlassIconButton("gearshape", size = 40.dp, desc = L("Ajustes")) { AppModel.push(LumeRoute.Settings) }
             }
         }
         Text(greeting(), style = Theme.font(34f, FontWeight.Bold, Theme.text))
@@ -126,14 +128,14 @@ private fun SearchPill() {
     ) {
         Row(Modifier.weight(1f).fillMaxSize().pressable(0.99f) { AppModel.select(AppTab.SEARCH) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(sf("magnifyingglass"), null, tint = Theme.secondary, modifier = Modifier.size(19.dp))
-            Text("Músicas, artistas, álbuns e trechos", style = Theme.font(15f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(L("Músicas, artistas, álbuns e trechos"), style = Theme.font(15f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(
             Modifier.height(36.dp).pressable(0.94f) { Haptics.light(); AppModel.openLyricsSearch() }.clip(shape).background(Theme.fillStrong).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(sf("quote.bubble.fill"), null, tint = Theme.accent, modifier = Modifier.size(14.dp))
-            Text("Letra", style = Theme.font(12f, FontWeight.SemiBold, Theme.accent))
+            Text(L("Letra"), style = Theme.font(12f, FontWeight.SemiBold, Theme.accent))
         }
     }
 }
@@ -145,8 +147,8 @@ private fun ContinueSection() {
     val recent = LibraryStore.recentTracks.take(10)
     if (recent.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader("Continuar ouvindo", actionLabel = "Histórico", onAction = { AppModel.push(LumeRoute.Tracks("Histórico", LibraryStore.recentTracks)) })
-        HRow(spacing = 12.dp) { items(recent, key = { it.id }) { TallTrackCard(it, queue = recent, width = 128.dp) } }
+        SectionHeader(L("Continuar ouvindo"), actionLabel = L("Histórico"), onAction = { AppModel.push(LumeRoute.Tracks(L("Histórico"), LibraryStore.recentTracks)) })
+        HRow(spacing = 12.dp) { items(recent.distinctBy { it.id }, key = { it.id }) { TallTrackCard(it, queue = recent, width = 128.dp) } }
     }
 }
 
@@ -161,16 +163,16 @@ private fun Showcase() {
     val albums = chartAlbums.ifEmpty { fallback }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeader(
-            if (chartAlbums.isEmpty()) "Em destaque" else "Álbuns em alta · ${place.name}",
-            if (chartAlbums.isEmpty()) "Lançamentos que estão chamando atenção" else "Os mais ouvidos ${if (place.isGlobal) "no mundo" else "no país"} agora",
-            if (albums.isEmpty()) null else "Ver tudo",
+            if (chartAlbums.isEmpty()) L("Em destaque") else L("Álbuns em alta · {0}", L(place.name)),
+            if (chartAlbums.isEmpty()) L("Lançamentos que estão chamando atenção") else (if (place.isGlobal) L("Os mais ouvidos no mundo agora") else L("Os mais ouvidos no país agora")),
+            if (albums.isEmpty()) null else L("Ver tudo"),
             onAction = if (albums.isEmpty()) null else {
-                { AppModel.push(LumeRoute.Albums("Álbuns em alta · ${place.name}", if (chartAlbums.isEmpty()) fallback else (HomeStore.homeList?.albums ?: emptyList()))) }
+                { AppModel.push(LumeRoute.Albums(L("Álbuns em alta · {0}", L(place.name)), if (chartAlbums.isEmpty()) fallback else (HomeStore.homeList?.albums ?: emptyList()))) }
             },
         )
         if (albums.isEmpty()) Skeleton(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(332.dp), RoundedCornerShape(30.dp))
         else androidx.compose.runtime.key(if (chartAlbums.isEmpty()) "fallback" else "chart_${place.id}") {
-            ReleaseHeroCarousel(albums, if (chartAlbums.isEmpty()) null else { idx, _ -> "#${idx + 1} · ${place.name.uppercase()}" })
+            ReleaseHeroCarousel(albums, if (chartAlbums.isEmpty()) null else { idx, _ -> "#${idx + 1} · ${L(place.name).uppercase()}" })
         }
     }
 }
@@ -192,15 +194,15 @@ private fun releaseItems(): List<AlbumShowcase> {
 @Composable
 private fun Shortcuts() {
     val items: List<Triple<String, String, () -> Unit>> = listOf(
-        Triple("Paradas", "chart.bar.fill") { AppModel.push(LumeRoute.Country(HomeStore.place.chartCountry)) },
-        Triple("Gêneros", "square.grid.2x2.fill") { AppModel.push(LumeRoute.GenresHub) },
-        Triple("Lançamentos", "sparkles.rectangle.stack.fill") {
+        Triple(N("Paradas"), "chart.bar.fill") { AppModel.push(LumeRoute.Country(HomeStore.place.chartCountry)) },
+        Triple(N("Gêneros"), "square.grid.2x2.fill") { AppModel.push(LumeRoute.GenresHub) },
+        Triple(N("Lançamentos"), "sparkles.rectangle.stack.fill") {
             val list = releaseItems()
-            if (list.isEmpty()) AppModel.push(LumeRoute.Releases) else AppModel.push(LumeRoute.Albums("Lançamentos", list))
+            if (list.isEmpty()) AppModel.push(LumeRoute.Releases) else AppModel.push(LumeRoute.Albums(L("Lançamentos"), list))
         },
-        Triple("Cover Flow", "square.stack.3d.down.right.fill") { Haptics.medium(); AppModel.showCoverFlow = true },
-        Triple("Playlists", "music.note.list") { AppModel.select(AppTab.LIBRARY) },
-        Triple("Lume Flow", "infinity") { Haptics.medium(); AppModel.startFlow() },
+        Triple(N("Cover Flow"), "square.stack.3d.down.right.fill") { Haptics.medium(); AppModel.showCoverFlow = true },
+        Triple(N("Playlists"), "music.note.list") { AppModel.select(AppTab.LIBRARY) },
+        Triple(N("Lume Flow"), "infinity") { Haptics.medium(); AppModel.startFlow() },
     )
     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items.chunked(3).forEach { row ->
@@ -235,8 +237,8 @@ private fun ForYou() {
     }
     if (mixes.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHeader("Para você", if (OnboardingGenres.selected(ctx).isEmpty()) "Com base no que você ouve" else "Seus gêneros e o que você ouve")
-        HRow(spacing = 14.dp) { items(mixes, key = { it.id }) { m -> PersonalizedMixCard(m) } }
+        SectionHeader(L("Para você"), if (OnboardingGenres.selected(ctx).isEmpty()) L("Com base no que você ouve") else L("Seus gêneros e o que você ouve"))
+        HRow(spacing = 14.dp) { items(mixes.distinctBy { it.id }, key = { it.id }) { m -> PersonalizedMixCard(m) } }
     }
 }
 
@@ -249,13 +251,13 @@ private fun TopTen() {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SectionHeader(
             place.title,
-            HomeStore.current?.caption ?: if (place.isGlobal) "Parada mundial · Deezer" else "Carregando a parada…",
-            "Top 50", onAction = { AppModel.push(LumeRoute.Country(place.chartCountry)) },
+            HomeStore.current?.caption ?: if (place.isGlobal) L("Parada mundial · Deezer") else L("Carregando a parada…"),
+            L("Top 50"), onAction = { AppModel.push(LumeRoute.Country(place.chartCountry)) },
         )
         PlaceChipsBar(place.id) { p -> HomeStore.select(p) }
         androidx.compose.runtime.key(place.id) {
             ChartTrackList(HomeStore.current, HomeStore.isLoadingCurrent || !HomeStore.settled, 10) {
-                scope.launch { HomeStore.revalidate(place, force = true) }
+                scope.launch { com.adriano.lumemusic.engine.guarded { HomeStore.revalidate(place, force = true) } }
             }
         }
     }
@@ -268,10 +270,10 @@ private fun Releases() {
     val items = releaseItems()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeader(
-            "Lançamentos",
-            if (AppModel.artistReleases.isEmpty()) "Álbuns e singles recentes" else "Novidades dos seus artistas e do que está em alta",
-            if (items.isEmpty()) null else "Ver tudo",
-            onAction = if (items.isEmpty()) null else { { AppModel.push(LumeRoute.Albums("Lançamentos", items)) } },
+            L("Lançamentos"),
+            if (AppModel.artistReleases.isEmpty()) L("Álbuns e singles recentes") else L("Novidades dos seus artistas e do que está em alta"),
+            if (items.isEmpty()) null else L("Ver tudo"),
+            onAction = if (items.isEmpty()) null else { { AppModel.push(LumeRoute.Albums(L("Lançamentos"), items)) } },
         )
         if (items.isEmpty()) {
             Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -282,6 +284,6 @@ private fun Releases() {
                     }
                 }
             }
-        } else HRow { items(items.take(16), key = { it.id }) { a -> DatedAlbumTile(a, 150.dp) } }
+        } else HRow { items(items.distinctBy { it.id }.take(16), key = { it.id }) { a -> DatedAlbumTile(a, 150.dp) } }
     }
 }

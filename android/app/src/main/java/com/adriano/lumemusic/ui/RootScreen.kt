@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui
 
+import com.adriano.lumemusic.i18n.L
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -121,8 +122,10 @@ fun RootScreen() {
     LaunchedEffect(AppModel.tab, AppModel.currentStack.size) { if (AppModel.tab != AppTab.SEARCH || AppModel.currentStack.isNotEmpty()) closeKeyboard() }
 
     LaunchedEffect(Unit) {
-        AppModel.loadFeed()
-        AppModel.refreshArtistReleases()
+        com.adriano.lumemusic.engine.guarded {
+            AppModel.loadFeed()
+            AppModel.refreshArtistReleases()
+        }
     }
     LaunchedEffect(DownloadManager.lastMessage) { DownloadManager.lastMessage?.let { AppModel.showToast(it) } }
     LaunchedEffect(AudioPlayer.errorToast) { AudioPlayer.errorToast?.let { AppModel.showToast(it) } }
@@ -188,6 +191,9 @@ fun RootScreen() {
 
             // Pop-ups de boas-vindas, upgrade, pagamento, PIN, transferência e atualização (sempre por cima de tudo).
             com.adriano.lumemusic.ui.screens.UpgradeHost(onboarding)
+
+            // Aviso legal da primeira abertura (uma única vez), por cima de tudo.
+            com.adriano.lumemusic.ui.screens.TermsNoticeHost(onboarding)
         }
     }
 }
@@ -237,6 +243,8 @@ private fun RouteHost(route: LumeRoute, bottomInset: androidx.compose.ui.unit.Dp
         LumeRoute.Replay -> ReplayScreen(bottomInset)
         LumeRoute.Equalizer -> EqualizerScreen(bottomInset)
         LumeRoute.Settings -> SettingsScreen(bottomInset)
+        LumeRoute.Terms -> com.adriano.lumemusic.ui.screens.TermsScreen(bottomInset)
+        LumeRoute.Language -> com.adriano.lumemusic.ui.screens.LanguageScreen(bottomInset)
         is LumeRoute.Tracks -> TrackListScreen(route.title, route.tracks, bottomInset)
         is LumeRoute.Albums -> AlbumGridScreen(route.title, route.albums, bottomInset)
         is LumeRoute.Artists -> ArtistGridScreen(route.title, route.artists, bottomInset)
@@ -277,7 +285,7 @@ fun BottomBar() {
                 contentAlignment = Alignment.Center,
             ) {
                 if (searchActive) Box(Modifier.size(52.dp).background(Theme.fillStrong, CircleShape))
-                Icon(sf("magnifyingglass"), "Buscar", tint = if (searchActive) Theme.accent else Theme.text, modifier = Modifier.size(24.dp))
+                Icon(sf("magnifyingglass"), L("Buscar"), tint = if (searchActive) Theme.accent else Theme.text, modifier = Modifier.size(24.dp))
             }
         }
     }
@@ -316,7 +324,7 @@ fun MiniPlayer(track: com.adriano.lumemusic.data.Track) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val fav = track.id in LibraryStore.favoriteIds
                 Box(Modifier.size(width = 40.dp, height = 52.dp).pressable(0.85f) { LibraryStore.toggleFavorite(track) }, contentAlignment = Alignment.Center) {
-                    Icon(sf(if (fav) "heart.fill" else "heart"), if (fav) "Remover das curtidas" else "Curtir", tint = if (fav) Theme.rose else Theme.secondary,
+                    Icon(sf(if (fav) "heart.fill" else "heart"), if (fav) L("Remover das curtidas") else L("Curtir"), tint = if (fav) Theme.rose else Theme.secondary,
                         modifier = Modifier.size(20.dp))
                 }
                 Box(Modifier.size(width = 42.dp, height = 52.dp).pressable(0.85f) { AudioPlayer.togglePlayPause() }, contentAlignment = Alignment.Center) {
@@ -324,7 +332,7 @@ fun MiniPlayer(track: com.adriano.lumemusic.data.Track) {
                     else Icon(sf(if (AudioPlayer.isPlaying) "pause.fill" else "play.fill"), "Tocar/Pausar", tint = Theme.text, modifier = Modifier.size(24.dp))
                 }
                 Box(Modifier.size(width = 40.dp, height = 52.dp).pressable(0.85f) { AudioPlayer.nextTrack() }, contentAlignment = Alignment.Center) {
-                    Icon(sf("forward.fill"), "Próxima", tint = Theme.text, modifier = Modifier.size(22.dp))
+                    Icon(sf("forward.fill"), L("Próxima"), tint = Theme.text, modifier = Modifier.size(22.dp))
                 }
             }
         }

@@ -41,7 +41,7 @@ struct PinBoxes: View {
         .textContentType(.oneTimeCode)
         .opacity(0.015)
         .disabled(disabled)
-        .accessibilityLabel("PIN de 6 dígitos")
+        .accessibilityLabel(L("PIN de 6 dígitos"))
         .onChange(of: pin) { _, new in
           let n = String(new.filter(\.isNumber).prefix(6))
           if n != new { pin = n }
@@ -77,7 +77,7 @@ struct PinSetupView: View {
           Spacer()
           if !mandatory && stage != .done {
             Button { onDone() } label: {
-              Text("Cancelar").font(Theme.font(15, .semibold)).foregroundStyle(Theme.text)
+              Text(L("Cancelar")).font(Theme.font(15, .semibold)).foregroundStyle(Theme.text)
                 .padding(.horizontal, 16).frame(minHeight: 44).glassCapsule(interactive: true)
             }
             .buttonStyle(PressableStyle())
@@ -89,7 +89,7 @@ struct PinSetupView: View {
           VStack(spacing: 24) {
             if stage == .done { doneView } else { formView }
             if !keyboard.visible {
-              Text("Seu PIN fica guardado só no painel, de forma protegida.")
+              Text(L("Seu PIN fica guardado só no painel, de forma protegida."))
                 .font(Theme.font(12.5)).foregroundStyle(Theme.tertiary)
             }
           }
@@ -113,11 +113,11 @@ struct PinSetupView: View {
       .scaleEffect(keyboard.visible ? 0.7 : 1)
       .frame(height: keyboard.visible ? 54 : 76)
       VStack(spacing: 8) {
-        Text(stage == .enter ? "Crie seu PIN de recuperação" : "Confirme seu PIN")
+        Text(stage == .enter ? L("Crie seu PIN de recuperação") : L("Confirme seu PIN"))
           .font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
         Text(stage == .enter
-             ? "São 6 números. Com ele você leva a sua conta Lume Vitalício para outro celular se perder este aparelho. Só você deve saber."
-             : "Digite o mesmo PIN mais uma vez.")
+             ? L("São 6 números. Com ele você leva a sua conta Lume Vitalício para outro celular se perder este aparelho. Só você deve saber.")
+             : L("Digite o mesmo PIN mais uma vez."))
           .font(Theme.font(14.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
       }
@@ -125,20 +125,20 @@ struct PinSetupView: View {
         .onChange(of: pin) { _, new in if new.count == 6 { Task { await advance() } } else if errorText != nil { errorText = nil } }
       Group {
         if let errorText {
-          Label(errorText, systemImage: "exclamationmark.circle.fill")
+          Label(L(errorText), systemImage: "exclamationmark.circle.fill")
             .font(Theme.font(14, .medium)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
         } else if stage == .saving {
-          HStack(spacing: 8) { PrismSpinner(size: 18); Text("Guardando seu PIN…").font(Theme.font(14, .medium)).foregroundStyle(Theme.secondary) }
+          HStack(spacing: 8) { PrismSpinner(size: 18); Text(L("Guardando seu PIN…")).font(Theme.font(14, .medium)).foregroundStyle(Theme.secondary) }
         } else {
           Text(" ").font(Theme.font(14))
         }
       }
       .frame(minHeight: 32)
       if keyboard.visible && stage != .saving {
-        GlassButton(title: "OK", systemImage: "keyboard.chevron.compact.down", height: 46) { LumeKeyboard.dismiss() }
+        GlassButton(title: L("OK"), systemImage: "keyboard.chevron.compact.down", height: 46) { LumeKeyboard.dismiss() }
       }
       if stage == .confirm {
-        GlassButton(title: "Voltar", systemImage: "chevron.left", height: 46) { pin = ""; first = ""; stage = .enter; errorText = nil }
+        GlassButton(title: L("Voltar"), systemImage: "chevron.left", height: 46) { pin = ""; first = ""; stage = .enter; errorText = nil }
       }
     }
   }
@@ -152,10 +152,10 @@ struct PinSetupView: View {
           .scaleEffect(appear ? 1 : 0.3)
       }
       .frame(height: 120)
-      Text("PIN criado!").font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
-      Text("Guarde-o em um lugar seguro. Você vai precisar dele para trazer sua conta a outro celular se perder este.")
+      Text(L("PIN criado!")).font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+      Text(L("Guarde-o em um lugar seguro. Você vai precisar dele para trazer sua conta a outro celular se perder este."))
         .font(Theme.font(14.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
-      PrismButton(title: "Concluir", systemImage: "arrow.right", height: 52) { onDone() }
+      PrismButton(title: L("Concluir"), systemImage: "arrow.right", height: 52) { onDone() }
     }
     .onAppear { withAnimation(.spring(response: 0.6, dampingFraction: 0.7)) { appear = true } }
   }
@@ -169,7 +169,7 @@ struct PinSetupView: View {
     case .confirm:
       if pin != first {
         withAnimation(.easeOut(duration: 0.5)) { shakes += 1 }
-        withAnimation { errorText = "Os PINs não são iguais. Tente de novo." }
+        withAnimation { errorText = L("Os PINs não são iguais. Tente de novo.") }
         UINotificationFeedbackGenerator().notificationOccurred(.error)
         pin = ""; first = ""; stage = .enter
         return
@@ -207,7 +207,7 @@ struct TransferCodeView: View {
         Circle().fill(Color.clear).frame(width: 72, height: 72).glassCircle(tint: Theme.lavender.opacity(0.35))
         Image(systemName: "iphone.and.arrow.forward").font(.system(size: 28, weight: .bold)).foregroundStyle(Theme.prismDiagonal)
       }
-      Text("Transferir para outro aparelho")
+      Text(L("Transferir para outro aparelho"))
         .font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
 
       if let code {
@@ -220,7 +220,7 @@ struct TransferCodeView: View {
                 .minimumScaleFactor(0.6).lineLimit(1)
                 .padding(.horizontal, 18).padding(.vertical, 14)
                 .glass(20, tint: Theme.lavender.opacity(0.3))
-                .accessibilityLabel("Código de transferência \(code.map(String.init).joined(separator: " "))")
+                .accessibilityLabel(L("Código de transferência {0}", code.map(String.init).joined(separator: " ")))
               Label(String(format: "Vale por mais %02d:%02d", left / 60, left % 60), systemImage: "timer")
                 .font(Theme.font(14, .semibold)).foregroundStyle(left < 60 ? Theme.danger : Theme.secondary)
                 .monospacedDigit()
@@ -230,27 +230,27 @@ struct TransferCodeView: View {
                 Task { try? await Task.sleep(for: .seconds(1.6)); copied = false }
               }
             } else {
-              Text("O código venceu.").font(Theme.font(15, .medium)).foregroundStyle(Theme.secondary)
-              GlassButton(title: "Gerar novo código", systemImage: "arrow.clockwise", height: 50) { Task { await generate() } }
+              Text(L("O código venceu.")).font(Theme.font(15, .medium)).foregroundStyle(Theme.secondary)
+              GlassButton(title: L("Gerar novo código"), systemImage: "arrow.clockwise", height: 50) { Task { await generate() } }
             }
           }
         }
-        Text("No aparelho novo: abra a Lume › “Já sou vitalício” › “Tenho um código de transferência” e digite este código. Vale uma vez só. Depois, este aparelho perde o acesso.")
+        Text(L("No aparelho novo: abra a Lume › “Já sou vitalício” › “Tenho um código de transferência” e digite este código. Vale uma vez só. Depois, este aparelho perde o acesso."))
           .font(Theme.font(13)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
       } else {
-        Text("Gere um código de uso único (vale 15 minutos) e digite no aparelho novo. Depois da transferência, este aparelho perde o acesso vitalício.")
+        Text(L("Gere um código de uso único (vale 15 minutos) e digite no aparelho novo. Depois da transferência, este aparelho perde o acesso vitalício."))
           .font(Theme.font(14)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
         if loading {
-          HStack(spacing: 8) { PrismSpinner(size: 18); Text("Gerando…").font(Theme.font(14, .medium)).foregroundStyle(Theme.secondary) }
+          HStack(spacing: 8) { PrismSpinner(size: 18); Text(L("Gerando…")).font(Theme.font(14, .medium)).foregroundStyle(Theme.secondary) }
             .frame(minHeight: 50)
         } else {
-          PrismButton(title: "Gerar código de transferência", systemImage: "key.radiowaves.forward.fill", height: 52) { Task { await generate() } }
+          PrismButton(title: L("Gerar código de transferência"), systemImage: "key.radiowaves.forward.fill", height: 52) { Task { await generate() } }
         }
       }
       if let errorText {
-        Label(errorText, systemImage: "exclamationmark.circle.fill")
+        Label(L(errorText), systemImage: "exclamationmark.circle.fill")
           .font(Theme.font(14, .medium)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
       }
     }
@@ -275,7 +275,7 @@ struct TransferDemoCard: View {
   var body: some View {
     GlassPopup {
       TransferCodeView(autoStart: true)
-      GlassButton(title: "Fechar", height: 46) { popups.dismiss() }
+      GlassButton(title: L("Fechar"), height: 46) { popups.dismiss() }
     }
   }
 }
@@ -365,7 +365,7 @@ struct ClaimLifetimeSheet: View {
       ScrollView {
         VStack(spacing: 20) {
           if let done {
-            AccessSuccessView(info: done, buttonTitle: "Pronto", showsWelcome: false) { onFinished(); dismiss() }
+            AccessSuccessView(info: done, buttonTitle: L("Pronto"), showsWelcome: false) { onFinished(); dismiss() }
               .padding(.top, 40)
           } else { form }
         }
@@ -382,36 +382,36 @@ struct ClaimLifetimeSheet: View {
   private var form: some View {
     VStack(spacing: 18) {
       VStack(spacing: 8) {
-        Text("Já sou vitalício").font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
-        Text("Traga sua conta para este aparelho. O aparelho antigo deixa de ter o acesso.")
+        Text(L("Já sou vitalício")).font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+        Text(L("Traga sua conta para este aparelho. O aparelho antigo deixa de ter o acesso."))
           .font(Theme.font(14.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
       }
-      option(.transfer, "Tenho um código de transferência", "Gerado no aparelho antigo, em Ajustes", "iphone.and.arrow.forward")
-      option(.codePin, "Código vitalício + PIN", "Se o aparelho antigo se perdeu", "lock.shield")
-      option(.forgot, "Esqueci meu código", "Número do pedido + PIN", "questionmark.key.fill")
+      option(.transfer, L("Tenho um código de transferência"), L("Gerado no aparelho antigo, em Ajustes"), "iphone.and.arrow.forward")
+      option(.codePin, L("Código vitalício + PIN"), L("Se o aparelho antigo se perdeu"), "lock.shield")
+      option(.forgot, L("Esqueci meu código"), L("Número do pedido + PIN"), "questionmark.key.fill")
 
       Group {
         if mode == .transfer {
-          GlassCodeField(title: "Código de 8 caracteres", text: $transferCode, length: 8)
+          GlassCodeField(title: L("Código de 8 caracteres"), text: $transferCode, length: 8)
         } else if mode == .forgot {
           VStack(spacing: 12) {
             GlassCodeField(title: "LM-______", text: $orderText, length: 8)
-            GlassCodeField(title: "PIN de 6 dígitos", text: $pin, length: 6, secure: true, numeric: true)
-            Text("O número do pedido aparece no comprovante do seu Pix. Isso desconecta a Lume do outro aparelho.")
+            GlassCodeField(title: L("PIN de 6 dígitos"), text: $pin, length: 6, secure: true, numeric: true)
+            Text(L("O número do pedido aparece no comprovante do seu Pix. Isso desconecta a Lume do outro aparelho."))
               .font(Theme.font(12.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
               .fixedSize(horizontal: false, vertical: true)
           }
         } else {
           VStack(spacing: 12) {
-            GlassCodeField(title: "Código vitalício", text: $code, length: 6)
-            GlassCodeField(title: "PIN de 6 dígitos", text: $pin, length: 6, secure: true, numeric: true)
+            GlassCodeField(title: L("Código vitalício"), text: $code, length: 6)
+            GlassCodeField(title: L("PIN de 6 dígitos"), text: $pin, length: 6, secure: true, numeric: true)
           }
         }
       }
 
       if let errorText {
-        Label(errorText, systemImage: "exclamationmark.circle.fill")
+        Label(L(errorText), systemImage: "exclamationmark.circle.fill")
           .font(Theme.font(14, .medium)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
       }
 
@@ -420,7 +420,7 @@ struct ClaimLifetimeSheet: View {
       } label: {
         HStack(spacing: 8) {
           if loading { PrismSpinner(size: 18) }
-          Text(loading ? "Conferindo…" : "Trazer minha conta").font(Theme.font(16, .semibold))
+          Text(loading ? L("Conferindo…") : L("Trazer minha conta")).font(Theme.font(16, .semibold))
         }
         .foregroundStyle(Theme.onPrism)
         .frame(maxWidth: .infinity, minHeight: 52)
@@ -501,25 +501,25 @@ struct RestorePurchaseSheet: View {
       ScrollView {
         VStack(spacing: 18) {
           if let done {
-            AccessSuccessView(info: done, buttonTitle: "Pronto", showsWelcome: false) { onFinished(); dismiss() }.padding(.top, 40)
+            AccessSuccessView(info: done, buttonTitle: L("Pronto"), showsWelcome: false) { onFinished(); dismiss() }.padding(.top, 40)
           } else {
-            Text("Restaurar compra").font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
-            Text("Digite o código vitalício (6 caracteres) ou o número do pedido (LM-XXXXXX). Serve para este mesmo aparelho. Para trazer a conta de outro celular, use “Já sou vitalício”.")
+            Text(L("Restaurar compra")).font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+            Text(L("Digite o código vitalício (6 caracteres) ou o número do pedido (LM-XXXXXX). Serve para este mesmo aparelho. Para trazer a conta de outro celular, use “Já sou vitalício”."))
               .font(Theme.font(14.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
               .fixedSize(horizontal: false, vertical: true)
-            TextField("Código ou LM-XXXXXX", text: $input)
+            TextField(L("Código ou LM-XXXXXX"), text: $input)
               .keyboardType(.asciiCapable).textInputAutocapitalization(.characters).autocorrectionDisabled()
               .font(.system(size: 20, weight: .bold, design: .monospaced)).multilineTextAlignment(.center)
               .foregroundStyle(Theme.text).frame(height: 56).glass(18, tint: input.isEmpty ? nil : Theme.lavender.opacity(0.3))
               .submitLabel(.go).onSubmit { Task { await submit() } }
             if let errorText {
-              Label(errorText, systemImage: "exclamationmark.circle.fill")
+              Label(L(errorText), systemImage: "exclamationmark.circle.fill")
                 .font(Theme.font(14, .medium)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
             }
             Button { Task { await submit() } } label: {
               HStack(spacing: 8) {
                 if loading { PrismSpinner(size: 18) }
-                Text(loading ? "Conferindo…" : "Restaurar").font(Theme.font(16, .semibold))
+                Text(loading ? L("Conferindo…") : L("Restaurar")).font(Theme.font(16, .semibold))
               }
               .foregroundStyle(Theme.onPrism).frame(maxWidth: .infinity, minHeight: 52)
               .background(Capsule().fill(Theme.prismDiagonal))
@@ -599,33 +599,33 @@ struct RevealCodeSheet: View {
     }
     switch stage {
     case .pin where !canVerify:
-      Text("Crie um PIN neste aparelho").font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
-      Text("Para proteger o seu código, ele só aparece depois do PIN. Este aparelho ainda não conhece o seu PIN: crie (ou troque) o PIN agora.")
+      Text(L("Crie um PIN neste aparelho")).font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+      Text(L("Para proteger o seu código, ele só aparece depois do PIN. Este aparelho ainda não conhece o seu PIN: crie (ou troque) o PIN agora."))
         .font(Theme.font(14.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
-      PrismButton(title: "Criar PIN", systemImage: "lock.shield.fill", height: 52) { creatingPin = true }
+      PrismButton(title: L("Criar PIN"), systemImage: "lock.shield.fill", height: 52) { creatingPin = true }
     case .pin:
-      Text("Digite seu PIN").font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
-      Text("Para ver o código e o número do pedido.").font(Theme.font(14.5)).foregroundStyle(Theme.secondary)
+      Text(L("Digite seu PIN")).font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+      Text(L("Para ver o código e o número do pedido.")).font(Theme.font(14.5)).foregroundStyle(Theme.secondary)
       PinBoxes(pin: $pin, shake: shakes, failed: errorText != nil)
         .onChange(of: pin) { _, new in
           if new.count == 6 { Task { await verify() } } else if errorText != nil { errorText = nil }
         }
       Group {
         if let errorText {
-          Label(errorText, systemImage: "exclamationmark.circle.fill")
+          Label(L(errorText), systemImage: "exclamationmark.circle.fill")
             .font(Theme.font(14, .medium)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
         } else { Text(" ").font(Theme.font(14)) }
       }
       .frame(minHeight: 40)
     case .loading:
-      HStack(spacing: 8) { PrismSpinner(size: 18); Text("Buscando seu código…").font(Theme.font(14, .medium)).foregroundStyle(Theme.secondary) }
+      HStack(spacing: 8) { PrismSpinner(size: 18); Text(L("Buscando seu código…")).font(Theme.font(14, .medium)).foregroundStyle(Theme.secondary) }
         .frame(minHeight: 60)
     case .shown(let code, let order):
-      Text("Seu acesso vitalício").font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+      Text(L("Seu acesso vitalício")).font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
       CodeBoxesRow(code: code)
       if let order {
-        Text("Pedido \(order)").font(.system(size: 17, weight: .semibold, design: .monospaced)).foregroundStyle(Theme.text)
+        Text(L("Pedido {0}", order)).font(.system(size: 17, weight: .semibold, design: .monospaced)).foregroundStyle(Theme.text)
       }
       VStack(spacing: 10) {
         GlassButton(title: copiedCode ? "Código copiado" : "Copiar código", systemImage: copiedCode ? "checkmark" : "doc.on.doc", height: 48) {
@@ -639,10 +639,10 @@ struct RevealCodeSheet: View {
           }
         }
       }
-      Text("Guarde o número do pedido e o seu PIN: com eles você recupera a conta em outro celular. O número também aparece no comprovante do seu Pix.")
+      Text(L("Guarde o número do pedido e o seu PIN: com eles você recupera a conta em outro celular. O número também aparece no comprovante do seu Pix."))
         .font(Theme.font(12.5)).foregroundStyle(Theme.tertiary).multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
-      PrismButton(title: "Fechar", height: 50) { dismiss() }
+      PrismButton(title: L("Fechar"), height: 50) { dismiss() }
     }
   }
 
@@ -650,14 +650,14 @@ struct RevealCodeSheet: View {
     guard pin.count == 6 else { return }
     if lockedUntil > Date() {
       let s = Int(lockedUntil.timeIntervalSinceNow.rounded(.up))
-      withAnimation { errorText = "Muitas tentativas. Tente de novo em \(s) s." }
+      withAnimation { errorText = L("Muitas tentativas. Tente de novo em {0} s.", s) }
       pin = ""; return
     }
     guard purchase.verifyPin(pin) else {
       attempts += 1
       if attempts >= 5 { attempts = 0; lockedUntil = Date().addingTimeInterval(60) }
       withAnimation(.easeOut(duration: 0.5)) { shakes += 1 }
-      withAnimation { errorText = "PIN incorreto." }
+      withAnimation { errorText = L("PIN incorreto.") }
       UINotificationFeedbackGenerator().notificationOccurred(.error)
       pin = ""; return
     }

@@ -8,13 +8,16 @@ struct LumeMusicApp: App {
   @State private var showIntro = LibraryStore.shared.introEnabled && Onboarding.isDone && !Onboarding.debugForced
   @StateObject private var access = AccessService.shared
   @StateObject private var popups = Popups.shared
+  @StateObject private var lang = LanguageManager.shared
   @Environment(\.scenePhase) private var scenePhase
   @AppStorage("lume.appearance") private var appearance = "system"
 
   var body: some Scene {
     WindowGroup {
       ZStack {
+        // .id(idioma): a interface inteira se redesenha na troca (abaixo do estado da abertura/onboarding, que não reinicia).
         RootView()
+          .id(lang.resolvedCode)
 
         // Código de acesso: usuário que perdeu o acesso (ou sem código) vê a tela de código; a biblioteca fica intacta.
         if !showOnboarding && access.needsCode {
@@ -45,6 +48,8 @@ struct LumeMusicApp: App {
       .sheet(isPresented: $popups.showUpgrade) { UpgradeView() }
       .background(Theme.canvas.ignoresSafeArea())
       .preferredColorScheme(scheme)
+      .environment(\.locale, lang.locale)
+      .environment(\.layoutDirection, lang.layoutDirection)
       .animation(.easeInOut(duration: 0.3), value: access.needsCode)
       .task {
         LumeExtras.start()

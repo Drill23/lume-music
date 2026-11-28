@@ -124,7 +124,7 @@ final class AppModel: ObservableObject {
       case "album":
         tab = .home
         let found = await SearchService.shared.albums(value.isEmpty ? "Anitta" : value)
-        if let a = found.first { push(.album(a)) } else { showToast("Álbum não encontrado: \(value)") }
+        if let a = found.first { push(.album(a)) } else { showToast(L("Álbum não encontrado: {0}", value)) }
       case "search":
         debugSearchText = value
         tab = .search
@@ -273,7 +273,7 @@ final class AppModel: ObservableObject {
     if player.currentTrack == nil {
       let list = feed?.topBrazil ?? []
       if let first = list.first { player.play(first, in: list) } else {
-        showToast("Escolha uma música para começar")
+        showToast(L("Escolha uma música para começar"))
         return
       }
     }
@@ -287,13 +287,13 @@ final class AppModel: ObservableObject {
     var seeds = Array(store.mostPlayedTracks.prefix(12)) + Array(store.favoriteTracks.prefix(12)) + Array(store.recentTracks.prefix(8))
     if seeds.isEmpty { seeds = Array((feed?.topBrazil ?? []).prefix(15)) }
     guard let seed = seeds.randomElement() else {
-      showToast("Carregando as paradas… tente de novo em instantes")
+      showToast(L("Carregando as paradas… tente de novo em instantes"))
       return
     }
     let player = AudioPlayer.shared
     player.autoplayRadio = true
     player.play(seed, in: [seed])
-    showToast("Lume Flow ligado · rádio infinita a partir de \(seed.artist)")
+    showToast(L("Lume Flow ligado · rádio infinita a partir de {0}", seed.artist))
     showCoverFlow = false
     showPlayer = true
   }
@@ -390,7 +390,7 @@ struct RootView: View {
 
       if let msg = app.toast {
         VStack {
-          Text(msg)
+          Text(L(msg))
             .font(Theme.font(14, .semibold))
             .foregroundStyle(Theme.text)
             .multilineTextAlignment(.center)
@@ -517,7 +517,7 @@ struct BottomBar: View {
                   .font(.system(size: 19, weight: .semibold))
                   .symbolEffect(.bounce, value: active)
                   .frame(height: 24)
-                Text(t.rawValue)
+                Text(t.label)
                   .font(Theme.font(10.5, .semibold))
               }
               .foregroundStyle(active ? Theme.accent : Theme.text.opacity(0.92))
@@ -533,7 +533,7 @@ struct BottomBar: View {
               .contentShape(Capsule())
             }
             .buttonStyle(PressableStyle(scale: 0.92))
-            .accessibilityLabel(t.rawValue)
+            .accessibilityLabel(t.label)
           }
         }
         .padding(4)
@@ -551,7 +551,7 @@ struct BottomBar: View {
             .glassCircle(interactive: true)
         }
         .buttonStyle(PressableStyle(scale: 0.9))
-        .accessibilityLabel("Buscar")
+        .accessibilityLabel(L("Buscar"))
       }
     }
     .glassGroup(spacing: 14)
@@ -602,7 +602,7 @@ struct MiniPlayer: View {
           .contentShape(Rectangle())
       }
       .buttonStyle(PressableStyle(scale: 0.85))
-      .accessibilityLabel(fav ? "Remover das curtidas" : "Curtir")
+      .accessibilityLabel(fav ? L("Remover das curtidas") : L("Curtir"))
 
       Button { player.togglePlayPause() } label: {
         ZStack {
@@ -652,7 +652,7 @@ struct MiniPlayer: View {
         }
     )
     .accessibilityElement(children: .combine)
-    .accessibilityLabel("Tocando agora: \(track.title), \(track.artist)")
+    .accessibilityLabel(L("Tocando agora: {0}, {1}", track.title, track.artist))
     .accessibilityAddTraits(.isButton)
   }
 }

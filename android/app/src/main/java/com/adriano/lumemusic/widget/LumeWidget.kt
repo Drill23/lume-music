@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.widget
 
+import com.adriano.lumemusic.i18n.L
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -56,7 +57,7 @@ object LumeWidget {
     const val ACTION_TOGGLE = "com.adriano.lumemusic.widget.TOGGLE"
     const val ACTION_NEXT = "com.adriano.lumemusic.widget.NEXT"
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + com.adriano.lumemusic.engine.LumeCoroutineHandler)
     private var job: Job? = null
     @Volatile private var coverUrl: String? = null
     @Volatile private var coverBmp: Bitmap? = null
@@ -69,7 +70,7 @@ object LumeWidget {
     private fun state(ctx: Context): State {
         val cur = AudioPlayer.currentTrack
         val t = cur ?: LibraryStore.recentTracks.firstOrNull()
-            ?: return State(ctx.getString(R.string.widget_idle_title), ctx.getString(R.string.widget_idle_subtitle), false, "")
+            ?: return State("Lume Music", L("Toque para abrir"), false, "")
         val url = (if (cur != null) AudioPlayer.currentArtwork else "").ifEmpty { ArtworkStore.url(t) }
         return State(t.title, t.artist, cur != null && AudioPlayer.isPlaying, url)
     }
@@ -109,6 +110,10 @@ object LumeWidget {
         setTextViewText(R.id.w_artist, s.artist)
         if (bmp != null) setImageViewBitmap(R.id.w_cover, bmp) else setImageViewResource(R.id.w_cover, R.drawable.widget_cover_placeholder)
         setImageViewResource(R.id.w_play, if (s.playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play)
+        // Descrições de acessibilidade no idioma do app (setContentDescription direto só existe a partir da API 30).
+        setCharSequence(R.id.w_prev, "setContentDescription", L("Anterior"))
+        setCharSequence(R.id.w_play, "setContentDescription", L("Tocar ou pausar"))
+        setCharSequence(R.id.w_next, "setContentDescription", L("Próxima"))
         setOnClickPendingIntent(R.id.w_prev, broadcast(ctx, cls, ACTION_PREV))
         setOnClickPendingIntent(R.id.w_play, broadcast(ctx, cls, ACTION_TOGGLE))
         setOnClickPendingIntent(R.id.w_next, broadcast(ctx, cls, ACTION_NEXT))
@@ -130,7 +135,7 @@ object LumeWidget {
             if (idle || action == ACTION_TOGGLE) {
                 if (idle) {
                     val recent = LibraryStore.recentTracks
-                    if (recent.isNotEmpty()) AudioPlayer.play(recent.first(), recent, "Recentes")
+                    if (recent.isNotEmpty()) AudioPlayer.play(recent.first(), recent, L("Recentes"))
                 } else AudioPlayer.togglePlayPause()
             } else if (action == ACTION_PREV) AudioPlayer.previousTrack()
             else AudioPlayer.nextTrack()

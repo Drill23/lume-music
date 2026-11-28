@@ -25,12 +25,12 @@ struct CountryFlagCard: View {
         VStack(alignment: .leading, spacing: 2) {
           Text(country.flag)
             .font(.system(size: 26))
-          Text(country.name)
+          Text(country.localizedName)
             .font(Theme.font(15.5, .bold))
             .foregroundStyle(.white)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
-          Text("Top 50")
+          Text(L("Top 50"))
             .font(Theme.font(11.5, .semibold))
             .foregroundStyle(.white.opacity(0.82))
         }
@@ -66,12 +66,12 @@ struct GenreCard: View {
           .padding(6)
 
         VStack(alignment: .leading, spacing: 2) {
-          Text(genre.title)
+          Text(L(genre.title))
             .font(Theme.font(16, .bold))
             .foregroundStyle(.white)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
-          Text(genre.subtitle)
+          Text(L(genre.subtitle))
             .font(Theme.font(11, .medium))
             .foregroundStyle(.white.opacity(0.78))
             .lineLimit(1)
@@ -138,7 +138,7 @@ struct PersonalizedMixCard: View {
 
           VStack(alignment: .leading, spacing: 0) {
             HStack {
-              Text(mix.tag)
+              Text(L(mix.tag))
                 .font(Theme.font(10.5, .bold))
                 .tracking(0.8)
                 .foregroundStyle(.white)
@@ -151,11 +151,11 @@ struct PersonalizedMixCard: View {
                 .foregroundStyle(.white.opacity(0.9))
             }
             Spacer()
-            Text(mix.title)
+            Text(L(mix.title))
               .font(.system(size: 20, weight: .heavy, design: .rounded))
               .foregroundStyle(.white)
               .lineLimit(2)
-            Text(mix.subtitle)
+            Text(L(mix.subtitle))
               .font(Theme.font(12, .medium))
               .foregroundStyle(.white.opacity(0.84))
               .lineLimit(2)
@@ -188,6 +188,14 @@ struct CountryChartView: View {
     case artists = "Artistas"
     case trending = "Em Alta"
     var id: String { rawValue }
+    var label: String {
+      switch self {
+      case .songs: return L("Top 50")
+      case .albums: return L("Álbuns")
+      case .artists: return L("Artistas")
+      case .trending: return L("Em Alta")
+      }
+    }
   }
 
   init(country: ChartCountry) {
@@ -206,7 +214,7 @@ struct CountryChartView: View {
         } else if let bundle {
           scopeContent(bundle)
         } else {
-          EmptyStateView(icon: "wifi.exclamationmark", title: "Parada indisponível", message: "Não foi possível carregar os rankings deste país agora.")
+          EmptyStateView(icon: "wifi.exclamationmark", title: L("Parada indisponível"), message: L("Não foi possível carregar os rankings deste país agora."))
         }
       }
       .padding(.bottom, 20)
@@ -214,7 +222,7 @@ struct CountryChartView: View {
     .ignoresSafeArea(edges: .top)
     .lumeTabScroll()
     .background(Theme.canvas.ignoresSafeArea())
-    .lumeDetailChrome(title: selectedCountry.code == "world" ? "Top 50 Global" : "Top 50 \(selectedCountry.name)", threshold: 170, veilAfter: 90)
+    .lumeDetailChrome(title: selectedCountry.code == "world" ? L("Top 50 Global") : L("Top 50 {0}", selectedCountry.localizedName), threshold: 170, veilAfter: 90)
     .task(id: selectedCountry.code) { await loadChart() }
   }
 
@@ -254,19 +262,19 @@ struct CountryChartView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
 
       VStack(alignment: .leading, spacing: 6) {
-        Text(selectedCountry.region.uppercased())
+        Text(selectedCountry.localizedRegion.uppercased())
           .font(Theme.font(11, .bold))
           .tracking(1.1)
           .foregroundStyle(.white.opacity(0.85))
         HStack(spacing: 10) {
           Text(selectedCountry.flag).font(.system(size: 36))
-          Text(selectedCountry.code == "world" ? "Top 50 Global" : "Top 50 \(selectedCountry.name)")
+          Text(selectedCountry.code == "world" ? L("Top 50 Global") : L("Top 50 {0}", selectedCountry.localizedName))
             .font(.system(size: 30, weight: .heavy))
             .foregroundStyle(.white)
             .lineLimit(2)
             .minimumScaleFactor(0.75)
         }
-        Text(selectedCountry.code == "world" ? "As músicas mais ouvidas no mundo inteiro" : "As músicas, álbuns e cantores mais ouvidos no país")
+        Text(selectedCountry.code == "world" ? L("As músicas mais ouvidas no mundo inteiro") : L("As músicas, álbuns e cantores mais ouvidos no país"))
           .font(Theme.font(13.5, .medium))
           .foregroundStyle(.white.opacity(0.86))
         if !caption.isEmpty {
@@ -291,7 +299,7 @@ struct CountryChartView: View {
   private var scopePicker: some View {
     HStack(spacing: 8) {
       ForEach(CountryScope.allCases) { s in
-        PrismChip(title: s.rawValue, active: scope == s) { scope = s }
+        PrismChip(title: s.label, active: scope == s) { scope = s }
       }
     }
     .padding(.horizontal, 20)
@@ -303,23 +311,23 @@ struct CountryChartView: View {
     case .songs:
       VStack(spacing: 14) {
         HStack(spacing: 10) {
-          PlayShuffleBar(tracks: b.topSongs, context: "Top 50 \(b.country.name)")
+          PlayShuffleBar(tracks: b.topSongs, context: L("Top 50 {0}", b.country.localizedName))
           GlassIconButton(systemName: "arrow.down.circle", size: 50) {
             let top10 = Array(b.topSongs.prefix(10))
             let pending = top10.filter { !LibraryStore.shared.isDownloaded($0.id) }
             if pending.isEmpty {
-              AppModel.shared.showToast("Top 10 de \(b.country.name) já está baixado")
+              AppModel.shared.showToast(L("Top 10 de {0} já está baixado", b.country.name))
             } else {
               DownloadManager.shared.downloadBatch(pending)
-              AppModel.shared.showToast("Baixando \(pending.count) músicas de \(b.country.name)")
+              AppModel.shared.showToast(L("Baixando {0} músicas de {1}", pending.count, b.country.name))
             }
           }
-          .accessibilityLabel("Baixar Top 10")
+          .accessibilityLabel(L("Baixar Top 10"))
         }
         .padding(.horizontal, 20)
 
         LazyVStack(spacing: 0) {
-          ForEach(Array(b.topSongs.enumerated()), id: \.element.id) { idx, tr in
+          ForEach(Array(b.topSongs.uniqueById().enumerated()), id: \.element.id) { idx, tr in
             TrackRow(track: tr, rank: idx + 1, queue: b.topSongs)
           }
         }
@@ -327,10 +335,10 @@ struct CountryChartView: View {
       }
     case .albums:
       if b.topAlbums.isEmpty {
-        EmptyStateView(icon: "square.stack", title: "Sem álbuns", message: "Nenhum álbum ranqueado disponível agora.")
+        EmptyStateView(icon: "square.stack", title: L("Sem álbuns"), message: L("Nenhum álbum ranqueado disponível agora."))
       } else {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 20) {
-          ForEach(b.topAlbums) { a in
+          ForEach(b.topAlbums.uniqueById()) { a in
             GeometryReader { g in
               AlbumTile(album: a, width: g.size.width, showDate: true)
             }
@@ -341,10 +349,10 @@ struct CountryChartView: View {
       }
     case .artists:
       if b.topArtists.isEmpty {
-        EmptyStateView(icon: "music.mic", title: "Sem artistas", message: "Nenhum artista ranqueado disponível agora.")
+        EmptyStateView(icon: "music.mic", title: L("Sem artistas"), message: L("Nenhum artista ranqueado disponível agora."))
       } else {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 22) {
-          ForEach(Array(b.topArtists.enumerated()), id: \.element.id) { idx, a in
+          ForEach(Array(b.topArtists.uniqueById().enumerated()), id: \.element.id) { idx, a in
             ArtistBubble(name: a.name, pictureURL: a.pictureURL, deezerId: a.deezerId, size: 96, rank: a.rank ?? (idx + 1))
           }
         }
@@ -352,14 +360,14 @@ struct CountryChartView: View {
       }
     case .trending:
       if b.trending.isEmpty {
-        EmptyStateView(icon: "play.rectangle", title: "Sem vídeos em alta",
-                       message: "O YouTube Music não trouxe vídeos em alta para este lugar agora.")
+        EmptyStateView(icon: "play.rectangle", title: L("Sem vídeos em alta"),
+                       message: L("O YouTube Music não trouxe vídeos em alta para este lugar agora."))
       } else {
         VStack(spacing: 14) {
-          PlayShuffleBar(tracks: b.trending, context: "Em alta · \(b.country.name)")
+          PlayShuffleBar(tracks: b.trending, context: L("Em alta · {0}", b.country.localizedName))
             .padding(.horizontal, 20)
           LazyVStack(spacing: 0) {
-            ForEach(Array(b.trending.enumerated()), id: \.element.id) { idx, tr in
+            ForEach(Array(b.trending.uniqueById().enumerated()), id: \.element.id) { idx, tr in
               TrackRow(track: tr, rank: idx + 1, queue: b.trending)
             }
           }
@@ -392,7 +400,7 @@ struct GenreHubView: View {
     .ignoresSafeArea(edges: .top)
     .lumeTabScroll()
     .background(Theme.canvas.ignoresSafeArea())
-    .lumeDetailChrome(title: genre.title, threshold: 170, veilAfter: 90)
+    .lumeDetailChrome(title: L(genre.title), threshold: 170, veilAfter: 90)
     .task(id: genre.id) {
       let svc = CatalogExplorerService.shared
       if let cached = await svc.cachedGenreHub(for: genre) {
@@ -421,15 +429,15 @@ struct GenreHubView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
 
       VStack(alignment: .leading, spacing: 4) {
-        Text(genre.group.rawValue.uppercased())
+        Text(genre.group.label.uppercased())
           .font(Theme.font(11, .bold))
           .tracking(1.1)
           .foregroundStyle(.white.opacity(0.84))
-        Text(genre.title)
+        Text(L(genre.title))
           .font(.system(size: 34, weight: .heavy))
           .foregroundStyle(.white)
           .lineLimit(2)
-        Text(genre.subtitle)
+        Text(L(genre.subtitle))
           .font(Theme.font(14, .medium))
           .foregroundStyle(.white.opacity(0.85))
       }
@@ -444,24 +452,24 @@ struct GenreHubView: View {
   private func content(_ b: GenreHubBundle) -> some View {
     if !b.topSongs.isEmpty {
       HStack(spacing: 10) {
-        PlayShuffleBar(tracks: b.topSongs, context: genre.title)
+        PlayShuffleBar(tracks: b.topSongs, context: L(genre.title))
         GlassIconButton(systemName: "dot.radiowaves.left.and.right", size: 50) {
           if let first = b.topSongs.first {
             AudioPlayer.shared.startRadio(from: first)
           }
         }
-        .accessibilityLabel("Rádio do estilo")
+        .accessibilityLabel(L("Rádio do estilo"))
       }
       .padding(.horizontal, 20)
     }
 
     if !b.topArtists.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: "Principais artistas", actionLabel: "Ver todos") {
-          AppModel.shared.push(.artists("Artistas · \(genre.title)", b.topArtists))
+        SectionHeader(title: L("Principais artistas"), actionLabel: L("Ver todos")) {
+          AppModel.shared.push(.artists(L("Artistas · {0}", L(genre.title)), b.topArtists))
         }
         HRow(spacing: 16) {
-          ForEach(Array(b.topArtists.prefix(16).enumerated()), id: \.element.id) { idx, a in
+          ForEach(Array(b.topArtists.prefix(16).uniqueById().enumerated()), id: \.element.id) { idx, a in
             ArtistBubble(name: a.name, pictureURL: a.pictureURL, deezerId: a.deezerId, rank: idx + 1)
           }
         }
@@ -470,11 +478,11 @@ struct GenreHubView: View {
 
     if !b.topSongs.isEmpty {
       VStack(alignment: .leading, spacing: 8) {
-        SectionHeader(title: "Mais tocadas em \(genre.title)", actionLabel: b.topSongs.count > 10 ? "Ver tudo" : nil, action: b.topSongs.count > 10 ? {
-          AppModel.shared.push(.tracks("Top \(genre.title)", b.topSongs))
+        SectionHeader(title: L("Mais tocadas em {0}", L(genre.title)), actionLabel: b.topSongs.count > 10 ? L("Ver tudo") : nil, action: b.topSongs.count > 10 ? {
+          AppModel.shared.push(.tracks(L("Top {0}", L(genre.title)), b.topSongs))
         } : nil)
         VStack(spacing: 0) {
-          ForEach(Array(b.topSongs.prefix(12).enumerated()), id: \.element.id) { idx, tr in
+          ForEach(Array(b.topSongs.prefix(12).uniqueById().enumerated()), id: \.element.id) { idx, tr in
             TrackRow(track: tr, rank: idx + 1, queue: b.topSongs)
           }
         }
@@ -484,20 +492,20 @@ struct GenreHubView: View {
 
     if !b.topAlbums.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: "Álbuns em destaque", actionLabel: "Ver tudo") {
-          AppModel.shared.push(.albums("Álbuns · \(genre.title)", b.topAlbums))
+        SectionHeader(title: L("Álbuns em destaque"), actionLabel: L("Ver tudo")) {
+          AppModel.shared.push(.albums(L("Álbuns · {0}", L(genre.title)), b.topAlbums))
         }
         HRow {
-          ForEach(b.topAlbums.prefix(16)) { a in AlbumTile(album: a, width: 150, showDate: true) }
+          ForEach(b.topAlbums.prefix(16).uniqueById()) { a in AlbumTile(album: a, width: 150, showDate: true) }
         }
       }
     }
 
     if !b.playlists.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: "Playlists selecionadas")
+        SectionHeader(title: L("Playlists selecionadas"))
         HRow {
-          ForEach(b.playlists) { pl in RemotePlaylistCard(playlist: pl) }
+          ForEach(b.playlists.uniqueById()) { pl in RemotePlaylistCard(playlist: pl) }
         }
       }
     }
@@ -540,23 +548,23 @@ struct RemotePlaylistView: View {
             GlassIconButton(systemName: "arrow.down.circle", size: 46) {
               let pending = tracks.filter { !store.isDownloaded($0.id) }
               if pending.isEmpty {
-                app.showToast("Todas as músicas já estão baixadas")
+                app.showToast(L("Todas as músicas já estão baixadas"))
               } else {
                 DownloadManager.shared.downloadBatch(pending)
-                app.showToast("Baixando \(pending.count) músicas")
+                app.showToast(L("Baixando {0} músicas", pending.count))
               }
             }
-            .accessibilityLabel("Baixar todas")
+            .accessibilityLabel(L("Baixar todas"))
             GlassIconButton(systemName: "text.badge.plus", size: 46) {
               if store.playlists.contains(where: { $0.name == playlist.title }) {
-                app.showToast("Esta playlist já está na sua biblioteca")
+                app.showToast(L("Esta playlist já está na sua biblioteca"))
               } else {
-                store.createPlaylist(name: playlist.title, subtitle: playlist.creator, sourceBadge: "Curadoria", artworkURL: playlist.artworkURL, tracks: tracks)
+                store.createPlaylist(name: playlist.title, subtitle: playlist.creator, sourceBadge: N("Curadoria"), artworkURL: playlist.artworkURL, tracks: tracks)
                 Haptics.success()
-                app.showToast("Playlist salva na biblioteca")
+                app.showToast(L("Playlist salva na biblioteca"))
               }
             }
-            .accessibilityLabel("Salvar na biblioteca")
+            .accessibilityLabel(L("Salvar na biblioteca"))
           }
           .glassGroup()
           .disabled(tracks.isEmpty)
@@ -581,9 +589,9 @@ struct RemotePlaylistView: View {
             }
             .padding(.top, 14)
           } else if tracks.isEmpty {
-            EmptyStateView(icon: "music.note.list", title: "Faixas indisponíveis", message: "Não foi possível carregar as músicas desta playlist agora.")
+            EmptyStateView(icon: "music.note.list", title: L("Faixas indisponíveis"), message: L("Não foi possível carregar as músicas desta playlist agora."))
           } else {
-            ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, tr in
+            ForEach(Array(tracks.uniqueById().enumerated()), id: \.element.id) { idx, tr in
               TrackRow(track: tr, rank: idx + 1, queue: tracks)
               if idx < tracks.count - 1 {
                 Divider().overlay(Theme.hairline).padding(.leading, 62)
@@ -625,14 +633,14 @@ struct MixDetailView: View {
             .offset(x: 24, y: 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
           VStack(alignment: .leading, spacing: 4) {
-            Text(mix.tag)
+            Text(L(mix.tag))
               .font(Theme.font(11, .bold))
               .tracking(1.1)
               .foregroundStyle(.white.opacity(0.85))
-            Text(mix.title)
+            Text(L(mix.title))
               .font(.system(size: 32, weight: .heavy))
               .foregroundStyle(.white)
-            Text(mix.subtitle)
+            Text(L(mix.subtitle))
               .font(Theme.font(14, .medium))
               .foregroundStyle(.white.opacity(0.85))
           }
@@ -643,32 +651,32 @@ struct MixDetailView: View {
         .clipped()
 
         HStack(spacing: 10) {
-          PlayShuffleBar(tracks: mix.tracks, context: mix.title)
+          PlayShuffleBar(tracks: mix.tracks, context: L(mix.title))
           GlassIconButton(systemName: "arrow.down.circle", size: 50) {
             let pending = mix.tracks.filter { !store.isDownloaded($0.id) }
             if pending.isEmpty {
-              app.showToast("Todas as músicas deste mix já estão baixadas")
+              app.showToast(L("Todas as músicas deste mix já estão baixadas"))
             } else {
               DownloadManager.shared.downloadBatch(pending)
-              app.showToast("Baixando \(pending.count) músicas de \(mix.title)")
+              app.showToast(L("Baixando {0} músicas de {1}", pending.count, L(mix.title)))
             }
           }
-          .accessibilityLabel("Baixar mix")
+          .accessibilityLabel(L("Baixar mix"))
           GlassIconButton(systemName: "text.badge.plus", size: 50) {
             if store.playlists.contains(where: { $0.name == mix.title }) {
-              app.showToast("Este mix já está nas suas playlists")
+              app.showToast(L("Este mix já está nas suas playlists"))
             } else {
-              store.createPlaylist(name: mix.title, subtitle: mix.subtitle, sourceBadge: "Lume Mix", tracks: mix.tracks)
+              store.createPlaylist(name: mix.title, subtitle: mix.subtitle, sourceBadge: N("Lume Mix"), tracks: mix.tracks)
               Haptics.success()
-              app.showToast("Mix salvo nas suas playlists")
+              app.showToast(L("Mix salvo nas suas playlists"))
             }
           }
-          .accessibilityLabel("Salvar mix")
+          .accessibilityLabel(L("Salvar mix"))
         }
         .padding(.horizontal, 20)
 
         LazyVStack(spacing: 0) {
-          ForEach(Array(mix.tracks.enumerated()), id: \.element.id) { idx, tr in
+          ForEach(Array(mix.tracks.uniqueById().enumerated()), id: \.element.id) { idx, tr in
             TrackRow(track: tr, rank: idx + 1, queue: mix.tracks)
           }
         }
@@ -679,7 +687,7 @@ struct MixDetailView: View {
     .ignoresSafeArea(edges: .top)
     .lumeTabScroll()
     .background(Theme.canvas.ignoresSafeArea())
-    .lumeDetailChrome(title: mix.title, threshold: 170, veilAfter: 90)
+    .lumeDetailChrome(title: L(mix.title), threshold: 170, veilAfter: 90)
   }
 }
 
@@ -695,23 +703,23 @@ struct DownloadsCenterView: View {
     List {
       Section {
         Toggle(isOn: $store.offlineMode) {
-          Label("Modo Offline", systemImage: "airplane.circle.fill")
+          Label(L("Modo Offline"), systemImage: "airplane.circle.fill")
         }
         Toggle(isOn: $store.autoDownloadFavorites) {
-          Label("Baixar curtidas automaticamente", systemImage: "heart.circle.fill")
+          Label(L("Baixar curtidas automaticamente"), systemImage: "heart.circle.fill")
         }
       } header: {
-        Text("Comportamento offline")
+        Text(L("Comportamento offline"))
       } footer: {
-        Text("Com o Modo Offline ativo, o Lume toca apenas músicas já salvas no aparelho e evita consumo de dados móveis.")
+        Text(L("Com o Modo Offline ativo, o Lume toca apenas músicas já salvas no aparelho e evita consumo de dados móveis."))
       }
       .listRowBackground(Theme.canvasRaised)
 
       if downloads.pendingCount > 0 {
-        Section("Na fila agora (\(downloads.pendingCount))") {
+        Section(L("Na fila agora ({0})", downloads.pendingCount)) {
           VStack(alignment: .leading, spacing: 10) {
             HStack {
-              Text(downloads.paused ? "Pausado" : "Baixando faixas…")
+              Text(downloads.paused ? L("Pausado") : L("Baixando faixas…"))
                 .font(Theme.font(14, .semibold))
               Spacer()
               Text("\(Int((downloads.overallProgress * 100).rounded()))%")
@@ -722,11 +730,11 @@ struct DownloadsCenterView: View {
             ProgressView(value: downloads.overallProgress)
               .tint(Theme.accent)
             HStack(spacing: 10) {
-              Button(downloads.paused ? "Retomar" : "Pausar") {
+              Button(downloads.paused ? L("Retomar") : L("Pausar")) {
                 downloads.togglePauseAll()
               }
               .buttonStyle(.bordered)
-              Button("Cancelar tudo", role: .destructive) {
+              Button(L("Cancelar tudo"), role: .destructive) {
                 downloads.cancelAll()
               }
               .buttonStyle(.bordered)
@@ -749,7 +757,7 @@ struct DownloadsCenterView: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Cancelar download")
+                .accessibilityLabel(L("Cancelar download"))
                 .buttonStyle(.plain)
               }
             }
@@ -764,47 +772,47 @@ struct DownloadsCenterView: View {
             HStack(spacing: 12) {
               VStack(alignment: .leading, spacing: 2) {
                 Text(item.track.title).font(Theme.font(15, .medium)).lineLimit(1)
-                Text("\(item.track.artist) · \(item.reason)")
+                Text("\(item.track.artist) · \(L(item.reason))")
                   .font(Theme.font(12.5))
                   .foregroundStyle(Theme.danger)
                   .lineLimit(1)
               }
               Spacer()
-              Button("Tentar") { downloads.retry(item.track.id) }
+              Button(L("Tentar")) { downloads.retry(item.track.id) }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
             }
           }
-          Button("Tentar todos novamente") { downloads.retryAllFailed() }
+          Button(L("Tentar todos novamente")) { downloads.retryAllFailed() }
         } header: {
-          Text("Falhas (\(downloads.failedItems.count))")
+          Text(L("Falhas ({0})", downloads.failedItems.count))
         }
         .listRowBackground(Theme.canvasRaised)
       }
 
       Section {
-        LabeledContent("Espaço ocupado", value: store.offlineStorageFormatted)
-        LabeledContent("Faixas salvas", value: "\(store.downloadedTracks.count)")
+        LabeledContent(L("Espaço ocupado"), value: store.offlineStorageFormatted)
+        LabeledContent(L("Faixas salvas"), value: "\(store.downloadedTracks.count)")
         if !store.downloadedTracks.isEmpty {
           Button {
             if let first = store.downloadedTracks.first {
-              AudioPlayer.shared.play(first, in: store.downloadedTracks, context: "Baixadas")
+              AudioPlayer.shared.play(first, in: store.downloadedTracks, context: L("Baixadas"))
             }
           } label: {
-            Label("Tocar todas offline", systemImage: "play.fill")
+            Label(L("Tocar todas offline"), systemImage: "play.fill")
           }
           Button(role: .destructive) { confirmClear = true } label: {
-            Label("Remover todos os downloads", systemImage: "trash")
+            Label(L("Remover todos os downloads"), systemImage: "trash")
           }
         }
       } header: {
-        Text("Armazenamento no iPhone")
+        Text(L("Armazenamento no iPhone"))
       }
       .listRowBackground(Theme.canvasRaised)
 
       if !store.downloadedTracks.isEmpty {
-        Section("Músicas baixadas") {
-          ForEach(store.downloadedTracks) { tr in
+        Section(L("Músicas baixadas")) {
+          ForEach(store.downloadedTracks.uniqueById()) { tr in
             HStack(spacing: 12) {
               TrackRow(track: tr, queue: store.downloadedTracks)
               let sz = store.fileSizeFormatted(for: tr.id)
@@ -818,8 +826,8 @@ struct DownloadsCenterView: View {
             .swipeActions(edge: .trailing) {
               Button(role: .destructive) {
                 store.removeDownload(tr.id)
-                app.showToast("Download removido")
-              } label: { Label("Apagar", systemImage: "trash") }
+                app.showToast(L("Download removido"))
+              } label: { Label(L("Apagar"), systemImage: "trash") }
             }
           }
         }
@@ -831,23 +839,23 @@ struct DownloadsCenterView: View {
     .lumeTabScroll()
     .background(Theme.canvas.ignoresSafeArea())
     .tint(Theme.accent)
-    .lumeDetailChrome(title: "Downloads", alwaysShowTitle: true)
-    .confirmationDialog("Remover todas as músicas baixadas?", isPresented: $confirmClear, titleVisibility: .visible) {
-      Button("Remover tudo", role: .destructive) {
+    .lumeDetailChrome(title: L("Downloads"), alwaysShowTitle: true)
+    .confirmationDialog(L("Remover todas as músicas baixadas?"), isPresented: $confirmClear, titleVisibility: .visible) {
+      Button(L("Remover tudo"), role: .destructive) {
         store.removeAllDownloads()
         Haptics.success()
-        app.showToast("Downloads removidos")
+        app.showToast(L("Downloads removidos"))
       }
-      Button("Cancelar", role: .cancel) {}
+      Button(L("Cancelar"), role: .cancel) {}
     }
   }
 
   private func statusLabel(_ st: DownloadState) -> String {
     switch st {
-    case .queued: return "Na fila…"
-    case .resolving: return "Localizando áudio…"
-    case .downloading(let p): return "Baixando \(Int((p * 100).rounded()))%"
-    case .failed(let r): return "Erro: \(r)"
+    case .queued: return L("Na fila…")
+    case .resolving: return L("Localizando áudio…")
+    case .downloading(let p): return L("Baixando {0}%", Int((p * 100).rounded()))
+    case .failed(let r): return L("Erro: {0}", L(r))
     }
   }
 }
@@ -862,35 +870,35 @@ struct ReplayView: View {
     let summary = store.replaySummary
     ScrollView(showsIndicators: false) {
       VStack(alignment: .leading, spacing: 24) {
-        LumeLargeTitle("Lume Replay")
+        LumeLargeTitle(L("Lume Replay"))
         heroCard(summary)
 
         if summary.totalPlays == 0 {
           EmptyStateView(
             icon: "sparkles",
-            title: "Seu Replay está nascendo",
-            message: "Ouça suas músicas favoritas para ver aqui seus cantores mais ouvidos, faixas campeãs e tempo total de música."
+            title: L("Seu Replay está nascendo"),
+            message: L("Ouça suas músicas favoritas para ver aqui seus cantores mais ouvidos, faixas campeãs e tempo total de música.")
           )
         } else {
           HStack(spacing: 12) {
-            PrismButton(title: "Tocar meu Replay", systemImage: "play.fill") {
+            PrismButton(title: L("Tocar meu Replay"), systemImage: "play.fill") {
               let tracks = summary.topTracks.map(\.track)
               if let f = tracks.first {
-                AudioPlayer.shared.play(f, in: tracks, context: "Lume Replay")
+                AudioPlayer.shared.play(f, in: tracks, context: L("Lume Replay"))
               }
             }
-            GlassButton(title: "Salvar playlist", systemImage: "text.badge.plus") {
+            GlassButton(title: L("Salvar playlist"), systemImage: "text.badge.plus") {
               let tracks = summary.topTracks.map(\.track)
-              store.createPlaylist(name: "Meu Lume Replay", subtitle: "Suas mais ouvidas", sourceBadge: "Replay", tracks: tracks)
+              store.createPlaylist(name: L("Meu Lume Replay"), subtitle: L("Suas mais ouvidas"), sourceBadge: N("Replay"), tracks: tracks)
               Haptics.success()
-              app.showToast("Playlist Replay salva")
+              app.showToast(L("Playlist Replay salva"))
             }
           }
           .padding(.horizontal, 20)
 
           if !summary.topArtists.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-              SectionHeader(title: "Seus artistas #1")
+              SectionHeader(title: L("Seus artistas #1"))
               VStack(spacing: 0) {
                 ForEach(Array(summary.topArtists.prefix(5).enumerated()), id: \.offset) { idx, item in
                   Button {
@@ -906,7 +914,7 @@ struct ReplayView: View {
                         .font(Theme.font(16, .medium))
                         .foregroundStyle(Theme.text)
                       Spacer()
-                      Text("\(item.count) \(item.count == 1 ? "play" : "plays")")
+                      Text(item.count == 1 ? L("1 play") : L("{0} plays", item.count))
                         .font(Theme.font(13))
                         .foregroundStyle(Theme.secondary)
                         .monospacedDigit()
@@ -927,7 +935,7 @@ struct ReplayView: View {
 
           if !summary.topTracks.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-              SectionHeader(title: "Suas músicas mais ouvidas")
+              SectionHeader(title: L("Suas músicas mais ouvidas"))
               VStack(spacing: 0) {
                 let tracks = summary.topTracks.map(\.track)
                 ForEach(Array(summary.topTracks.enumerated()), id: \.element.track.id) { idx, item in
@@ -950,13 +958,13 @@ struct ReplayView: View {
     }
     .lumeTabScroll()
     .background(Theme.canvas.ignoresSafeArea())
-    .lumeDetailChrome(title: "Lume Replay")
+    .lumeDetailChrome(title: L("Lume Replay"))
   }
 
   private func heroCard(_ s: LibraryStore.ReplaySummary) -> some View {
     VStack(alignment: .leading, spacing: 14) {
       HStack {
-        Label("RESUMO MUSICAL", systemImage: "sparkles")
+        Label(L("RESUMO MUSICAL"), systemImage: "sparkles")
           .font(Theme.font(11.5, .bold))
           .tracking(1.1)
         Spacer()
@@ -965,11 +973,11 @@ struct ReplayView: View {
       .foregroundStyle(Theme.onPrism.opacity(0.85))
 
       HStack(spacing: 16) {
-        statBlock("\(s.totalMinutes)", "minutos ouvindo")
+        statBlock("\(s.totalMinutes)", L("minutos ouvindo"))
         Divider().frame(height: 36).overlay(Theme.onPrism.opacity(0.25))
-        statBlock("\(s.totalPlays)", "reproduções")
+        statBlock("\(s.totalPlays)", L("reproduções"))
         Divider().frame(height: 36).overlay(Theme.onPrism.opacity(0.25))
-        statBlock("\(s.uniqueArtists)", "artistas")
+        statBlock("\(s.uniqueArtists)", L("artistas"))
       }
     }
     .padding(20)
@@ -1006,7 +1014,7 @@ struct EqualizerView: View {
   var body: some View {
     ScrollView(showsIndicators: false) {
       VStack(alignment: .leading, spacing: 24) {
-        LumeLargeTitle("Equalizador")
+        LumeLargeTitle(L("Equalizador"))
         curveCard
         presetStrip
         slidersCard
@@ -1015,7 +1023,7 @@ struct EqualizerView: View {
           gains = [0, 0, 0, 0, 0]
           player.applySoundProfile(.natural)
         } label: {
-          Label("Zerar equalizador", systemImage: "arrow.counterclockwise")
+          Label(L("Zerar equalizador"), systemImage: "arrow.counterclockwise")
             .font(Theme.font(15, .semibold))
             .foregroundStyle(Theme.text)
             .frame(maxWidth: .infinity)
@@ -1030,7 +1038,7 @@ struct EqualizerView: View {
     }
     .lumeTabScroll()
     .background(Theme.canvas.ignoresSafeArea())
-    .lumeDetailChrome(title: "Equalizador")
+    .lumeDetailChrome(title: L("Equalizador"))
     .onAppear {
       gains = store.effectiveEQGains
     }
@@ -1039,11 +1047,11 @@ struct EqualizerView: View {
   private var curveCard: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack {
-        Text(store.soundProfile.rawValue)
+        Text(store.soundProfile.label)
           .font(Theme.font(16, .bold))
           .foregroundStyle(Theme.text)
         Spacer()
-        Text("5 bandas · DSP em tempo real")
+        Text(L("5 bandas · DSP em tempo real"))
           .font(Theme.font(12))
           .foregroundStyle(Theme.secondary)
       }
@@ -1089,7 +1097,7 @@ struct EqualizerView: View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: 8) {
         ForEach(SoundProfile.allCases) { p in
-          PrismChip(title: p.rawValue, active: store.soundProfile == p) {
+          PrismChip(title: p.label, active: store.soundProfile == p) {
             player.applySoundProfile(p)
             gains = store.effectiveEQGains
           }
@@ -1145,31 +1153,31 @@ struct GenresHubView: View {
     ScrollView(showsIndicators: false) {
       VStack(alignment: .leading, spacing: 28) {
         VStack(alignment: .leading, spacing: 4) {
-          Text("Gêneros")
+          Text(L("Gêneros"))
             .font(Theme.font(34, .bold))
             .foregroundStyle(Theme.text)
-          Text("Toque num estilo para ver as mais tocadas, artistas e álbuns")
+          Text(L("Toque num estilo para ver as mais tocadas, artistas e álbuns"))
             .font(Theme.font(14))
             .foregroundStyle(Theme.secondary)
         }
         .padding(.horizontal, 20)
 
-        group("Estilos do Brasil") {
+        group(L("Estilos do Brasil")) {
           LazyVGrid(columns: cols, spacing: 12) {
             ForEach(MusicGenre.all.filter { $0.group == .brasil }) { g in GenreCard(genre: g) }
           }
         }
-        group("Internacionais") {
+        group(L("Internacionais")) {
           LazyVGrid(columns: cols, spacing: 12) {
             ForEach(MusicGenre.all.filter { $0.group == .internacional }) { g in GenreCard(genre: g) }
           }
         }
-        group("Climas e momentos") {
+        group(L("Climas e momentos")) {
           LazyVGrid(columns: cols, spacing: 12) {
             ForEach(MoodCategory.activities) { m in MoodCard(mood: m) }
           }
         }
-        group("Décadas") {
+        group(L("Décadas")) {
           LazyVGrid(columns: cols, spacing: 12) {
             ForEach(MoodCategory.decades) { m in MoodCard(mood: m) }
           }
@@ -1180,7 +1188,7 @@ struct GenresHubView: View {
     }
     .lumeTabScroll()
     .background(Theme.canvas.ignoresSafeArea())
-    .lumeDetailChrome(title: "Gêneros", threshold: 40)
+    .lumeDetailChrome(title: L("Gêneros"), threshold: 40)
   }
 
   private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

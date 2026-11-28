@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.i18n.L
 import com.adriano.lumemusic.ui.Chrome
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
@@ -89,6 +90,8 @@ fun NowPlayingScreen() {
     val pal = AudioPlayer.palette
     val art = AudioPlayer.currentArtwork.ifEmpty { track.artworkURL }
     var dragY by remember { mutableFloatStateOf(0f) }
+    // Sugestões (mesmo artista / parecidas): só busca quando a faixa muda e fica parada ~600 ms (pular rápido não dispara rede).
+    LaunchedEffect(track.id) { com.adriano.lumemusic.ui.SuggestionsModel.ensure(track, 600) }
     val q = pal.quadrants
     val c0 by animateColorAsState(q[0], tween(800), label = "q0")
     val c1 by animateColorAsState(q[1], tween(800), label = "q1")
@@ -133,12 +136,12 @@ fun NowPlayingScreen() {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(40.dp, 5.dp).clip(CircleShape).background(Color.White.copy(0.28f)))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    GlassIconButton("chevron.down", 44.dp, foreground = Color.White, desc = "Fechar") { AppModel.showPlayer = false }
+                    GlassIconButton("chevron.down", 44.dp, foreground = Color.White, desc = L("Fechar")) { AppModel.showPlayer = false }
                     Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text("TOCANDO AGORA", style = Theme.font(10.5f, FontWeight.SemiBold, Color.White.copy(0.62f), letterSpacing = TextUnit(1.2f, TextUnitType.Sp)))
+                        Text(L("TOCANDO AGORA"), style = Theme.font(10.5f, FontWeight.SemiBold, Color.White.copy(0.62f), letterSpacing = TextUnit(1.2f, TextUnitType.Sp)))
                         Text(AudioPlayer.contextTitle.ifEmpty { "Lume Music" }, style = Theme.font(13f, FontWeight.SemiBold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    GlassIconButton("ellipsis", 44.dp, foreground = Color.White, desc = "Mais opções") { AppModel.showTrackMenu(track, AudioPlayer.queue) }
+                    GlassIconButton("ellipsis", 44.dp, foreground = Color.White, desc = L("Mais opções")) { AppModel.showTrackMenu(track, AudioPlayer.queue) }
                 }
             }
 
@@ -181,7 +184,7 @@ private fun Metadata(track: Track, lyrics: Boolean) {
         // curtir
         Box(Modifier.size(Chrome.minTouch).pressable(0.88f) { LibraryStore.toggleFavorite(track) }, contentAlignment = Alignment.Center) {
             Box(Modifier.size(44.dp).glass(CircleShape), contentAlignment = Alignment.Center) {
-                Icon(sf(if (fav) "heart.fill" else "heart"), if (fav) "Remover das curtidas" else "Curtir", tint = if (fav) Theme.rose else Color.White, modifier = Modifier.size(19.dp))
+                Icon(sf(if (fav) "heart.fill" else "heart"), if (fav) L("Remover das curtidas") else L("Curtir"), tint = if (fav) Theme.rose else Color.White, modifier = Modifier.size(19.dp))
             }
         }
     }
@@ -192,7 +195,7 @@ private fun PlayerDownloadButton(track: Track) {
     val downloaded = track.id in LibraryStore.downloadedIds
     val p = DownloadManager.progressById[track.id]
     Box(Modifier.size(Chrome.minTouch).pressable(0.88f) {
-        if (downloaded) { Haptics.selection(); AppModel.showToast("Esta música já está salva no celular") }
+        if (downloaded) { Haptics.selection(); AppModel.showToast(L("Esta música já está salva no celular")) }
         else if (DownloadManager.isDownloading(track.id)) DownloadManager.cancel(track.id)
         else { Haptics.light(); DownloadManager.download(track) }
     }, contentAlignment = Alignment.Center) {
@@ -203,7 +206,7 @@ private fun PlayerDownloadButton(track: Track) {
                     drawCircle(Color.White.copy(0.15f), size.minDimension / 2 - sw / 2, style = Stroke(sw))
                     drawArc(Color.White, -90f, 360f * p.toFloat(), false, topLeft = Offset(sw / 2, sw / 2), size = Size(size.width - sw, size.height - sw), style = Stroke(sw, cap = StrokeCap.Round))
                 }
-            } else Icon(sf(if (downloaded) "arrow.down.circle.fill" else "arrow.down"), "Baixar", tint = Color.White, modifier = Modifier.size(19.dp))
+            } else Icon(sf(if (downloaded) "arrow.down.circle.fill" else "arrow.down"), L("Baixar"), tint = Color.White, modifier = Modifier.size(19.dp))
         }
     }
 }
@@ -212,19 +215,19 @@ private fun PlayerDownloadButton(track: Track) {
 private fun Transport(lyrics: Boolean) {
     val playSize = if (lyrics) 70.dp else 84.dp
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        TransportIcon("shuffle", "Aleatório", 48.dp, 20.dp, if (AudioPlayer.shuffleEnabled) Theme.rose else Color.White.copy(0.62f)) { Haptics.selection(); AudioPlayer.shuffleEnabled = !AudioPlayer.shuffleEnabled }
-        TransportIcon("backward.fill", "Anterior", 60.dp, 34.dp, Color.White, 0.82f) { AudioPlayer.previousTrack() }
+        TransportIcon("shuffle", L("Aleatório"), 48.dp, 20.dp, if (AudioPlayer.shuffleEnabled) Theme.rose else Color.White.copy(0.62f)) { Haptics.selection(); AudioPlayer.shuffleEnabled = !AudioPlayer.shuffleEnabled }
+        TransportIcon("backward.fill", L("Anterior"), 60.dp, 34.dp, Color.White, 0.82f) { AudioPlayer.previousTrack() }
         Box(Modifier.size(playSize).pressable(0.9f) { AudioPlayer.togglePlayPause() }.glass(CircleShape), contentAlignment = Alignment.Center) {
             if (AudioPlayer.isLoading) CircularProgressIndicator(Modifier.size(32.dp), color = Color.White, strokeWidth = 3.dp)
             else Icon(
                 sf(if (AudioPlayer.isPlaying) "pause.fill" else "play.fill"),
-                if (AudioPlayer.isPlaying) "Pausar" else "Tocar",
+                if (AudioPlayer.isPlaying) L("Pausar") else L("Tocar"),
                 tint = Color.White,
                 modifier = Modifier.size(38.dp).offset(x = if (AudioPlayer.isPlaying) 0.dp else 2.dp),
             )
         }
-        TransportIcon("forward.fill", "Próxima", 60.dp, 34.dp, Color.White, 0.82f) { AudioPlayer.nextTrack() }
-        TransportIcon(if (AudioPlayer.repeatMode == RepeatMode.ONE) "repeat.1" else "repeat", "Repetir", 48.dp, 20.dp, if (AudioPlayer.repeatMode != RepeatMode.OFF) Theme.rose else Color.White.copy(0.62f)) { Haptics.selection(); AudioPlayer.repeatMode = AudioPlayer.repeatMode.next }
+        TransportIcon("forward.fill", L("Próxima"), 60.dp, 34.dp, Color.White, 0.82f) { AudioPlayer.nextTrack() }
+        TransportIcon(if (AudioPlayer.repeatMode == RepeatMode.ONE) "repeat.1" else "repeat", L("Repetir"), 48.dp, 20.dp, if (AudioPlayer.repeatMode != RepeatMode.OFF) Theme.rose else Color.White.copy(0.62f)) { Haptics.selection(); AudioPlayer.repeatMode = AudioPlayer.repeatMode.next }
     }
 }
 
@@ -238,21 +241,24 @@ private fun TransportIcon(name: String, desc: String, box: Dp, icon: Dp, tint: C
 private fun BottomRow() {
     val lyricsOn = AppModel.playerTab == PlayerSurfaceTab.LYRICS
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        BottomIcon("quote.bubble", "Letra", if (lyricsOn) Theme.rose else Color.White.copy(0.62f)) {
+        BottomIcon("quote.bubble", L("Letra"), if (lyricsOn) Theme.rose else Color.White.copy(0.62f)) {
             Haptics.selection(); AppModel.playerTab = if (lyricsOn) AppModel.playerStyle else PlayerSurfaceTab.LYRICS
         }
-        if (lyricsOn && AudioPlayer.lyrics != null) BottomIcon("translate", "Traduzir", if (AudioPlayer.showTranslation) Theme.rose else Color.White.copy(0.62f)) { AudioPlayer.toggleTranslation() }
+        if (lyricsOn && AudioPlayer.lyrics != null) BottomIcon("translate", L("Traduzir"), if (AudioPlayer.showTranslation) Theme.rose else Color.White.copy(0.62f)) { AudioPlayer.toggleTranslation() }
         Row(
             Modifier.height(Chrome.minTouch).widthIn(min = 48.dp).pressable(0.9f) { Haptics.light(); AppModel.tabletSheet = "sleep" }.padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
         ) {
             val on = AudioPlayer.sleepTimerOption != SleepTimerOption.OFF
-            Icon(sf("moon.zzz"), "Timer de dormir", tint = if (on) Theme.rose else Color.White.copy(0.62f), modifier = Modifier.size(22.dp))
+            Icon(sf("moon.zzz"), L("Timer de dormir"), tint = if (on) Theme.rose else Color.White.copy(0.62f), modifier = Modifier.size(22.dp))
             if (AudioPlayer.sleepRemainingSeconds > 0) Text(Theme.formatTime(AudioPlayer.sleepRemainingSeconds.toDouble()), style = Theme.font(12f, FontWeight.SemiBold, Theme.rose))
         }
         SpeedButton()
-        BottomIcon("slider.vertical.3", "Equalizador", Color.White.copy(0.62f)) { AppModel.navigateFromPlayer(LumeRoute.Equalizer) }
-        BottomIcon("list.bullet", "Fila", Color.White.copy(0.62f)) { Haptics.light(); AppModel.showQueue = true }
+        BottomIcon("slider.vertical.3", L("Equalizador"), Color.White.copy(0.62f)) { AppModel.navigateFromPlayer(LumeRoute.Equalizer) }
+        // Sugestões: escondido se não há o que sugerir; também sai de cena na Letra com tradução (a fileira não comporta mais um ícone).
+        val showSuggest = !(lyricsOn && AudioPlayer.lyrics != null) && !com.adriano.lumemusic.ui.SuggestionsModel.unavailable(AudioPlayer.currentTrack)
+        if (showSuggest) BottomIcon("sparkles", L("Sugestões de músicas"), Color.White.copy(0.62f)) { Haptics.light(); AppModel.showSuggestions = true }
+        BottomIcon("list.bullet", L("Fila"), Color.White.copy(0.62f)) { Haptics.light(); AppModel.showQueue = true }
     }
 }
 
@@ -335,7 +341,7 @@ private fun VolumeRow() {
     fun set(x: Float) = applyLevel(x / width)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(36.dp).pressable(0.88f) { Haptics.light(); applyLevel(level - 0.1f) }, contentAlignment = Alignment.Center) {
-            Icon(sf("speaker.fill"), "Diminuir volume", tint = Color.White.copy(0.65f), modifier = Modifier.size(15.dp))
+            Icon(sf("speaker.fill"), L("Diminuir volume"), tint = Color.White.copy(0.65f), modifier = Modifier.size(15.dp))
         }
         Box(
             Modifier.weight(1f).height(32.dp).onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
@@ -347,7 +353,7 @@ private fun VolumeRow() {
             Box(Modifier.fillMaxWidth(level).height(barH).clip(CircleShape).background(Color.White.copy(if (dragging) 0.98f else 0.78f)))
         }
         Box(Modifier.size(36.dp).pressable(0.88f) { Haptics.light(); applyLevel(level + 0.1f) }, contentAlignment = Alignment.Center) {
-            Icon(sf("speaker.wave.3.fill"), "Aumentar volume", tint = Color.White.copy(0.65f), modifier = Modifier.size(16.dp))
+            Icon(sf("speaker.wave.3.fill"), L("Aumentar volume"), tint = Color.White.copy(0.65f), modifier = Modifier.size(16.dp))
         }
     }
 }

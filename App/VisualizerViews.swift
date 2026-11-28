@@ -25,9 +25,9 @@ struct WavesStage: View {
           withAnimation(.easeInOut(duration: 0.32)) { store.visualizerStyle = order[(i + 1) % order.count] }
         }
 
-      StageStyleOrb(icon: "waveform", accessibilityLabel: "Estilo das ondas") { dismiss in
+      StageStyleOrb(icon: "waveform", accessibilityLabel: L("Estilo das ondas")) { dismiss in
         VStack(alignment: .leading, spacing: 5) {
-          Text("VISUALIZADOR")
+          Text(L("VISUALIZADOR"))
             .font(Theme.font(10, .heavy))
             .tracking(0.8)
             .foregroundStyle(Theme.secondary)
@@ -452,7 +452,7 @@ struct LyricsStage: View {
     VStack(spacing: 6) {
       HStack(spacing: 8) {
         if let src = player.lyrics?.source {
-          Text(src).font(Theme.font(12, .medium)).foregroundStyle(Theme.tertiary)
+          Text(L(src)).font(Theme.font(12, .medium)).foregroundStyle(Theme.tertiary)
         }
         Spacer()
         if let lyr = player.lyrics, !lyr.lines.isEmpty {
@@ -465,7 +465,7 @@ struct LyricsStage: View {
           } label: {
             HStack(spacing: 4) {
               Image(systemName: "square.and.arrow.up").font(.system(size: 11.5, weight: .semibold))
-              Text("Cartão").font(Theme.font(12, .semibold))
+              Text(L("Cartão")).font(Theme.font(12, .semibold))
             }
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 10)
@@ -475,7 +475,7 @@ struct LyricsStage: View {
             .contentShape(Rectangle())
           }
           .buttonStyle(.plain)
-          .accessibilityLabel("Criar cartão com a letra")
+          .accessibilityLabel(L("Criar cartão com a letra"))
         }
         if let lyr = player.lyrics, !LyricsLanguage.isPortuguese(lyr) {
           Button { player.toggleTranslation() } label: {
@@ -512,9 +512,9 @@ struct LyricsStage: View {
       } else {
         VStack(spacing: 14) {
           Spacer()
-          EmptyStateView(icon: "quote.bubble", title: "Letra indisponível", message: "Procuramos em LRCLIB, NetEase, YouTube Music e Letras.mus.br e não encontramos esta letra ainda.")
+          EmptyStateView(icon: "quote.bubble", title: L("Letra indisponível"), message: L("Procuramos em LRCLIB, NetEase, YouTube Music e Letras.mus.br e não encontramos esta letra ainda."))
           Button { player.reloadLyrics() } label: {
-            Label("Tentar de novo", systemImage: "arrow.clockwise")
+            Label(L("Tentar de novo"), systemImage: "arrow.clockwise")
               .font(Theme.font(14, .semibold))
               .foregroundStyle(Theme.text)
               .padding(.horizontal, 18)
@@ -798,7 +798,7 @@ private struct LyricShareSheet: View {
           .shadow(color: .black.opacity(0.35), radius: 22, y: 12)
         if let rendered {
           ShareLink(item: Image(uiImage: rendered), preview: SharePreview("\(track.title) — \(track.artist)", image: Image(uiImage: rendered))) {
-            Label("Compartilhar imagem", systemImage: "square.and.arrow.up")
+            Label(L("Compartilhar imagem"), systemImage: "square.and.arrow.up")
               .font(Theme.font(16, .bold))
               .foregroundStyle(Theme.onPrism)
               .frame(maxWidth: .infinity)
@@ -807,8 +807,8 @@ private struct LyricShareSheet: View {
           }
           .padding(.horizontal, 24)
         } else {
-          ShareLink(item: "“\(snippet)”\n— \(track.title), \(track.artist) · Lume Music") {
-            Label("Compartilhar trecho", systemImage: "square.and.arrow.up")
+          ShareLink(item: L("“{0}”\n— {1}, {2} · Lume Music", snippet, track.title, track.artist)) {
+            Label(L("Compartilhar trecho"), systemImage: "square.and.arrow.up")
               .font(Theme.font(16, .bold))
               .foregroundStyle(Theme.onPrism)
               .frame(maxWidth: .infinity)
@@ -824,9 +824,9 @@ private struct LyricShareSheet: View {
       .lumeSheetScroll()
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(Theme.canvas.ignoresSafeArea())
-      .navigationTitle("Cartão de letra")
+      .navigationTitle(L("Cartão de letra"))
       .navigationBarTitleDisplayMode(.inline)
-      .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Fechar") { dismiss() } } }
+      .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("Fechar")) { dismiss() } } }
       .task {
         if !artworkURL.isEmpty {
           coverImage = await ImagePipeline.shared.image(artworkURL, maxPixel: 300)
@@ -869,7 +869,7 @@ private struct LyricShareSheet: View {
         .foregroundStyle(.white)
         .fixedSize(horizontal: false, vertical: true)
       HStack {
-        Text("Lume Music")
+        Text(L("Lume Music"))
           .font(Theme.font(11.5, .bold))
           .foregroundStyle(.white.opacity(0.78))
         Spacer()

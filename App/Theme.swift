@@ -10,7 +10,7 @@ import UIKit
 // Every color adapts to Light/Dark. Album artwork drives the player ambience.
 
 enum Theme {
-  static let credit = "Desenvolvido por A.A · Demerzel Studio"
+  static var credit: String { L("Desenvolvido por A.A · Demerzel Studio") }
 
   // MARK: Adaptive neutrals
 
@@ -93,20 +93,15 @@ enum Theme {
     return f
   }()
 
-  private static let brShortMonthFormatter: DateFormatter = {
-    let f = DateFormatter()
-    f.locale = Locale(identifier: "pt_BR")
-    f.dateFormat = "d MMM"
-    return f
-  }()
+  private static var brShortMonthFormatter: DateFormatter { LumeI18n.dateFormatter(template: "dMMM") }
 
   static func shortDate(_ iso: String?) -> String {
     guard let iso, iso.count >= 10,
           let d = isoDayFormatter.date(from: String(iso.prefix(10))) else { return "" }
     let days = Calendar.current.dateComponents([.day], from: d, to: Date()).day ?? 99
-    if days <= 0 { return "Hoje" }
-    if days == 1 { return "Ontem" }
-    if days < 7 { return "Há \(days) dias" }
+    if days <= 0 { return L("Hoje") }
+    if days == 1 { return L("Ontem") }
+    if days < 7 { return L("Há {0} dias", days) }
     return brShortMonthFormatter.string(from: d).replacingOccurrences(of: ".", with: "")
   }
 }
@@ -347,7 +342,7 @@ struct SectionHeader: View {
           action()
         } label: {
           HStack(spacing: 3) {
-            Text(actionLabel ?? "Ver tudo").font(Theme.font(14, .medium))
+            Text(actionLabel ?? L("Ver tudo")).font(Theme.font(14, .medium))
             Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
           }
           .foregroundStyle(Theme.secondary)
@@ -429,7 +424,7 @@ struct LumeWordmark: View {
   var body: some View {
     HStack(spacing: size * 0.32) {
       PrismMark(size: size * 1.22)
-      Text("Lume")
+      Text(L("Lume"))
         .font(.system(size: size, weight: .bold, design: .rounded))
         .tracking(-0.4)
         .foregroundStyle(Theme.text)
@@ -449,8 +444,8 @@ struct EmptyStateView: View {
         .foregroundStyle(Theme.prismDiagonal)
         .frame(width: 72, height: 72)
         .glassCircle()
-      Text(title).font(Theme.font(17, .semibold)).foregroundStyle(Theme.text)
-      Text(message)
+      Text(L(title)).font(Theme.font(17, .semibold)).foregroundStyle(Theme.text)
+      Text(L(message))
         .font(Theme.font(14))
         .foregroundStyle(Theme.secondary)
         .multilineTextAlignment(.center)

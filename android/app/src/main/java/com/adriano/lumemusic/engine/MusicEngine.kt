@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.engine
 
+import com.adriano.lumemusic.i18n.N
 import com.adriano.lumemusic.data.AlbumShowcase
 import com.adriano.lumemusic.data.HomeFeed
 import com.adriano.lumemusic.data.Track
@@ -89,7 +90,7 @@ object MusicEngine {
             val idStr = item["id"].strLoose() ?: Track.stableId(name, artist)
             val art = (item["artworkUrl100"].str() ?: "").replace("100x100bb", "1400x1400bb")
             val release = (item["releaseDate"].str() ?: "").take(4)
-            val genre = item["genres"].objs().firstOrNull()?.get("name").str() ?: "Lançamento"
+            val genre = item["genres"].objs().firstOrNull()?.get("name").str() ?: N("Lançamento")
             AlbumShowcase(id = "alb_$idStr", title = name, artist = artist, artworkURL = art, year = release, genre = genre)
         }
     }
@@ -101,7 +102,7 @@ object MusicEngine {
             val artist = it["artist"]["name"].str() ?: return@mapNotNull null
             val idStr = it["id"].lng()?.toString() ?: Track.stableId(title, artist)
             val art = it["cover_xl"].str() ?: it["cover_big"].str() ?: ""
-            AlbumShowcase(id = "dzalb_$idStr", title = title, artist = artist, artworkURL = art, year = "2026", genre = "Em Alta")
+            AlbumShowcase(id = "dzalb_$idStr", title = title, artist = artist, artworkURL = art, year = "2026", genre = N("Em Alta"))
         }
     }
 

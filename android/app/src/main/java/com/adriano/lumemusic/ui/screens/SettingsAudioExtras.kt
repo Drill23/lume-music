@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.i18n.L
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,19 +33,19 @@ import com.adriano.lumemusic.ui.theme.sf
 fun AudioExtrasRows() {
     AudioDivider()
     AudioToggleRow(
-        "speaker.wave.3.fill", "Volume igual entre as músicas",
-        "Ajusta cada faixa para o mesmo nível, sem sustos entre uma música e outra",
+        "speaker.wave.3.fill", L("Volume igual entre as músicas"),
+        L("Ajusta cada faixa para o mesmo nível, sem sustos entre uma música e outra"),
         AudioPrefs.normalize,
     ) { AudioPlayer.setNormalizeVolume(it) }
     AudioDivider()
     AudioInfoRow(
-        "waveform", "Limitador de pico", "Automático",
-        "Evita distorção quando o volume igual ou o equalizador aumentam o som",
+        "waveform", L("Limitador de pico"), L("Automático"),
+        L("Evita distorção quando o volume igual ou o equalizador aumentam o som"),
     )
     AudioDivider()
     AudioToggleRow(
-        "forward.fill", "Pular silêncio",
-        "Pula o silêncio do começo e do fim de cada música; pausas no meio nunca são puladas",
+        "forward.fill", L("Pular silêncio"),
+        L("Pula o silêncio do começo e do fim de cada música; pausas no meio nunca são puladas"),
         AudioPrefs.skipSilence,
     ) { AudioPlayer.setSkipSilence(it) }
 }

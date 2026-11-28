@@ -139,7 +139,7 @@ struct DetailHeader<Trailing: View>: View {
   var body: some View {
     HStack(spacing: 10) {
       GlassIconButton(systemName: "chevron.left", size: 44, iconSize: 17) { dismiss() }
-        .accessibilityLabel("Voltar")
+        .accessibilityLabel(L("Voltar"))
 
       Text(title)
         .font(Theme.font(16, .semibold))

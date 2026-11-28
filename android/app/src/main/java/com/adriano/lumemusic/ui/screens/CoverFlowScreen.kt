@@ -1,5 +1,7 @@
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.i18n.L
+import com.adriano.lumemusic.i18n.N
 import com.adriano.lumemusic.ui.blockTouchesBehind
 import com.adriano.lumemusic.ui.Chrome
 import android.app.Activity
@@ -122,7 +124,7 @@ class CoverFlowItem(
     val album: AlbumShowcase? = null, val track: Track? = null, val localTracks: List<Track> = emptyList(),
 )
 
-private enum class FlowSource(val title: String) { RELEASES("Lançamentos"), TRENDING("Em alta"), LIBRARY("Sua biblioteca") }
+private enum class FlowSource(val title: String) { RELEASES(N("Lançamentos")), TRENDING(N("Em alta")), LIBRARY(N("Sua biblioteca")) }
 
 /** Faixas por capa, carregadas sob demanda e guardadas em cache. */
 private class CoverFlowTrackStore {
@@ -310,11 +312,11 @@ private fun LandscapeLayout(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp).graphicsLayer { alpha = flipA }.zIndex(2f),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            GlassIconButton("xmark", 44.dp, 17.dp, foreground = Color.White, desc = "Fechar") { if (flippedId == null) onClose() }
+            GlassIconButton("xmark", 44.dp, 17.dp, foreground = Color.White, desc = L("Fechar")) { if (flippedId == null) onClose() }
             Spacer(Modifier.weight(1f))
             CoverFlowSourcePicker(source, onSource)
             Spacer(Modifier.weight(1f))
-            GlassIconButton("play.fill", 44.dp, 17.dp, foreground = Color.White, desc = "Tocar") { if (flippedId == null) onPlay() }
+            GlassIconButton("play.fill", 44.dp, 17.dp, foreground = Color.White, desc = L("Tocar")) { if (flippedId == null) onPlay() }
         }
         if (items.isNotEmpty()) {
             Box(Modifier.fillMaxWidth().padding(top = (h - captionH - 4 - navBottom).dp).height(captionH.dp).graphicsLayer { alpha = flipA }.zIndex(2f), contentAlignment = Alignment.TopCenter) {
@@ -345,11 +347,11 @@ private fun PortraitLayout(
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlassIconButton("xmark", 44.dp, 17.dp, foreground = Color.White, desc = "Fechar") { onClose() }
+                GlassIconButton("xmark", 44.dp, 17.dp, foreground = Color.White, desc = L("Fechar")) { onClose() }
                 Spacer(Modifier.weight(1f))
-                Text("Cover Flow", style = Theme.rounded(17f, FontWeight.SemiBold, Color.White))
+                Text(L("Cover Flow"), style = Theme.rounded(17f, FontWeight.SemiBold, Color.White))
                 Spacer(Modifier.weight(1f))
-                GlassIconButton("play.fill", 44.dp, 17.dp, foreground = Color.White, desc = "Tocar") { onPlay() }
+                GlassIconButton("play.fill", 44.dp, 17.dp, foreground = Color.White, desc = L("Tocar")) { onPlay() }
             }
             CoverFlowSourcePicker(source, onSource)
         }
@@ -394,7 +396,7 @@ private fun CoverFlowSourcePicker(source: FlowSource, onSource: (FlowSource) -> 
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.height(36.dp).clip(RoundedCornerShape(50)).then(if (active) Modifier.background(Theme.prismDiagonal) else Modifier).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                    Text(s.title, style = Theme.font(13f, FontWeight.SemiBold, if (active) Theme.onPrism else Color.White.copy(0.85f)), maxLines = 1)
+                    Text(L(s.title), style = Theme.font(13f, FontWeight.SemiBold, if (active) Theme.onPrism else Color.White.copy(0.85f)), maxLines = 1)
                 }
             }
         }
@@ -413,7 +415,7 @@ private fun CoverFlowCaption(items: List<CoverFlowItem>, sel: Int, modifier: Mod
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
         ) {
             Text(cur.title, style = Theme.rounded(17f, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${cur.subtitle}  ·  ${i + 1} de ${items.size}", style = Theme.font(13f, FontWeight.Medium, Color.White.copy(0.62f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(L("{0}  ·  {1} de {2}", cur.subtitle, i + 1, items.size), style = Theme.font(13f, FontWeight.Medium, Color.White.copy(0.62f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -743,7 +745,7 @@ private fun BackPlayButton(onClick: () -> Unit) {
         Modifier.size(44.dp).pressable(0.92f) { onClick() }
             .clip(CircleShape).background(Theme.prismDiagonal).border(0.8.dp, Color.White.copy(0.5f), CircleShape),
         contentAlignment = Alignment.Center,
-    ) { Icon(sf("play.fill"), "Tocar", tint = Theme.onPrism, modifier = Modifier.size(18.dp)) }
+    ) { Icon(sf("play.fill"), L("Tocar"), tint = Theme.onPrism, modifier = Modifier.size(18.dp)) }
 }
 
 @Composable
@@ -752,7 +754,7 @@ private fun BackCloseButton(onClick: () -> Unit) {
         Modifier.size(44.dp).pressable(0.92f) { onClick() }
             .clip(CircleShape).background(Color.White.copy(0.14f)).border(0.8.dp, Color.White.copy(0.24f), CircleShape),
         contentAlignment = Alignment.Center,
-    ) { Icon(sf("xmark"), "Fechar", tint = Color.White, modifier = Modifier.size(16.dp)) }
+    ) { Icon(sf("xmark"), L("Fechar"), tint = Color.White, modifier = Modifier.size(16.dp)) }
 }
 
 @Composable
@@ -762,10 +764,10 @@ private fun TrackList(tracks: List<Track>?) {
             CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
         }
         tracks.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Sem faixas disponíveis", style = Theme.font(13.5f, color = Color.White.copy(0.65f)))
+            Text(L("Sem faixas disponíveis"), style = Theme.font(13.5f, color = Color.White.copy(0.65f)))
         }
         else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
-            itemsIndexed(tracks, key = { i, t -> "${i}_${t.id}" }) { i, t ->
+            itemsIndexed(tracks, key = { i, t -> "${i}|${t.id}" }) { i, t ->
                 BackRow(i, t, tracks)
                 if (i < tracks.lastIndex) HorizontalDivider(color = Color.White.copy(0.08f), modifier = Modifier.padding(start = 38.dp, end = 12.dp))
             }
@@ -778,7 +780,7 @@ private fun TrackList(tracks: List<Track>?) {
                         Icon(sf(if (tracks.size == 1) "music.note" else "square.stack"), null, tint = Theme.rose, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            "${if (tracks.size == 1) "Single" else "EP · ${tracks.size} faixas"} · ${totalDuration(tracks)}",
+                            "${if (tracks.size == 1) L("Single") else L("EP · {0} faixas", tracks.size)} · ${totalDuration(tracks)}",
                             style = Theme.font(12f, FontWeight.Medium, Color.White.copy(0.58f)),
                         )
                     }
@@ -790,7 +792,7 @@ private fun TrackList(tracks: List<Track>?) {
 
 private fun totalDuration(tracks: List<Track>): String {
     val secs = tracks.sumOf { it.duration }.toInt()
-    return if (secs >= 3600) "${secs / 3600} h ${(secs % 3600) / 60} min" else "${max(1, secs / 60)} min"
+    return if (secs >= 3600) L("{0} h {1} min", secs / 3600, (secs % 3600) / 60) else L("{0} min", max(1, secs / 60))
 }
 
 @Composable
@@ -825,8 +827,8 @@ private fun CoverFlowTrackPanel(items: List<CoverFlowItem>, sel: Int, store: Cov
     Column(Modifier.fillMaxSize().glass(RoundedCornerShape(26.dp))) {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(if (isChart) "Em alta agora" else "Faixas", style = Theme.rounded(16f, FontWeight.Bold, Color.White))
-                Text(if (isChart) "${items.size} músicas" else item.title, style = Theme.font(12.5f, color = Color.White.copy(0.6f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (isChart) L("Em alta agora") else L("Faixas"), style = Theme.rounded(16f, FontWeight.Bold, Color.White))
+                Text(if (isChart) L("{0} músicas", items.size) else item.title, style = Theme.font(12.5f, color = Color.White.copy(0.6f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         HorizontalDivider(color = Color.White.copy(0.12f))
@@ -835,7 +837,7 @@ private fun CoverFlowTrackPanel(items: List<CoverFlowItem>, sel: Int, store: Cov
             val state = rememberLazyListState()
             LaunchedEffect(i) { runCatching { state.animateScrollToItem(max(0, i - 2)) } }
             LazyColumn(Modifier.fillMaxSize(), state = state) {
-                itemsIndexed(items, key = { _, it -> it.id }) { n, it ->
+                itemsIndexed(items, key = { n, it -> "$n|${it.id}" }) { n, it ->
                     val t = it.track ?: return@itemsIndexed
                     PanelRow(n + 1, t.title, t.artist, t.formattedDuration, n == i || AudioPlayer.currentTrack?.id == t.id) { AudioPlayer.play(t, all) }
                 }
@@ -845,9 +847,9 @@ private fun CoverFlowTrackPanel(items: List<CoverFlowItem>, sel: Int, store: Cov
             LaunchedEffect(item.id) { store.load(item) }
             when {
                 tracks == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp), strokeWidth = 2.dp) }
-                tracks.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Sem faixas disponíveis", style = Theme.font(14f, color = Color.White.copy(0.6f))) }
+                tracks.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(L("Sem faixas disponíveis"), style = Theme.font(14f, color = Color.White.copy(0.6f))) }
                 else -> LazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(tracks, key = { n, t -> "${n}_${t.id}" }) { n, t -> PanelRow(n + 1, t.title, null, t.formattedDuration, AudioPlayer.currentTrack?.id == t.id) { AudioPlayer.play(t, tracks) } }
+                    itemsIndexed(tracks, key = { n, t -> "${n}|${t.id}" }) { n, t -> PanelRow(n + 1, t.title, null, t.formattedDuration, AudioPlayer.currentTrack?.id == t.id) { AudioPlayer.play(t, tracks) } }
                 }
             }
         }
@@ -878,15 +880,15 @@ private fun RotatePrompt(onContinue: () -> Unit, onClose: () -> Unit) {
             Spacer(Modifier.weight(1f))
             PhoneIllustration()
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Vire o celular", style = Theme.rounded(30f, FontWeight.Bold, Color.White))
-                Text("O Cover Flow fica ainda mais bonito\ncom o celular na horizontal.", style = Theme.font(16f, color = Color.White.copy(0.62f)).copy(lineHeight = androidx.compose.ui.unit.TextUnit(21f, androidx.compose.ui.unit.TextUnitType.Sp)), textAlign = TextAlign.Center)
+                Text(L("Vire o celular"), style = Theme.rounded(30f, FontWeight.Bold, Color.White))
+                Text(L("O Cover Flow fica ainda mais bonito\ncom o celular na horizontal."), style = Theme.font(16f, color = Color.White.copy(0.62f)).copy(lineHeight = androidx.compose.ui.unit.TextUnit(21f, androidx.compose.ui.unit.TextUnitType.Sp)), textAlign = TextAlign.Center)
             }
             Spacer(Modifier.weight(1f))
             Box(Modifier.padding(bottom = 12.dp).height(52.dp).glass(RoundedCornerShape(50)).pressable(0.95f) { onContinue() }.padding(horizontal = 26.dp), contentAlignment = Alignment.Center) {
-                Text("Continuar na vertical", style = Theme.font(16f, FontWeight.SemiBold, Color.White))
+                Text(L("Continuar na vertical"), style = Theme.font(16f, FontWeight.SemiBold, Color.White))
             }
         }
-        Box(Modifier.statusBarsPadding().padding(start = 16.dp, top = 4.dp)) { GlassIconButton("xmark", 44.dp, 17.dp, foreground = Color.White, desc = "Fechar") { onClose() } }
+        Box(Modifier.statusBarsPadding().padding(start = 16.dp, top = 4.dp)) { GlassIconButton("xmark", 44.dp, 17.dp, foreground = Color.White, desc = L("Fechar")) { onClose() } }
     }
 }
 
@@ -937,9 +939,9 @@ private fun CoverFlowEmpty(source: FlowSource) {
     if (source != FlowSource.LIBRARY && AppModel.feed == null) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
             CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
-            Text("Carregando capas…", style = Theme.font(14f, color = Color.White.copy(0.6f)))
+            Text(L("Carregando capas…"), style = Theme.font(14f, color = Color.White.copy(0.6f)))
         }
     } else {
-        EmptyState("square.stack.3d.forward.dottedline", "Nada por aqui ainda", "Curta músicas ou abra os lançamentos para preencher o Cover Flow.", Modifier.fillMaxSize())
+        EmptyState("square.stack.3d.forward.dottedline", L("Nada por aqui ainda"), L("Curta músicas ou abra os lançamentos para preencher o Cover Flow."), Modifier.fillMaxSize())
     }
 }

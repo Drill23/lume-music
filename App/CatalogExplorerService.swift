@@ -199,9 +199,9 @@ actor CatalogExplorerService {
     if !mostPlayed.isEmpty {
       mixes.append(PersonalizedMix(
         id: "mix_norepeat",
-        title: "No Repeat",
-        subtitle: "As que você não para de ouvir",
-        tag: "SEU SOM",
+        title: N("No Repeat"),
+        subtitle: N("As que você não para de ouvir"),
+        tag: N("SEU SOM"),
         icon: "repeat",
         hexA: 0xFF7BA9,
         hexB: 0xAD8CFF,
@@ -221,9 +221,9 @@ actor CatalogExplorerService {
       if !tracks.isEmpty {
         mixes.append(PersonalizedMix(
           id: "mix_daily1",
-          title: "Mix Diário 1",
-          subtitle: "\(firstArtist) e sons na mesma vibe",
-          tag: "PARA VOCÊ",
+          title: N("Mix Diário 1"),
+          subtitle: L("{0} e sons na mesma vibe", firstArtist),
+          tag: N("PARA VOCÊ"),
           icon: "sparkles",
           hexA: 0x7CC8FF,
           hexB: 0x6366F1,
@@ -243,9 +243,9 @@ actor CatalogExplorerService {
       if !tracks.isEmpty {
         mixes.append(PersonalizedMix(
           id: "mix_daily2",
-          title: "Mix Diário 2",
-          subtitle: "Com \(second) e sucessos",
-          tag: "DESCOBERTA",
+          title: N("Mix Diário 2"),
+          subtitle: L("Com {0} e sucessos", second),
+          tag: N("DESCOBERTA"),
           icon: "waveform.path.ecg",
           hexA: 0xFFB27A,
           hexB: 0xE0457B,
@@ -257,9 +257,9 @@ actor CatalogExplorerService {
     if !favorites.isEmpty {
       mixes.append(PersonalizedMix(
         id: "mix_favorites",
-        title: "Radar de Curtidas",
-        subtitle: "Suas favoritas em sequência",
-        tag: "CURTIDAS",
+        title: N("Radar de Curtidas"),
+        subtitle: N("Suas favoritas em sequência"),
+        tag: N("CURTIDAS"),
         icon: "heart.fill",
         hexA: 0xF43F5E,
         hexB: 0x9F1239,
@@ -270,9 +270,9 @@ actor CatalogExplorerService {
     if !brHits.isEmpty || !br.isEmpty {
       mixes.append(PersonalizedMix(
         id: "mix_br_radar",
-        title: "Radar Brasil",
-        subtitle: brHits.isEmpty ? "O que mais toca no Brasil hoje" : "Só música brasileira que está tocando",
-        tag: "BRASIL",
+        title: N("Radar Brasil"),
+        subtitle: brHits.isEmpty ? L("O que mais toca no Brasil hoje") : L("Só música brasileira que está tocando"),
+        tag: N("BRASIL"),
         icon: "flame.fill",
         hexA: 0x10B981,
         hexB: 0x047857,
@@ -284,9 +284,9 @@ actor CatalogExplorerService {
       let discovery = dedupeTracks(gl)
       mixes.append(PersonalizedMix(
         id: "mix_global_wave",
-        title: "Onda Global",
-        subtitle: "Os hits que o mundo está ouvindo",
-        tag: "MUNDO",
+        title: N("Onda Global"),
+        subtitle: N("Os hits que o mundo está ouvindo"),
+        tag: N("MUNDO"),
         icon: "globe.americas.fill",
         hexA: 0x06B6D4,
         hexB: 0x3B82F6,
@@ -319,7 +319,7 @@ actor CatalogExplorerService {
           let results = (obj["feed"] as? [String: Any])?["results"] as? [[String: Any]] else { return [] }
     return results.compactMap { r in
       guard let idStr = r["id"] as? String, var title = r["name"] as? String else { return nil }
-      var kind = "Álbum"
+      var kind = N("Álbum")
       for (suffix, k) in [(" - Single", "Single"), (" - EP", "EP")] where title.hasSuffix(suffix) {
         title = String(title.dropLast(suffix.count))
         kind = k
@@ -431,7 +431,15 @@ actor CatalogExplorerService {
       for await item in group { if let item { out.append(item) } }
       return out
     }
-    return resolved.sorted { $0.0 < $1.0 }.map(\.1)
+    // Match frouxo do Deezer pode devolver o MESMO artista para nomes diferentes: dedupe pelo id final, mantendo a ordem.
+    var seenIds = Set<String>()
+    var out: [ArtistInfo] = []
+    for (_, a) in resolved.sorted(by: { $0.0 < $1.0 }) where seenIds.insert(a.id).inserted {
+      var item = a
+      item.rank = out.count + 1
+      out.append(item)
+    }
+    return out
   }
 
   private func lookupDeezerArtist(name: String) async -> ArtistInfo? {

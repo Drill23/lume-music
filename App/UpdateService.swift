@@ -229,7 +229,7 @@ struct UpdatePopupCard: View {
         Image(systemName: "arrow.down.circle.fill").font(.system(size: 30, weight: .bold)).foregroundStyle(Theme.prismDiagonal)
       }
       VStack(spacing: 8) {
-        Text("Nova versão \(offer.versionName) disponível")
+        Text(L("Nova versão {0} disponível", offer.versionName))
           .font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
         if !offer.notes.isEmpty {
           ScrollView {
@@ -241,13 +241,13 @@ struct UpdatePopupCard: View {
           .padding(12)
           .glass(16)
         }
-        Text("Depois de baixar, instale pelo LiveContainer sem perder suas playlists.")
+        Text(L("Depois de baixar, instale pelo LiveContainer sem perder suas playlists."))
           .font(Theme.font(12.5)).foregroundStyle(Theme.tertiary).multilineTextAlignment(.center)
       }
       VStack(spacing: 10) {
-        PrismButton(title: "Atualizar agora", systemImage: "arrow.down.to.line", height: 50) { update.openDownload() }
+        PrismButton(title: L("Atualizar agora"), systemImage: "arrow.down.to.line", height: 50) { update.openDownload() }
         if !offer.mandatory {
-          GlassButton(title: "Depois", height: 48) { update.postpone() }
+          GlassButton(title: L("Depois"), height: 48) { update.postpone() }
         }
       }
     }

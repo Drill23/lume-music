@@ -17,19 +17,19 @@ enum ImportServiceKind: String, CaseIterable, Identifiable {
     case .deezer: return "Deezer"
     case .amazonMusic: return "Amazon Music"
     case .tidal: return "Tidal"
-    case .file: return "Arquivo"
+    case .file: return L("Arquivo")
     }
   }
 
   var tagline: String {
     switch self {
-    case .appleMusic: return "1 toque · biblioteca do iPhone"
-    case .spotify: return "Colar link da playlist"
-    case .youtubeMusic: return "Colar link da playlist"
-    case .deezer: return "Colar link da playlist"
-    case .amazonMusic: return "Colar link da playlist"
-    case .tidal: return "Colar link da playlist"
-    case .file: return "CSV, M3U ou TXT"
+    case .appleMusic: return L("1 toque · biblioteca do iPhone")
+    case .spotify: return L("Colar link da playlist")
+    case .youtubeMusic: return L("Colar link da playlist")
+    case .deezer: return L("Colar link da playlist")
+    case .amazonMusic: return L("Colar link da playlist")
+    case .tidal: return L("Colar link da playlist")
+    case .file: return L("CSV, M3U ou TXT")
     }
   }
 
@@ -73,15 +73,15 @@ enum ImportServiceKind: String, CaseIterable, Identifiable {
   var howTo: [String] {
     switch self {
     case .spotify:
-      return ["Abra o Spotify e entre na playlist (ela precisa estar pública).", "Toque em ••• › Compartilhar › Copiar link.", "Volte aqui e toque em “Colar link e importar”."]
+      return [L("Abra o Spotify e entre na playlist (ela precisa estar pública)."), L("Toque em ••• › Compartilhar › Copiar link."), L("Volte aqui e toque em “Colar link e importar”.")]
     case .youtubeMusic:
-      return ["Abra o YouTube Music e entre na playlist (pública ou não listada).", "Toque em Compartilhar › Copiar link.", "Volte aqui e toque em “Colar link e importar”."]
+      return [L("Abra o YouTube Music e entre na playlist (pública ou não listada)."), L("Toque em Compartilhar › Copiar link."), L("Volte aqui e toque em “Colar link e importar”.")]
     case .deezer:
-      return ["Abra o Deezer e entre na playlist.", "Toque em ••• › Compartilhar › Copiar link.", "Volte aqui e toque em “Colar link e importar”. Funciona com playlists e álbuns."]
+      return [L("Abra o Deezer e entre na playlist."), L("Toque em ••• › Compartilhar › Copiar link."), L("Volte aqui e toque em “Colar link e importar”. Funciona com playlists e álbuns.")]
     case .amazonMusic:
-      return ["Abra o Amazon Music e entre na playlist.", "Toque em Compartilhar › Copiar link.", "Volte aqui e cole. Se a Amazon não deixar o Lume ler, exporte em CSV e use “Arquivo”."]
+      return [L("Abra o Amazon Music e entre na playlist."), L("Toque em Compartilhar › Copiar link."), L("Volte aqui e cole. Se a Amazon não deixar o Lume ler, exporte em CSV e use “Arquivo”.")]
     case .tidal:
-      return ["Abra o Tidal e entre na playlist.", "Toque em ••• › Compartilhar › Copiar link.", "Volte aqui e cole. Se o Tidal não deixar o Lume ler, exporte em CSV e use “Arquivo”."]
+      return [L("Abra o Tidal e entre na playlist."), L("Toque em ••• › Compartilhar › Copiar link."), L("Volte aqui e cole. Se o Tidal não deixar o Lume ler, exporte em CSV e use “Arquivo”.")]
     case .appleMusic, .file:
       return []
     }
@@ -143,7 +143,7 @@ final class ImportCoordinator: ObservableObject {
   }
 
   func runLink(_ text: String) {
-    let service = ImportService.serviceName(forLink: text) ?? "link"
+    let service = ImportService.serviceName(forLink: text) ?? N("link")
     start(service: service) { [weak self] progress in
       let res = try await ImportService.shared.importFromURL(text, progress: progress)
       return await self?.commit([res], service: res.sourceBadge) ?? ImportSummary(service: service, items: [])
@@ -151,29 +151,29 @@ final class ImportCoordinator: ObservableObject {
   }
 
   func runFile(url: URL) {
-    start(service: "Arquivo") { [weak self] _ in
+    start(service: N("Arquivo")) { [weak self] _ in
       let scoped = url.startAccessingSecurityScopedResource()
       defer { if scoped { url.stopAccessingSecurityScopedResource() } }
       let data = try Data(contentsOf: url)
       let res = try await ImportService.shared.importFromFile(data: data, filename: url.lastPathComponent)
-      return await self?.commit([res], service: "Arquivo") ?? ImportSummary(service: "Arquivo", items: [])
+      return await self?.commit([res], service: N("Arquivo")) ?? ImportSummary(service: N("Arquivo"), items: [])
     }
   }
 
   func runText(_ text: String, name: String) {
-    start(service: "Lista") { [weak self] _ in
+    start(service: N("Lista")) { [weak self] _ in
       let res = await ImportService.shared.importFromText(text, name: name)
       guard !res.tracks.isEmpty else {
-        throw NSError(domain: "LumeMusic", code: 20, userInfo: [NSLocalizedDescriptionKey: "Cole pelo menos uma música na lista."])
+        throw NSError(domain: "LumeMusic", code: 20, userInfo: [NSLocalizedDescriptionKey: L("Cole pelo menos uma música na lista.")])
       }
-      return await self?.commit([res], service: "Lista") ?? ImportSummary(service: "Lista", items: [])
+      return await self?.commit([res], service: N("Lista")) ?? ImportSummary(service: N("Lista"), items: [])
     }
   }
 
   private func start(service: String, _ work: @escaping (@escaping ImportProgressHandler) async throws -> ImportSummary) {
     guard !isRunning else { return }
     task?.cancel()
-    phase = .running(service: service, progress: ImportProgress(phase: "Conectando", done: 0, total: 0))
+    phase = .running(service: service, progress: ImportProgress(phase: L("Conectando"), done: 0, total: 0))
     Haptics.medium()
     task = Task { [weak self] in
       guard let self else { return }
@@ -292,9 +292,9 @@ struct ImportHubPanel: View {
     HStack(spacing: 14) {
       icon(.appleMusic, size: 48)
       VStack(alignment: .leading, spacing: 3) {
-        Text("Importar do Apple Music")
+        Text(L("Importar do Apple Music"))
           .font(Theme.font(17, .semibold)).foregroundStyle(Theme.text)
-        Text("Traz suas playlists e músicas deste iPhone com 1 toque")
+        Text(L("Traz suas playlists e músicas deste iPhone com 1 toque"))
           .font(Theme.font(13)).foregroundStyle(Theme.secondary)
           .fixedSize(horizontal: false, vertical: true)
           .multilineTextAlignment(.leading)
@@ -367,7 +367,7 @@ struct ImportProgressCard: View {
       }
 
       Button(action: onCancel) {
-        Text("Cancelar").font(Theme.font(14, .medium)).foregroundStyle(Theme.secondary)
+        Text(L("Cancelar")).font(Theme.font(14, .medium)).foregroundStyle(Theme.secondary)
           .frame(minWidth: 88, minHeight: 44)
       }
     }
@@ -378,8 +378,8 @@ struct ImportProgressCard: View {
   }
 
   private var headline: String {
-    if progress.total > 0 { return "Importando \(progress.done) de \(progress.total)…" }
-    return "Importando de \(service)…"
+    if progress.total > 0 { return L("Importando {0} de {1}…", progress.done, progress.total) }
+    return L("Importando de {0}…", L(service))
   }
 }
 
@@ -399,9 +399,9 @@ struct ImportDoneCard: View {
           .scaleEffect(appear ? 1 : 0.3)
       }
       VStack(spacing: 4) {
-        Text("Pronto! \(summary.totalTracks) música\(summary.totalTracks == 1 ? "" : "s") importada\(summary.totalTracks == 1 ? "" : "s")")
+        Text(summary.totalTracks == 1 ? L("Pronto! 1 música importada") : L("Pronto! {0} músicas importadas", summary.totalTracks))
           .font(Theme.font(18, .semibold)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
-        Text("\(summary.items.count) playlist\(summary.items.count == 1 ? "" : "s") do \(summary.service) já estão na sua biblioteca")
+        Text(summary.items.count == 1 ? L("1 playlist do {0} já está na sua biblioteca", L(summary.service)) : L("{0} playlists do {1} já estão na sua biblioteca", summary.items.count, L(summary.service)))
           .font(Theme.font(13.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
       }
       VStack(spacing: 8) {
@@ -415,10 +415,10 @@ struct ImportDoneCard: View {
           }
         }
         if summary.items.count > 4 {
-          Text("+ \(summary.items.count - 4) playlists").font(Theme.font(12.5)).foregroundStyle(Theme.tertiary)
+          Text(L("+ {0} playlists", summary.items.count - 4)).font(Theme.font(12.5)).foregroundStyle(Theme.tertiary)
         }
       }
-      GlassButton(title: "Importar de outro lugar", systemImage: "plus", height: 46, action: onMore)
+      GlassButton(title: L("Importar de outro lugar"), systemImage: "plus", height: 46, action: onMore)
     }
     .padding(20)
     .frame(maxWidth: .infinity)
@@ -438,7 +438,7 @@ struct ImportFailedCard: View {
       Text(message)
         .font(Theme.font(14.5, .medium)).foregroundStyle(Theme.text)
         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-      GlassButton(title: "Tentar de outro jeito", systemImage: "arrow.counterclockwise", height: 46, action: onRetry)
+      GlassButton(title: L("Tentar de outro jeito"), systemImage: "arrow.counterclockwise", height: 46, action: onRetry)
     }
     .padding(20)
     .frame(maxWidth: .infinity)
@@ -470,7 +470,7 @@ struct ServiceLinkSheet: View {
               .background(Circle().fill(LinearGradient(colors: kind.colors, startPoint: .topLeading, endPoint: .bottomTrailing)))
               .overlay(Circle().stroke(.white.opacity(0.4), lineWidth: 1))
               .shadow(color: kind.colors.last!.opacity(0.4), radius: 14, y: 6)
-            Text("Importar do \(kind.title)")
+            Text(L("Importar do {0}", kind.title))
               .font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
           }
           .padding(.top, 28)
@@ -492,7 +492,7 @@ struct ServiceLinkSheet: View {
           .glass(22)
 
           if let url = kind.openURL {
-            GlassButton(title: "Abrir \(kind.title)", systemImage: "arrow.up.right.square", height: 50) {
+            GlassButton(title: L("Abrir {0}", kind.title), systemImage: "arrow.up.right.square", height: 50) {
               opened = true
               openURL(url)
             }
@@ -500,7 +500,7 @@ struct ServiceLinkSheet: View {
 
           if clipboardHasURL {
             VStack(spacing: 10) {
-              Label("Você copiou um link. É o da playlist?", systemImage: "link.badge.plus")
+              Label(L("Você copiou um link. É o da playlist?"), systemImage: "link.badge.plus")
                 .font(Theme.font(14, .medium)).foregroundStyle(Theme.text)
               pasteButton
             }
@@ -515,7 +515,7 @@ struct ServiceLinkSheet: View {
           VStack(spacing: 10) {
             HStack(spacing: 8) {
               Image(systemName: "link").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.secondary)
-              TextField("…ou escreva/cole o link aqui", text: $manual)
+              TextField(L("…ou escreva/cole o link aqui"), text: $manual)
                 .font(Theme.font(15)).foregroundStyle(Theme.text)
                 .autocorrectionDisabled().textInputAutocapitalization(.never).keyboardType(.URL)
                 .submitLabel(.go)
@@ -523,13 +523,13 @@ struct ServiceLinkSheet: View {
             }
             .padding(.horizontal, 16).frame(height: 48).glassCapsule()
             if !manual.trimmingCharacters(in: .whitespaces).isEmpty {
-              PrismButton(title: "Importar do link", systemImage: "arrow.down.circle", height: 48) { send(manual) }
+              PrismButton(title: L("Importar do link"), systemImage: "arrow.down.circle", height: 48) { send(manual) }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
           }
           .animation(.spring(response: 0.35, dampingFraction: 0.85), value: manual.isEmpty)
 
-          Text("Seus dados não saem do iPhone. O Lume só lê a playlist pública.")
+          Text(L("Seus dados não saem do iPhone. O Lume só lê a playlist pública."))
             .font(Theme.font(12)).foregroundStyle(Theme.tertiary).padding(.bottom, 24)
         }
         .padding(.horizontal, 22)

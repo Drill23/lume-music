@@ -90,7 +90,7 @@ final class PurchaseService: ObservableObject {
   func prepare() async {
     errorText = nil
     if debugUpgrade { loadDebugOrder(); return }
-    guard available else { errorText = "O painel ainda não está disponível. Tente de novo mais tarde."; return }
+    guard available else { errorText = L("O painel ainda não está disponível. Tente de novo mais tarde."); return }
     if order != nil { Task { await refreshStatus() } }
     await create()
   }
@@ -106,7 +106,7 @@ final class PurchaseService: ObservableObject {
     do {
       let (status, json) = try await access.send("POST", "/api/purchase/create", body: body)
       guard status == 200, (json["ok"] as? Bool) == true, let o = Self.parseOrder(json) else {
-        let m = (json["message"] as? String) ?? (status == 503 ? "A compra ainda não está disponível. Tente de novo mais tarde." : AccessService.defaultMessage(status))
+        let m = (json["message"] as? String) ?? (status == 503 ? L("A compra ainda não está disponível. Tente de novo mais tarde.") : AccessService.defaultMessage(status))
         errorText = m
         return
       }
@@ -173,7 +173,7 @@ final class PurchaseService: ObservableObject {
 
   func claim() async {
     guard let o = order, !claiming else { return }
-    if debugUpgrade { status = .review; message = "Recebemos seu aviso. Assim que o pagamento for confirmado, seu código aparece aqui."; return }
+    if debugUpgrade { status = .review; message = L("Recebemos seu aviso. Assim que o pagamento for confirmado, seu código aparece aqui."); return }
     claiming = true
     errorText = nil
     defer { claiming = false }
@@ -181,7 +181,7 @@ final class PurchaseService: ObservableObject {
       let (code, json) = try await access.send("POST", "/api/purchase/claim", body: ["order": o.orderId, "device": access.deviceId])
       if code == 200, (json["ok"] as? Bool) == true {
         status = PurchaseStatus(rawValue: (json["status"] as? String) ?? "review") ?? .review
-        message = "Recebemos seu aviso. Assim que o pagamento for confirmado, seu código aparece aqui."
+        message = L("Recebemos seu aviso. Assim que o pagamento for confirmado, seu código aparece aqui.")
         Haptics.success()
       } else {
         errorText = (json["message"] as? String) ?? AccessService.defaultMessage(code)
@@ -246,7 +246,7 @@ final class PurchaseService: ObservableObject {
 
   func setPin(_ pin: String) async throws {
     if debugPin { try? await Task.sleep(for: .milliseconds(700)); pinSet = true; pinPending = false; storePinHash(pin); return }
-    guard let tok = access.token else { throw AccessError(code: "no_token", message: "Entre com seu código antes de criar o PIN.", isDenial: true) }
+    guard let tok = access.token else { throw AccessError(code: "no_token", message: L("Entre com seu código antes de criar o PIN."), isDenial: true) }
     let (code, json) = try await access.send("POST", "/api/purchase/pin", body: ["device": access.deviceId, "token": tok, "pin": pin], bearer: tok)
     guard code == 200, (json["ok"] as? Bool) != false else {
       throw AccessError(code: (json["error"] as? String) ?? "error", message: (json["message"] as? String) ?? AccessService.defaultMessage(code), isDenial: code >= 400 && code < 500)
@@ -288,7 +288,7 @@ final class PurchaseService: ObservableObject {
       try? await Task.sleep(for: .milliseconds(600))
       return ("K7M2QX4P", Date().addingTimeInterval(15 * 60))
     }
-    guard let tok = access.token else { throw AccessError(code: "no_token", message: "Entre com seu código antes de transferir.", isDenial: true) }
+    guard let tok = access.token else { throw AccessError(code: "no_token", message: L("Entre com seu código antes de transferir."), isDenial: true) }
     let (code, json) = try await access.send("POST", "/api/purchase/transfer-code", body: ["device": access.deviceId, "token": tok], bearer: tok)
     func num(_ v: Any?) -> Double? { (v as? Double) ?? (v as? Int).map(Double.init) ?? (v as? NSNumber)?.doubleValue }
     guard code == 200, (json["ok"] as? Bool) != false,

@@ -1,5 +1,7 @@
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.i18n.L
+import com.adriano.lumemusic.i18n.N
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
@@ -113,7 +115,7 @@ private fun LinkRow(icon: String, title: String, detail: String? = null, onClick
 
 @Composable
 private fun <T> ChipsRow(items: List<Pair<String, T>>, selected: T, onSelect: (T) -> Unit) {
-    HRow(spacing = 8.dp, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { items(items) { (label, v) -> PrismChip(label, v == selected) { onSelect(v) } } }
+    HRow(spacing = 8.dp, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { items(items) { (label, v) -> PrismChip(L(label), v == selected) { onSelect(v) } } }
 }
 
 @Composable
@@ -130,8 +132,10 @@ fun SettingsScreen(bottomInset: Dp) {
     val s = LibraryStore
     val ctx = LocalContext.current
     var confirmCache by remember { mutableStateOf(false) }
+    var lastCrash by remember { mutableStateOf(com.adriano.lumemusic.platform.CrashReporter.lastCrash(ctx)) }
+    var showCrash by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        DetailHeader("Ajustes")
+        DetailHeader(L("Ajustes"))
         val accessActive = com.adriano.lumemusic.access.Access.service.state.collectAsState().value is com.adriano.lumemusic.access.AccessState.Active
         // Ajustes é uma página finita: Column com rolagem compõe tudo uma vez só. A LazyColumn recompunha cada cartão
         // gigante (vários chips + vidro) toda vez que ele voltava à tela, e a rolagem travava (23% de quadros perdidos).
@@ -139,57 +143,62 @@ fun SettingsScreen(bottomInset: Dp) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(22.dp)) {
             AccessStatusCard()
             run {
-                Card("Tocando agora") {
-                    Section("Estilo do Tocando agora", "Escolha como a capa aparece na tela de reprodução.") {
+                Card {
+                    LinkRow("globe", L("Idioma"), if (com.adriano.lumemusic.i18n.Lang.preference == com.adriano.lumemusic.i18n.Lang.AUTO) L("Automático") else com.adriano.lumemusic.i18n.Lang.languages.firstOrNull { it.code == com.adriano.lumemusic.i18n.Lang.preference }?.name) { AppModel.push(LumeRoute.Language) }
+                }
+            }
+            run {
+                Card(L("Tocando agora")) {
+                    Section(L("Estilo do Tocando agora"), L("Escolha como a capa aparece na tela de reprodução.")) {
                         ChipsRow(listOf(PlayerSurfaceTab.ARTWORK, PlayerSurfaceTab.VINYL, PlayerSurfaceTab.CASSETTE, PlayerSurfaceTab.WAVES).map { it.raw to it }, AppModel.playerStyle) { AppModel.playerStyle = it }
                     }
                     CardDivider(false)
-                    Section("Estilo das ondas") {
+                    Section(L("Estilo das ondas")) {
                         ChipsRow(VisualizerStyle.entries.map { it.title to it }, s.visualizerStyle) { s.visualizerStyle = it }
                     }
                     CardDivider(false)
-                    Section("Aparência") {
-                        ChipsRow(listOf("Automático" to "auto", "Claro" to "light", "Escuro" to "dark"), AppModel.appearance) { AppModel.setAppearance(ctx, it) }
+                    Section(L("Aparência")) {
+                        ChipsRow(listOf(N("Automático") to "auto", N("Claro") to "light", N("Escuro") to "dark"), AppModel.appearance) { AppModel.setAppearance(ctx, it) }
                     }
                     CardDivider(false)
-                    ToggleRow("sparkles", "Abertura animada", null, s.introEnabled) { s.introEnabled = it }
+                    ToggleRow("sparkles", L("Abertura animada"), null, s.introEnabled) { s.introEnabled = it }
                 }
             }
             run {
-                Card("Áudio") {
-                    ToggleRow("infinity", "Rádio automática", "Continua tocando músicas parecidas quando a fila acaba", AudioPlayer.autoplayRadio) { AudioPlayer.autoplayRadio = it }
+                Card(L("Áudio")) {
+                    ToggleRow("infinity", L("Rádio automática"), L("Continua tocando músicas parecidas quando a fila acaba"), AudioPlayer.autoplayRadio) { AudioPlayer.autoplayRadio = it }
                     CardDivider()
-                    LinkRow("slider.vertical.3", "Equalizador (5 bandas)", s.soundProfile.raw) { AppModel.push(LumeRoute.Equalizer) }
+                    LinkRow("slider.vertical.3", L("Equalizador (5 bandas)"), L(s.soundProfile.raw)) { AppModel.push(LumeRoute.Equalizer) }
                     AudioExtrasRows()
                     CardDivider()
-                    Section("Crossfade entre faixas") {
-                        ChipsRow(listOf("Desligado" to 0.0, "3 segundos" to 3.0, "6 segundos" to 6.0, "9 segundos" to 9.0), s.crossfadeSeconds) { s.crossfadeSeconds = it }
+                    Section(L("Crossfade entre faixas")) {
+                        ChipsRow(listOf(N("Desligado") to 0.0, N("3 segundos") to 3.0, N("6 segundos") to 6.0, N("9 segundos") to 9.0), s.crossfadeSeconds) { s.crossfadeSeconds = it }
                     }
                     CardDivider(false)
-                    LinkRow("moon.zzz.fill", "Timer de dormir", AudioPlayer.sleepTimerOption.takeIf { it != SleepTimerOption.OFF }?.label) { AppModel.tabletSheet = "sleep" }
+                    LinkRow("moon.zzz.fill", L("Timer de dormir"), AudioPlayer.sleepTimerOption.takeIf { it != SleepTimerOption.OFF }?.label?.let { L(it) }) { AppModel.tabletSheet = "sleep" }
                 }
             }
             run {
-                Card("Letras e capas") {
-                    ToggleRow("photo.on.rectangle.angled", "Capas animadas", "Usa as capas em movimento do Apple Music quando existirem", s.animatedArtEnabled) { s.animatedArtEnabled = it }
+                Card(L("Letras e capas")) {
+                    ToggleRow("photo.on.rectangle.angled", L("Capas animadas"), L("Usa as capas em movimento do Apple Music quando existirem"), s.animatedArtEnabled) { s.animatedArtEnabled = it }
                     CardDivider()
-                    ToggleRow("translate", "Traduzir letras automaticamente", "Mostra a tradução em português abaixo de cada linha", s.autoTranslateLyrics) { s.autoTranslateLyrics = it }
+                    ToggleRow("translate", L("Traduzir letras automaticamente"), L("Mostra a tradução em português abaixo de cada linha"), s.autoTranslateLyrics) { s.autoTranslateLyrics = it }
                 }
             }
             run {
-                Card("Estúdio Vinil & K7") {
-                    Section("Acabamento do toca-discos") { ChipsRow(TurntableFinish.entries.map { it.raw to it }, s.turntableFinish) { s.turntableFinish = it } }
+                Card(L("Estúdio Vinil & K7")) {
+                    Section(L("Acabamento do toca-discos")) { ChipsRow(TurntableFinish.entries.map { it.raw to it }, s.turntableFinish) { s.turntableFinish = it } }
                     CardDivider(false)
-                    Section("Edição do disco") { ChipsRow(VinylEdition.entries.map { it.raw to it }, s.vinylEdition) { s.vinylEdition = it } }
+                    Section(L("Edição do disco")) { ChipsRow(VinylEdition.entries.map { it.raw to it }, s.vinylEdition) { s.vinylEdition = it } }
                     CardDivider(false)
-                    ToggleRow("cube", "Perspectiva 3D no Vinil", null, s.turntable3D) { s.turntable3D = it }
+                    ToggleRow("cube", L("Perspectiva 3D no Vinil"), null, s.turntable3D) { s.turntable3D = it }
                     CardDivider()
-                    Section("Estilo da fita K7") { ChipsRow(CassetteStyle.entries.map { it.raw to it }, s.cassetteStyle) { s.cassetteStyle = it } }
+                    Section(L("Estilo da fita K7")) { ChipsRow(CassetteStyle.entries.map { it.raw to it }, s.cassetteStyle) { s.cassetteStyle = it } }
                 }
             }
             run {
-                Card("Tela de bloqueio") {
-                    Section("Arte da tela de bloqueio", "Com o celular bloqueado aparece o disco de vinil ou a fita K7 com a capa da música. No Automático, segue o estilo do Tocando agora.") {
+                Card(L("Tela de bloqueio")) {
+                    Section(L("Arte da tela de bloqueio"), L("Com o celular bloqueado aparece o disco de vinil ou a fita K7 com a capa da música. No Automático, segue o estilo do Tocando agora.")) {
                         ChipsRow(LockArtStyle.entries.map { it.title to it }, s.lockArtStyle) {
                             s.lockArtStyle = it
                             com.adriano.lumemusic.audio.AudioPlayer.refreshLockScreenArtwork()
@@ -198,16 +207,16 @@ fun SettingsScreen(bottomInset: Dp) {
                 }
             }
             run {
-                Card("Biblioteca") {
-                    LinkRow("sparkles", "Lume Replay · Seu Resumo") { AppModel.push(LumeRoute.Replay) }
+                Card(L("Biblioteca")) {
+                    LinkRow("sparkles", L("Lume Replay · Seu Resumo")) { AppModel.push(LumeRoute.Replay) }
                     CardDivider()
-                    LinkRow("square.and.arrow.down", "Importar músicas") { AppModel.push(LumeRoute.ImportHub) }
+                    LinkRow("square.and.arrow.down", L("Importar músicas")) { AppModel.push(LumeRoute.ImportHub) }
                     CardDivider()
-                    LinkRow("person.2", "Artistas seguidos", "${s.followedArtists.size}") {
+                    LinkRow("person.2", L("Artistas seguidos"), "${s.followedArtists.size}") {
                         if (s.followedArtists.isEmpty()) {
-                            AppModel.showToast("Você ainda não segue nenhum artista")
+                            AppModel.showToast(L("Você ainda não segue nenhum artista"))
                         } else {
-                            AppModel.push(LumeRoute.Artists("Artistas seguidos", s.followedArtists.map { com.adriano.lumemusic.data.ArtistInfo("lib_$it", it) }))
+                            AppModel.push(LumeRoute.Artists(L("Artistas seguidos"), s.followedArtists.map { com.adriano.lumemusic.data.ArtistInfo("lib_$it", it) }))
                         }
                     }
                 }
@@ -215,46 +224,72 @@ fun SettingsScreen(bottomInset: Dp) {
             if (accessActive) SettingsBackupSection()
             SettingsScrobbleSection()
             run {
-                Card("Armazenamento & Offline") {
-                    ToggleRow("airplane", "Modo offline", "Toca apenas músicas baixadas", s.offlineMode) { s.offlineMode = it }
+                Card(L("Armazenamento & Offline")) {
+                    ToggleRow("airplane", L("Modo offline"), L("Toca apenas músicas baixadas"), s.offlineMode) { s.offlineMode = it }
                     CardDivider()
-                    ToggleRow("arrow.down.circle", "Baixar curtidas automaticamente", null, s.autoDownloadFavorites) { s.autoDownloadFavorites = it }
+                    ToggleRow("arrow.down.circle", L("Baixar curtidas automaticamente"), null, s.autoDownloadFavorites) { s.autoDownloadFavorites = it }
                     CardDivider()
-                    LinkRow("arrow.down.circle.fill", "Central de Downloads", s.offlineStorageFormatted) { AppModel.push(LumeRoute.Downloads) }
+                    LinkRow("arrow.down.circle.fill", L("Central de Downloads"), s.offlineStorageFormatted) { AppModel.push(LumeRoute.Downloads) }
                     CardDivider()
-                    LinkRow("trash", "Limpar cache de imagens e letras") { confirmCache = true }
+                    LinkRow("trash", L("Limpar cache de imagens e letras")) { confirmCache = true }
                 }
             }
             run {
-                Card("Sobre") {
+                Card(L("Sobre")) {
                     LinkRow(
                         "system.update",
-                        if (UpdateController.checking) "Verificando atualizações…" else "Verificar atualizações",
+                        if (UpdateController.checking) L("Verificando atualizações…") else L("Verificar atualizações"),
                         "v${BuildConfig.VERSION_NAME}",
                     ) {
                         UpdateController.checkManual { outcome ->
                             when (outcome) {
                                 UpdateCheckOutcome.Found -> {}
-                                UpdateCheckOutcome.UpToDate -> AppModel.showToast("Você já está na versão mais recente (${BuildConfig.VERSION_NAME})")
-                                UpdateCheckOutcome.Offline -> AppModel.showToast("Sem conexão para verificar atualizações")
+                                UpdateCheckOutcome.UpToDate -> AppModel.showToast(L("Você já está na versão mais recente ({0})", BuildConfig.VERSION_NAME))
+                                UpdateCheckOutcome.Offline -> AppModel.showToast(L("Sem conexão para verificar atualizações"))
                             }
                         }
                     }
+                    CardDivider()
+                    LinkRow("doc.text", L("Termos de Uso e aviso legal")) { AppModel.push(LumeRoute.Terms) }
+                    if (lastCrash != null) {
+                        CardDivider()
+                        LinkRow("exclamationmark.triangle", L("Relatório do último erro")) { showCrash = true }
+                    }
                     CardDivider(false)
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Lume Music ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = Theme.font(16f, FontWeight.SemiBold, Theme.text))
+                        Text(L("Lume Music {0} ({1})", BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE), style = Theme.font(16f, FontWeight.SemiBold, Theme.text))
                         Text(Theme.credit, style = Theme.font(13.5f, color = Theme.secondary))
-                        Text("Fontes: Apple Music · Deezer · YouTube Music · LRCLIB · NetEase · Letras.mus.br", style = Theme.font(12.5f, color = Theme.tertiary))
+                        Text(L("Fontes: Apple Music · Deezer · YouTube Music · LRCLIB · NetEase · Letras.mus.br"), style = Theme.font(12.5f, color = Theme.tertiary))
                     }
                 }
             }
         }
         }
     }
+    val crashText = lastCrash
+    if (showCrash && crashText != null) AlertDialog(
+        onDismissRequest = { showCrash = false }, containerColor = Theme.canvasRaised, title = { Text(L("Relatório do último erro"), color = Theme.text) },
+        text = {
+            Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                Text(crashText, style = Theme.font(11.5f, color = Theme.secondary))
+            }
+        },
+        confirmButton = { TextButton({
+            com.adriano.lumemusic.ui.screens.copyToClipboard(ctx, crashText)
+            AppModel.showToast(L("Relatório copiado"))
+        }) { Text(L("Copiar"), color = Theme.accent) } },
+        dismissButton = { Row {
+            TextButton({
+                com.adriano.lumemusic.platform.CrashReporter.clear(ctx)
+                lastCrash = null; showCrash = false
+            }) { Text(L("Apagar"), color = Theme.danger) }
+            TextButton({ showCrash = false }) { Text(L("Fechar"), color = Theme.secondary) }
+        } },
+    )
     val ioScope = androidx.compose.runtime.rememberCoroutineScope()
     if (confirmCache) AlertDialog(
-        onDismissRequest = { confirmCache = false }, containerColor = Theme.canvasRaised, title = { Text("Limpar cache?", color = Theme.text) },
-        text = { Text("Capas e letras serão baixadas de novo quando precisar. Suas músicas e playlists não são afetadas.", color = Theme.secondary) },
+        onDismissRequest = { confirmCache = false }, containerColor = Theme.canvasRaised, title = { Text(L("Limpar cache?"), color = Theme.text) },
+        text = { Text(L("Capas e letras serão baixadas de novo quando precisar. Suas músicas e playlists não são afetadas."), color = Theme.secondary) },
         confirmButton = { TextButton({
             confirmCache = false
             val loader = coil3.SingletonImageLoader.get(ctx)
@@ -264,9 +299,9 @@ fun SettingsScreen(bottomInset: Dp) {
                 runCatching { File(DiscNet.cacheDir, "LumeMusicLyrics").deleteRecursively() }
                 runCatching { File(DiscNet.cacheDir, "img").deleteRecursively() }
             }
-            AppModel.showToast("Cache limpo")
-        }) { Text("Limpar", color = Theme.danger) } },
-        dismissButton = { TextButton({ confirmCache = false }) { Text("Cancelar", color = Theme.secondary) } },
+            AppModel.showToast(L("Cache limpo"))
+        }) { Text(L("Limpar"), color = Theme.danger) } },
+        dismissButton = { TextButton({ confirmCache = false }) { Text(L("Cancelar"), color = Theme.secondary) } },
     )
 }
 
@@ -277,17 +312,17 @@ fun EqualizerScreen(bottomInset: Dp) {
     val s = LibraryStore
     val gains = s.effectiveEQGains
     Column(Modifier.fillMaxSize()) {
-        DetailHeader("Equalizador")
+        DetailHeader(L("Equalizador"))
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Perfil de som", style = Theme.font(21f, FontWeight.Bold, Theme.text), modifier = Modifier.padding(horizontal = 20.dp))
-                    HRow(spacing = 8.dp) { items(SoundProfile.entries) { p -> PrismChip(p.raw, s.soundProfile == p) { AudioPlayer.applySoundProfile(p) } } }
-                    Text(s.soundProfile.subtitle, style = Theme.font(13.5f, color = Theme.secondary), modifier = Modifier.padding(horizontal = 20.dp))
+                    Text(L("Perfil de som"), style = Theme.font(21f, FontWeight.Bold, Theme.text), modifier = Modifier.padding(horizontal = 20.dp))
+                    HRow(spacing = 8.dp) { items(SoundProfile.entries) { p -> PrismChip(L(p.raw), s.soundProfile == p) { AudioPlayer.applySoundProfile(p) } } }
+                    Text(L(s.soundProfile.subtitle), style = Theme.font(13.5f, color = Theme.secondary), modifier = Modifier.padding(horizontal = 20.dp))
                 }
             }
             item {
-                Card("Bandas") {
+                Card(L("Bandas")) {
                     for (i in 0 until 5) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(bandLabels[i], style = Theme.font(13.5f, FontWeight.Medium, Theme.secondary), modifier = Modifier.width(64.dp))
@@ -301,8 +336,8 @@ fun EqualizerScreen(bottomInset: Dp) {
                     }
                 }
             }
-            item { Box(Modifier.padding(horizontal = 20.dp)) { GlassButton("Restaurar Natural", "arrow.counterclockwise") { AudioPlayer.applySoundProfile(SoundProfile.NATURAL) } } }
-            item { Text("O equalizador atua direto no áudio (5 filtros biquad), sem permissão de microfone.", style = Theme.font(12.5f, color = Theme.tertiary), modifier = Modifier.padding(horizontal = 20.dp)) }
+            item { Box(Modifier.padding(horizontal = 20.dp)) { GlassButton(L("Restaurar Natural"), "arrow.counterclockwise") { AudioPlayer.applySoundProfile(SoundProfile.NATURAL) } } }
+            item { Text(L("O equalizador atua direto no áudio (5 filtros biquad), sem permissão de microfone."), style = Theme.font(12.5f, color = Theme.tertiary), modifier = Modifier.padding(horizontal = 20.dp)) }
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.audio
 
+import com.adriano.lumemusic.i18n.L
 import android.app.Application
 import android.content.ComponentName
 import androidx.compose.runtime.getValue
@@ -53,7 +54,7 @@ object PlaybackClock {
  */
 object AudioPlayer {
     private lateinit var app: Application
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + com.adriano.lumemusic.engine.LumeCoroutineHandler)
     private val player get() = PlayerHolder.player
 
     var currentTrack by mutableStateOf<Track?>(null); private set
@@ -87,7 +88,11 @@ object AudioPlayer {
     private var lyricsJob: Job? = null
     private var artJob: Job? = null
     private var prefetchJob: Job? = null
+    private var advanceJob: Job? = null
+    private var fadeJob: Job? = null
     private var radioFetching = false
+    /** Geração de reprodução: sobe a cada faixa iniciada. Tarefas assíncronas antigas (rádio, avanço, fade) são descartadas se ela mudou. */
+    private var playGeneration = 0
     private var crossfadeTriggered = false
     private var shouldFadeInNext = false
     private var retriedTrackIds = HashSet<String>()
@@ -111,7 +116,7 @@ object AudioPlayer {
                     currentTrack = currentTrack?.copy(videoId = vid)
                     val idx = queue.indexOfFirst { it.id == trackId }
                     if (idx >= 0) queue = queue.toMutableList().also { it[idx] = it[idx].copy(videoId = vid) }
-                    currentBitrateLabel = if (itag == 140) "AAC · Áudio puro" else "AAC · Estéreo"
+                    currentBitrateLabel = if (itag == 140) L("AAC · Áudio puro") else L("AAC · Estéreo")
                 }
             }
         }
@@ -149,7 +154,7 @@ object AudioPlayer {
         if (AudioPrefs.skipSilence) {
             if (silenceJob?.isActive != true) {
                 silenceEpoch = -1; silencePendingEpoch = -1
-                silenceJob = scope.launch { while (isActive) { delay(100); silenceTick() } }
+                silenceJob = scope.launch { while (isActive) { delay(100); try { silenceTick() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {} } }
             }
         } else { silenceJob?.cancel(); silenceJob = null }
     }
@@ -225,7 +230,8 @@ object AudioPlayer {
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
             while (isActive) {
-                tick()
+                // Um erro num tick não pode parar a barra de progresso para sempre (o handler do escopo mataria o laço).
+                try { tick() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {}
                 delay(150)
             }
         }
@@ -332,8 +338,13 @@ object AudioPlayer {
         else if (autoplayRadio) {
             val cur = currentTrack
             if (cur != null) {
-                scope.launch {
-                    appendRadio(cur)
+                // Um avanço pendente por vez (crossfade + fim natural da faixa não podem disparar dois), e só vale
+                // se nenhuma outra faixa foi iniciada enquanto a rádio buscava (senão pularia a música que o usuário escolheu).
+                if (advanceJob?.isActive == true) return
+                val gen = playGeneration
+                advanceJob = scope.launch {
+                    appendRadio(cur, gen)
+                    if (gen != playGeneration) return@launch
                     if (currentIndex + 1 < queue.size) { currentIndex += 1; startCurrentTrack() }
                     else { player.pause(); syncState() }
                 }
@@ -352,8 +363,8 @@ object AudioPlayer {
 
     fun startRadio(track: Track) {
         autoplayRadio = true
-        play(track, listOf(track), "Rádio · ${LibraryStore.mainArtist(track.artist)}")
-        AppModel.showToast("Rádio de ${track.title} ligada")
+        play(track, listOf(track), L("Rádio · {0}", LibraryStore.mainArtist(track.artist)))
+        AppModel.showToast(L("Rádio de {0} ligada", track.title))
     }
 
     fun moveQueue(from: Int, to: Int) {
@@ -497,6 +508,8 @@ object AudioPlayer {
     private fun startCurrentTrack() {
         if (currentIndex !in queue.indices) return
         val track = queue[currentIndex]
+        playGeneration++
+        advanceJob?.cancel(); advanceJob = null
         currentTrack = track
         isLoading = true
         isPlaying = false
@@ -569,11 +582,11 @@ object AudioPlayer {
             LibraryStore.removeDownload(track.id)
         }
         if (hasLocalFile) {
-            currentBitrateLabel = "Offline · AAC"
+            currentBitrateLabel = L("Offline · AAC")
         } else {
             if (LibraryStore.offlineMode) {
                 isLoading = false; isPlaying = false
-                errorToast = "Modo offline ativo. Baixe “${track.title}” para ouvir sem internet."
+                errorToast = L("Modo offline ativo. Baixe “{0}” para ouvir sem internet.", track.title)
                 player.stop()
                 player.clearMediaItems()
                 return
@@ -581,7 +594,7 @@ object AudioPlayer {
             currentBitrateLabel = "AAC"
         }
         beginPlayback(track, 0L)
-        if (autoplayRadio && queue.size - currentIndex <= 2) scope.launch { appendRadio(track) }
+        if (autoplayRadio && queue.size - currentIndex <= 2) { val gen = playGeneration; scope.launch { appendRadio(track, gen) } }
         scheduleNextTrackPrefetch()
     }
 
@@ -589,13 +602,15 @@ object AudioPlayer {
         player.setMediaItem(buildItem(track, currentArtwork), positionMs)
         player.playbackParameters = PlaybackParameters(playbackRate, if (abs(varispeed - 1f) < 0.001f) 1f else varispeed)
         val base = baseVolume()
+        fadeJob?.cancel(); fadeJob = null
         if (shouldFadeInNext) {
             shouldFadeInNext = false
             player.volume = base * 0.08f
-            scope.launch {
+            val gen = playGeneration
+            fadeJob = scope.launch {
                 for (step in 1..10) {
                     delay(90)
-                    if (currentTrack?.id != track.id) return@launch
+                    if (gen != playGeneration || currentTrack?.id != track.id) return@launch
                     player.volume = base * (step / 10f)
                 }
             }
@@ -615,8 +630,8 @@ object AudioPlayer {
             return
         }
         isLoading = false; isPlaying = false
-        val msg = StreamResolver.lastError ?: (error.cause?.message ?: error.message ?: "Falha ao reproduzir esta faixa.")
-        errorToast = "Erro no áudio: $msg"
+        val msg = StreamResolver.lastError?.takeIf { StreamResolver.lastErrorFor == track.id } ?: (error.cause?.message ?: error.message ?: L("Falha ao reproduzir esta faixa."))
+        errorToast = L("Erro no áudio: {0}", msg)
     }
 
     private fun onEnded() {
@@ -665,12 +680,14 @@ object AudioPlayer {
 
     // ---------------- Rádio ----------------
 
-    private suspend fun appendRadio(track: Track) {
+    private suspend fun appendRadio(track: Track, gen: Int = playGeneration) {
         val vid = track.videoId ?: return
         if (radioFetching) return
         radioFetching = true
         try {
             val more = MusicEngine.fetchRadioQueue(vid, 18)
+            // Se o usuário já trocou de música/fila enquanto a rádio buscava, as sugestões desta faixa não entram na fila nova.
+            if (gen != playGeneration) return
             val existing = queue.map { it.id }.toSet()
             val fresh = more.filter { it.id !in existing }
             if (fresh.isNotEmpty()) { LibraryStore.registerAll(fresh); queue = queue + fresh }

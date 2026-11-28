@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.i18n.L
 import com.adriano.lumemusic.ui.Chrome
 import com.adriano.lumemusic.ui.rememberKeyboardCloser
 import com.adriano.lumemusic.ui.keyboardDismissing
@@ -219,9 +220,9 @@ private fun appearProgress(delayMs: Int, response: Float = 0.7f, damping: Float 
 }
 
 private fun genreShort(g: MusicGenre): String = when (g.id) {
-    "funk_br" -> "Funk"; "pagode" -> "Pagode"; "mpb" -> "MPB"; "forro" -> "Forró / Piseiro"; "gospel" -> "Gospel"; "hiphop" -> "Hip-Hop / Rap"
-    "eletronica" -> "Eletrônica"; "rnb" -> "R&B"; "latina" -> "Latina"; "indie" -> "Indie"; "classica" -> "Clássica"; "soundtrack" -> "Trilhas & Games"
-    else -> g.title
+    "funk_br" -> L("Funk"); "pagode" -> L("Pagode"); "mpb" -> "MPB"; "forro" -> L("Forró / Piseiro"); "gospel" -> L("Gospel"); "hiphop" -> L("Hip-Hop / Rap")
+    "eletronica" -> L("Eletrônica"); "rnb" -> "R&B"; "latina" -> L("Latina"); "indie" -> L("Indie"); "classica" -> L("Clássica"); "soundtrack" -> L("Trilhas & Games")
+    else -> L(g.title)
 }
 
 @Composable
@@ -336,13 +337,13 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                             AnimatedVisibility(canGoBack, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
                                 Box(Modifier.size(Chrome.minTouch).glass(CircleShape).pressable(0.92f) { go(-1) }, contentAlignment = Alignment.Center) {
-                                    Icon(sf("chevron.left"), "Voltar", tint = Theme.text, modifier = Modifier.size(20.dp))
+                                    Icon(sf("chevron.left"), L("Voltar"), tint = Theme.text, modifier = Modifier.size(20.dp))
                                 }
                             }
                             Spacer(Modifier.weight(1f))
                             AnimatedVisibility(canSkip, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
                                 Box(Modifier.defaultMinSize(44.dp, 44.dp).glass(RoundedCornerShape(50)).pressable(0.94f) { skip() }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-                                    Text("Pular", style = Theme.font(15f, FontWeight.SemiBold, Theme.secondary))
+                                    Text(L("Pular"), style = Theme.font(15f, FontWeight.SemiBold, Theme.secondary))
                                 }
                             }
                         }
@@ -375,8 +376,8 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                             })
                             Step.ACCESS -> Column(Modifier.fillMaxSize().padding(horizontal = 24.dp).padding(top = 60.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                                 val info = accessInfo ?: (accessState as? AccessState.Active)?.info
-                                if (info != null) com.adriano.lumemusic.ui.screens.AccessSuccessView(info, "Continuar") { com.adriano.lumemusic.ui.UpgradeModel.onActivated(info); go(1) }
-                                else com.adriano.lumemusic.ui.screens.AccessCodeEntry("Digite seu código de acesso", com.adriano.lumemusic.ui.UpgradeModel.trialMessage ?: "Quem te enviou o código também te mostra o prazo.", "Ativar", extra = { com.adriano.lumemusic.ui.screens.AccessGateExtras(null) }) { accessInfo = it }
+                                if (info != null) com.adriano.lumemusic.ui.screens.AccessSuccessView(info, L("Continuar")) { com.adriano.lumemusic.ui.UpgradeModel.onActivated(info); go(1) }
+                                else com.adriano.lumemusic.ui.screens.AccessCodeEntry(L("Digite seu código de acesso"), com.adriano.lumemusic.ui.UpgradeModel.trialMessage ?: L("Quem te enviou o código também te mostra o prazo."), L("Ativar"), extra = { com.adriano.lumemusic.ui.screens.AccessGateExtras(null) }) { accessInfo = it }
                             }
                             Step.GENRES -> GenresStep(selectedGenres) { go(1) }
                             Step.ARTISTS -> ArtistsStep(chosenGenres, selectedArtists) { go(1) }
@@ -427,22 +428,22 @@ private fun WelcomeStep(centerY: Float, onStart: () -> Unit) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.weight(1f))
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                WordLine(listOf("Sua", "música,"), 0, false)
-                WordLine(listOf("em", "outra", "luz."), 2, true)
+                WordLine(L("Sua música,").split(" "), 0, false)
+                WordLine(L("em outra luz.").split(" "), 2, true)
             }
             val sub = appearProgress(900, 0.6f, 1f)
-            Text("Vamos deixar a Lume com a sua cara em menos de um minuto.", style = Theme.font(15.5f, color = Theme.secondary), textAlign = TextAlign.Center,
+            Text(L("Vamos deixar a Lume com a sua cara em menos de um minuto."), style = Theme.font(15.5f, color = Theme.secondary), textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 36.dp).padding(top = 14.dp).graphicsLayer { alpha = sub })
             val btn = appearProgress(1100, 0.6f, 0.8f)
-            PrismCta("Começar", "arrow.right", 54, modifier = Modifier.padding(horizontal = 28.dp).padding(top = 28.dp).graphicsLayer { val s = 0.9f + 0.1f * btn; scaleX = s; scaleY = s; alpha = btn }) { onStart() }
+            PrismCta(L("Começar"), "arrow.right", 54, modifier = Modifier.padding(horizontal = 28.dp).padding(top = 28.dp).graphicsLayer { val s = 0.9f + 0.1f * btn; scaleX = s; scaleY = s; alpha = btn }) { onStart() }
             // Links discretos para quem recebeu um código ou já comprou.
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.heightIn(min = 48.dp).pressable(0.95f) { com_UpgradeModel.showCodeEntry = true }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                    Text("Tenho um código", style = Theme.font(13.5f, FontWeight.Medium, Theme.secondary))
+                    Text(L("Tenho um código"), style = Theme.font(13.5f, FontWeight.Medium, Theme.secondary))
                 }
                 Text("·", style = Theme.font(14f, FontWeight.Bold, Theme.secondary.copy(0.72f)))
                 Box(Modifier.heightIn(min = 48.dp).pressable(0.95f) { com_UpgradeModel.showRecover = true }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                    Text("Já sou vitalício", style = Theme.font(13.5f, FontWeight.Medium, Theme.secondary))
+                    Text(L("Já sou vitalício"), style = Theme.font(13.5f, FontWeight.Medium, Theme.secondary))
                 }
             }
             Text(Theme.credit, style = Theme.font(12f, FontWeight.Medium, Theme.secondary.copy(0.72f)), modifier = Modifier.padding(top = 4.dp, bottom = 22.dp))
@@ -472,8 +473,8 @@ private fun WordLine(words: List<String>, offset: Int, prism: Boolean) {
 private fun GenresStep(selected: MutableList<String>, onNext: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 28.dp).padding(top = 4.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Qual estilo você mais curte?", style = roundedTitle.copy(fontSize = 28.sp, color = Theme.text), textAlign = TextAlign.Center)
-            Text("Toque nos que combinam com você. Pode escolher vários.", style = Theme.font(14.5f, color = Theme.secondary), textAlign = TextAlign.Center)
+            Text(L("Qual estilo você mais curte?"), style = roundedTitle.copy(fontSize = 28.sp, color = Theme.text), textAlign = TextAlign.Center)
+            Text(L("Toque nos que combinam com você. Pode escolher vários."), style = Theme.font(14.5f, color = Theme.secondary), textAlign = TextAlign.Center)
         }
         Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             FlowRow(
@@ -487,8 +488,8 @@ private fun GenresStep(selected: MutableList<String>, onNext: () -> Unit) {
             }
         }
         Column(Modifier.padding(horizontal = 28.dp).padding(top = 10.dp, bottom = 26.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (selected.isEmpty()) "Escolha pelo menos um" else "${selected.size} escolhido${if (selected.size == 1) "" else "s"}", style = Theme.font(13.5f, FontWeight.Medium, Theme.secondary))
-            PrismCta("Continuar", "arrow.right", 54, enabled = selected.isNotEmpty()) { onNext() }
+            Text(if (selected.isEmpty()) L("Escolha pelo menos um") else (if (selected.size == 1) L("{0} escolhido", selected.size) else L("{0} escolhidos", selected.size)), style = Theme.font(13.5f, FontWeight.Medium, Theme.secondary))
+            PrismCta(L("Continuar"), "arrow.right", 54, enabled = selected.isNotEmpty()) { onNext() }
         }
     }
 }
@@ -594,8 +595,8 @@ private fun ArtistsStep(genres: List<MusicGenre>, selected: MutableList<String>,
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 28.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Artistas que você ama", style = roundedTitle.copy(fontSize = 28.sp, color = Theme.text), textAlign = TextAlign.Center)
-            Text("Opcional. Eles aparecem primeiro nos seus lançamentos.", style = Theme.font(14.5f, color = Theme.secondary), textAlign = TextAlign.Center)
+            Text(L("Artistas que você ama"), style = roundedTitle.copy(fontSize = 28.sp, color = Theme.text), textAlign = TextAlign.Center)
+            Text(L("Opcional. Eles aparecem primeiro nos seus lançamentos."), style = Theme.font(14.5f, color = Theme.secondary), textAlign = TextAlign.Center)
         }
         Row(
             Modifier.padding(horizontal = 24.dp).padding(top = 16.dp).fillMaxWidth().height(48.dp).glass(RoundedCornerShape(50)).padding(start = 16.dp),
@@ -603,13 +604,13 @@ private fun ArtistsStep(genres: List<MusicGenre>, selected: MutableList<String>,
         ) {
             Icon(sf("magnifyingglass"), null, tint = Theme.secondary, modifier = Modifier.size(17.dp))
             Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Text("Buscar outro artista", style = Theme.font(15.5f, color = Theme.tertiary))
+                if (query.isEmpty()) Text(L("Buscar outro artista"), style = Theme.font(15.5f, color = Theme.tertiary))
                 BasicTextField(query, { query = it }, singleLine = true, textStyle = Theme.font(15.5f, color = Theme.text), cursorBrush = SolidColor(Theme.rose),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { closeKeyboard() }),
                     modifier = Modifier.fillMaxWidth())
             }
             if (searching) CircularProgressIndicator(Modifier.size(18.dp), color = Theme.secondary, strokeWidth = 2.dp)
-            else if (query.isNotEmpty()) Box(Modifier.size(Chrome.minTouch).pressable(0.9f) { query = "" }, contentAlignment = Alignment.Center) { Icon(sf("xmark.circle.fill"), "Limpar", tint = Theme.tertiary, modifier = Modifier.size(20.dp)) }
+            else if (query.isNotEmpty()) Box(Modifier.size(Chrome.minTouch).pressable(0.9f) { query = "" }, contentAlignment = Alignment.Center) { Icon(sf("xmark.circle.fill"), L("Limpar"), tint = Theme.tertiary, modifier = Modifier.size(20.dp)) }
             else Spacer(Modifier.width(12.dp))
         }
         LazyVerticalGrid(
@@ -617,7 +618,7 @@ private fun ArtistsStep(genres: List<MusicGenre>, selected: MutableList<String>,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            itemsIndexed(names, key = { _, n -> n }) { i, name ->
+            itemsIndexed(names.distinct(), key = { _, n -> n }) { i, name ->
                 val appear = appearProgress(min(i, 12) * 40, 0.5f, 0.75f)
                 Box(Modifier.graphicsLayer { val s = 0.6f + 0.4f * appear; scaleX = s; scaleY = s; alpha = appear }, contentAlignment = Alignment.TopCenter) {
                     ArtistBubble(name, pics[name], name in selected) {
@@ -628,7 +629,7 @@ private fun ArtistsStep(genres: List<MusicGenre>, selected: MutableList<String>,
             }
         }
         Column(Modifier.padding(horizontal = 28.dp).padding(top = 8.dp, bottom = 26.dp)) {
-            PrismCta(if (selected.isEmpty()) "Continuar sem escolher" else "Continuar · ${selected.size}", "arrow.right", 54) { onNext() }
+            PrismCta(if (selected.isEmpty()) L("Continuar sem escolher") else L("Continuar · {0}", selected.size), "arrow.right", 54) { onNext() }
         }
     }
 }
@@ -661,8 +662,8 @@ private fun ImportStep(onNext: () -> Unit) {
     val coordinator = remember { ImportCoordinator() }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 24.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Traga sua música", style = roundedTitle.copy(fontSize = 28.sp, color = Theme.text), textAlign = TextAlign.Center)
-            Text("Músicas do celular com 1 toque, ou playlists do Spotify, YouTube Music, Deezer e mais.", style = Theme.font(14.5f, color = Theme.secondary), textAlign = TextAlign.Center)
+            Text(L("Traga sua música"), style = roundedTitle.copy(fontSize = 28.sp, color = Theme.text), textAlign = TextAlign.Center)
+            Text(L("Músicas do celular com 1 toque, ou playlists do Spotify, YouTube Music, Deezer e mais."), style = Theme.font(14.5f, color = Theme.secondary), textAlign = TextAlign.Center)
         }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
@@ -671,11 +672,11 @@ private fun ImportStep(onNext: () -> Unit) {
         }
         Column(Modifier.padding(horizontal = 24.dp).padding(top = 6.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (coordinator.importedTracks > 0) {
-                PrismCta("Continuar (${coordinator.importedTracks} músicas)", "checkmark", 54) { onNext() }
+                PrismCta(L("Continuar ({0} músicas)", coordinator.importedTracks), "checkmark", 54) { onNext() }
             } else {
-                GlassCta("Agora não, importo depois", 54) { onNext() }
+                GlassCta(L("Agora não, importo depois"), 54) { onNext() }
             }
-            Text("Você pode importar a qualquer hora em Biblioteca.", style = Theme.font(12f, color = Theme.tertiary))
+            Text(L("Você pode importar a qualquer hora em Biblioteca."), style = Theme.font(12f, color = Theme.tertiary))
         }
     }
 }
@@ -707,9 +708,9 @@ private fun DoneStep(centerY: Float, genres: List<MusicGenre>, artists: Int, onE
         }
         Column(Modifier.fillMaxSize().graphicsLayer { alpha = show; translationY = (1f - show) * 20f * density }, horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.weight(1f))
-            Text("Tudo pronto!", style = roundedTitle.copy(fontSize = 36.sp, color = Theme.text))
+            Text(L("Tudo pronto!"), style = roundedTitle.copy(fontSize = 36.sp, color = Theme.text))
             Text(summary(genres, artists), style = Theme.font(15.5f, color = Theme.secondary), textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 36.dp).padding(top = 10.dp))
-            PrismCta("Entrar na Lume", "sparkles", 56, modifier = Modifier.padding(horizontal = 28.dp).padding(top = 28.dp, bottom = 40.dp)) { onEnter() }
+            PrismCta(L("Entrar na Lume"), "sparkles", 56, modifier = Modifier.padding(horizontal = 28.dp).padding(top = 28.dp, bottom = 40.dp)) { onEnter() }
         }
     }
 }
@@ -718,9 +719,9 @@ private fun summary(genres: List<MusicGenre>, artists: Int): String {
     val parts = ArrayList<String>()
     if (genres.isNotEmpty()) {
         val names = genres.take(3).joinToString(", ") { genreShort(it) }
-        parts.add("Montamos a sua Lume com $names" + (if (genres.size > 3) " e mais ${genres.size - 3}" else "") + ".")
-    } else parts.add("A sua Lume está pronta. Você pode afinar os estilos depois.")
-    if (artists > 0) parts.add("$artists artista${if (artists == 1) "" else "s"} para acompanhar.")
+        parts.add(L("Montamos a sua Lume com {0}", names) + (if (genres.size > 3) L(" e mais {0}", genres.size - 3) else "") + ".")
+    } else parts.add(L("A sua Lume está pronta. Você pode afinar os estilos depois."))
+    if (artists > 0) parts.add(if (artists == 1) L("{0} artista para acompanhar.", artists) else L("{0} artistas para acompanhar.", artists))
     return parts.joinToString(" ")
 }
 
@@ -791,7 +792,7 @@ private class LoadingMusicModel {
     }
 }
 
-private val phrases = listOf("Afinando seus gêneros…", "Buscando lançamentos…", "Montando sua biblioteca…", "Quase lá…")
+private val phrases get() = listOf(L("Afinando seus gêneros…"), L("Buscando lançamentos…"), L("Montando sua biblioteca…"), L("Quase lá…"))
 
 /** "Carregando suas músicas": disco de vidro girando, capas voando para a estante, anel de progresso prisma e frases. 3,5 s a 6 s. */
 @Composable
@@ -846,7 +847,7 @@ private fun LoadingMusicView(genres: List<MusicGenre>, running: Boolean, onFinis
                 Box(Modifier.size(128.dp).glass(CircleShape, Theme.lavender.copy(0.15f)))
                 Box(Modifier.graphicsLayer { rotationZ = if (reduce) 0f else spin }) { PrismMark(104f) }
             }
-            Text("Carregando suas músicas", style = roundedTitle.copy(fontSize = 24.sp, color = Theme.text), modifier = Modifier.padding(top = 22.dp))
+            Text(L("Carregando suas músicas"), style = roundedTitle.copy(fontSize = 24.sp, color = Theme.text), modifier = Modifier.padding(top = 22.dp))
             val pi = min(phrases.size - 1, (elapsed / 1.25f).toInt())
             Box(Modifier.padding(top = 6.dp).height(28.dp).clip(androidx.compose.ui.graphics.RectangleShape), contentAlignment = Alignment.Center) {
                 AnimatedContent(pi, label = "phrase", transitionSpec = {

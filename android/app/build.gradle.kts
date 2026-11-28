@@ -74,6 +74,17 @@ android {
     }
 }
 
+// Traduções: os .json da pasta i18n/ da RAIZ do repositório entram no APK em assets/i18n/.
+val copyI18nAssets = tasks.register<Sync>("copyI18nAssets") {
+    from(rootProject.file("../i18n")) {
+        include("*.json")
+        exclude("strings.pt.json")
+    }
+    into(layout.buildDirectory.dir("generated/i18nAssets/i18n"))
+}
+android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/i18nAssets"))
+tasks.named("preBuild") { dependsOn(copyI18nAssets) }
+
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)

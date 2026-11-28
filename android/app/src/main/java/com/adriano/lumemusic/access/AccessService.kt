@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.access
 
+import com.adriano.lumemusic.i18n.L
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.StateFlow
@@ -69,14 +70,14 @@ data class AccessInfo(
 
     /** Texto da tela de sucesso (regra do contrato). */
     fun successMessage(): String {
-        if (lifetime) return "Acesso vitalício ✨ Obrigado por comprar!"
-        val until = expires?.let { SimpleDateFormat("dd 'de' MMMM 'de' yyyy", Locale("pt", "BR")).format(Date(it)) } ?: ""
+        if (lifetime) return L("Acesso vitalício ✨ Obrigado por comprar!")
+        val until = expires?.let { java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG, com.adriano.lumemusic.i18n.Lang.locale()).format(Date(it)) } ?: ""
         val period = when (planKind) {
-            "months" -> if (planValue == 1) "1 mês" else "$planValue meses"
-            "days" -> if (planValue == 1) "1 dia" else "$planValue dias"
+            "months" -> if (planValue == 1) L("1 mês") else L("{0} meses", planValue)
+            "days" -> if (planValue == 1) L("1 dia") else L("{0} dias", planValue)
             else -> ""
         }
-        return if (period.isNotEmpty()) "Código válido por $period — até $until" else "Código válido até $until"
+        return if (period.isNotEmpty()) L("Código válido por {0} — até {1}", period, until) else L("Código válido até {0}", until)
     }
 }
 
@@ -177,17 +178,17 @@ class AccessService(
             val o = try { body?.let { Json.parseToJsonElement(it) as? JsonObject } } catch (_: Exception) { null }
             val err = (o?.get("error") as? JsonPrimitive)?.contentOrNull ?: "http_$code"
             val msg = (o?.get("message") as? JsonPrimitive)?.contentOrNull ?: when (err) {
-                "invalid_code" -> "Código inválido. Confira e tente de novo."
-                "revoked" -> "Este código foi desativado."
-                "limit_reached" -> "Este código já atingiu o limite de pessoas."
-                "rate_limited" -> "Muitas tentativas. Tente de novo em alguns minutos."
-                "bad_request" -> "Formato de código inválido."
-                "transferred" -> "Sua conta Lume Vitalício foi transferida para outro aparelho. Se não foi você, fale com o suporte."
-                "transfer_required" -> "Este código vitalício já está em uso em outro aparelho. Para trazer sua conta, use Transferir no aparelho antigo ou o seu PIN de recuperação."
-                "trial_used" -> "Seu teste grátis já terminou neste aparelho. Garanta a Lume para sempre com o Vitalício."
-                "trial_rate_limited" -> "Muitos testes a partir desta conexão hoje. Tente de novo mais tarde ou use um código."
-                "transfer_limit" -> "Você já transferiu sua conta 3 vezes neste mês. Fale com o suporte."
-                else -> "Não foi possível validar o código agora."
+                "invalid_code" -> L("Código inválido. Confira e tente de novo.")
+                "revoked" -> L("Este código foi desativado.")
+                "limit_reached" -> L("Este código já atingiu o limite de pessoas.")
+                "rate_limited" -> L("Muitas tentativas. Tente de novo em alguns minutos.")
+                "bad_request" -> L("Formato de código inválido.")
+                "transferred" -> L("Sua conta Lume Vitalício foi transferida para outro aparelho. Se não foi você, fale com o suporte.")
+                "transfer_required" -> L("Este código vitalício já está em uso em outro aparelho. Para trazer sua conta, use Transferir no aparelho antigo ou o seu PIN de recuperação.")
+                "trial_used" -> L("Seu teste grátis já terminou neste aparelho. Garanta a Lume para sempre com o Vitalício.")
+                "trial_rate_limited" -> L("Muitos testes a partir desta conexão hoje. Tente de novo mais tarde ou use um código.")
+                "transfer_limit" -> L("Você já transferiu sua conta 3 vezes neste mês. Fale com o suporte.")
+                else -> L("Não foi possível validar o código agora.")
             }
             return err to msg
         }
@@ -275,7 +276,7 @@ class AccessService(
 
     private fun rememberLifetime(info: AccessInfo) { if (info.lifetime) rememberLifetime(info.code, info.purchase) }
 
-    private fun stickyInfo(code: String) = AccessInfo(code = code, token = "", lifetime = true, message = "Acesso vitalício", purchase = lifetimeOrder())
+    private fun stickyInfo(code: String) = AccessInfo(code = code, token = "", lifetime = true, message = L("Acesso vitalício"), purchase = lifetimeOrder())
 
     /** Recusa explícita (transferred/revoked/…): tira o acesso local e impede o vitalício pegajoso de reabrir sozinho. */
     private fun markDenied(clearCode: Boolean) {
@@ -292,7 +293,7 @@ class AccessService(
         if (!gateEnabled(cfg)) return AccessState.Open
         if (info != null && info.isValidAt(now())) return AccessState.Active(info)
         if (info == null && inTrialGrace()) return AccessState.Open
-        return AccessState.Locked(if (info != null) "Seu acesso terminou. Fale com quem te enviou o código." else store.get(K_TRIAL_USED), lcode)
+        return AccessState.Locked(if (info != null) L("Seu acesso terminou. Fale com quem te enviou o código.") else store.get(K_TRIAL_USED), lcode)
     }
 
     // ---------------- Teste grátis automático (v2.3) ----------------
@@ -318,7 +319,7 @@ class AccessService(
         store.get(K_TRIAL_USED)?.let { return TrialResult.Used(it) }
         val base = effectiveApiBase(cfg)
         val r = try { http.post("$base/api/trial/start", baseBody("hw" to hw()), null, 8_000) }
-        catch (_: IOException) { return TrialResult.Failed("network", "Sem conexão. Verifique a internet e tente de novo.", true) }
+        catch (_: IOException) { return TrialResult.Failed("network", L("Sem conexão. Verifique a internet e tente de novo."), true) }
         if (r.code == 200 && r.body != null) {
             val o = try { Json.parseToJsonElement(r.body) as? JsonObject } catch (_: Exception) { null }
             if ((o?.get("enabled") as? JsonPrimitive)?.booleanOrNull == false) { store.put(K_FIRST_OPEN, null); return TrialResult.Disabled }
@@ -331,7 +332,7 @@ class AccessService(
                 return TrialResult.Started(info)
             }
         }
-        if (r.code >= 500) return TrialResult.Failed("server", "O servidor está indisponível. Tente de novo em instantes.", true)
+        if (r.code >= 500) return TrialResult.Failed("server", L("O servidor está indisponível. Tente de novo em instantes."), true)
         val (err, msg) = parseError(r.code, r.body)
         if (err == "trial_used") {
             store.put(K_TRIAL_USED, msg)
@@ -364,27 +365,27 @@ class AccessService(
     /** POST que devolve o fluxo do activate (activate, restore, transfer): adota o token e o estado. */
     private suspend fun postActivation(path: String, body: String, fallbackCode: String?): ActivateResult {
         val base = effectiveApiBase()
-        if (base.isEmpty()) return ActivateResult.Failure("no_panel", "O painel ainda não está disponível.")
+        if (base.isEmpty()) return ActivateResult.Failure("no_panel", L("O painel ainda não está disponível."))
         val r = try { http.post("$base$path", body, null, 10_000) }
-        catch (_: IOException) { return ActivateResult.Failure("network", "Sem conexão. Verifique a internet e tente de novo.") }
+        catch (_: IOException) { return ActivateResult.Failure("network", L("Sem conexão. Verifique a internet e tente de novo.")) }
         if (r.code == 200 && r.body != null) {
             val info = parseInfo(r.body, null, fallbackCode)
             if (info != null && info.token.isNotEmpty()) { adopt(info); return ActivateResult.Success(info) }
         }
-        if (r.code >= 500) return ActivateResult.Failure("server", "O servidor está indisponível. Tente de novo em instantes.")
+        if (r.code >= 500) return ActivateResult.Failure("server", L("O servidor está indisponível. Tente de novo em instantes."))
         val (err, msg) = parseError(r.code, r.body)
         return ActivateResult.Failure(err, msg, explicit = r.code in 401..403 || r.code == 429)
     }
 
     suspend fun activate(rawCode: String, deviceName: String? = null): ActivateResult {
         val code = normalizeCode(rawCode)
-        if (!isValidCodeFormat(code)) return ActivateResult.Failure("bad_request", "O código tem 6 letras e números.")
+        if (!isValidCodeFormat(code)) return ActivateResult.Failure("bad_request", L("O código tem 6 letras e números."))
         return postActivation("/api/access/activate", baseBody("code" to code, "name" to deviceName), code)
     }
 
     /** "Restaurar compra" / restore automático (SÓ no mesmo aparelho; outro aparelho recebe transfer_required). */
     suspend fun restorePurchase(code: String?, order: String?, pin: String? = null): ActivateResult {
-        if (code == null && order == null && pin == null) return ActivateResult.Failure("bad_request", "Digite o código vitalício ou o número do pedido.")
+        if (code == null && order == null && pin == null) return ActivateResult.Failure("bad_request", L("Digite o código vitalício ou o número do pedido."))
         val r = postActivation("/api/purchase/restore", baseBody("code" to code, "order" to order, "pin" to pin), code)
         if (r is ActivateResult.Failure && r.error in setOf("http_404", "http_405") && code != null) return activate(code)
         return r
@@ -393,22 +394,22 @@ class AccessService(
     /** Aparelho novo: código de transferência de 8 caracteres gerado no aparelho antigo. */
     suspend fun transferWithCode(raw: String): ActivateResult {
         val tc = normalizeCode(raw)
-        if (tc.length != 8) return ActivateResult.Failure("bad_request", "O código de transferência tem 8 caracteres.")
+        if (tc.length != 8) return ActivateResult.Failure("bad_request", L("O código de transferência tem 8 caracteres."))
         return postActivation("/api/purchase/transfer", baseBody("transferCode" to tc), null)
     }
 
     /** Aparelho antigo perdido: código vitalício + PIN de recuperação. */
     suspend fun transferWithPin(rawCode: String, pin: String): ActivateResult {
         val code = normalizeCode(rawCode)
-        if (!isValidCodeFormat(code)) return ActivateResult.Failure("bad_request", "O código vitalício tem 6 letras e números.")
-        if (!isValidPin(pin)) return ActivateResult.Failure("bad_request", "O PIN tem 6 números.")
+        if (!isValidCodeFormat(code)) return ActivateResult.Failure("bad_request", L("O código vitalício tem 6 letras e números."))
+        if (!isValidPin(pin)) return ActivateResult.Failure("bad_request", L("O PIN tem 6 números."))
         return postActivation("/api/purchase/transfer", baseBody("code" to code, "pin" to pin), code)
     }
 
     /** "Esqueci meu código": número do pedido + PIN (a resposta traz o código, que fica salvo). */
     suspend fun transferWithOrder(rawOrder: String, pin: String): ActivateResult {
-        val order = normalizeOrder(rawOrder) ?: return ActivateResult.Failure("bad_request", "O número do pedido é LM- e mais 6 caracteres.")
-        if (!isValidPin(pin)) return ActivateResult.Failure("bad_request", "O PIN tem 6 números.")
+        val order = normalizeOrder(rawOrder) ?: return ActivateResult.Failure("bad_request", L("O número do pedido é LM- e mais 6 caracteres."))
+        if (!isValidPin(pin)) return ActivateResult.Failure("bad_request", L("O PIN tem 6 números."))
         return postActivation("/api/purchase/transfer", baseBody("order" to order, "pin" to pin), null)
     }
 

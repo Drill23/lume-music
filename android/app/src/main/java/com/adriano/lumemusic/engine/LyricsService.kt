@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.engine
 
+import com.adriano.lumemusic.i18n.N
 import com.adriano.lumemusic.data.LyricLine
 import com.adriano.lumemusic.data.LyricsBundle
 import com.adriano.lumemusic.data.Track
@@ -200,7 +201,7 @@ object LyricsService {
         if (synced != null && synced.isNotBlank()) {
             val lines = parseLRC(synced)
             if (usable(lines.map { it.text })) {
-                out.add(Cand(LyricsBundle(key, true, lines, "LRCLIB · Sincronizada", false), duration, 100 + bonus - pen))
+                out.add(Cand(LyricsBundle(key, true, lines, N("LRCLIB · Sincronizada"), false), duration, 100 + bonus - pen))
             }
         }
         val plain = obj["plainLyrics"].str()
@@ -243,7 +244,7 @@ object LyricsService {
         var lines = parseLRC(lrc).filter { !reCredit.containsMatchIn(it.text) }
         lines = lines.mapIndexed { i, l -> LyricLine(i, l.time, l.text, null) }
         if (!usable(lines.map { it.text })) return emptyList()
-        return listOf(Cand(LyricsBundle(key, true, lines, "NetEase · Sincronizada", false), chosenDur,
+        return listOf(Cand(LyricsBundle(key, true, lines, N("NetEase · Sincronizada"), false), chosenDur,
             80 - durationPenalty(track, chosenDur)))
     }
 
@@ -271,7 +272,7 @@ object LyricsService {
             } else false
         }
         val lines = plainLines(text ?: return null) ?: return null
-        return Cand(LyricsBundle(key, false, lines, "YouTube Music", false), null, 40.0)
+        return Cand(LyricsBundle(key, false, lines, N("YouTube Music"), false), null, 40.0)
     }
 
     private suspend fun ytmFindVideoId(track: Track): String? {

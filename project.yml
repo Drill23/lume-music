@@ -17,6 +17,9 @@ targets:
     sources:
       - path: App
       - path: Shared
+      # Traduções (i18n/<código>.json + languages.json): pasta preservada no bundle (LumeMusic.app/i18n/…).
+      - path: i18n
+        type: folder
     dependencies:
       - target: LumeWidget
         embed: true

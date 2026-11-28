@@ -1,5 +1,7 @@
 package com.adriano.lumemusic.engine
 
+import com.adriano.lumemusic.i18n.L
+import com.adriano.lumemusic.i18n.N
 import com.adriano.lumemusic.data.AlbumShowcase
 import com.adriano.lumemusic.data.ArtistInfo
 import com.adriano.lumemusic.data.ChartCountry
@@ -43,39 +45,39 @@ data class ChartPlace(
     val hexB: Long,
 ) {
     val isGlobal: Boolean get() = id == "world"
-    val title: String get() = if (isGlobal) "Top 10 Global" else "Top 10 $name"
+    val title: String get() = if (isGlobal) L("Top 10 Global") else L("Top 10 {0}", L(name))
 
     /** Nome curto para o chip. */
-    val short: String get() = when (id) { "us" -> "EUA"; "kr" -> "Coreia"; else -> name }
+    val short: String get() = when (id) { "us" -> L("EUA"); "kr" -> L("Coreia"); else -> L(name) }
 
     /** Versão compatível com a rota `Country(...)`. */
     val chartCountry: ChartCountry get() = ChartCountry(id, ytm, name, flag, region, hexA, hexB)
 
     companion object {
-        val world = ChartPlace("world", "Global", "🌎", null, 3155776842, "ZZ", "Mundo", 0x06B6D4, 0x3B82F6)
+        val world = ChartPlace("world", N("Global"), "🌎", null, 3155776842, "ZZ", N("Mundo"), 0x06B6D4, 0x3B82F6)
 
         /** Ordem do seletor: Brasil, Global, depois os mais pedidos (20 chips). */
         val all: List<ChartPlace> = listOf(
-            ChartPlace("br", "Brasil", "🇧🇷", "br", 1111141961, "BR", "América do Sul", 0x10B981, 0x047857),
+            ChartPlace("br", N("Brasil"), "🇧🇷", "br", 1111141961, "BR", N("América do Sul"), 0x10B981, 0x047857),
             world,
-            ChartPlace("us", "Estados Unidos", "🇺🇸", "us", 1313621735, "US", "América do Norte", 0x3B82F6, 0x1D4ED8),
-            ChartPlace("gb", "Reino Unido", "🇬🇧", "gb", 1111142221, "GB", "Europa", 0x6366F1, 0xBE123C),
-            ChartPlace("mx", "México", "🇲🇽", "mx", 1111142361, "MX", "América Latina", 0x16A34A, 0xDC2626),
-            ChartPlace("pt", "Portugal", "🇵🇹", "pt", 1362519755, "PT", "Europa", 0xEF4444, 0x059669),
-            ChartPlace("ar", "Argentina", "🇦🇷", "ar", 1279119721, "AR", "América do Sul", 0x38BDF8, 0x0284C7),
-            ChartPlace("es", "Espanha", "🇪🇸", "es", 1116190041, "ES", "Europa", 0xEA580C, 0xB91C1C),
-            ChartPlace("fr", "França", "🇫🇷", "fr", 1109890291, "FR", "Europa", 0x2563EB, 0xE11D48),
-            ChartPlace("de", "Alemanha", "🇩🇪", "de", 1111143121, "DE", "Europa", 0xF59E0B, 0x374151),
-            ChartPlace("it", "Itália", "🇮🇹", "it", 1116187241, "IT", "Europa", 0x10B981, 0xDC2626),
-            ChartPlace("jp", "Japão", "🇯🇵", "jp", null, "JP", "Ásia", 0xF43F5E, 0x9F1239),
-            ChartPlace("kr", "Coreia do Sul", "🇰🇷", "kr", 1362510315, "KR", "Ásia", 0xEC4899, 0x4F46E5),
-            ChartPlace("ca", "Canadá", "🇨🇦", "ca", 1652248171, "CA", "América do Norte", 0xEF4444, 0x991B1B),
-            ChartPlace("co", "Colômbia", "🇨🇴", "co", 1116188451, "CO", "América do Sul", 0xF59E0B, 0x1D4ED8),
-            ChartPlace("cl", "Chile", "🇨🇱", "cl", 1279119121, "CL", "América do Sul", 0xDC2626, 0x1E40AF),
-            ChartPlace("ng", "Nigéria", "🇳🇬", "ng", 1362516565, "NG", "África", 0x059669, 0x065F46),
-            ChartPlace("in", "Índia", "🇮🇳", "in", null, "IN", "Ásia", 0xF97316, 0x0F766E),
-            ChartPlace("au", "Austrália", "🇦🇺", "au", 1313616925, "AU", "Oceania", 0x06B6D4, 0x1E3A8A),
-            ChartPlace("se", "Suécia", "🇸🇪", "se", 1313620305, "SE", "Europa", 0x0EA5E9, 0xCA8A04),
+            ChartPlace("us", N("Estados Unidos"), "🇺🇸", "us", 1313621735, "US", N("América do Norte"), 0x3B82F6, 0x1D4ED8),
+            ChartPlace("gb", N("Reino Unido"), "🇬🇧", "gb", 1111142221, "GB", N("Europa"), 0x6366F1, 0xBE123C),
+            ChartPlace("mx", N("México"), "🇲🇽", "mx", 1111142361, "MX", N("América Latina"), 0x16A34A, 0xDC2626),
+            ChartPlace("pt", N("Portugal"), "🇵🇹", "pt", 1362519755, "PT", N("Europa"), 0xEF4444, 0x059669),
+            ChartPlace("ar", N("Argentina"), "🇦🇷", "ar", 1279119721, "AR", N("América do Sul"), 0x38BDF8, 0x0284C7),
+            ChartPlace("es", N("Espanha"), "🇪🇸", "es", 1116190041, "ES", N("Europa"), 0xEA580C, 0xB91C1C),
+            ChartPlace("fr", N("França"), "🇫🇷", "fr", 1109890291, "FR", N("Europa"), 0x2563EB, 0xE11D48),
+            ChartPlace("de", N("Alemanha"), "🇩🇪", "de", 1111143121, "DE", N("Europa"), 0xF59E0B, 0x374151),
+            ChartPlace("it", N("Itália"), "🇮🇹", "it", 1116187241, "IT", N("Europa"), 0x10B981, 0xDC2626),
+            ChartPlace("jp", N("Japão"), "🇯🇵", "jp", null, "JP", N("Ásia"), 0xF43F5E, 0x9F1239),
+            ChartPlace("kr", N("Coreia do Sul"), "🇰🇷", "kr", 1362510315, "KR", N("Ásia"), 0xEC4899, 0x4F46E5),
+            ChartPlace("ca", N("Canadá"), "🇨🇦", "ca", 1652248171, "CA", N("América do Norte"), 0xEF4444, 0x991B1B),
+            ChartPlace("co", N("Colômbia"), "🇨🇴", "co", 1116188451, "CO", N("América do Sul"), 0xF59E0B, 0x1D4ED8),
+            ChartPlace("cl", N("Chile"), "🇨🇱", "cl", 1279119121, "CL", N("América do Sul"), 0xDC2626, 0x1E40AF),
+            ChartPlace("ng", N("Nigéria"), "🇳🇬", "ng", 1362516565, "NG", N("África"), 0x059669, 0x065F46),
+            ChartPlace("in", N("Índia"), "🇮🇳", "in", null, "IN", N("Ásia"), 0xF97316, 0x0F766E),
+            ChartPlace("au", N("Austrália"), "🇦🇺", "au", 1313616925, "AU", N("Oceania"), 0x06B6D4, 0x1E3A8A),
+            ChartPlace("se", N("Suécia"), "🇸🇪", "se", 1313620305, "SE", N("Europa"), 0x0EA5E9, 0xCA8A04),
         )
 
         fun place(id: String?): ChartPlace? = if (id == null) null else all.firstOrNull { it.id == id }
@@ -97,16 +99,16 @@ data class ChartList(
     val isFresh: Boolean get() = System.currentTimeMillis() - updatedAt < ChartsService.FRESH_FOR_MS
 
     /** "Apple Music · atualizado há 5 min" — para o usuário saber de onde vem cada ranking. */
-    val caption: String get() = "$source · atualizado ${relativeAgo(updatedAt)}"
+    val caption: String get() = L("{0} · atualizado {1}", source, relativeAgo(updatedAt))
 
     companion object {
         fun relativeAgo(at: Long, now: Long = System.currentTimeMillis()): String {
             val secs = Math.abs(now - at) / 1000
             return when {
-                secs < 60 -> "agora"
-                secs < 3600 -> "há ${secs / 60} min"
-                secs < 86400 -> "há ${secs / 3600} h"
-                else -> "há ${secs / 86400} d"
+                secs < 60 -> L("agora")
+                secs < 3600 -> L("há {0} min", secs / 60)
+                secs < 86400 -> L("há {0} h", secs / 3600)
+                else -> L("há {0} d", secs / 86400)
             }
         }
     }
@@ -131,7 +133,7 @@ object ChartParsers {
     fun appleAlbums(results: List<JsonObject>, size: Int = 800): List<AlbumShowcase> = results.mapNotNull { r ->
         val idStr = r["id"].strLoose() ?: return@mapNotNull null
         var title = r["name"].str() ?: return@mapNotNull null
-        var kind = "Álbum"
+        var kind = N("Álbum")
         for ((suffix, k) in listOf(" - Single" to "Single", " - EP" to "EP")) {
             if (title.endsWith(suffix)) { title = title.dropLast(suffix.length); kind = k }
         }
@@ -184,7 +186,7 @@ object ChartParsers {
             if (alid != null && cover.isNotEmpty() && seenAlbums.add(alid) && at != null) {
                 albums.add(AlbumShowcase(
                     id = "dzalb_$alid", title = at, artist = artistName, artworkURL = album["cover_xl"].str() ?: cover,
-                    kind = "Álbum", deezerId = alid,
+                    kind = N("Álbum"), deezerId = alid,
                 ))
             }
         }
@@ -279,7 +281,7 @@ object GenreSources {
             val release = e["im:releaseDate"]["label"].str()
             AlbumShowcase(
                 id = "alb_$idStr", title = title, artist = artist, artworkURL = art, year = DiscText.year(release),
-                genre = genreTitle, releaseDate = release?.take(10), kind = "Álbum", itunesId = idStr.toLongOrNull(),
+                genre = genreTitle, releaseDate = release?.take(10), kind = N("Álbum"), itunesId = idStr.toLongOrNull(),
             )
         }
     }
@@ -298,7 +300,7 @@ object ChartsService {
     private val memory = ConcurrentHashMap<String, ChartList>()
     private val inflight = HashMap<String, Deferred<ChartList?>>()
     private val lock = Mutex()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.adriano.lumemusic.engine.LumeCoroutineHandler)
     private val genreMemory = ConcurrentHashMap<String, Pair<List<Track>, Long>>()
 
     private fun diskFile(id: String) = DiscNet.caches("lume_chart_v2_$id.json")

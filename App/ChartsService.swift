@@ -18,38 +18,41 @@ struct ChartPlace: Identifiable, Hashable {
   let hexB: UInt32
 
   var isGlobal: Bool { id == "world" }
-  var title: String { isGlobal ? "Top 10 Global" : "Top 10 \(name)" }
+  var title: String { isGlobal ? L("Top 10 Global") : L("Top 10 {0}", localizedName) }
+  /// Nome do país/região no idioma do app (os campos guardam o texto-chave em português).
+  var localizedName: String { L(name) }
+  var localizedRegion: String { L(region) }
 
   /// Versão compatível com a rota `.country(...)`.
   var chartCountry: ChartCountry {
     ChartCountry(code: id, ytmCode: ytm, name: name, flag: flag, region: region, hexA: hexA, hexB: hexB)
   }
 
-  static let world = ChartPlace(id: "world", name: "Global", flag: "🌎", apple: nil, deezerPlaylist: 3155776842,
-                                ytm: "ZZ", region: "Mundo", hexA: 0x06B6D4, hexB: 0x3B82F6)
+  static let world = ChartPlace(id: "world", name: N("Global"), flag: "🌎", apple: nil, deezerPlaylist: 3155776842,
+                                ytm: "ZZ", region: N("Mundo"), hexA: 0x06B6D4, hexB: 0x3B82F6)
 
   /// Ordem do seletor: Brasil, Global, depois os mais pedidos.
   static let all: [ChartPlace] = [
-    ChartPlace(id: "br", name: "Brasil", flag: "🇧🇷", apple: "br", deezerPlaylist: 1111141961, ytm: "BR", region: "América do Sul", hexA: 0x10B981, hexB: 0x047857),
+    ChartPlace(id: "br", name: N("Brasil"), flag: "🇧🇷", apple: "br", deezerPlaylist: 1111141961, ytm: "BR", region: N("América do Sul"), hexA: 0x10B981, hexB: 0x047857),
     .world,
-    ChartPlace(id: "us", name: "Estados Unidos", flag: "🇺🇸", apple: "us", deezerPlaylist: 1313621735, ytm: "US", region: "América do Norte", hexA: 0x3B82F6, hexB: 0x1D4ED8),
-    ChartPlace(id: "gb", name: "Reino Unido", flag: "🇬🇧", apple: "gb", deezerPlaylist: 1111142221, ytm: "GB", region: "Europa", hexA: 0x6366F1, hexB: 0xBE123C),
-    ChartPlace(id: "mx", name: "México", flag: "🇲🇽", apple: "mx", deezerPlaylist: 1111142361, ytm: "MX", region: "América Latina", hexA: 0x16A34A, hexB: 0xDC2626),
-    ChartPlace(id: "pt", name: "Portugal", flag: "🇵🇹", apple: "pt", deezerPlaylist: 1362519755, ytm: "PT", region: "Europa", hexA: 0xEF4444, hexB: 0x059669),
-    ChartPlace(id: "ar", name: "Argentina", flag: "🇦🇷", apple: "ar", deezerPlaylist: 1279119721, ytm: "AR", region: "América do Sul", hexA: 0x38BDF8, hexB: 0x0284C7),
-    ChartPlace(id: "es", name: "Espanha", flag: "🇪🇸", apple: "es", deezerPlaylist: 1116190041, ytm: "ES", region: "Europa", hexA: 0xEA580C, hexB: 0xB91C1C),
-    ChartPlace(id: "fr", name: "França", flag: "🇫🇷", apple: "fr", deezerPlaylist: 1109890291, ytm: "FR", region: "Europa", hexA: 0x2563EB, hexB: 0xE11D48),
-    ChartPlace(id: "de", name: "Alemanha", flag: "🇩🇪", apple: "de", deezerPlaylist: 1111143121, ytm: "DE", region: "Europa", hexA: 0xF59E0B, hexB: 0x374151),
-    ChartPlace(id: "it", name: "Itália", flag: "🇮🇹", apple: "it", deezerPlaylist: 1116187241, ytm: "IT", region: "Europa", hexA: 0x10B981, hexB: 0xDC2626),
-    ChartPlace(id: "jp", name: "Japão", flag: "🇯🇵", apple: "jp", deezerPlaylist: nil, ytm: "JP", region: "Ásia", hexA: 0xF43F5E, hexB: 0x9F1239),
-    ChartPlace(id: "kr", name: "Coreia do Sul", flag: "🇰🇷", apple: "kr", deezerPlaylist: 1362510315, ytm: "KR", region: "Ásia", hexA: 0xEC4899, hexB: 0x4F46E5),
-    ChartPlace(id: "ca", name: "Canadá", flag: "🇨🇦", apple: "ca", deezerPlaylist: 1652248171, ytm: "CA", region: "América do Norte", hexA: 0xEF4444, hexB: 0x991B1B),
-    ChartPlace(id: "co", name: "Colômbia", flag: "🇨🇴", apple: "co", deezerPlaylist: 1116188451, ytm: "CO", region: "América do Sul", hexA: 0xF59E0B, hexB: 0x1D4ED8),
-    ChartPlace(id: "cl", name: "Chile", flag: "🇨🇱", apple: "cl", deezerPlaylist: 1279119121, ytm: "CL", region: "América do Sul", hexA: 0xDC2626, hexB: 0x1E40AF),
-    ChartPlace(id: "ng", name: "Nigéria", flag: "🇳🇬", apple: "ng", deezerPlaylist: 1362516565, ytm: "NG", region: "África", hexA: 0x059669, hexB: 0x065F46),
-    ChartPlace(id: "in", name: "Índia", flag: "🇮🇳", apple: "in", deezerPlaylist: nil, ytm: "IN", region: "Ásia", hexA: 0xF97316, hexB: 0x0F766E),
-    ChartPlace(id: "au", name: "Austrália", flag: "🇦🇺", apple: "au", deezerPlaylist: 1313616925, ytm: "AU", region: "Oceania", hexA: 0x06B6D4, hexB: 0x1E3A8A),
-    ChartPlace(id: "se", name: "Suécia", flag: "🇸🇪", apple: "se", deezerPlaylist: 1313620305, ytm: "SE", region: "Europa", hexA: 0x0EA5E9, hexB: 0xCA8A04),
+    ChartPlace(id: "us", name: N("Estados Unidos"), flag: "🇺🇸", apple: "us", deezerPlaylist: 1313621735, ytm: "US", region: N("América do Norte"), hexA: 0x3B82F6, hexB: 0x1D4ED8),
+    ChartPlace(id: "gb", name: N("Reino Unido"), flag: "🇬🇧", apple: "gb", deezerPlaylist: 1111142221, ytm: "GB", region: N("Europa"), hexA: 0x6366F1, hexB: 0xBE123C),
+    ChartPlace(id: "mx", name: N("México"), flag: "🇲🇽", apple: "mx", deezerPlaylist: 1111142361, ytm: "MX", region: N("América Latina"), hexA: 0x16A34A, hexB: 0xDC2626),
+    ChartPlace(id: "pt", name: N("Portugal"), flag: "🇵🇹", apple: "pt", deezerPlaylist: 1362519755, ytm: "PT", region: N("Europa"), hexA: 0xEF4444, hexB: 0x059669),
+    ChartPlace(id: "ar", name: N("Argentina"), flag: "🇦🇷", apple: "ar", deezerPlaylist: 1279119721, ytm: "AR", region: N("América do Sul"), hexA: 0x38BDF8, hexB: 0x0284C7),
+    ChartPlace(id: "es", name: N("Espanha"), flag: "🇪🇸", apple: "es", deezerPlaylist: 1116190041, ytm: "ES", region: N("Europa"), hexA: 0xEA580C, hexB: 0xB91C1C),
+    ChartPlace(id: "fr", name: N("França"), flag: "🇫🇷", apple: "fr", deezerPlaylist: 1109890291, ytm: "FR", region: N("Europa"), hexA: 0x2563EB, hexB: 0xE11D48),
+    ChartPlace(id: "de", name: N("Alemanha"), flag: "🇩🇪", apple: "de", deezerPlaylist: 1111143121, ytm: "DE", region: N("Europa"), hexA: 0xF59E0B, hexB: 0x374151),
+    ChartPlace(id: "it", name: N("Itália"), flag: "🇮🇹", apple: "it", deezerPlaylist: 1116187241, ytm: "IT", region: N("Europa"), hexA: 0x10B981, hexB: 0xDC2626),
+    ChartPlace(id: "jp", name: N("Japão"), flag: "🇯🇵", apple: "jp", deezerPlaylist: nil, ytm: "JP", region: N("Ásia"), hexA: 0xF43F5E, hexB: 0x9F1239),
+    ChartPlace(id: "kr", name: N("Coreia do Sul"), flag: "🇰🇷", apple: "kr", deezerPlaylist: 1362510315, ytm: "KR", region: N("Ásia"), hexA: 0xEC4899, hexB: 0x4F46E5),
+    ChartPlace(id: "ca", name: N("Canadá"), flag: "🇨🇦", apple: "ca", deezerPlaylist: 1652248171, ytm: "CA", region: N("América do Norte"), hexA: 0xEF4444, hexB: 0x991B1B),
+    ChartPlace(id: "co", name: N("Colômbia"), flag: "🇨🇴", apple: "co", deezerPlaylist: 1116188451, ytm: "CO", region: N("América do Sul"), hexA: 0xF59E0B, hexB: 0x1D4ED8),
+    ChartPlace(id: "cl", name: N("Chile"), flag: "🇨🇱", apple: "cl", deezerPlaylist: 1279119121, ytm: "CL", region: N("América do Sul"), hexA: 0xDC2626, hexB: 0x1E40AF),
+    ChartPlace(id: "ng", name: N("Nigéria"), flag: "🇳🇬", apple: "ng", deezerPlaylist: 1362516565, ytm: "NG", region: N("África"), hexA: 0x059669, hexB: 0x065F46),
+    ChartPlace(id: "in", name: N("Índia"), flag: "🇮🇳", apple: "in", deezerPlaylist: nil, ytm: "IN", region: N("Ásia"), hexA: 0xF97316, hexB: 0x0F766E),
+    ChartPlace(id: "au", name: N("Austrália"), flag: "🇦🇺", apple: "au", deezerPlaylist: 1313616925, ytm: "AU", region: N("Oceania"), hexA: 0x06B6D4, hexB: 0x1E3A8A),
+    ChartPlace(id: "se", name: N("Suécia"), flag: "🇸🇪", apple: "se", deezerPlaylist: 1313620305, ytm: "SE", region: N("Europa"), hexA: 0x0EA5E9, hexB: 0xCA8A04),
   ]
 
   static func place(id: String?) -> ChartPlace? {
@@ -108,7 +111,7 @@ enum ChartParsers {
   static func appleAlbums(_ results: [[String: Any]], size: Int = 800) -> [AlbumShowcase] {
     results.compactMap { r in
       guard let idStr = r["id"] as? String, var title = r["name"] as? String else { return nil }
-      var kind = "Álbum"
+      var kind = N("Álbum")
       for (suffix, k) in [(" - Single", "Single"), (" - EP", "EP")] where title.hasSuffix(suffix) {
         title = String(title.dropLast(suffix.count))
         kind = k
@@ -160,7 +163,7 @@ enum ChartParsers {
          let at = album?["title"] as? String {
         out.albums.append(AlbumShowcase(
           id: "dzalb_\(alid)", title: at, artist: artistName, artworkURL: (album?["cover_xl"] as? String) ?? cover,
-          year: "", genre: "", tracks: [], releaseDate: nil, kind: "Álbum", deezerId: alid, itunesId: nil))
+          year: "", genre: "", tracks: [], releaseDate: nil, kind: N("Álbum"), deezerId: alid, itunesId: nil))
       }
     }
     out.artists = score.values
@@ -275,7 +278,7 @@ enum GenreSources {
       return AlbumShowcase(
         id: "alb_\(idStr)", title: title, artist: artist, artworkURL: art,
         year: DiscText.year(from: release), genre: genreTitle, tracks: [],
-        releaseDate: release.map { String($0.prefix(10)) }, kind: "Álbum", deezerId: nil, itunesId: Int(idStr))
+        releaseDate: release.map { String($0.prefix(10)) }, kind: N("Álbum"), deezerId: nil, itunesId: Int(idStr))
     }
   }
 }

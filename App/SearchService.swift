@@ -69,11 +69,11 @@ actor SearchService {
       guard count > 0 else { return nil }
       var cover = (d["picture_xl"] as? String) ?? (d["picture_big"] as? String) ?? (d["picture_medium"] as? String) ?? ""
       if cover.contains("/cover//") { cover = "" }
-      let creator = ((d["user"] as? [String: Any])?["name"] as? String) ?? "Curadoria"
+      let creator = ((d["user"] as? [String: Any])?["name"] as? String) ?? L("Curadoria")
       return RemotePlaylist(
         deezerId: id,
         title: title,
-        subtitle: "\(count) músicas · \(creator)",
+        subtitle: L("{0} músicas · {1}", count, creator),
         artworkURL: cover,
         trackCount: count,
         creator: creator

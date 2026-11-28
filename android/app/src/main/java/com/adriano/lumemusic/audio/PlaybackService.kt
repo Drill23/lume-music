@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.audio
 
+import com.adriano.lumemusic.i18n.L
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Bundle
@@ -68,7 +69,7 @@ class SessionPlayer(p: Player) : ForwardingPlayer(p) {
  */
 class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + com.adriano.lumemusic.engine.LumeCoroutineHandler)
 
     private val callback = object : MediaLibrarySession.Callback {
         override fun onGetLibraryRoot(session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?): ListenableFuture<LibraryResult<MediaItem>> =
@@ -180,7 +181,7 @@ class PlaybackService : MediaLibraryService() {
         val tracks = resolve(items)
         if (tracks.isEmpty()) return emptyList()
         val start = startIndex.takeIf { it in tracks.indices } ?: 0
-        val label = items.firstNotNullOfOrNull { it.requestMetadata.searchQuery?.takeIf { q -> q.isNotBlank() } }?.let { "Busca: $it" }
+        val label = items.firstNotNullOfOrNull { it.requestMetadata.searchQuery?.takeIf { q -> q.isNotBlank() } }?.let { L("Busca: {0}", it) }
         AudioPlayer.play(tracks[start], tracks, label)
         return tracks
     }

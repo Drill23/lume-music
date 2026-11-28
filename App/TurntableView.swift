@@ -45,7 +45,7 @@ struct TurntableStage: View {
         .padding(.bottom, 8)
         .frame(width: g.size.width, height: g.size.height)
 
-        StageStyleOrb(icon: "slider.horizontal.3", accessibilityLabel: "Personalizar toca-discos", title: nil, placement: .bottomTrailing) { _ in
+        StageStyleOrb(icon: "slider.horizontal.3", accessibilityLabel: L("Personalizar toca-discos"), title: nil, placement: .bottomTrailing) { _ in
           orbPanel
         }
       }
@@ -70,7 +70,7 @@ struct TurntableStage: View {
           Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
             .font(.system(size: 16, weight: .bold))
             .contentTransition(.symbolEffect(.replace))
-          Text(player.isPlaying ? "Parar" : "Iniciar")
+          Text(player.isPlaying ? L("Parar") : L("Iniciar"))
             .font(Theme.font(13.5, .semibold))
         }
         .foregroundStyle(Theme.text)
@@ -80,7 +80,7 @@ struct TurntableStage: View {
         .glassCapsule(tint: player.isPlaying ? Theme.mint.opacity(0.35) : nil, interactive: true)
       }
       .buttonStyle(PressableStyle(scale: 0.94))
-      .accessibilityLabel(player.isPlaying ? "Parar o disco" : "Iniciar o disco")
+      .accessibilityLabel(player.isPlaying ? L("Parar o disco") : L("Iniciar o disco"))
 
       PitchSlider(value: $pitch) { v in
         player.setVarispeed(Float(1 + v * 0.08))
@@ -94,14 +94,14 @@ struct TurntableStage: View {
 
   private var orbPanel: some View {
     VStack(alignment: .leading, spacing: 12) {
-      StageSegmented(items: [(true, "3D Estúdio"), (false, "Vista Topo")], selection: store.turntable3D) { v in
+      StageSegmented(items: [(true, L("3D Estúdio")), (false, L("Vista Topo"))], selection: store.turntable3D) { v in
         withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { store.turntable3D = v }
       }
 
-      StageSectionHeader(title: "MESA", trailing: store.turntableFinish.rawValue)
+      StageSectionHeader(title: L("MESA"), trailing: store.turntableFinish.label)
       HStack(spacing: 0) {
         ForEach(TurntableFinish.allCases) { f in
-          StageSwatch(selected: store.turntableFinish == f, label: f.rawValue) {
+          StageSwatch(selected: store.turntableFinish == f, label: f.label) {
             Image(uiImage: LumeTextures.surfaceImage(styleId: Int(f.shaderIndex)))
               .resizable().scaledToFill()
           } action: {
@@ -111,10 +111,10 @@ struct TurntableStage: View {
         }
       }
 
-      StageSectionHeader(title: "VINIL", trailing: store.vinylEdition.rawValue)
+      StageSectionHeader(title: L("VINIL"), trailing: store.vinylEdition.label)
       HStack(spacing: 0) {
         ForEach(VinylEdition.allCases) { e in
-          StageSwatch(selected: store.vinylEdition == e, label: e.rawValue) {
+          StageSwatch(selected: store.vinylEdition == e, label: e.label) {
             vinylSwatch(e)
           } action: {
             withAnimation(.easeInOut(duration: 0.3)) { store.vinylEdition = e }
@@ -172,7 +172,7 @@ private struct SpeedPicker: View {
         .contentShape(Capsule())
     }
     .buttonStyle(PressableStyle(scale: 0.94))
-    .accessibilityLabel("\(title) rotações por minuto")
+    .accessibilityLabel(L("{0} rotações por minuto", title))
     .accessibilityAddTraits(active ? [.isSelected, .isButton] : .isButton)
   }
 }
@@ -231,8 +231,8 @@ private struct PitchSlider: View {
     .frame(height: 44)
     .glassCapsule()
     .accessibilityElement()
-    .accessibilityLabel("Ajuste de velocidade")
-    .accessibilityValue(String(format: "%+.1f por cento", value * 8))
+    .accessibilityLabel(L("Ajuste de velocidade"))
+    .accessibilityValue(L("{0} por cento", String(format: "%+.1f", value * 8)))
     .accessibilityAdjustableAction { dir in
       let nv = min(1, max(-1, value + (dir == .increment ? 0.125 : -0.125)))
       value = abs(nv) < 0.05 ? 0 : nv
@@ -382,7 +382,7 @@ struct TurntableDeck: View {
         if let recordImage {
           Image(uiImage: recordImage).resizable().frame(width: D, height: D)
         }
-        VinylLabel(diameter: labelD, artworkURL: artworkURL, rpmText: rpm45 ? "LADO A · 45 RPM" : "LADO A · 33⅓ RPM")
+        VinylLabel(diameter: labelD, artworkURL: artworkURL, rpmText: rpm45 ? L("LADO A · 45 RPM") : L("LADO A · 33⅓ RPM"))
       }
       .rotationEffect(.degrees(a))
     }
@@ -394,8 +394,8 @@ struct TurntableDeck: View {
       AudioPlayer.shared.togglePlayPause()
     }
     .position(c)
-    .accessibilityLabel("Disco")
-    .accessibilityHint("Toque para tocar ou pausar. Arraste em círculo para avançar ou voltar.")
+    .accessibilityLabel(L("Disco"))
+    .accessibilityHint(L("Toque para tocar ou pausar. Arraste em círculo para avançar ou voltar."))
     .accessibilityAddTraits(.isButton)
   }
 
@@ -548,7 +548,7 @@ struct VinylLabel: View {
         .foregroundStyle(.white.opacity(0.92))
         .shadow(color: .black.opacity(0.8), radius: 1.5)
         .offset(y: D * 0.33)
-      Text("STEREO")
+      Text(L("STEREO"))
         .font(.system(size: max(4.5, D * 0.050), weight: .heavy, design: .rounded))
         .tracking(1.2)
         .foregroundStyle(.white.opacity(0.8))
@@ -574,7 +574,7 @@ struct RecordDisc: View {
     let px = Int((D * displayScale / 2).rounded()) * 2
     ZStack {
       if let image { Image(uiImage: image).resizable().frame(width: D, height: D) }
-      VinylLabel(diameter: D * DeckGeo.labelD / DeckGeo.platterD, artworkURL: artworkURL, rpmText: "LADO A · 33⅓ RPM")
+      VinylLabel(diameter: D * DeckGeo.labelD / DeckGeo.platterD, artworkURL: artworkURL, rpmText: L("LADO A · 33⅓ RPM"))
       Image(uiImage: LumeTextures.shared.vinylSheen(prism: edition == .prismCrystal))
         .resizable()
         .frame(width: D * DeckGeo.recordD / DeckGeo.platterD, height: D * DeckGeo.recordD / DeckGeo.platterD)

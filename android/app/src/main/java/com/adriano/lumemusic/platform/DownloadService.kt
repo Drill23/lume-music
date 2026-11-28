@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.platform
 
+import com.adriano.lumemusic.i18n.L
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -25,7 +26,7 @@ import kotlinx.coroutines.launch
 
 /** Mantém o processo vivo e mostra o progresso enquanto há downloads offline em andamento. */
 class DownloadService : Service() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + com.adriano.lumemusic.engine.LumeCoroutineHandler)
     private var job: Job? = null
 
     companion object {
@@ -65,7 +66,7 @@ class DownloadService : Service() {
     private fun ensureChannel() {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.notif_channel_downloads), NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, L("Downloads offline"), NotificationManager.IMPORTANCE_LOW))
         }
     }
 
@@ -75,8 +76,8 @@ class DownloadService : Service() {
         val pct = (DownloadManager.overallProgress * 100).toInt().coerceIn(0, 100)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_lume)
-            .setContentTitle("Baixando músicas")
-            .setContentText(if (pending > 0) "$pending na fila · $pct%" else "Finalizando…")
+            .setContentTitle(L("Baixando músicas"))
+            .setContentText(if (pending > 0) L("{0} na fila · {1}%", pending, pct) else L("Finalizando…"))
             .setProgress(100, pct, pending == 0)
             .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open).build()
     }

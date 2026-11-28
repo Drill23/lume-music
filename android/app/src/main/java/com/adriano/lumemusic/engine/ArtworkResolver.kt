@@ -34,7 +34,7 @@ object ArtworkResolver {
         val lower = u.lowercase()
         if (lower.contains("ytimg.com") || lower.contains("img.youtube.com")) return true
         reDims.find(lower)?.let { m ->
-            val nums = Regex("""\d+""").findAll(m.value).map { it.value.toInt() }.toList()
+            val nums = Regex("""\d+""").findAll(m.value).mapNotNull { it.value.toIntOrNull() }.toList()
             return (nums.minOrNull() ?: 9999) < 500
         }
         reGoogle.find(lower)?.let { m ->

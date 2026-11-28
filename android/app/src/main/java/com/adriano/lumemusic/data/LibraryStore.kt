@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.data
 
+import com.adriano.lumemusic.i18n.L
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,7 +71,7 @@ private class Saved<T>(initial: T) : kotlin.properties.ReadWriteProperty<Any?, T
 
 object LibraryStore {
     private lateinit var appContext: Context
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.adriano.lumemusic.engine.LumeCoroutineHandler)
     private var saveJob: Job? = null
     private var ready = false
 
@@ -454,7 +455,7 @@ object LibraryStore {
         }
         for (mp in m.playlists) if (mp.id !in localIds) {
             val ids = mp.tracks.map(::localId).distinct()
-            out += MusicPlaylist(id = mp.id, name = mp.name.ifEmpty { "Playlist" }, artworkURL = cover(ids), trackIds = ids,
+            out += MusicPlaylist(id = mp.id, name = mp.name.ifEmpty { L("Playlist") }, artworkURL = cover(ids), trackIds = ids,
                 createdAt = mp.created.takeIf { it > 0 } ?: mp.updated, updatedAt = mp.updated)
         }
         playlists = out

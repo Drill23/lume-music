@@ -19,6 +19,8 @@ import okio.Path.Companion.toOkioPath
 class LumeApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
+        com.adriano.lumemusic.platform.CrashReporter.install(this)
+        com.adriano.lumemusic.i18n.Lang.init(this)
         DiscNet.cacheDir = cacheDir
         Haptics.init(this)
         com.adriano.lumemusic.ui.AppModel.loadPrefs(this)

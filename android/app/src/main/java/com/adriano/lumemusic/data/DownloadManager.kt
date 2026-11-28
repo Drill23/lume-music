@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.data
 
+import com.adriano.lumemusic.i18n.L
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.getValue
@@ -37,7 +38,7 @@ sealed class DownloadState {
 /** Downloads offline: fila de até 2 simultâneos, pausa/retomada, prefetch de capa e letra. */
 object DownloadManager {
     private lateinit var appContext: Context
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + com.adriano.lumemusic.engine.LumeCoroutineHandler)
     private const val MAX_CONCURRENT = 2
 
     val progressById = mutableStateMapOf<String, Double>()
@@ -157,13 +158,13 @@ object DownloadManager {
         val job = scope.launch {
             try {
                 val vid = MusicEngine.resolveVideoId(track)
-                if (vid == null) { markFailed(track, "Áudio não localizado"); return@launch }
+                if (vid == null) { markFailed(track, L("Áudio não localizado")); return@launch }
                 ensureActive()
                 val working = track.copy(videoId = vid)
                 LibraryStore.updateVideoId(vid, track.id)
                 statesById[track.id] = DownloadState.Resolving; progressById[track.id] = 0.16
                 val resolved = MusicEngine.resolveStream(vid)
-                if (resolved == null) { markFailed(working, "Stream indisponível"); return@launch }
+                if (resolved == null) { markFailed(working, L("Stream indisponível")); return@launch }
                 ensureActive()
                 // Guarda a sonoridade para o "Volume igual" valer também offline.
                 resolved.loudnessDb?.let { com.adriano.lumemusic.audio.LoudnessStore.put(track.id, it) }
@@ -181,11 +182,11 @@ object DownloadManager {
                     throw e
                 } catch (_: Exception) {
                     withContext(Dispatchers.IO) { part.delete() }
-                    markFailed(working, "Falha de rede"); return@launch
+                    markFailed(working, L("Falha de rede")); return@launch
                 }
                 if (bytes <= 32768) {
                     withContext(Dispatchers.IO) { part.delete() }
-                    markFailed(working, "Arquivo incompleto"); return@launch
+                    markFailed(working, L("Arquivo incompleto")); return@launch
                 }
 
                 if (statesById[track.id]?.isActive == true) {
@@ -213,7 +214,7 @@ object DownloadManager {
                 LibraryStore.markDownloaded(working, finalSize)
                 statesById.remove(track.id); progressById.remove(track.id); failed.remove(track.id)
                 Haptics.success()
-                lastMessage = "Baixada offline: ${track.title}"
+                lastMessage = L("Baixada offline: {0}", track.title)
 
                 // Prefetch de letra em segundo plano (nunca trava o progresso em 95–99%)
                 scope.launch(Dispatchers.IO) {
@@ -240,7 +241,7 @@ object DownloadManager {
         try {
             call.execute().use { resp ->
                 if (!resp.isSuccessful) throw java.io.IOException("HTTP ${resp.code}")
-                val body = resp.body ?: throw java.io.IOException("sem corpo")
+                val body = resp.body ?: throw java.io.IOException(L("sem corpo"))
                 val total = body.contentLength()
                 var written = 0L
                 var lastReport = 0L
@@ -258,7 +259,7 @@ object DownloadManager {
                         }
                     }
                 }
-                if (total > 0 && written < total) { part.delete(); throw java.io.IOException("incompleto") }
+                if (total > 0 && written < total) { part.delete(); throw java.io.IOException(L("incompleto")) }
                 return written
             }
         } finally {
@@ -270,6 +271,6 @@ object DownloadManager {
         progressById.remove(track.id)
         statesById[track.id] = DownloadState.Failed(reason)
         failed[track.id] = track
-        lastMessage = "Erro ao baixar ${track.title}: $reason"
+        lastMessage = L("Erro ao baixar {0}: {1}", track.title, reason)
     }
 }

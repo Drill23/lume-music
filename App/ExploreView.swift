@@ -16,6 +16,12 @@ struct ExploreView: View {
     case brazil = "Brasil"
     case world = "Mundo"
     var id: String { rawValue }
+    var label: String {
+      switch self {
+      case .brazil: return L("Brasil")
+      case .world: return L("Mundo")
+      }
+    }
   }
 
   enum BrowseGroup: String, CaseIterable, Identifiable {
@@ -24,6 +30,14 @@ struct ExploreView: View {
     case moods = "Climas"
     case decades = "Décadas"
     var id: String { rawValue }
+    var label: String {
+      switch self {
+      case .brasil: return L("Gêneros BR")
+      case .international: return L("Internacional")
+      case .moods: return L("Climas")
+      case .decades: return L("Décadas")
+      }
+    }
   }
 
   var body: some View {
@@ -86,10 +100,10 @@ struct ExploreView: View {
 
   private var header: some View {
     VStack(alignment: .leading, spacing: 3) {
-      Text("Explorar")
+      Text(L("Explorar"))
         .font(Theme.font(34, .bold))
         .foregroundStyle(Theme.text)
-      Text(list?.caption ?? "Paradas do mundo inteiro")
+      Text(list?.caption ?? L("Paradas do mundo inteiro"))
         .font(Theme.font(14))
         .foregroundStyle(Theme.secondary)
     }
@@ -101,7 +115,7 @@ struct ExploreView: View {
 
   private var chartsSection: some View {
     VStack(alignment: .leading, spacing: 14) {
-      SectionHeader(title: "Paradas", subtitle: "Top 10 de cada país e do mundo", actionLabel: "Top 50") {
+      SectionHeader(title: L("Paradas"), subtitle: L("Top 10 de cada país e do mundo"), actionLabel: L("Top 50")) {
         app.push(.country(place.chartCountry))
       }
       PlaceChipsBar(selected: place.id) { p in
@@ -116,13 +130,13 @@ struct ExploreView: View {
       if let albums = list?.albums, !albums.isEmpty {
         VStack(alignment: .leading, spacing: 12) {
           SectionHeader(
-            title: place.isGlobal ? "Álbuns em alta no mundo" : "Álbuns mais ouvidos · \(place.name)",
-            actionLabel: "Ver tudo"
+            title: place.isGlobal ? L("Álbuns em alta no mundo") : L("Álbuns mais ouvidos · {0}", place.localizedName),
+            actionLabel: L("Ver tudo")
           ) {
-            app.push(.albums("Álbuns · \(place.name)", albums))
+            app.push(.albums(L("Álbuns · {0}", place.localizedName), albums))
           }
           HRow {
-            ForEach(albums.prefix(16)) { a in AlbumTile(album: a, width: 150, showDate: a.releaseDate != nil) }
+            ForEach(albums.prefix(16).uniqueById()) { a in AlbumTile(album: a, width: 150, showDate: a.releaseDate != nil) }
           }
         }
         .padding(.top, 8)
@@ -138,13 +152,13 @@ struct ExploreView: View {
     // Música brasileira de verdade (playlist "Top Brasil" do Deezer) — a parada da Apple traz muitos hits gringos.
     if let hits = feed.brazilianHits, !hits.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: "Música brasileira", subtitle: "Só o que é nacional e está tocando agora", actionLabel: "Tocar") {
-          if let f = hits.first { AudioPlayer.shared.play(f, in: hits, context: "Música brasileira") }
+        SectionHeader(title: L("Música brasileira"), subtitle: L("Só o que é nacional e está tocando agora"), actionLabel: L("Tocar")) {
+          if let f = hits.first { AudioPlayer.shared.play(f, in: hits, context: L("Música brasileira")) }
         }
         HRow(spacing: 14) {
-          ForEach(Array(hits.prefix(15).enumerated()), id: \.element.id) { idx, tr in
-            TallTrackCard(track: tr, rank: idx + 1, caption: "música brasileira") {
-              AudioPlayer.shared.play(tr, in: hits, context: "Música brasileira")
+          ForEach(Array(hits.prefix(15).uniqueById().enumerated()), id: \.element.id) { idx, tr in
+            TallTrackCard(track: tr, rank: idx + 1, caption: L("música brasileira")) {
+              AudioPlayer.shared.play(tr, in: hits, context: L("Música brasileira"))
             }
           }
         }
@@ -157,11 +171,11 @@ struct ExploreView: View {
     // Em alta no YouTube Music Brasil
     if !feed.trending.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: "Em alta no YouTube Music", subtitle: "Vídeos de música em alta no Brasil", actionLabel: "Ver tudo") {
-          app.push(.tracks("Em alta · YouTube Music Brasil", feed.trending))
+        SectionHeader(title: L("Em alta no YouTube Music"), subtitle: L("Vídeos de música em alta no Brasil"), actionLabel: L("Ver tudo")) {
+          app.push(.tracks(L("Em alta · YouTube Music Brasil"), feed.trending))
         }
         HRow(spacing: 12) {
-          ForEach(feed.trending.prefix(12)) { tr in PlayCard(track: tr, queue: feed.trending) }
+          ForEach(feed.trending.prefix(12).uniqueById()) { tr in PlayCard(track: tr, queue: feed.trending) }
         }
       }
     }
@@ -172,11 +186,11 @@ struct ExploreView: View {
     // Lançamentos
     if !app.artistReleases.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: "Dos seus artistas", subtitle: "Lançamentos de quem você ouve", actionLabel: "Ver tudo") {
+        SectionHeader(title: L("Dos seus artistas"), subtitle: L("Lançamentos de quem você ouve"), actionLabel: L("Ver tudo")) {
           app.push(.releases)
         }
         HRow {
-          ForEach(app.artistReleases.prefix(12)) { alb in
+          ForEach(app.artistReleases.prefix(12).uniqueById()) { alb in
             AlbumTile(album: alb, width: 150, showDate: true)
           }
         }
@@ -195,10 +209,10 @@ struct ExploreView: View {
     return VStack(alignment: .leading, spacing: 12) {
       HStack {
         VStack(alignment: .leading, spacing: 1) {
-          Text("Cantores mais ouvidos")
+          Text(L("Cantores mais ouvidos"))
             .font(Theme.font(21, .bold))
             .foregroundStyle(Theme.text)
-          Text(artistScope == .brazil ? "Os mais tocados na parada brasileira" : "Os mais tocados na parada mundial")
+          Text(artistScope == .brazil ? L("Os mais tocados na parada brasileira") : L("Os mais tocados na parada mundial"))
             .font(Theme.font(13))
             .foregroundStyle(Theme.secondary)
         }
@@ -209,7 +223,7 @@ struct ExploreView: View {
               Haptics.selection()
               artistScope = sc
             } label: {
-              Text(sc.rawValue)
+              Text(sc.label)
                 .font(Theme.font(12, .semibold))
                 .foregroundStyle(artistScope == sc ? Theme.onPrism : Theme.secondary)
                 .padding(.horizontal, 12)
@@ -227,7 +241,7 @@ struct ExploreView: View {
       .padding(.horizontal, 20)
 
       HRow(spacing: 16) {
-        ForEach(Array(list.prefix(20).enumerated()), id: \.element.id) { idx, a in
+        ForEach(Array(list.prefix(20).uniqueById().enumerated()), id: \.element.id) { idx, a in
           ArtistBubble(name: a.name, pictureURL: a.pictureURL, deezerId: a.deezerId, rank: a.rank ?? (idx + 1))
         }
       }
@@ -240,12 +254,12 @@ struct ExploreView: View {
 
   private var browseCategoriesSection: some View {
     VStack(alignment: .leading, spacing: 14) {
-      SectionHeader(title: "Gêneros, Climas & Décadas")
+      SectionHeader(title: L("Gêneros, Climas & Décadas"))
 
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 8) {
           ForEach(BrowseGroup.allCases) { g in
-            PrismChip(title: g.rawValue, active: browseGroup == g) { browseGroup = g }
+            PrismChip(title: g.label, active: browseGroup == g) { browseGroup = g }
           }
         }
         .padding(.horizontal, 20)
@@ -281,11 +295,11 @@ struct ExploreView: View {
   private func weekReleases(_ albums: [AlbumShowcase]) -> some View {
     if !albums.isEmpty {
       VStack(alignment: .leading, spacing: 14) {
-        SectionHeader(title: "Lançamentos da semana", actionLabel: "Ver tudo") {
-          app.push(.albums("Lançamentos da semana", albums))
+        SectionHeader(title: L("Lançamentos da semana"), actionLabel: L("Ver tudo")) {
+          app.push(.albums(L("Lançamentos da semana"), albums))
         }
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 20) {
-          ForEach(albums.prefix(6)) { a in
+          ForEach(albums.prefix(6).uniqueById()) { a in
             GeometryReader { g in
               AlbumTile(album: a, width: g.size.width, showDate: true)
             }
@@ -341,7 +355,7 @@ struct MoodCard: View {
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
           .padding(.top, 8)
           .padding(.trailing, 4)
-        Text(mood.title)
+        Text(L(mood.title))
           .font(Theme.font(17, .bold))
           .foregroundStyle(.white)
           .lineLimit(1)
@@ -357,6 +371,6 @@ struct MoodCard: View {
       .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
     .buttonStyle(PressableStyle(scale: 0.97))
-    .accessibilityLabel(mood.title)
+    .accessibilityLabel(L(mood.title))
   }
 }

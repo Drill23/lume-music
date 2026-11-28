@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.engine
 
+import com.adriano.lumemusic.i18n.L
 import com.adriano.lumemusic.data.Track
 import com.adriano.lumemusic.data.newTrack
 import kotlinx.serialization.json.JsonArray
@@ -157,7 +158,7 @@ object InnerTube {
 
         return newTrack(
             id = videoId, videoId = videoId, title = title,
-            artist = artist.ifEmpty { "Artista" }, album = album, duration = duration,
+            artist = artist.ifEmpty { L("Artista") }, album = album, duration = duration,
             artworkURL = thumb, sourceService = source,
         )
     }
@@ -174,7 +175,7 @@ object InnerTube {
                         val title = runsText(p["title"])
                         val byRuns = runsArray(p["longBylineText"] ?: p["shortBylineText"])
                             .map { it.trim() }.filter { it != "•" && it != "·" && it.isNotEmpty() }
-                        val artist = byRuns.firstOrNull() ?: "Artista"
+                        val artist = byRuns.firstOrNull() ?: L("Artista")
                         val album = byRuns.getOrNull(1) ?: ""
                         val dur = parseClock(runsText(p["lengthText"])) ?: 0.0
                         var thumb = bestThumbnail(p)

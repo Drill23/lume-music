@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.audio
 
+import com.adriano.lumemusic.i18n.L
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -48,10 +49,10 @@ object LibraryBrowseTree {
 
     /** Faixas de uma pasta que é uma lista (não o root nem "Playlists"); null se não for. */
     fun tracksOf(parentId: String): Pair<String, List<Track>>? = when {
-        parentId == NOW -> "Tocando agora" to AudioPlayer.queue
-        parentId == LIKED -> "Curtidas" to LibraryStore.favoriteTracks
-        parentId == DOWNLOADED -> "Baixadas" to LibraryStore.downloadedTracks
-        parentId == RECENT -> "Recentes" to LibraryStore.recentTracks
+        parentId == NOW -> L("Tocando agora") to AudioPlayer.queue
+        parentId == LIKED -> L("Curtidas") to LibraryStore.favoriteTracks
+        parentId == DOWNLOADED -> L("Baixadas") to LibraryStore.downloadedTracks
+        parentId == RECENT -> L("Recentes") to LibraryStore.recentTracks
         parentId.startsWith(PL_PREFIX) -> LibraryStore.playlists.firstOrNull { it.id == parentId.removePrefix(PL_PREFIX) }?.let { it.name to LibraryStore.tracks(it) }
         else -> null
     }?.let { (title, list) -> title to list.take(MAX_ITEMS) }
@@ -60,15 +61,15 @@ object LibraryBrowseTree {
     fun children(parentId: String): List<MediaItem>? {
         when (parentId) {
             ROOT -> return listOf(
-                folder(NOW, "Tocando agora", AudioPlayer.currentTrack?.title, null),
-                folder(LIKED, "Curtidas"),
-                folder(PLAYLISTS, "Playlists"),
-                folder(DOWNLOADED, "Baixadas"),
-                folder(RECENT, "Recentes"),
+                folder(NOW, L("Tocando agora"), AudioPlayer.currentTrack?.title, null),
+                folder(LIKED, L("Curtidas")),
+                folder(PLAYLISTS, L("Playlists")),
+                folder(DOWNLOADED, L("Baixadas")),
+                folder(RECENT, L("Recentes")),
             )
             PLAYLISTS -> return LibraryStore.playlists.take(MAX_ITEMS).map { pl ->
                 val n = pl.trackIds.size
-                folder(PL_PREFIX + pl.id, pl.name, if (n == 1) "1 música" else "$n músicas",
+                folder(PL_PREFIX + pl.id, pl.name, if (n == 1) L("1 música") else L("{0} músicas", n),
                     pl.artworkURL.ifEmpty { LibraryStore.tracks(pl).firstOrNull()?.let { art(it) } ?: "" }.takeIf { it.isNotEmpty() },
                     MediaMetadata.MEDIA_TYPE_PLAYLIST)
             }
@@ -98,7 +99,7 @@ object LibraryBrowseTree {
 
     /** Itens do resultado de busca; tocar um deles toca a lista inteira da busca. */
     fun searchItems(query: String, list: List<Track>): List<MediaItem> {
-        for (t in list) served[t.id] = Served("lume_search", "Busca: $query", list)
+        for (t in list) served[t.id] = Served("lume_search", L("Busca: {0}", query), list)
         return list.map(::trackItem)
     }
 }

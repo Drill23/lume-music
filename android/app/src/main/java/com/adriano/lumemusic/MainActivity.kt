@@ -31,7 +31,14 @@ class MainActivity : ComponentActivity() {
                         delay(com.adriano.lumemusic.access.AccessConfig.CHECK_INTERVAL_MS)
                     }
                 }
-                RootScreen()
+                // Idioma: layout RTL (árabe) e `key` no idioma resolvido, para a interface inteira se redesenhar na troca.
+                // O estado que importa (fila/música tocando, navegação, aviso legal) mora em singletons e não se perde.
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalLayoutDirection provides
+                        if (com.adriano.lumemusic.i18n.Lang.isRtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
+                ) {
+                    androidx.compose.runtime.key(com.adriano.lumemusic.i18n.Lang.resolved) { RootScreen() }
+                }
             }
         }
         handleDebug(intent)

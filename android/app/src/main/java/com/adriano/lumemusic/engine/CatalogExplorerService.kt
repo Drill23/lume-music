@@ -1,5 +1,7 @@
 package com.adriano.lumemusic.engine
 
+import com.adriano.lumemusic.i18n.L
+import com.adriano.lumemusic.i18n.N
 import com.adriano.lumemusic.data.AlbumShowcase
 import com.adriano.lumemusic.data.ArtistInfo
 import com.adriano.lumemusic.data.ChartCountry
@@ -164,7 +166,7 @@ object CatalogExplorerService {
         val obj = DiscNet.json("https://api.deezer.com/playlist/$deezerId/tracks?limit=100", 8, retries = 1) ?: return emptyList()
         val tracks = obj["data"].objs().mapNotNull { d ->
             val title = d["title"].str()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            val artist = d["artist"]["name"].str() ?: "Artista"
+            val artist = d["artist"]["name"].str() ?: L("Artista")
             val alb = d["album"]
             var cover = alb["cover_xl"].str() ?: alb["cover_big"].str() ?: ""
             if (cover.contains("/cover//")) cover = ""
@@ -187,7 +189,7 @@ object CatalogExplorerService {
         val brHits = feed?.brazilianHits ?: emptyList()
         val gl = feed?.topGlobal ?: emptyList()
         if (mostPlayed.isNotEmpty()) mixes.add(
-            PersonalizedMix("mix_norepeat", "No Repeat", "As que você não para de ouvir", "SEU SOM", "repeat", 0xFF7BA9, 0xAD8CFF, mostPlayed.take(30)),
+            PersonalizedMix("mix_norepeat", N("No Repeat"), N("As que você não para de ouvir"), N("SEU SOM"), "repeat", 0xFF7BA9, 0xAD8CFF, mostPlayed.take(30)),
         )
         val pool = dedupeTracks(mostPlayed.take(60) + favorites.take(60) + recent.take(40) + br + gl)
         topArtists.firstOrNull()?.let { first ->
@@ -196,7 +198,7 @@ object CatalogExplorerService {
             val extra = br.filter { it.id !in matchIds }.take(10)
             val tracks = dedupeTracks(matching + extra)
             if (tracks.isNotEmpty()) mixes.add(
-                PersonalizedMix("mix_daily1", "Mix Diário 1", "$first e sons na mesma vibe", "PARA VOCÊ", "sparkles", 0x7CC8FF, 0x6366F1, tracks.take(25)),
+                PersonalizedMix("mix_daily1", L("Mix Diário 1"), L("{0} e sons na mesma vibe", first), L("PARA VOCÊ"), "sparkles", 0x7CC8FF, 0x6366F1, tracks.take(25)),
             )
         }
         if (topArtists.size >= 2) {
@@ -206,19 +208,19 @@ object CatalogExplorerService {
             val extra = gl.filter { it.id !in matchIds }.take(10)
             val tracks = dedupeTracks(matching + extra)
             if (tracks.isNotEmpty()) mixes.add(
-                PersonalizedMix("mix_daily2", "Mix Diário 2", "Com $second e sucessos", "DESCOBERTA", "waveform.path.ecg", 0xFFB27A, 0xE0457B, tracks.take(25)),
+                PersonalizedMix("mix_daily2", L("Mix Diário 2"), L("Com {0} e sucessos", second), N("DESCOBERTA"), "waveform.path.ecg", 0xFFB27A, 0xE0457B, tracks.take(25)),
             )
         }
         if (favorites.isNotEmpty()) mixes.add(
-            PersonalizedMix("mix_favorites", "Radar de Curtidas", "Suas favoritas em sequência", "CURTIDAS", "heart.fill", 0xF43F5E, 0x9F1239, favorites.take(30)),
+            PersonalizedMix("mix_favorites", N("Radar de Curtidas"), N("Suas favoritas em sequência"), N("CURTIDAS"), "heart.fill", 0xF43F5E, 0x9F1239, favorites.take(30)),
         )
         if (brHits.isNotEmpty() || br.isNotEmpty()) mixes.add(
-            PersonalizedMix("mix_br_radar", "Radar Brasil",
-                if (brHits.isEmpty()) "O que mais toca no Brasil hoje" else "Só música brasileira que está tocando",
-                "BRASIL", "flame.fill", 0x10B981, 0x047857, (if (brHits.isEmpty()) br else brHits).take(30)),
+            PersonalizedMix("mix_br_radar", N("Radar Brasil"),
+                if (brHits.isEmpty()) N("O que mais toca no Brasil hoje") else N("Só música brasileira que está tocando"),
+                N("BRASIL"), "flame.fill", 0x10B981, 0x047857, (if (brHits.isEmpty()) br else brHits).take(30)),
         )
         if (gl.isNotEmpty()) mixes.add(
-            PersonalizedMix("mix_global_wave", "Onda Global", "Os hits que o mundo está ouvindo", "MUNDO", "globe.americas.fill", 0x06B6D4, 0x3B82F6, dedupeTracks(gl).take(30)),
+            PersonalizedMix("mix_global_wave", N("Onda Global"), N("Os hits que o mundo está ouvindo"), N("MUNDO"), "globe.americas.fill", 0x06B6D4, 0x3B82F6, dedupeTracks(gl).take(30)),
         )
         return mixes
     }
@@ -279,8 +281,11 @@ object CatalogExplorerService {
             async {
                 lookupDeezerArtist(name)?.copy(rank = rank) ?: ArtistInfo("art_${DiscText.normalize(name)}", name, "", null, null, rank)
             }
-        }.awaitAll().sortedBy { it.rank ?: 0 }
+        }.awaitAll().sortedBy { it.rank ?: 0 }.let { dedupeArtistsById(it) }
     }
+
+    /** Nomes diferentes ("Tom Jobim" e "Elis & Tom Jobim") podem cair no MESMO artista do Deezer: mantém o primeiro de cada id. */
+    internal fun dedupeArtistsById(list: List<ArtistInfo>): List<ArtistInfo> = list.distinctBy { it.id }
 
     private suspend fun lookupDeezerArtist(name: String): ArtistInfo? {
         val obj = DiscNet.json("https://api.deezer.com/search/artist?q=${DiscNet.enc(name)}&limit=4") ?: return null

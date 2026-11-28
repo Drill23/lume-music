@@ -9,15 +9,15 @@ struct SettingsAudioExtras: View {
   var body: some View {
     Section {
       Toggle(isOn: $normalize) {
-        Label("Volume igual entre as músicas", systemImage: "speaker.wave.2.circle")
+        Label(L("Volume igual entre as músicas"), systemImage: "speaker.wave.2.circle")
       }
       Toggle(isOn: $skipSilence) {
-        Label("Pular silêncio", systemImage: "forward.end.alt")
+        Label(L("Pular silêncio"), systemImage: "forward.end.alt")
       }
     } header: {
-      Text("Áudio")
+      Text(L("Áudio"))
     } footer: {
-      Text("O volume igual deixa todas as faixas com a mesma força, sem você mexer no volume. Um limitador de pico protege contra distorção quando o som é aumentado. Pular silêncio corta só o vazio do começo e do fim de cada faixa, nunca as pausas no meio da música.")
+      Text(L("O volume igual deixa todas as faixas com a mesma força, sem você mexer no volume. Um limitador de pico protege contra distorção quando o som é aumentado. Pular silêncio corta só o vazio do começo e do fim de cada faixa, nunca as pausas no meio da música."))
     }
     .listRowBackground(Theme.canvasRaised)
     .onChange(of: normalize) { _, _ in

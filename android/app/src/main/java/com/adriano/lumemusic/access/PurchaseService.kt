@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.access
 
+import com.adriano.lumemusic.i18n.L
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -99,15 +100,15 @@ class PurchaseService(
     private fun err(code: Int, body: String?, fallback: String): PurchaseResult.Err {
         val (e, m) = AccessService.parseError(code, body)
         val msg = when (e) {
-            "rate_limited" -> if (code == 429 && body?.contains("message") != true) "Muitas tentativas. Tente de novo mais tarde." else m
-            "purchase_disabled" -> if (body?.contains("message") != true) "A compra ainda não está disponível. Tente mais tarde." else m
-            else -> if (m.startsWith("Não foi possível validar")) fallback else m
+            "rate_limited" -> if (code == 429 && body?.contains("message") != true) L("Muitas tentativas. Tente de novo mais tarde.") else m
+            "purchase_disabled" -> if (body?.contains("message") != true) L("A compra ainda não está disponível. Tente mais tarde.") else m
+            else -> if (m == L("Não foi possível validar o código agora.")) fallback else m
         }
         return PurchaseResult.Err(e, msg)
     }
 
-    private val noNet = PurchaseResult.Err("network", "Sem conexão. Verifique a internet e tente de novo.")
-    private val noPanel = PurchaseResult.Err("no_panel", "O painel ainda não está disponível.")
+    private val noNet get() = PurchaseResult.Err("network", L("Sem conexão. Verifique a internet e tente de novo."))
+    private val noPanel get() = PurchaseResult.Err("no_panel", L("O painel ainda não está disponível."))
     private fun base() = access.effectiveApiBase()
 
     // ---------------- pedido pendente / preço / flags ----------------
@@ -142,16 +143,16 @@ class PurchaseService(
      * (/api/purchase/restore, mesmo aparelho; a resposta traz code e order) e salva.
      */
     suspend fun revealCode(pin: String): PurchaseResult<Pair<String, String?>> {
-        if (!isValidPin(pin)) return PurchaseResult.Err("bad_request", "O PIN tem 6 números.")
+        if (!isValidPin(pin)) return PurchaseResult.Err("bad_request", L("O PIN tem 6 números."))
         val local = verifyLocalPin(pin)
-        if (local == false) return PurchaseResult.Err("bad_pin", "PIN incorreto.")
+        if (local == false) return PurchaseResult.Err("bad_pin", L("PIN incorreto."))
         val saved = access.lifetimeCode()
         if (local == true && saved != null) return PurchaseResult.Ok(saved to access.lifetimeOrder())
         return when (val r = access.restorePurchase(saved, access.lifetimeOrder(), pin)) {
             is ActivateResult.Success -> {
                 // Sem PIN conhecido neste aparelho, só mostra o código se o PAINEL confirmou o PIN.
                 if (local != true && !r.info.pinVerified) {
-                    PurchaseResult.Err("pin_unverified", "Não foi possível confirmar o seu PIN agora. Tente de novo em instantes.")
+                    PurchaseResult.Err("pin_unverified", L("Não foi possível confirmar o seu PIN agora. Tente de novo em instantes."))
                 } else {
                     savePinLocally(pin)
                     PurchaseResult.Ok(r.info.code to (r.info.purchase ?: access.lifetimeOrder()))
@@ -170,13 +171,13 @@ class PurchaseService(
         val body = "{\"device\":\"${access.deviceId()}\",\"platform\":\"${AccessConfig.PLATFORM}\",\"app\":\"${AccessConfig.APP_VERSION}\",\"method\":\"$method\"}"
         val r = try { http.post("$b/api/purchase/create", body, null, 12_000) } catch (_: IOException) { return noNet }
         if (r.code == 200 && r.body != null) {
-            val o = parseOrder(r.body) ?: return PurchaseResult.Err("bad_response", "Resposta inesperada do servidor.")
+            val o = parseOrder(r.body) ?: return PurchaseResult.Err("bad_response", L("Resposta inesperada do servidor."))
             store.put(K_PENDING, json.encodeToString(PurchaseOrder.serializer(), o))
             if (o.amountText.isNotBlank()) store.put(K_PRICE, o.amountText)
             return PurchaseResult.Ok(o)
         }
-        if (r.code >= 500 && r.code != 503) return PurchaseResult.Err("server", "O servidor está indisponível. Tente de novo em instantes.")
-        return err(r.code, r.body, "Não foi possível criar o pedido agora.")
+        if (r.code >= 500 && r.code != 503) return PurchaseResult.Err("server", L("O servidor está indisponível. Tente de novo em instantes."))
+        return err(r.code, r.body, L("Não foi possível criar o pedido agora."))
     }
 
     /** Consulta o pedido. Se vier `paid` com código: guarda o código (vitalício pegajoso) e limpa o pedido pendente. */
@@ -185,15 +186,15 @@ class PurchaseService(
         val url = "$b/api/purchase/status?order=${java.net.URLEncoder.encode(orderId, "UTF-8")}&device=${java.net.URLEncoder.encode(access.deviceId(), "UTF-8")}"
         val r = try { http.get(url, 8000) } catch (_: IOException) { return noNet }
         if (r.code == 200 && r.body != null) {
-            val st = parseStatus(r.body) ?: return PurchaseResult.Err("bad_response", "Resposta inesperada do servidor.")
+            val st = parseStatus(r.body) ?: return PurchaseResult.Err("bad_response", L("Resposta inesperada do servidor."))
             when (st.status) {
                 "paid" -> if (st.code != null) { access.rememberLifetime(st.code, orderId); setPaidCode(st.code, orderId); clearPending() }
                 "canceled" -> clearPending()
             }
             return PurchaseResult.Ok(st)
         }
-        if (r.code >= 500) return PurchaseResult.Err("server", "O servidor está indisponível.")
-        return err(r.code, r.body, "Não foi possível consultar o pedido agora.")
+        if (r.code >= 500) return PurchaseResult.Err("server", L("O servidor está indisponível."))
+        return err(r.code, r.body, L("Não foi possível consultar o pedido agora."))
     }
 
     suspend fun claim(orderId: String): PurchaseResult<Unit> {
@@ -201,14 +202,14 @@ class PurchaseService(
         val body = "{\"order\":\"$orderId\",\"device\":\"${access.deviceId()}\"}"
         val r = try { http.post("$b/api/purchase/claim", body, null, 10_000) } catch (_: IOException) { return noNet }
         if (r.code == 200) return PurchaseResult.Ok(Unit)
-        if (r.code >= 500) return PurchaseResult.Err("server", "O servidor está indisponível. Tente de novo em instantes.")
-        return err(r.code, r.body, "Não foi possível avisar o pagamento agora.")
+        if (r.code >= 500) return PurchaseResult.Err("server", L("O servidor está indisponível. Tente de novo em instantes."))
+        return err(r.code, r.body, L("Não foi possível avisar o pagamento agora."))
     }
 
     /** "Restaurar compra" (mesmo aparelho): código vitalício ou número do pedido. */
     suspend fun restore(raw: String): ActivateResult {
         val parsed = AccessService.parseRestoreInput(raw)
-            ?: return ActivateResult.Failure("bad_request", "Digite o código vitalício (6 caracteres) ou o número do pedido (LM-XXXXXX).")
+            ?: return ActivateResult.Failure("bad_request", L("Digite o código vitalício (6 caracteres) ou o número do pedido (LM-XXXXXX)."))
         return access.restorePurchase(parsed.first, parsed.second)
     }
 
@@ -221,27 +222,27 @@ class PurchaseService(
 
     /** POST /api/purchase/pin: PIN de recuperação (6 dígitos). */
     suspend fun setPin(pin: String): PurchaseResult<Unit> {
-        if (!isValidPin(pin)) return PurchaseResult.Err("bad_request", "O PIN tem 6 números.")
+        if (!isValidPin(pin)) return PurchaseResult.Err("bad_request", L("O PIN tem 6 números."))
         val b = base(); if (b.isEmpty()) return noPanel
-        val token = access.savedToken() ?: return PurchaseResult.Err("no_token", "Ative seu acesso antes de criar o PIN.")
+        val token = access.savedToken() ?: return PurchaseResult.Err("no_token", L("Ative seu acesso antes de criar o PIN."))
         val body = "{\"device\":\"${access.deviceId()}\",\"token\":${JsonPrimitive(token)},\"pin\":\"$pin\"}"
         val r = try { http.post("$b/api/purchase/pin", body, token, 10_000) } catch (_: IOException) { return noNet }
         if (r.code == 200) { setPinPending(false); savePinLocally(pin); return PurchaseResult.Ok(Unit) }
-        if (r.code >= 500) return PurchaseResult.Err("server", "O servidor está indisponível. Tente de novo em instantes.")
-        return err(r.code, r.body, "Não foi possível salvar o PIN agora.")
+        if (r.code >= 500) return PurchaseResult.Err("server", L("O servidor está indisponível. Tente de novo em instantes."))
+        return err(r.code, r.body, L("Não foi possível salvar o PIN agora."))
     }
 
     /** POST /api/purchase/transfer-code: código de 8 caracteres, 15 min, uso único. */
     suspend fun transferCode(): PurchaseResult<TransferCode> {
         val b = base(); if (b.isEmpty()) return noPanel
-        val token = access.savedToken() ?: return PurchaseResult.Err("no_token", "Abra a Lume com internet para gerar o código de transferência.")
+        val token = access.savedToken() ?: return PurchaseResult.Err("no_token", L("Abra a Lume com internet para gerar o código de transferência."))
         val body = "{\"device\":\"${access.deviceId()}\",\"token\":${JsonPrimitive(token)}}"
         val r = try { http.post("$b/api/purchase/transfer-code", body, token, 10_000) } catch (_: IOException) { return noNet }
         if (r.code == 200 && r.body != null) {
-            val tc = parseTransferCode(r.body, now()) ?: return PurchaseResult.Err("bad_response", "Resposta inesperada do servidor.")
+            val tc = parseTransferCode(r.body, now()) ?: return PurchaseResult.Err("bad_response", L("Resposta inesperada do servidor."))
             return PurchaseResult.Ok(tc)
         }
-        if (r.code >= 500) return PurchaseResult.Err("server", "O servidor está indisponível. Tente de novo em instantes.")
-        return err(r.code, r.body, "Não foi possível gerar o código agora.")
+        if (r.code >= 500) return PurchaseResult.Err("server", L("O servidor está indisponível. Tente de novo em instantes."))
+        return err(r.code, r.body, L("Não foi possível gerar o código agora."))
     }
 }
