@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 @main
@@ -117,6 +118,14 @@ struct LumeMusicTests {
     let tipY = pivotY + len * cos(rad)
     let computedR = hypot(tipX - centerX, tipY - centerY)
     expect(abs(computedR - targetR) < 0.01, "O(1) Law-of-Cosines tonearm geometry exact")
+
+    // 14. Pergunta de recuperação do PIN: normalização e hash local (SHA-256 "lume|<device>|rec|<resposta normalizada>")
+    expect(PurchaseService.normalizeAnswer("  Bób ") == "bob", "normalizeAnswer \"  Bób \" -> bob")
+    expect(PurchaseService.normalizeAnswer("São   Paulo\n") == "sao paulo", "normalizeAnswer espaços repetidos")
+    let digest = PurchaseService.recoveryDigest(answer: "  BÓB ", deviceId: "dev1")
+    let expected = SHA256.hash(data: Data("lume|dev1|rec|bob".utf8)).map { String(format: "%02x", $0) }.joined()
+    expect(digest == expected && digest.count == 64, "recoveryDigest = SHA256(lume|device|rec|resposta normalizada)")
+    expect(digest != PurchaseService.recoveryDigest(answer: "bob", deviceId: "dev2"), "recoveryDigest depende do aparelho")
 
     print("ALL \(passed) LUME MUSIC UNIT TESTS PASSED!")
   }

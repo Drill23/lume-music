@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.adriano.lumemusic.access.AccessInfo
 import com.adriano.lumemusic.access.AccessService
 import com.adriano.lumemusic.access.AccessState
+import com.adriano.lumemusic.access.Purchase
 import com.adriano.lumemusic.access.Access
 import com.adriano.lumemusic.access.ActivateResult
 import com.adriano.lumemusic.ui.LumeWordmark
@@ -230,7 +231,8 @@ fun AccessStatusCard() {
                 ) {
                     Text(L("Código  ••••••"), style = Theme.rounded(20f, FontWeight.Bold, Theme.text), modifier = Modifier.weight(1f))
                 }
-                GlassButton(L("Ver meu código"), "lock.fill") { UpgradeModel.showReveal = true }
+                // Quem tem vitalício mas ainda NÃO criou o PIN é levado primeiro a criá-lo (o texto explica por quê).
+                GlassButton(L("Ver meu código"), "lock.fill") { if (Purchase.service.pinPending()) UpgradeModel.pinMode = "create" else UpgradeModel.showReveal = true }
             } else {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 52.dp).pressable(0.98f) { com.adriano.lumemusic.ui.screens.copyToClipboard(ctx, rev.first, sensitive = true); copied = true }.glass(RoundedCornerShape(16.dp)).padding(horizontal = 16.dp),
@@ -240,6 +242,15 @@ fun AccessStatusCard() {
                     Text(if (copied) L("Copiado ✓") else L("Toque para copiar"), style = Theme.font(12.5f, FontWeight.Medium, Theme.secondary))
                 }
                 (rev.second ?: info.purchase)?.let { Text(L("Pedido {0}", it), style = Theme.font(15f, FontWeight.SemiBold, Theme.text)) }
+                // Usuário antigo (já tem PIN, sem pergunta de recuperação): convite discreto, uma vez, nada obrigatório.
+                val svc = Purchase.service
+                var promptOpen by remember(rev) { mutableStateOf(svc.hasLocalPin() && !svc.hasRecovery() && !svc.recoveryPrompted()) }
+                androidx.compose.runtime.LaunchedEffect(promptOpen) { if (promptOpen) svc.setRecoveryPrompted() }
+                if (promptOpen) Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(L("Cadastre uma pergunta de recuperação para não perder o acesso se esquecer o PIN."), style = Theme.font(13.5f, color = Theme.secondary))
+                    GlassButton(L("Cadastrar agora"), height = 46.dp) { promptOpen = false; UpgradeModel.pinMode = "question" }
+                    GlassButton(L("Agora não"), height = 46.dp) { promptOpen = false }
+                }
             }
             Text(L("Guarde este código: com ele você recupera a Lume em outro celular ou se reinstalar"), style = Theme.font(13f, color = Theme.secondary))
             GlassButton(L("Transferir para outro aparelho"), "arrow.left.arrow.right") { UpgradeModel.showTransfer = true }

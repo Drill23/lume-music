@@ -21,8 +21,8 @@ android {
         applicationId = "com.adriano.lumemusic"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20
-        versionName = "5.2.4"
+        versionCode = 21
+        versionName = "5.3.0"
         vectorDrawables.useSupportLibrary = true
     }
 

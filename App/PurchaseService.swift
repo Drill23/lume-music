@@ -244,16 +244,140 @@ final class PurchaseService: ObservableObject {
     return try await access.restoreLifetime(code: text, order: nil)
   }
 
-  func setPin(_ pin: String) async throws {
-    if debugPin { try? await Task.sleep(for: .milliseconds(700)); pinSet = true; pinPending = false; storePinHash(pin); return }
+  /// Cria/troca o PIN. `question`/`answer` (opcionais, juntos) cadastram a pergunta de recuperação; sem eles a pergunta
+  /// antiga (local e no painel) continua como está.
+  func setPin(_ pin: String, question: String? = nil, answer: String? = nil) async throws {
+    let q = question?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let a = answer?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let withRecovery = !q.isEmpty && !a.isEmpty
+    if debugPin {
+      try? await Task.sleep(for: .milliseconds(700)); pinSet = true; pinPending = false; storePinHash(pin)
+      if withRecovery { storeRecovery(question: q, answer: a) }
+      return
+    }
     guard let tok = access.token else { throw AccessError(code: "no_token", message: L("Entre com seu código antes de criar o PIN."), isDenial: true) }
-    let (code, json) = try await access.send("POST", "/api/purchase/pin", body: ["device": access.deviceId, "token": tok, "pin": pin], bearer: tok)
+    var body: [String: Any] = ["device": access.deviceId, "token": tok, "pin": pin]
+    if withRecovery { body["recoveryQuestion"] = q; body["recoveryAnswer"] = a }
+    let (code, json) = try await access.send("POST", "/api/purchase/pin", body: body, bearer: tok)
     guard code == 200, (json["ok"] as? Bool) != false else {
       throw AccessError(code: (json["error"] as? String) ?? "error", message: (json["message"] as? String) ?? AccessService.defaultMessage(code), isDenial: code >= 400 && code < 500)
     }
     pinSet = true
     pinPending = false
     storePinHash(pin)
+    if withRecovery { storeRecovery(question: q, answer: a) }
+  }
+
+  // MARK: Pergunta de recuperação do PIN (5.3)
+
+  /// Perguntas oferecidas (o texto em português é o que vai para o painel, igual nos dois apps).
+  static let recoveryQuestions: [String] = [
+    N("Qual é o nome do seu primeiro animal de estimação?"),
+    N("Em que cidade você nasceu?"),
+    N("Qual é a sua comida favorita?"),
+    N("Qual foi o nome da sua primeira escola?"),
+    N("Qual era o seu apelido de infância?"),
+    N("Qual é o nome do seu melhor amigo de infância?"),
+  ]
+
+  private static let recoveryQuestionKey = "lume.purchase.recoveryQuestion"
+  private static let recoveryLockKey = "lume.purchase.recoveryLockUntil"
+  private static let recoveryFailKey = "lume.purchase.recoveryFails"
+  private static let recoveryCardKey = "lume.purchase.recoveryCardShown"
+
+  /// "  Bób " → "bob": sem acentos, minúsculas, sem espaços nas pontas e com espaços repetidos viram um.
+  nonisolated static func normalizeAnswer(_ s: String) -> String {
+    let folded = s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX")).lowercased()
+    return folded.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
+  }
+
+  /// Mesmo padrão do `pinDigest`: SHA-256("lume|<deviceId>|rec|" + resposta normalizada).
+  nonisolated static func recoveryDigest(answer: String, deviceId: String) -> String {
+    let d = SHA256.hash(data: Data("lume|\(deviceId)|rec|\(normalizeAnswer(answer))".utf8))
+    return d.map { String(format: "%02x", $0) }.joined()
+  }
+
+  var recoveryQuestion: String? {
+    get { defaults.string(forKey: Self.recoveryQuestionKey) }
+    set { if let v = newValue { defaults.set(v, forKey: Self.recoveryQuestionKey) } else { defaults.removeObject(forKey: Self.recoveryQuestionKey) } }
+  }
+
+  /// Este aparelho tem pergunta + hash da resposta e sabe conferir a resposta sozinho.
+  var hasLocalRecovery: Bool { recoveryQuestion != nil && access.vault.get(AccessKeys.recoveryHash) != nil }
+
+  /// Cartão "Cadastre uma pergunta…" aparece uma única vez (quem já tem PIN mas não tem pergunta).
+  var recoveryCardPending: Bool { pinSet && canVerifyPinLocally && !hasLocalRecovery && !defaults.bool(forKey: Self.recoveryCardKey) }
+  func markRecoveryCardShown() { defaults.set(true, forKey: Self.recoveryCardKey) }
+
+  private func storeRecovery(question: String, answer: String) {
+    recoveryQuestion = question
+    access.vault.set(Self.recoveryDigest(answer: answer, deviceId: access.deviceId), for: AccessKeys.recoveryHash)
+    defaults.removeObject(forKey: Self.recoveryFailKey)
+    defaults.removeObject(forKey: Self.recoveryLockKey)
+  }
+
+  func verifyRecoveryAnswer(_ answer: String) -> Bool {
+    guard let h = access.vault.get(AccessKeys.recoveryHash) else { return false }
+    return h == Self.recoveryDigest(answer: answer, deviceId: access.deviceId)
+  }
+
+  /// Segundos restantes de bloqueio por erros seguidos (0 = livre).
+  var recoveryLockSeconds: Int {
+    let until = defaults.double(forKey: Self.recoveryLockKey)
+    return until > Date().timeIntervalSince1970 ? Int((until - Date().timeIntervalSince1970).rounded(.up)) : 0
+  }
+
+  /// Confere a resposta localmente: 5 erros seguidos travam por 15 minutos. Devolve nil se acertou, ou a mensagem de erro.
+  func checkLocalRecovery(_ answer: String) -> String? {
+    if recoveryLockSeconds > 0 { return L("Muitas tentativas. Tente de novo em 15 minutos.") }
+    if verifyRecoveryAnswer(answer) {
+      defaults.removeObject(forKey: Self.recoveryFailKey)
+      return nil
+    }
+    let fails = defaults.integer(forKey: Self.recoveryFailKey) + 1
+    if fails >= 5 {
+      defaults.removeObject(forKey: Self.recoveryFailKey)
+      defaults.set(Date().addingTimeInterval(15 * 60).timeIntervalSince1970, forKey: Self.recoveryLockKey)
+      return L("Muitas tentativas. Tente de novo em 15 minutos.")
+    }
+    defaults.set(fails, forKey: Self.recoveryFailKey)
+    return L("Resposta incorreta.")
+  }
+
+  /// Mensagem quando o painel ainda não tem as rotas de recuperação (ou a conta não tem pergunta).
+  static var noRecoveryMessage: String {
+    L("Para recuperar sem o PIN, gere um código de transferência no celular antigo (Ajustes › Acesso › Transferir) ou fale com o suporte.")
+  }
+
+  /// Pergunta guardada no painel para um pedido (LM-XXXXXX) ou código. Lança `no_recovery` se não houver (ou se a rota não existir).
+  func fetchRecoveryQuestion(order: String?, code: String?) async throws -> String {
+    var body: [String: Any] = ["device": access.deviceId, "platform": AccessConfig.platform, "appVersion": AccessConfig.appVersion]
+    if let order { body["order"] = order } else if let code { body["code"] = code }
+    if debugPin, ProcessInfo.processInfo.arguments.contains("-LMDebugRecover") {
+      return Self.recoveryQuestions[0]
+    }
+    let (status, json) = try await access.send("POST", "/api/purchase/pin/question", body: body)
+    if status == 200, (json["ok"] as? Bool) != false, let q = json["question"] as? String, !q.isEmpty { return q }
+    if status == 404 || status == 405 { throw AccessError(code: "no_recovery", message: Self.noRecoveryMessage, isDenial: true) }
+    throw AccessError(code: (json["error"] as? String) ?? "error", message: (json["message"] as? String) ?? AccessService.defaultMessage(status), isDenial: status >= 400 && status < 500)
+  }
+
+  /// Troca o PIN respondendo a pergunta (outro celular, ou este sem pergunta local). Não transfere nada: só grava o PIN novo no painel.
+  func recoverPin(order: String?, code: String?, answer: String, newPin: String) async throws {
+    var body: [String: Any] = ["device": access.deviceId, "answer": answer, "newPin": newPin]
+    if let order { body["order"] = order } else if let code { body["code"] = code }
+    let (status, json) = try await access.send("POST", "/api/purchase/pin/recover", body: body)
+    guard status == 200, (json["ok"] as? Bool) != false else {
+      if status == 404 || status == 405 { throw AccessError(code: "no_recovery", message: Self.noRecoveryMessage, isDenial: true) }
+      throw AccessError(code: (json["error"] as? String) ?? "error", message: (json["message"] as? String) ?? AccessService.defaultMessage(status), isDenial: status >= 400 && status < 500)
+    }
+  }
+
+  /// Depois de `recoverPin` neste mesmo aparelho (acesso ativo): guarda PIN novo + a resposta já conhecida.
+  func adoptRecoveredPin(_ pin: String, question: String, answer: String) {
+    pinSet = true; pinPending = false
+    storePinHash(pin)
+    storeRecovery(question: question, answer: answer)
   }
 
   // MARK: Ver meu código (protegido pelo PIN)

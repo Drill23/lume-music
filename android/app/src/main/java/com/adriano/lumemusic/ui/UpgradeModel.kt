@@ -36,10 +36,12 @@ object UpgradeModel {
     /** "Ver meu código": depois do PIN, (código, pedido) ficam visíveis no cartão enquanto os Ajustes estão abertos. */
     var revealed by mutableStateOf<Pair<String, String?>?>(null)
     var showReveal by mutableStateOf(false)
+    /** "Esqueci meu PIN" (mesmo celular, acesso ativo). */
+    var showForgotPin by mutableStateOf(false)
     /** "activating" | "done" | "error" (erro de rede: tenta de novo) | "denied" (recusa do servidor). */
     var paidPhase by mutableStateOf("activating"); private set
     var paidError by mutableStateOf<String?>(null); private set
-    /** null | "create" (obrigatório, depois do pagamento) | "change" (Ajustes › Trocar PIN). */
+    /** null | "create" (obrigatório, depois do pagamento) | "change" (Ajustes › Trocar PIN) | "reset" (PIN novo depois de acertar a pergunta) | "question" (só cadastrar a pergunta). */
     var pinMode by mutableStateOf<String?>(null)
     var showTransfer by mutableStateOf(false)
     var showRecover by mutableStateOf(false)

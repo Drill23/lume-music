@@ -21,7 +21,7 @@ def unescape(s: str, kotlin: bool) -> str:
     return "".join(out)
 keys, where, errors = [], {}, []
 srcs = [(p, False) for d in ("App", "Shared", "LumeWidget") for p in (ROOT / d).rglob("*.swift")]
-srcs += [(p, True) for p in (ROOT / "android").rglob("*.kt") if "/build/" not in str(p)]
+srcs += [(p, True) for p in (ROOT / "android").rglob("*.kt") if "/build/" not in str(p) and "/src/test/" not in str(p)]
 for path, kotlin in sorted(srcs):
     text = path.read_text(encoding="utf-8")
     for m in PAT.finditer(text):

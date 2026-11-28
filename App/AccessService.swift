@@ -23,6 +23,8 @@ enum AccessKeys {
   static let lifetimeOrder = "lume.access.order"
   static let paidCode = "lume.purchase.paidCode"
   static let pinHash = "lume.purchase.pinHash"
+  /// 5.3: hash (SHA-256) da resposta da pergunta de recuperação do PIN. Só acrescenta; nada acima mudou.
+  static let recoveryHash = "lume.purchase.recoveryHash"
 }
 
 struct AccessInfo: Codable, Equatable {
@@ -1223,7 +1225,7 @@ struct AccessStatusCard: View {
           if access.isLifetime {
             GlassButton(title: L("Ver meu código"), systemImage: "eye.fill", height: 46) { sheet = .reveal }
             GlassButton(title: L("Transferir para outro aparelho"), systemImage: "iphone.and.arrow.forward", height: 46) { sheet = .transfer }
-            GlassButton(title: purchase.pinSet ? "Trocar PIN" : "Criar PIN de recuperação", systemImage: "lock.shield.fill", height: 46) { sheet = .pin }
+            GlassButton(title: purchase.pinSet ? L("Trocar PIN") : L("Criar PIN de recuperação"), systemImage: "lock.shield.fill", height: 46) { sheet = .pin }
           } else {
             if purchase.available {
               PrismButton(title: L("Fazer upgrade para o Vitalício"), systemImage: "infinity", height: 48) { Popups.shared.openUpgrade() }

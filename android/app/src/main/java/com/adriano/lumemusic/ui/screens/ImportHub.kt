@@ -373,10 +373,8 @@ private fun ImportDoneCard(done: ImportPhase.Done, onMore: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) { Icon(sf("checkmark"), null, tint = Theme.text, modifier = Modifier.size(28.dp)) }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val s = if (done.totalTracks == 1) "" else "s"
-            Text(L("Pronto! {0} música{1} importada{2}", done.totalTracks, s, s), style = Theme.font(18f, FontWeight.SemiBold, Theme.text), textAlign = TextAlign.Center)
-            val ps = if (done.items.size == 1) "" else "s"
-            Text(L("{0} playlist{1} ({2}) já salva{3} na sua biblioteca", done.items.size, ps, done.service, ps), style = Theme.font(13.5f, color = Theme.secondary), textAlign = TextAlign.Center)
+            Text(if (done.totalTracks == 1) L("Pronto! 1 música importada") else L("Pronto! {0} músicas importadas", done.totalTracks), style = Theme.font(18f, FontWeight.SemiBold, Theme.text), textAlign = TextAlign.Center)
+            Text(if (done.items.size == 1) L("1 playlist ({0}) já salva na sua biblioteca", done.service) else L("{0} playlists ({1}) já salvas na sua biblioteca", done.items.size, done.service), style = Theme.font(13.5f, color = Theme.secondary), textAlign = TextAlign.Center)
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             done.items.take(4).forEach { it ->
