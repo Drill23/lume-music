@@ -88,6 +88,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -134,12 +136,7 @@ fun copyToClipboard(ctx: Context, text: String, sensitive: Boolean = false) {
  * [onDismiss] nulo = obrigatório (o botão voltar não fecha). [sheet] ancora embaixo em vez de centralizar.
  */
 @Composable
-fun GlassOverlay(
-    onDismiss: (() -> Unit)?,
-    sheet: Boolean = false,
-    dismissKeyboardOnScroll: Boolean = true,
-    content: @Composable ColumnScope.() -> Unit,
-) {
+fun GlassOverlay(onDismiss: (() -> Unit)?, sheet: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val appear = remember { MutableTransitionState(false).apply { targetState = true } }
     val scrim by animateFloatAsState(if (appear.targetState) 0.58f else 0f, tween(260), label = "scrim")
     BackHandler { onDismiss?.invoke() }
@@ -162,7 +159,7 @@ fun GlassOverlay(
                     .widthIn(max = 440.dp).fillMaxWidth()
                     .shadow(24.dp, shape, ambientColor = Color.Black.copy(0.35f), spotColor = Color.Black.copy(0.35f))
                     .glass(shape, blur = true).background(Theme.canvasRaised.copy(alpha = 0.40f))
-                    .then(if (dismissKeyboardOnScroll) Modifier.keyboardDismissing() else Modifier)
+                    .keyboardDismissing()
                     .verticalScroll(scroll).padding(horizontal = 22.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
                 content = content,
@@ -440,20 +437,69 @@ private fun Confetti() {
 
 // ============================================================ PIN de recuperação
 
+/**
+ * A janela do PIN tem foco próprio. Os gestos e a rolagem da tela principal não podem
+ * dispensar seu teclado. O rodapé permanece acima do IME, mesmo em telas baixas.
+ */
+@Composable
+private fun RecoveryInputDialog(
+    onDismiss: (() -> Unit)?,
+    actions: @Composable ColumnScope.() -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Dialog(
+        onDismissRequest = { onDismiss?.invoke() },
+        properties = DialogProperties(
+            dismissOnBackPress = onDismiss != null,
+            dismissOnClickOutside = onDismiss != null,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Box(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val shape = RoundedCornerShape(30.dp)
+            Column(
+                Modifier.widthIn(max = 440.dp).fillMaxWidth().shadow(24.dp, shape)
+                    .clip(shape).background(Theme.canvasRaised).padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    content = content,
+                )
+                actions()
+            }
+        }
+    }
+}
+
 /** Campo de texto de vidro (resposta de recuperação, número do pedido…). */
 @Composable
 private fun GlassField(value: String, onChange: (String) -> Unit, placeholder: String, maxLen: Int = 80, onDone: () -> Unit = {}) {
     val closeKeyboard = rememberKeyboardCloser()
-    Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).glass(RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 14.dp), contentAlignment = Alignment.CenterStart) {
-        if (value.isEmpty()) Text(placeholder, style = Theme.font(17f, color = Theme.tertiary))
-        BasicTextField(
-            value, { onChange(it.take(maxLen)) }, singleLine = true,
-            textStyle = Theme.font(17f, FontWeight.Medium, Theme.text), cursorBrush = SolidColor(Theme.rose),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { closeKeyboard(); onDone() }),
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
+    BasicTextField(
+        value, { onChange(it.take(maxLen)) }, singleLine = true,
+        textStyle = Theme.font(17f, FontWeight.Medium, Theme.text), cursorBrush = SolidColor(Theme.rose),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { closeKeyboard(); onDone() }),
+        modifier = Modifier.fillMaxWidth(),
+        decorationBox = { innerTextField ->
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).glass(RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (value.isEmpty()) Text(placeholder, style = Theme.font(17f, color = Theme.tertiary))
+                innerTextField()
+            }
+        },
+    )
 }
 
 /** Texto-botão discreto ("Esqueci meu PIN"). */
@@ -506,11 +552,9 @@ fun PinScreen() {
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val closeKeyboard = rememberKeyboardCloser()
 
     fun save(pinToSave: String) {
         if (busy) return
-        closeKeyboard()
         // Trocar PIN de quem já tem pergunta: resposta vazia mantém a antiga (nem manda os campos).
         val keepOld = mode == "change" && hadQuestion != null && answer.isBlank() && question == hadQuestion
         val wantsQuestion = !reset && !keepOld
@@ -534,7 +578,7 @@ fun PinScreen() {
         }
     }
 
-    fun advance() {
+    fun advance(closeKeyboard: () -> Unit) {
         if (busy) return
         if (!isValidPin(pin)) { error = L("O PIN tem 6 números."); return }
         if (questionOnly) {
@@ -545,11 +589,23 @@ fun PinScreen() {
         }
         if (step == 0) { first = pin; pin = ""; step = 1; error = null; return }
         if (pin != first) { error = L("Os PINs não são iguais. Tente de novo."); pin = ""; first = ""; step = 0; return }
-        if (reset) { save(first); return }
         closeKeyboard()
+        if (reset) { save(first); return }
         step = 2; error = null
     }
-    GlassOverlay(onDismiss = if (mandatory) null else ({ UpgradeModel.pinMode = null }), dismissKeyboardOnScroll = step != 2) {
+    RecoveryInputDialog(
+        onDismiss = if (mandatory) null else ({ UpgradeModel.pinMode = null }),
+        actions = {
+            if (!done && step == 2) {
+                val closeKeyboard = rememberKeyboardCloser()
+                if (busy) Busy() else PrismButton(if (questionOnly) L("Salvar pergunta") else L("Salvar PIN")) {
+                    closeKeyboard()
+                    save(first)
+                }
+            }
+        },
+    ) {
+        val closeKeyboard = rememberKeyboardCloser()
         if (!mandatory) CloseRow { UpgradeModel.pinMode = null }
         HeaderIcon("lock.fill")
         if (done) {
@@ -563,7 +619,6 @@ fun PinScreen() {
             GlassField(answer, { answer = it; error = null }, L("Sua resposta"))
             Text(L("Não importa se usar maiúsculas, minúsculas ou acentos."), style = Theme.font(12.5f, color = Theme.tertiary), textAlign = TextAlign.Center)
             ErrorText(error)
-            if (busy) Busy() else PrismButton(if (questionOnly) L("Salvar pergunta") else L("Salvar PIN")) { save(first) }
             if (mandatory) LinkButton(L("Criar depois")) { UpgradeModel.pinMode = null }
         } else {
             when {
@@ -575,9 +630,9 @@ fun PinScreen() {
                     Body(L("Seu código vitalício é a chave da sua compra. Para ninguém ver esse código sem você deixar, o app pede este PIN de 6 números sempre que você tocar em “Ver meu código”. Ele também serve para levar sua conta para outro celular."))
                 }
             }
-            CodeBoxes(pin, 6, { pin = it; error = null }, hidden = true, numeric = true, autoFocus = true, onDone = { advance() })
+            CodeBoxes(pin, 6, { pin = it; error = null }, hidden = true, numeric = true, autoFocus = true, onDone = { advance(closeKeyboard) })
             ErrorText(error)
-            if (busy) Busy() else PrismButton(L("Continuar")) { advance() }
+            if (busy) Busy() else PrismButton(L("Continuar")) { advance(closeKeyboard) }
             if (mandatory) LinkButton(L("Criar depois")) { UpgradeModel.pinMode = null }
         }
     }
@@ -664,7 +719,18 @@ private fun PinRecoveryDialog(
         else finish()
     }
     LaunchedEffect(Unit) { if (!askId) lookup() }
-    GlassOverlay(onDismiss = onClose) {
+    RecoveryInputDialog(
+        onDismiss = onClose,
+        actions = {
+            if (step == "answer") {
+                val closeKeyboard = rememberKeyboardCloser()
+                PrismButton(L("Continuar")) {
+                    if (answer.isBlank()) error = L("Escreva a sua resposta.")
+                    else { closeKeyboard(); step = "pin"; error = null }
+                }
+            }
+        },
+    ) {
         CloseRow(onClose)
         HeaderIcon("lock.fill")
         when (step) {
@@ -680,9 +746,8 @@ private fun PinRecoveryDialog(
             "answer" -> {
                 Title(L("Pergunta de recuperação"))
                 Body(L(question))
-                GlassField(answer, { answer = it; error = null }, L("Sua resposta"), onDone = { if (answer.isNotBlank()) { step = "pin"; error = null } })
+                GlassField(answer, { answer = it; error = null }, L("Sua resposta"))
                 ErrorText(error)
-                PrismButton(L("Continuar")) { if (answer.isBlank()) error = L("Escreva a sua resposta.") else { step = "pin"; error = null } }
             }
             "pin" -> {
                 Title(L("Crie um novo PIN"))
@@ -722,21 +787,26 @@ fun ForgotPinDialog() {
     }
     var answer by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    GlassOverlay(onDismiss = close) {
+    fun confirm() {
+        when (svc.checkRecoveryAnswer(answer)) {
+            PurchaseService.AnswerCheck.Correct -> { close(); UpgradeModel.pinMode = "reset" }
+            is PurchaseService.AnswerCheck.Locked -> { error = L("Muitas tentativas. Tente de novo em 15 minutos."); answer = "" }
+            else -> { error = L("Resposta incorreta."); answer = "" }
+        }
+    }
+    RecoveryInputDialog(
+        onDismiss = close,
+        actions = {
+            val closeKeyboard = rememberKeyboardCloser()
+            PrismButton(L("Confirmar")) { closeKeyboard(); confirm() }
+        },
+    ) {
         CloseRow(close)
         HeaderIcon("lock.fill")
         Title(L("Pergunta de recuperação"))
         Body(L(local))
-        fun confirm() {
-            when (svc.checkRecoveryAnswer(answer)) {
-                PurchaseService.AnswerCheck.Correct -> { close(); UpgradeModel.pinMode = "reset" }
-                is PurchaseService.AnswerCheck.Locked -> { error = L("Muitas tentativas. Tente de novo em 15 minutos."); answer = "" }
-                else -> { error = L("Resposta incorreta."); answer = "" }
-            }
-        }
-        GlassField(answer, { answer = it; error = null }, L("Sua resposta"), onDone = { confirm() })
+        GlassField(answer, { answer = it; error = null }, L("Sua resposta"))
         ErrorText(error)
-        PrismButton(L("Confirmar")) { confirm() }
     }
 }
 
