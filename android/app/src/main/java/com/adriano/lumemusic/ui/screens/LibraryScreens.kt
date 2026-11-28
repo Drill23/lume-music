@@ -184,7 +184,7 @@ fun LibraryScreen(bottomInset: Dp) {
         if (filter in listOf("Tudo", "Playlists")) item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionHeader(L("Suas playlists"))
-                if (store.playlists.isEmpty()) EmptyState("music.note.list", L("Nenhuma playlist"), L("Crie uma playlist ou importe do Spotify, YouTube Music e Apple Music."))
+                if (store.playlists.isEmpty()) EmptyState("music.note.list", L("Nenhuma playlist"), L("Crie uma playlist ou importe as suas."))
                 else store.playlists.forEach { PlaylistRow(it) }
             }
         }
@@ -249,7 +249,7 @@ private fun PlaylistRow(pl: MusicPlaylist) {
         ArtworkImage(pl.artworkURL, Modifier.size(54.dp), 12.dp, icon = "music.note.list")
         Column(Modifier.weight(1f)) {
             Text(pl.name, style = Theme.font(16f, FontWeight.Medium, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(L("{0} músicas", pl.trackIds.size) + if (pl.sourceBadge != "Lume") " · ${L(pl.sourceBadge)}" else "", style = Theme.font(13f, color = Theme.secondary), maxLines = 1)
+            Text(L("{0} músicas", pl.trackIds.size) + if (pl.sourceBadge != "Lume") " · ${L("Importada")}" else "", style = Theme.font(13f, color = Theme.secondary), maxLines = 1)
         }
         Icon(sf("chevron.right"), null, tint = Theme.tertiary, modifier = Modifier.size(18.dp))
     }
@@ -272,7 +272,7 @@ fun PlaylistScreen(id: String, bottomInset: Dp) {
                     val coverShape = RoundedCornerShape(24.dp)
                     ArtworkImage(pl.artworkURL, Modifier.size(200.dp).shadow(18.dp, coverShape, ambientColor = Theme.shadow, spotColor = Theme.shadow).border(0.6.dp, Theme.hairline, coverShape), 24.dp, icon = "music.note.list")
                     Text(pl.name, style = Theme.font(24f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp))
-                    Text(L("{0} músicas · {1}", tracks.size, L(pl.sourceBadge)), style = Theme.font(13.5f, color = Theme.secondary))
+                    Text(L("{0} músicas · {1}", tracks.size, if (pl.sourceBadge == "Lume") L("Lume") else L("Importada")), style = Theme.font(13.5f, color = Theme.secondary))
                 }
             }
             item {

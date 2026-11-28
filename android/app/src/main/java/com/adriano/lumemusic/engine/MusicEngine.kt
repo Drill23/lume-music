@@ -177,7 +177,7 @@ object MusicEngine {
         val browseId = if (listId.startsWith("VL")) listId else "VL$listId"
         val json = ytPost("browse", ytBody("browseId" to browseId)) ?: return "YouTube Music" to emptyList()
         val tracks = InnerTube.extractResponsiveListTracks(json, "YouTube Music")
-        val title = InnerTube.extractFirstTitle(json) ?: L("Playlist YouTube Music")
+        val title = InnerTube.extractFirstTitle(json) ?: L("Playlist Importada")
         return title to tracks
     }
 

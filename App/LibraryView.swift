@@ -393,7 +393,7 @@ struct LibraryView: View {
           EmptyStateView(
             icon: "music.note.list",
             title: q.isEmpty ? L("Nenhuma playlist ainda") : L("Nenhuma playlist encontrada"),
-            message: q.isEmpty ? L("Crie uma playlist ou traga as suas do Apple Music, Spotify e YouTube.") : L("Tente outro termo para filtrar.")
+            message: q.isEmpty ? L("Crie uma playlist ou importe as suas.") : L("Tente outro termo para filtrar.")
           )
           if q.isEmpty {
             PrismButton(title: L("Importar"), systemImage: "square.and.arrow.down", height: 48) { app.push(.importHub) }
@@ -481,7 +481,7 @@ struct PlaylistCard: View {
               .font(Theme.font(12.5))
               .foregroundStyle(Theme.secondary)
               .lineLimit(1)
-            Text(L(playlist.sourceBadge))
+            Text(playlist.sourceBadge == "Lume" ? L("Lume") : L("Importada"))
               .font(Theme.font(10.5, .semibold))
               .foregroundStyle(Theme.secondary)
               .padding(.horizontal, 7)

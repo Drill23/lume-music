@@ -134,7 +134,12 @@ fun copyToClipboard(ctx: Context, text: String, sensitive: Boolean = false) {
  * [onDismiss] nulo = obrigatório (o botão voltar não fecha). [sheet] ancora embaixo em vez de centralizar.
  */
 @Composable
-fun GlassOverlay(onDismiss: (() -> Unit)?, sheet: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+fun GlassOverlay(
+    onDismiss: (() -> Unit)?,
+    sheet: Boolean = false,
+    dismissKeyboardOnScroll: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val appear = remember { MutableTransitionState(false).apply { targetState = true } }
     val scrim by animateFloatAsState(if (appear.targetState) 0.58f else 0f, tween(260), label = "scrim")
     BackHandler { onDismiss?.invoke() }
@@ -157,7 +162,7 @@ fun GlassOverlay(onDismiss: (() -> Unit)?, sheet: Boolean = false, content: @Com
                     .widthIn(max = 440.dp).fillMaxWidth()
                     .shadow(24.dp, shape, ambientColor = Color.Black.copy(0.35f), spotColor = Color.Black.copy(0.35f))
                     .glass(shape, blur = true).background(Theme.canvasRaised.copy(alpha = 0.40f))
-                    .keyboardDismissing()
+                    .then(if (dismissKeyboardOnScroll) Modifier.keyboardDismissing() else Modifier)
                     .verticalScroll(scroll).padding(horizontal = 22.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
                 content = content,
@@ -444,7 +449,7 @@ private fun GlassField(value: String, onChange: (String) -> Unit, placeholder: S
         BasicTextField(
             value, { onChange(it.take(maxLen)) }, singleLine = true,
             textStyle = Theme.font(17f, FontWeight.Medium, Theme.text), cursorBrush = SolidColor(Theme.rose),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { closeKeyboard(); onDone() }),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -501,9 +506,11 @@ fun PinScreen() {
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val closeKeyboard = rememberKeyboardCloser()
 
     fun save(pinToSave: String) {
         if (busy) return
+        closeKeyboard()
         // Trocar PIN de quem já tem pergunta: resposta vazia mantém a antiga (nem manda os campos).
         val keepOld = mode == "change" && hadQuestion != null && answer.isBlank() && question == hadQuestion
         val wantsQuestion = !reset && !keepOld
@@ -533,14 +540,16 @@ fun PinScreen() {
         if (questionOnly) {
             // O PIN atual NÃO pode mudar aqui: só segue se for o PIN que este aparelho conhece.
             if (svc.verifyLocalPin(pin) != true) { error = L("PIN incorreto."); pin = ""; return }
+            closeKeyboard()
             first = pin; pin = ""; step = 2; error = null; return
         }
         if (step == 0) { first = pin; pin = ""; step = 1; error = null; return }
         if (pin != first) { error = L("Os PINs não são iguais. Tente de novo."); pin = ""; first = ""; step = 0; return }
         if (reset) { save(first); return }
+        closeKeyboard()
         step = 2; error = null
     }
-    GlassOverlay(onDismiss = if (mandatory) null else ({ UpgradeModel.pinMode = null })) {
+    GlassOverlay(onDismiss = if (mandatory) null else ({ UpgradeModel.pinMode = null }), dismissKeyboardOnScroll = step != 2) {
         if (!mandatory) CloseRow { UpgradeModel.pinMode = null }
         HeaderIcon("lock.fill")
         if (done) {
@@ -551,7 +560,7 @@ fun PinScreen() {
             Title(L("Pergunta de recuperação"))
             Body(L("Se um dia você esquecer o PIN, é só responder esta pergunta para criar um novo."))
             QuestionPicker(question) { question = it; error = null }
-            GlassField(answer, { answer = it; error = null }, L("Sua resposta"), onDone = { save(first) })
+            GlassField(answer, { answer = it; error = null }, L("Sua resposta"))
             Text(L("Não importa se usar maiúsculas, minúsculas ou acentos."), style = Theme.font(12.5f, color = Theme.tertiary), textAlign = TextAlign.Center)
             ErrorText(error)
             if (busy) Busy() else PrismButton(if (questionOnly) L("Salvar pergunta") else L("Salvar PIN")) { save(first) }

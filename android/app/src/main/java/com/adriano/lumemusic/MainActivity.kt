@@ -85,7 +85,7 @@ class MainActivity : ComponentActivity() {
         if (i.hasExtra("lm_debug_welcome")) UpgradeModel.debugWelcome(i.getIntExtra("lm_debug_welcome", 30))
         if (i.getBooleanExtra("lm_debug_upgrade", false)) UpgradeModel.debugUpgrade(i.getBooleanExtra("lm_debug_manual", false))
         i.getStringExtra("lm_debug_paid")?.let { UpgradeModel.debugPaid(it.uppercase().take(6)) }
-        if (i.getBooleanExtra("lm_debug_update", false)) UpdateController.debugOffer()
+        if (BuildConfig.DEBUG && i.getBooleanExtra("lm_debug_update", false)) UpdateController.debugOffer()
         if (i.getBooleanExtra("lm_debug_transfer", false)) UpgradeModel.debugTransfer()
         if (i.getBooleanExtra("lm_debug_pin", false)) UpgradeModel.debugPin()
         if (i.hasExtra("lm_debug_trial")) UpgradeModel.debugTrial(i.getIntExtra("lm_debug_trial", 7))

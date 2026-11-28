@@ -14,23 +14,16 @@ enum UpdateCheckOutcome {
   case offline
 }
 
-/// Atualizações automáticas (ao abrir, a cada 6 h e sob demanda em Ajustes):
-/// 1) Painel (/api/app/update) — prioridade máxima (atualizações obrigatórias / notas do admin)
-/// 2) Manifesto do site (https://lume-music-enq.pages.dev/version.json) — CDN sem limite de taxa
-/// 3) GitHub Releases (api.github.com/repos/Drill23/lume-music/releases/latest) — fallback automático
+/// Consulta apenas as atualizações liberadas no painel administrativo.
 @MainActor
 final class UpdateService: ObservableObject {
   static let shared = UpdateService()
-
-  private static let siteManifestURL = "https://lume-music-enq.pages.dev/version.json"
-  private static let githubLatestURL = "https://api.github.com/repos/Drill23/lume-music/releases/latest"
 
   @Published private(set) var offer: UpdateOffer?
   @Published private(set) var checking = false
 
   private var loop: Task<Void, Never>?
   private let defaults = UserDefaults.standard
-  private let debug = ProcessInfo.processInfo.arguments.contains("-LMDebugUpdate")
 
   /// Inicia a verificação (chamar uma vez ao abrir o app).
   func start() {
@@ -72,63 +65,37 @@ final class UpdateService: ObservableObject {
 
   @discardableResult
   func check(manual: Bool = false) async -> UpdateCheckOutcome {
-    if debug {
-      let o = UpdateOffer(build: 999, versionName: "5.2.0", url: "https://example.com/Lume-Music-5.2.0.ipa",
-                          notes: "• Player mais rápido\n• Correções de estabilidade\n• Novos temas de vidro", mandatory: false)
-      offer = o
-      return .found(o)
-    }
     if manual { checking = true }
     defer { if manual { checking = false } }
 
-    var anySuccess = false
-
-    // 1. Painel administrativo
     let access = AccessService.shared
     await access.ensureConfig()
-    if access.panelAvailable {
-      do {
-        let (status, json) = try await access.send("GET", "/api/app/update",
-                                                   query: ["platform": AccessConfig.platform, "build": AccessConfig.buildNumber, "app": AccessConfig.appVersion], timeout: 10)
-        if status == 200 {
-          anySuccess = true
-          if let o = parsePanel(json), isNewer(o) {
-            return presentOrDefer(o, manual: manual)
-          }
-        }
-      } catch {
-        // segue para o manifesto público do site
-      }
+    guard access.panelAvailable else {
+      offer = nil
+      return .offline
     }
 
-    // 2. Manifesto público do site (Cloudflare Pages, por plataforma — autoritativo quando responde 200 com seção "ios")
-    if let (ok, o) = await fetchSiteManifest() {
-      if ok { anySuccess = true }
-      if let o {
-        if isNewer(o) { return presentOrDefer(o, manual: manual) }
-        // O manifesto já confirmou a versão atual do iOS: NÃO cair no GitHub Releases (que pode ter tag só do Android).
+    do {
+      let (status, json) = try await access.send("GET", "/api/app/update",
+                                                 query: ["platform": AccessConfig.platform, "build": AccessConfig.buildNumber, "app": AccessConfig.appVersion], timeout: 10)
+      guard status == 200, (json["ok"] as? Bool) == true, json["available"] is Bool else {
+        offer = nil
+        return .offline
+      }
+      guard let released = parsePanel(json), isNewer(released) else {
         offer = nil
         return .upToDate
       }
-    }
-
-    // 3. Fallback direto no GitHub Releases (apenas se o manifesto do site estiver indisponível)
-    if let (ok, o) = await fetchGitHubLatest() {
-      if ok { anySuccess = true }
-      if let o, isNewer(o) {
-        return presentOrDefer(o, manual: manual)
-      }
-    }
-
-    if anySuccess {
+      return presentOrDefer(released, manual: manual)
+    } catch {
       offer = nil
-      return .upToDate
+      return .offline
     }
-    return .offline
   }
 
   private func presentOrDefer(_ o: UpdateOffer, manual: Bool) -> UpdateCheckOutcome {
     if !manual && !o.mandatory, let until = defaults.object(forKey: deferKey(o)) as? Date, until > Date() {
+      offer = nil
       return .upToDate
     }
     offer = o
@@ -147,57 +114,6 @@ final class UpdateService: ObservableObject {
     let versionName = (version?.isEmpty == false) ? version! : (build > 0 ? "\(build)" : "nova")
     let notes = ((json["notes"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     return UpdateOffer(build: build, versionName: versionName, url: url, notes: notes, mandatory: (json["mandatory"] as? Bool) ?? false)
-  }
-
-  private func fetchJSON(_ urlString: String) async -> (Bool, [String: Any]?) {
-    guard let url = URL(string: urlString) else { return (false, nil) }
-    var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
-    req.setValue("LumeMusic/\(AccessConfig.appVersion)", forHTTPHeaderField: "User-Agent")
-    req.setValue("application/json", forHTTPHeaderField: "Accept")
-    do {
-      let (data, resp) = try await URLSession.shared.data(for: req)
-      guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return (false, nil) }
-      let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-      return (obj != nil, obj)
-    } catch {
-      return (false, nil)
-    }
-  }
-
-  private func fetchSiteManifest() async -> (Bool, UpdateOffer?)? {
-    let ts = Int(Date().timeIntervalSince1970)
-    let (ok, root) = await fetchJSON("\(Self.siteManifestURL)?t=\(ts)")
-    guard ok, let root else { return (false, nil) }
-    let plat = root["ios"] as? [String: Any]
-    func str(_ k: String) -> String? { (plat?[k] as? String) ?? (root[k] as? String) }
-    func bool(_ k: String) -> Bool { (plat?[k] as? Bool) ?? (root[k] as? Bool) ?? false }
-    let build = num(plat?["build"] ?? root["build"])
-    guard let url = str("url"), url.hasPrefix("https://") else { return (true, nil) }
-    let ver = str("versionName")?.trimmingCharacters(in: .whitespacesAndNewlines)
-    let versionName = (ver?.isEmpty == false) ? ver! : (build > 0 ? "\(build)" : "")
-    guard !versionName.isEmpty else { return (true, nil) }
-    let notes = (str("notes") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    return (true, UpdateOffer(build: build, versionName: versionName, url: url, notes: notes, mandatory: bool("mandatory")))
-  }
-
-  private func fetchGitHubLatest() async -> (Bool, UpdateOffer?)? {
-    let (ok, root) = await fetchJSON(Self.githubLatestURL)
-    guard ok, let root else { return (false, nil) }
-    if (root["draft"] as? Bool) == true || (root["prerelease"] as? Bool) == true { return (true, nil) }
-    guard let rawTag = root["tag_name"] as? String else { return (true, nil) }
-    let versionName = rawTag.trimmingCharacters(in: .whitespacesAndNewlines)
-      .replacingOccurrences(of: "^[vV]", with: "", options: .regularExpression)
-    guard !versionName.isEmpty else { return (true, nil) }
-    let assets = (root["assets"] as? [[String: Any]]) ?? []
-    let match = assets.first { (($0["name"] as? String) ?? "").caseInsensitiveCompare("Lume-Music-iPhone.ipa") == .orderedSame }
-      ?? assets.first { (($0["name"] as? String) ?? "").lowercased().hasSuffix(".ipa") }
-    guard let url = match?["browser_download_url"] as? String, url.hasPrefix("https://") else { return (true, nil) }
-    let rawNotes = ((root["body"] as? String) ?? "")
-      .replacingOccurrences(of: "(?m)^#{1,6}\\s*", with: "", options: .regularExpression)
-      .replacingOccurrences(of: "**", with: "")
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    let notes = String(rawNotes.prefix(700))
-    return (true, UpdateOffer(build: 0, versionName: versionName, url: url, notes: notes, mandatory: false))
   }
 
   private func deferKey(_ offer: UpdateOffer) -> String {

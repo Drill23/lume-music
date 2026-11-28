@@ -37,18 +37,29 @@ private struct PinInputField: UIViewRepresentable {
     tf.isEnabled = !disabled
     if tf.text != text { tf.text = text }
     if !disabled && context.coordinator.lastTrigger != focusTrigger {
-      context.coordinator.lastTrigger = focusTrigger
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-        if tf.window != nil && !tf.isFirstResponder && tf.isEnabled {
+      let coordinator = context.coordinator
+      coordinator.lastTrigger = focusTrigger
+      coordinator.pendingFocus?.cancel()
+      let request = DispatchWorkItem { [weak tf] in
+        if let tf, tf.window != nil && !tf.isFirstResponder && tf.isEnabled {
           tf.becomeFirstResponder()
         }
       }
+      coordinator.pendingFocus = request
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: request)
     }
+  }
+
+  static func dismantleUIView(_ tf: UITextField, coordinator: Coordinator) {
+    coordinator.pendingFocus?.cancel()
+    tf.delegate = nil
+    tf.resignFirstResponder()
   }
 
   final class Coordinator: NSObject, UITextFieldDelegate {
     var parent: PinInputField
     var lastTrigger = -1
+    var pendingFocus: DispatchWorkItem?
     init(_ parent: PinInputField) { self.parent = parent }
 
     @objc func changed(_ tf: UITextField) {
@@ -151,6 +162,7 @@ struct RecoveryQuestionForm: View {
         .accessibilityAddTraits(question == q ? .isSelected : [])
       }
       TextField(L("Sua resposta"), text: $answer)
+        .keyboardType(.default)
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .submitLabel(.done)
@@ -221,6 +233,7 @@ struct PinSetupView: View {
     return false
   }
   private var questionReady: Bool { keepsOldQuestion || !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+  private var showsQuestion: Bool { stage == .question || (stage == .saving && savingFrom == .question) }
 
   var body: some View {
     ZStack {
@@ -240,11 +253,11 @@ struct PinSetupView: View {
           }
         }
         .frame(height: 44)
-        // Conteúdo rolável: com o teclado aberto (ou fonte grande / iPhone SE) os botões continuam alcançáveis.
+        // O formulário rola e o botão de salvar fica acima do teclado.
         ScrollView {
           VStack(spacing: 22) {
-            if stage == .done { doneView } else if stage == .question || (stage == .saving && !isPinStageActive) { questionView } else { formView }
-            if stage != .question {
+            if stage == .done { doneView } else if showsQuestion { questionView } else { formView }
+            if !showsQuestion {
               Text(L("Seu PIN fica guardado só no painel, de forma protegida."))
                 .font(Theme.font(12.5)).foregroundStyle(Theme.tertiary)
                 .multilineTextAlignment(.center)
@@ -254,7 +267,8 @@ struct PinSetupView: View {
           .padding(.vertical, 8)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .lumeSheetScroll()
+        .scrollDismissesKeyboard(.never)
+        if showsQuestion { questionSaveButton }
       }
       .padding(.horizontal, 24)
       .padding(.vertical, 12)
@@ -274,8 +288,6 @@ struct PinSetupView: View {
     }
   }
 
-  /// Durante o "saving" depois do passo da pergunta mostramos o formulário da pergunta (com o spinner no botão).
-  private var isPinStageActive: Bool { savingFrom != .question }
   @State private var savingFrom: Stage = .confirm
 
   private var titleText: String {
@@ -345,25 +357,28 @@ struct PinSetupView: View {
         Label(L(errorText), systemImage: "exclamationmark.circle.fill")
           .font(Theme.font(14, .medium)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
       }
-      Button {
-        LumeKeyboard.dismiss()
-        Task { await save() }
-      } label: {
-        HStack(spacing: 8) {
-          if stage == .saving { PrismSpinner(size: 18) }
-          Text(isAddQuestion ? L("Salvar pergunta") : L("Salvar PIN")).font(Theme.font(16, .semibold))
-        }
-        .foregroundStyle(Theme.onPrism).frame(maxWidth: .infinity, minHeight: 52)
-        .background(Capsule().fill(Theme.prismDiagonal))
-        .overlay(Capsule().stroke(Color.white.opacity(0.5), lineWidth: 0.8))
-      }
-      .buttonStyle(PressableStyle())
-      .disabled(!questionReady || stage == .saving)
-      .opacity(questionReady ? 1 : 0.45)
-      if stage != .saving, case .addQuestion = resolved {} else if stage != .saving {
+      if stage != .saving && !isAddQuestion {
         GlassButton(title: L("Voltar"), systemImage: "chevron.backward", height: 46) { pin = ""; first = ""; stage = .enter; errorText = nil }
       }
     }
+  }
+
+  private var questionSaveButton: some View {
+    Button {
+      LumeKeyboard.dismiss()
+      Task { await save() }
+    } label: {
+      HStack(spacing: 8) {
+        if stage == .saving { PrismSpinner(size: 18) }
+        Text(isAddQuestion ? L("Salvar pergunta") : L("Salvar PIN")).font(Theme.font(16, .semibold))
+      }
+      .foregroundStyle(Theme.onPrism).frame(maxWidth: .infinity, minHeight: 52)
+      .background(Capsule().fill(Theme.prismDiagonal))
+      .overlay(Capsule().stroke(Color.white.opacity(0.5), lineWidth: 0.8))
+    }
+    .buttonStyle(PressableStyle())
+    .disabled(!questionReady || stage == .saving)
+    .opacity(questionReady ? 1 : 0.45)
   }
 
   private var doneView: some View {
@@ -397,6 +412,7 @@ struct PinSetupView: View {
     switch stage {
     case .current:
       guard purchase.verifyPin(pin) else { fail(L("PIN incorreto.")); pin = ""; return }
+      LumeKeyboard.dismiss()
       currentPin = pin; first = pin; pin = ""; stage = .question
       Haptics.light()
     case .enter:
@@ -409,6 +425,7 @@ struct PinSetupView: View {
         return
       }
       if needsQuestionStep {
+        LumeKeyboard.dismiss()
         pin = ""; stage = .question
         Haptics.light()
       } else {

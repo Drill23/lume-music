@@ -66,8 +66,11 @@ object UpdateController {
         if (phase == UpdatePhase.Downloading) return
         val s = svc()
         if (!force && !s.shouldCheck()) return
-        val info = s.fetch(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME) ?: return
-        if (s.isPostponed(info)) return
+        val info = s.fetch(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
+        if (info == null || s.isPostponed(info)) {
+            clearOffer()
+            return
+        }
         present(info)
     }
 
@@ -82,12 +85,19 @@ object UpdateController {
                         present(res.info)
                         onResult(UpdateCheckOutcome.Found)
                     }
-                    UpdateFetchResult.UpToDate -> onResult(UpdateCheckOutcome.UpToDate)
-                    UpdateFetchResult.Error -> onResult(UpdateCheckOutcome.Offline)
+                    UpdateFetchResult.UpToDate -> { clearOffer(); onResult(UpdateCheckOutcome.UpToDate) }
+                    UpdateFetchResult.Error -> { clearOffer(); onResult(UpdateCheckOutcome.Offline) }
                 }
             } finally {
                 checking = false
             }
+        }
+    }
+
+    private fun clearOffer() {
+        if (phase != UpdatePhase.Downloading && available != null) {
+            cancel()
+            available = null
         }
     }
 

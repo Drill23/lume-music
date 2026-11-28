@@ -10,6 +10,7 @@ import com.adriano.lumemusic.access.PurchaseService
 import com.adriano.lumemusic.access.SecureStore
 import com.adriano.lumemusic.access.TrialResult
 import com.adriano.lumemusic.ui.QrMatrix
+import com.adriano.lumemusic.update.UpdateFetchResult
 import com.adriano.lumemusic.update.UpdateService
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -267,41 +268,26 @@ class PurchaseProtectionTest {
         val mand = u.copy(mandatory = true); svc.postpone(mand); assertFalse(svc.isPostponed(mand))
     }
 
-    @Test fun updateSiteManifestAndGitHubFallback() = runBlocking {
+    @Test fun updateOnlyUsesPanelEvenIfPublicSourcesHaveNewerBuilds() = runBlocking {
         assertTrue(UpdateService.compareVersions("5.1.10", "5.1.6") > 0)
         assertTrue(UpdateService.compareVersions("v5.2.0", "5.1.9") > 0)
         assertEquals(0, UpdateService.compareVersions("5.1.6-debug", "5.1.6"))
-
-        // 1. Painel retorna available=false → cai no manifesto público do site (version.json)
-        val httpSite = RouteHttp().apply {
-            routes["/api/app/update"] = HttpResult(200, """{"ok":true,"available":false}""")
-            routes["version.json"] = HttpResult(200, """{"versionName":"5.1.7","build":14,"notes":"• Novidades","android":{"url":"https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk"}}""")
+        val panelPath = "/api/app/update"
+        val http = RouteHttp().apply {
+            routes[panelPath] = HttpResult(200, """{"ok":true,"available":false}""")
+            routes["version.json"] = HttpResult(200, """{"android":{"build":22,"versionName":"5.3.1","url":"https://example.com/new.apk"}}""")
+            routes["releases/latest"] = HttpResult(200, """{"tag_name":"v5.3.1","assets":[{"name":"Lume-Music-Android.apk","browser_download_url":"https://example.com/new.apk"}]}""")
         }
-        val svcSite = UpdateService(httpSite, Mem(), { "https://painel.test" })
-        val fromSite = svcSite.fetch(13, "5.1.6")!!
-        assertEquals(14, fromSite.build)
-        assertEquals("5.1.7", fromSite.versionName)
-        assertNull(svcSite.fetch(14, "5.1.7"))
-
-        // 1b. Manifesto do site diz que Android está atualizado (5.1.7) mesmo com GitHub em tag 5.1.8 (ex.: release só de iOS) → NÃO oferece falso update!
-        val httpIso = RouteHttp().apply {
-            routes["/api/app/update"] = HttpResult(200, """{"ok":true,"available":false}""")
-            routes["version.json"] = HttpResult(200, """{"android":{"build":14,"versionName":"5.1.7","url":"https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk"},"ios":{"build":15,"versionName":"5.1.8","url":"https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa"}}""")
-            routes["releases/latest"] = HttpResult(200, """{"tag_name":"v5.1.8","body":"Só iOS","assets":[{"name":"Lume-Music-Android.apk","browser_download_url":"https://github.com/Drill23/lume-music/releases/download/v5.1.8/Lume-Music-Android.apk"}]}""")
-        }
-        assertNull(UpdateService(httpIso, Mem(), { "https://painel.test" }).fetch(14, "5.1.7"))
-
-        // 2. Painel e site sem oferta → cai direto no GitHub Releases por semver
-        val httpGh = RouteHttp().apply {
-            routes["/api/app/update"] = HttpResult(200, """{"ok":true,"available":false}""")
-            routes["releases/latest"] = HttpResult(200, """{"tag_name":"v5.1.8","body":"### Novidades\n• Correção","assets":[{"name":"Lume-Music-Android.apk","browser_download_url":"https://github.com/Drill23/lume-music/releases/download/v5.1.8/Lume-Music-Android.apk"}]}""")
-        }
-        val svcGh = UpdateService(httpGh, Mem(), { "https://painel.test" })
-        val fromGh = svcGh.fetch(13, "5.1.6")!!
-        assertEquals("5.1.8", fromGh.versionName)
-        assertTrue(fromGh.url.endsWith("Lume-Music-Android.apk"))
-        assertNull(svcGh.fetch(13, "5.1.8"))
-        assertFalse(svcGh.isPostponed(fromGh)); svcGh.postpone(fromGh); assertTrue(svcGh.isPostponed(fromGh))
+        val svc = UpdateService(http, Mem(), { "https://painel.test" })
+        assertEquals(UpdateFetchResult.UpToDate, svc.fetchStatus(21, "5.3.0"))
+        http.routes[panelPath] = HttpResult(503, null)
+        assertEquals(UpdateFetchResult.Error, svc.fetchStatus(21, "5.3.0"))
+        http.routes[panelPath] = HttpResult(200, """{"ok":true,"available":true,"build":22,"versionName":"5.3.1","url":"https://example.com/new.apk","mandatory":true}""")
+        val released = svc.fetchStatus(21, "5.3.0") as UpdateFetchResult.Available
+        assertEquals(22, released.info.build)
+        assertTrue(released.info.mandatory)
+        assertEquals(3, http.calls.size)
+        assertTrue(http.calls.all { it.contains(panelPath) })
     }
 
     @Test fun qrMatrixGenerated() {

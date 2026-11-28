@@ -663,7 +663,7 @@ private fun ImportStep(onNext: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 24.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(L("Traga sua música"), style = roundedTitle.copy(fontSize = 28.sp, color = Theme.text), textAlign = TextAlign.Center)
-            Text(L("Músicas do celular com 1 toque, ou playlists do Spotify, YouTube Music, Deezer e mais."), style = Theme.font(14.5f, color = Theme.secondary), textAlign = TextAlign.Center)
+            Text(L("Músicas do celular com 1 toque, ou importe suas playlists."), style = Theme.font(14.5f, color = Theme.secondary), textAlign = TextAlign.Center)
         }
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
