@@ -1,13 +1,88 @@
 import SwiftUI
+import UIKit
 
-// MARK: - Campo de PIN (6 caixas de vidro, SecureField)
+// MARK: - Campo de PIN (6 caixas de vidro com UITextField nativo)
+
+/// UITextField nativo por cima das 6 caixas: abre o teclado numérico de forma confiável no iOS 18/26,
+/// sem conflito com AutoFill de senha e ocupando toda a área tocável das 6 caixas.
+private struct PinInputField: UIViewRepresentable {
+  @Binding var text: String
+  @Binding var isFocused: Bool
+  var disabled: Bool
+  var focusTrigger: Int
+
+  func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+  func makeUIView(context: Context) -> UITextField {
+    let tf = UITextField()
+    tf.keyboardType = .numberPad
+    tf.autocorrectionType = .no
+    tf.spellCheckingType = .no
+    tf.smartQuotesType = .no
+    tf.smartDashesType = .no
+    tf.smartInsertDeleteType = .no
+    tf.textColor = .clear
+    tf.tintColor = .clear
+    tf.backgroundColor = .clear
+    tf.borderStyle = .none
+    tf.delegate = context.coordinator
+    tf.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+    tf.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    tf.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    return tf
+  }
+
+  func updateUIView(_ tf: UITextField, context: Context) {
+    context.coordinator.parent = self
+    tf.isEnabled = !disabled
+    if tf.text != text { tf.text = text }
+    if !disabled && context.coordinator.lastTrigger != focusTrigger {
+      context.coordinator.lastTrigger = focusTrigger
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+        if tf.window != nil && !tf.isFirstResponder && tf.isEnabled {
+          tf.becomeFirstResponder()
+        }
+      }
+    }
+  }
+
+  final class Coordinator: NSObject, UITextFieldDelegate {
+    var parent: PinInputField
+    var lastTrigger = -1
+    init(_ parent: PinInputField) { self.parent = parent }
+
+    @objc func changed(_ tf: UITextField) {
+      let digits = String((tf.text ?? "").filter(\.isNumber).prefix(6))
+      if tf.text != digits { tf.text = digits }
+      if parent.text != digits { parent.text = digits }
+    }
+
+    func textField(_ tf: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {
+      if string.isEmpty { return true }
+      let digitsOnly = string.filter(\.isNumber)
+      if digitsOnly.isEmpty { return false }
+      let cur = tf.text ?? ""
+      guard let r = Range(range, in: cur) else { return false }
+      return cur.replacingCharacters(in: r, with: digitsOnly).count <= 6
+    }
+
+    func textFieldDidBeginEditing(_ tf: UITextField) {
+      DispatchQueue.main.async { self.parent.isFocused = true }
+    }
+
+    func textFieldDidEndEditing(_ tf: UITextField) {
+      DispatchQueue.main.async { self.parent.isFocused = false }
+    }
+  }
+}
 
 struct PinBoxes: View {
   @Binding var pin: String
   var shake: CGFloat = 0
   var failed = false
   var disabled = false
-  @FocusState private var focused: Bool
+  @State private var focused = false
+  @State private var focusTrigger = 1
 
   var body: some View {
     HStack(spacing: 10) {
@@ -31,29 +106,19 @@ struct PinBoxes: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.75), value: current)
       }
     }
+    .allowsHitTesting(false)
     .environment(\.layoutDirection, .leftToRight)
     .modifier(ShakeEffect(shakes: shake))
-    .contentShape(Rectangle())
-    .onTapGesture { focused = true }
     .overlay {
-      SecureField("", text: $pin)
-        .focused($focused)
-        .keyboardType(.numberPad)
-        .textContentType(.oneTimeCode)
-        .opacity(0.015)
-        .disabled(disabled)
+      PinInputField(text: $pin, isFocused: $focused, disabled: disabled, focusTrigger: focusTrigger)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityLabel(L("PIN de 6 dígitos"))
-        .onChange(of: pin) { _, new in
-          let n = String(new.filter(\.isNumber).prefix(6))
-          if n != new { pin = n }
-          // Passo seguinte (ex.: "Digite o PIN de novo"): o PIN volta vazio e o teclado deve continuar aberto.
-          if new.isEmpty && !disabled { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { focused = true } }
-        }
     }
+    .contentShape(Rectangle())
+    .onTapGesture { if !disabled { focusTrigger += 1 } }
     .onChange(of: disabled) { _, now in
-      if !now { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { focused = true } }
+      if !now { focusTrigger += 1 }
     }
-    .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { focused = true } }
   }
 }
 
@@ -88,10 +153,17 @@ struct RecoveryQuestionForm: View {
       TextField(L("Sua resposta"), text: $answer)
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
+        .submitLabel(.done)
+        .onSubmit { LumeKeyboard.dismiss() }
         .font(Theme.font(17, .medium)).foregroundStyle(Theme.text)
         .multilineTextAlignment(.center)
+        .padding(.horizontal, 14)
         .frame(height: 52)
-        .glass(16, tint: answer.isEmpty ? nil : Theme.lavender.opacity(0.3))
+        .background {
+          RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.clear)
+            .glass(16, tint: answer.isEmpty ? nil : Theme.lavender.opacity(0.3))
+            .allowsHitTesting(false)
+        }
         .onChange(of: answer) { _, new in if new.count > 80 { answer = String(new.prefix(80)) } }
       Text(L("Não importa se usar maiúsculas, minúsculas ou acentos."))
         .font(Theme.font(12.5)).foregroundStyle(Theme.tertiary).multilineTextAlignment(.center)
@@ -135,7 +207,6 @@ struct PinSetupView: View {
   @State private var errorText: String?
   @State private var shakes: CGFloat = 0
   @State private var appear = false
-  @ObservedObject private var keyboard = KeyboardState.shared
 
   /// Fixado ao abrir: `pinSet` vira true no meio do fluxo e não pode trocar o modo.
   @State private var fixedMode: PinSetupMode?
@@ -171,11 +242,12 @@ struct PinSetupView: View {
         .frame(height: 44)
         // Conteúdo rolável: com o teclado aberto (ou fonte grande / iPhone SE) os botões continuam alcançáveis.
         ScrollView {
-          VStack(spacing: 24) {
+          VStack(spacing: 22) {
             if stage == .done { doneView } else if stage == .question || (stage == .saving && !isPinStageActive) { questionView } else { formView }
-            if !keyboard.visible && stage != .question {
+            if stage != .question {
               Text(L("Seu PIN fica guardado só no painel, de forma protegida."))
                 .font(Theme.font(12.5)).foregroundStyle(Theme.tertiary)
+                .multilineTextAlignment(.center)
             }
           }
           .frame(maxWidth: .infinity)
@@ -186,6 +258,12 @@ struct PinSetupView: View {
       }
       .padding(.horizontal, 24)
       .padding(.vertical, 12)
+    }
+    .toolbar {
+      ToolbarItemGroup(placement: .keyboard) {
+        Spacer()
+        Button(L("OK")) { LumeKeyboard.dismiss() }
+      }
     }
     .onAppear {
       guard !started else { return }
@@ -220,13 +298,11 @@ struct PinSetupView: View {
   }
 
   private var formView: some View {
-    VStack(spacing: keyboard.visible ? 14 : 22) {
+    VStack(spacing: 18) {
       ZStack {
-        Circle().fill(Color.clear).frame(width: 76, height: 76).glassCircle(tint: Theme.lavender.opacity(0.35))
-        Image(systemName: "lock.shield.fill").font(.system(size: 30, weight: .bold)).foregroundStyle(Theme.prismDiagonal)
+        Circle().fill(Color.clear).frame(width: 64, height: 64).glassCircle(tint: Theme.lavender.opacity(0.35))
+        Image(systemName: "lock.shield.fill").font(.system(size: 26, weight: .bold)).foregroundStyle(Theme.prismDiagonal)
       }
-      .scaleEffect(keyboard.visible ? 0.7 : 1)
-      .frame(height: keyboard.visible ? 54 : 76)
       VStack(spacing: 8) {
         Text(titleText)
           .font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
@@ -247,9 +323,6 @@ struct PinSetupView: View {
         }
       }
       .frame(minHeight: 32)
-      if keyboard.visible && stage != .saving {
-        GlassButton(title: L("OK"), systemImage: "keyboard.chevron.compact.down", height: 46) { LumeKeyboard.dismiss() }
-      }
       if stage == .confirm {
         GlassButton(title: L("Voltar"), systemImage: "chevron.backward", height: 46) { pin = ""; first = ""; stage = .enter; errorText = nil }
       }
@@ -511,8 +584,13 @@ private struct GlassCodeField: View {
     .foregroundStyle(Theme.text)
     .submitLabel(.done)
     .onSubmit { LumeKeyboard.dismiss() }
+    .padding(.horizontal, 14)
     .frame(height: 56)
-    .glass(18, tint: text.isEmpty ? nil : Theme.lavender.opacity(0.3))
+    .background {
+      RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.clear)
+        .glass(18, tint: text.isEmpty ? nil : Theme.lavender.opacity(0.3))
+        .allowsHitTesting(false)
+    }
     .onChange(of: text) { _, new in
       let f = numeric ? String(new.filter(\.isNumber).prefix(length)) : String(new.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(length))
       if f != new { text = f }
@@ -713,7 +791,12 @@ struct RestorePurchaseSheet: View {
             TextField(L("Código ou LM-XXXXXX"), text: $input)
               .keyboardType(.asciiCapable).textInputAutocapitalization(.characters).autocorrectionDisabled()
               .font(.system(size: 20, weight: .bold, design: .monospaced)).multilineTextAlignment(.center)
-              .foregroundStyle(Theme.text).frame(height: 56).glass(18, tint: input.isEmpty ? nil : Theme.lavender.opacity(0.3))
+              .foregroundStyle(Theme.text).padding(.horizontal, 14).frame(height: 56)
+              .background {
+                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.clear)
+                  .glass(18, tint: input.isEmpty ? nil : Theme.lavender.opacity(0.3))
+                  .allowsHitTesting(false)
+              }
               .submitLabel(.go).onSubmit { Task { await submit() } }
             if let errorText {
               Label(L(errorText), systemImage: "exclamationmark.circle.fill")
@@ -975,7 +1058,12 @@ struct ForgotPinView: View {
       TextField(L("Sua resposta"), text: $answer)
         .textInputAutocapitalization(.never).autocorrectionDisabled()
         .font(Theme.font(17, .medium)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
-        .frame(height: 52).glass(16, tint: answer.isEmpty ? nil : Theme.lavender.opacity(0.3))
+        .padding(.horizontal, 14).frame(height: 52)
+        .background {
+          RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.clear)
+            .glass(16, tint: answer.isEmpty ? nil : Theme.lavender.opacity(0.3))
+            .allowsHitTesting(false)
+        }
         .submitLabel(.done).onSubmit { confirm(q, local: local) }
       Text(L("Não importa se usar maiúsculas, minúsculas ou acentos."))
         .font(Theme.font(12.5)).foregroundStyle(Theme.tertiary).multilineTextAlignment(.center)
@@ -1112,8 +1200,14 @@ private struct RemotePinRecoveryView: View {
           .fixedSize(horizontal: false, vertical: true)
         TextField(L("Sua resposta"), text: $answer)
           .textInputAutocapitalization(.never).autocorrectionDisabled()
+          .submitLabel(.done).onSubmit { LumeKeyboard.dismiss() }
           .font(Theme.font(17, .medium)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
-          .frame(height: 52).glass(16, tint: answer.isEmpty ? nil : Theme.lavender.opacity(0.3))
+          .padding(.horizontal, 14).frame(height: 52)
+          .background {
+            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.clear)
+              .glass(16, tint: answer.isEmpty ? nil : Theme.lavender.opacity(0.3))
+              .allowsHitTesting(false)
+          }
         Text(L("Não importa se usar maiúsculas, minúsculas ou acentos."))
           .font(Theme.font(12.5)).foregroundStyle(Theme.tertiary).multilineTextAlignment(.center)
         Text(L("Crie um novo PIN")).font(Theme.font(15, .semibold)).foregroundStyle(Theme.text)

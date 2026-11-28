@@ -859,6 +859,7 @@ struct AccessCodeView: View {
             .submitLabel(.go)
             .onSubmit { Task { await submit() } }
             .opacity(0.015)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .disabled(loading)
             .accessibilityLabel(L("Código de acesso"))
         }

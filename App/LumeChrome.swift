@@ -60,7 +60,7 @@ private struct LumeTabScrollModifier: ViewModifier {
 private struct LumeSheetScrollModifier: ViewModifier {
   func body(content: Content) -> some View {
     content
-      .scrollDismissesKeyboard(.interactively)
+      .scrollDismissesKeyboard(.immediately)
       .scrollBounceBehavior(.basedOnSize)
   }
 }
@@ -277,14 +277,6 @@ enum LumeKeyboard {
     nc.addObserver(forName: UIWindow.didBecomeKeyNotification, object: nil, queue: .main) { _ in
       MainActor.assumeIsolated { attachToWindows() }
     }
-    nc.addObserver(forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main) { note in
-      guard let f = note.object as? UITextField else { return }
-      MainActor.assumeIsolated { addDoneBar(to: f) }
-    }
-    nc.addObserver(forName: UITextView.textDidBeginEditingNotification, object: nil, queue: .main) { note in
-      guard let v = note.object as? UITextView, v.isEditable else { return }
-      MainActor.assumeIsolated { addDoneBar(to: v) }
-    }
     attachToWindows()
   }
 
@@ -306,36 +298,21 @@ enum LumeKeyboard {
       }
     }
   }
-
-  private static func addDoneBar<V: UIView & UITextInputTraits>(to field: V) {
-    guard let responder = field as? UIResponder, responder.inputAccessoryView == nil else { return }
-    let bar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
-    bar.autoresizingMask = .flexibleWidth
-    let done = UIBarButtonItem(title: "OK", style: .done, target: tapDelegate, action: #selector(KeyboardTapDelegate.done))
-    bar.items = [UIBarButtonItem(systemItem: .flexibleSpace), done]
-    bar.sizeToFit()
-    if let tf = field as? UITextField { tf.inputAccessoryView = bar; tf.reloadInputViews() }
-    else if let tv = field as? UITextView { tv.inputAccessoryView = bar; tv.reloadInputViews() }
-  }
 }
 
 /// Estado do teclado (visível/altura) para telas que precisam se compactar enquanto ele está aberto.
 @MainActor
 final class KeyboardState: ObservableObject {
   static let shared = KeyboardState()
-  @Published private(set) var height: CGFloat = 0
-  var visible: Bool { height > 80 }
+  @Published private(set) var visible = false
 
   private init() {
     let nc = NotificationCenter.default
-    nc.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] n in
-      let frame = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
-      let screen = UIScreen.main.bounds
-      let h = max(0, screen.maxY - frame.minY)
-      MainActor.assumeIsolated { self?.height = h }
+    nc.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { if self?.visible != true { self?.visible = true } }
     }
     nc.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
-      MainActor.assumeIsolated { self?.height = 0 }
+      MainActor.assumeIsolated { if self?.visible != false { self?.visible = false } }
     }
   }
 }
@@ -345,10 +322,15 @@ private final class KeyboardTapDelegate: NSObject, UIGestureRecognizerDelegate {
 
   func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
     editingAtTouchStart = UIResponder.lmCurrentFirstResponder()
-    guard editingAtTouchStart is UITextField || editingAtTouchStart is UITextView else { return false }
+    guard let active = editingAtTouchStart, active is UITextField || active is UITextView else { return false }
+    if let activeView = active as? UIView, let win = touch.window {
+      let pt = touch.location(in: win)
+      let activeRect = activeView.convert(activeView.bounds, to: win).insetBy(dx: -18, dy: -18)
+      if activeRect.contains(pt) { return false }
+    }
     var v: UIView? = touch.view
     while let x = v {
-      if x is UITextField || x is UITextView || x is UIToolbar { return false }
+      if x is UITextField || x is UITextView || x is UIToolbar || x is UIControl { return false }
       v = x.superview
     }
     return true
@@ -358,14 +340,12 @@ private final class KeyboardTapDelegate: NSObject, UIGestureRecognizerDelegate {
 
   @objc func handle(_ g: UITapGestureRecognizer) {
     guard g.state == .ended, let before = editingAtTouchStart else { return }
-    // Espera o botão tocado agir: se ele moveu o foco para outro campo, não fecha.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-      if UIResponder.lmCurrentFirstResponder() === before { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+    // Espera o toque agir: se abriu ou trocou o foco para outro campo, não fecha.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+      if UIResponder.lmCurrentFirstResponder() === before {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+      }
     }
-  }
-
-  @objc func done() {
-    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
   }
 }
 
