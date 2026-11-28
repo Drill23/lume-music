@@ -97,7 +97,7 @@ struct LoadingMusicView: View {
 
   private let minSeconds = 3.5
   private let maxSeconds = 6.0
-  private let phrases = ["Afinando seus gêneros…", "Buscando lançamentos…", "Montando sua biblioteca…", "Quase lá…"]
+  private let phrases = [N("Afinando seus gêneros…"), N("Buscando lançamentos…"), N("Montando sua biblioteca…"), N("Quase lá…")]
 
   private var tints: [MusicGenre] { genres.isEmpty ? [MusicGenre.all[0], MusicGenre.all[6], MusicGenre.all[1]] : genres }
 
@@ -130,14 +130,14 @@ struct LoadingMusicView: View {
           .onChange(of: tl.date) { _, d in checkDeadline(d) }
         }
 
-        Text("Carregando suas músicas")
+        Text(L("Carregando suas músicas"))
           .font(.system(size: 24, weight: .bold, design: .rounded))
           .foregroundStyle(Theme.text)
           .padding(.top, 22)
 
         TimelineView(.periodic(from: start, by: 0.5)) { tl in
           let i = min(phrases.count - 1, Int(tl.date.timeIntervalSince(start) / 1.25))
-          Text(phrases[max(0, i)])
+          Text(L(phrases[max(0, i)]))
             .font(Theme.font(15, .medium))
             .foregroundStyle(Theme.secondary)
             .id(i)

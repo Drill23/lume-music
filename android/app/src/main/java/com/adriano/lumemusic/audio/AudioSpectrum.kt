@@ -30,7 +30,7 @@ object AudioSpectrum {
 
     private var processor: LumeAudioProcessor? = null
     private var eq: List<Float> = listOf(0f, 0f, 0f, 0f, 0f)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + com.adriano.lumemusic.engine.LumeCoroutineHandler)
     private var job: Job? = null
     private var consumers = 0
     private val smoothed = FloatArray(BAND_COUNT)

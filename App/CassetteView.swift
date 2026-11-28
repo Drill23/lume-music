@@ -62,11 +62,11 @@ struct CassetteStage: View {
         .padding(.bottom, 8)
         .frame(width: g.size.width, height: g.size.height)
 
-        StageStyleOrb(icon: "recordingtape", accessibilityLabel: "Estilo da fita K7", title: nil, placement: .bottomTrailing) { _ in
+        StageStyleOrb(icon: "recordingtape", accessibilityLabel: L("Estilo da fita K7"), title: nil, placement: .bottomTrailing) { _ in
           VStack(alignment: .leading, spacing: 8) {
-            StageSectionHeader(title: "FITA", trailing: store.cassetteStyle.rawValue)
+            StageSectionHeader(title: L("FITA"), trailing: store.cassetteStyle.label)
             ForEach(CassetteStyle.allCases) { st in
-              StageOptionRow(title: st.rawValue, subtitle: subtitle(for: st), selected: store.cassetteStyle == st) {
+              StageOptionRow(title: st.label, subtitle: subtitle(for: st), selected: store.cassetteStyle == st) {
                 Circle().fill(swatch(for: st)).overlay(Circle().stroke(Color.white.opacity(0.45), lineWidth: 0.8))
               } action: {
                 withAnimation(.easeInOut(duration: 0.3)) { store.cassetteStyle = st }
@@ -95,10 +95,10 @@ struct CassetteStage: View {
 
   private func subtitle(for style: CassetteStyle) -> String {
     switch style {
-    case .smokedStudio: return "Plástico fumê, engrenagens à vista"
-    case .crystalClear: return "Transparente, mecanismo visível"
-    case .metallicChrome: return "Cromo Tipo II, acabamento espelhado"
-    case .vintageCream: return "Creme dos anos 80"
+    case .smokedStudio: return L("Plástico fumê, engrenagens à vista")
+    case .crystalClear: return L("Transparente, mecanismo visível")
+    case .metallicChrome: return L("Cromo Tipo II, acabamento espelhado")
+    case .vintageCream: return L("Creme dos anos 80")
     }
   }
 
@@ -127,8 +127,8 @@ struct CassetteStage: View {
     .contentShape(Rectangle())
     .onTapGesture { Haptics.medium(); player.togglePlayPause() }
     .accessibilityElement()
-    .accessibilityLabel("Fita K7")
-    .accessibilityHint("Toque para tocar ou pausar")
+    .accessibilityLabel(L("Fita K7"))
+    .accessibilityHint(L("Toque para tocar ou pausar"))
     .accessibilityAddTraits(.isButton)
   }
 
@@ -143,7 +143,7 @@ struct CassetteStage: View {
       } label: {
         HStack(spacing: 6) {
           Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 16, weight: .semibold))
-          Text(sideB ? "Lado A" : "Lado B").font(Theme.font(13.5, .semibold))
+          Text(sideB ? L("Lado A") : L("Lado B")).font(Theme.font(13.5, .semibold))
         }
         .foregroundStyle(Theme.text)
         .padding(.horizontal, 14)
@@ -152,7 +152,7 @@ struct CassetteStage: View {
         .glassCapsule(interactive: true)
       }
       .buttonStyle(PressableStyle(scale: 0.94))
-      .accessibilityLabel(sideB ? "Virar para o lado A" : "Virar para o lado B")
+      .accessibilityLabel(sideB ? L("Virar para o lado A") : L("Virar para o lado B"))
 
       VUDock()
         .frame(minWidth: 100)

@@ -82,6 +82,9 @@ final class AudioPlayer: ObservableObject {
   private var radioFetching = false
   private var crossfadeTriggered = false
   private var shouldFadeInNext = false
+  /// Geração de reprodução: sobe a cada troca de faixa. Resultados assíncronos (resolução de stream, rádio, retentativa)
+  /// de uma geração antiga são descartados — assim A nunca toca por cima de B nem pula a faixa errada.
+  private var playGen = 0
 
   // Áudio 5.2: volume igual entre as músicas + pular silêncio
   /// Sonoridade da faixa atual (loudnessDb do YouTube; nil = sem dado → 0 dB).
@@ -216,6 +219,7 @@ final class AudioPlayer: ObservableObject {
 
   func togglePlayPause() {
     guard let player else {
+      if isLoading { return }   // a faixa ainda está sendo resolvida: não reinicia a carga
       if let tr = currentTrack { play(tr, in: queue) }
       return
     }
@@ -257,8 +261,11 @@ final class AudioPlayer: ObservableObject {
       currentIndex = 0
       startCurrentTrack()
     } else if autoplayRadio, let cur = currentTrack {
+      let gen = playGen
       Task {
         await appendRadio(for: cur)
+        // Se o usuário já tocou outra coisa enquanto o rádio carregava, não sequestra a reprodução.
+        guard gen == self.playGen else { return }
         if self.currentIndex + 1 < self.queue.count {
           self.currentIndex += 1
           self.startCurrentTrack()
@@ -291,8 +298,8 @@ final class AudioPlayer: ObservableObject {
   /// Endless radio seeded by a track (YouTube Music "radio" mix).
   func startRadio(from track: Track) {
     autoplayRadio = true
-    play(track, in: [track], context: "Rádio · \(LibraryStore.mainArtist(track.artist))")
-    AppModel.shared.showToast("Rádio de \(track.title) ligada")
+    play(track, in: [track], context: L("Rádio · {0}", LibraryStore.mainArtist(track.artist)))
+    AppModel.shared.showToast(L("Rádio de {0} ligada", track.title))
   }
 
   func moveQueue(from source: IndexSet, to destination: Int) {
@@ -422,11 +429,21 @@ final class AudioPlayer: ObservableObject {
     sessionHistory.insert(track, at: 0)
     if sessionHistory.count > 40 { sessionHistory = Array(sessionHistory.prefix(40)) }
 
+    playGen &+= 1
+    let gen = playGen
     loadTask?.cancel()
     lyricsTask?.cancel()
     artTask?.cancel()
     prefetchTask?.cancel()
     retriedTrackIds.remove(track.id)
+    // A faixa anterior não pode mais disparar "fim"/"falha"/retentativa (evita pular a faixa nova) e,
+    // fora do crossfade, para na hora (se a nova falhar ao resolver, a antiga não fica tocando "fantasma").
+    if shouldFadeInNext {
+      detachItemObservers()
+    } else {
+      cleanupPlayerObservers()
+      player = nil
+    }
 
     currentArtwork = ArtworkStore.shared.url(for: track)
     nowPlayingArtImage = nil
@@ -496,11 +513,13 @@ final class AudioPlayer: ObservableObject {
     // 3. Resolve playable audio (offline local .m4a first -> live IOS AAC .m4a stream)
     loadTask = Task {
       let store = LibraryStore.shared
+      @MainActor func stale() -> Bool { if Task.isCancelled { return true }; return gen != self.playGen }
+      if stale() { return }
       if store.isDownloaded(track.id) {
         let localURL = store.localAudioURL(for: track.id)
         if FileManager.default.fileExists(atPath: localURL.path) {
           let asset = AVURLAsset(url: localURL)
-          self.currentBitrateLabel = "Offline · AAC"
+          self.currentBitrateLabel = L("Offline · AAC")
           self.currentLoudnessDb = LoudnessStore.shared.db(for: track.videoId, track.id)
           self.beginAVPlayback(asset: asset, track: track)
           if !store.offlineMode {
@@ -519,15 +538,15 @@ final class AudioPlayer: ObservableObject {
         self.cleanupPlayerObservers()
         self.isLoading = false
         self.isPlaying = false
-        self.errorToast = "Modo offline ativo. Baixe “\(track.title)” para ouvir sem internet."
+        self.errorToast = L("Modo offline ativo. Baixe “{0}” para ouvir sem internet.", track.title)
         return
       }
 
       var working = track
       guard let vid = await MusicEngine.shared.resolveVideoId(for: working) else {
-        guard !Task.isCancelled else { return }
+        guard !stale() else { return }
         self.isLoading = false
-        self.errorToast = "Áudio não encontrado para \(track.title)."
+        self.errorToast = L("Áudio não encontrado para {0}.", track.title)
         return
       }
       working.videoId = vid
@@ -536,15 +555,16 @@ final class AudioPlayer: ObservableObject {
         self.queue[self.currentIndex].videoId = vid
       }
       if self.currentTrack?.id == track.id { self.currentTrack?.videoId = vid }
+      guard !stale() else { return }
 
       guard let resolved = await MusicEngine.shared.resolveStream(videoId: vid) else {
-        guard !Task.isCancelled else { return }
+        guard !stale() else { return }
         self.isLoading = false
-        self.errorToast = "Não foi possível conectar ao stream de áudio."
+        self.errorToast = L("Não foi possível conectar ao stream de áudio.")
         return
       }
-      guard !Task.isCancelled else { return }
-      self.currentBitrateLabel = resolved.audioOnly ? "AAC · \(max(96, resolved.bitrate / 1000)) kbps" : "AAC · Estéreo"
+      guard !stale() else { return }
+      self.currentBitrateLabel = resolved.audioOnly ? L("AAC · {0} kbps", max(96, resolved.bitrate / 1000)) : L("AAC · Estéreo")
       self.pendingFallbackURL = resolved.audioOnly ? resolved.fallbackURL : nil
       self.currentLoudnessDb = resolved.loudnessDb ?? LoudnessStore.shared.db(for: vid, track.id)
       let asset = resolved.headers.isEmpty
@@ -584,6 +604,7 @@ final class AudioPlayer: ObservableObject {
   private func beginAVPlayback(asset: AVURLAsset, track: Track) {
     cleanupPlayerObservers()
     configureAudioSession()
+    let gen = playGen
 
     let item = AVPlayerItem(asset: asset)
     item.preferredForwardBufferDuration = 12
@@ -615,9 +636,11 @@ final class AudioPlayer: ObservableObject {
         }
       }
       if it.status == .failed {
-        let msg = it.error?.localizedDescription ?? "Falha ao reproduzir esta faixa."
+        let msg = it.error?.localizedDescription ?? L("Falha ao reproduzir esta faixa.")
         Task { @MainActor [weak self] in
           guard let self else { return }
+          // Item velho (já trocado por outra faixa/stream): ignora, senão a retentativa tocaria por cima.
+          guard self.playGen == gen, self.player?.currentItem === it else { return }
           if self.tryProgressiveFallback(track: track) { return }
           if let vid = track.videoId,
              !LibraryStore.shared.isDownloaded(track.id),
@@ -626,7 +649,7 @@ final class AudioPlayer: ObservableObject {
             self.retriedTrackIds.insert(track.id)
             await MusicEngine.shared.invalidateStream(videoId: vid)
             if let fresh = await MusicEngine.shared.resolveStream(videoId: vid),
-               self.currentTrack?.id == track.id {
+               self.playGen == gen, self.currentTrack?.id == track.id {
               let asset = fresh.headers.isEmpty
                 ? AVURLAsset(url: fresh.url)
                 : AVURLAsset(url: fresh.url, options: ["AVURLAssetHTTPHeaderFieldsKey": fresh.headers])
@@ -636,7 +659,7 @@ final class AudioPlayer: ObservableObject {
           }
           self.isLoading = false
           self.isPlaying = false
-          self.errorToast = "Erro no áudio: \(msg)"
+          self.errorToast = L("Erro no áudio: {0}", msg)
         }
       }
     }
@@ -644,14 +667,18 @@ final class AudioPlayer: ObservableObject {
     failObserver = NotificationCenter.default.addObserver(
       forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated { _ = self?.tryProgressiveFallback(track: track) }
+      MainActor.assumeIsolated {
+        guard let self, self.playGen == gen, self.player?.currentItem === item else { return }
+        _ = self.tryProgressiveFallback(track: track)
+      }
     }
 
     endObserver = NotificationCenter.default.addObserver(
       forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
     ) { [weak self] _ in
       Task { @MainActor [weak self] in
-        self?.handleTrackEnded(skipped: false)
+        guard let self, self.playGen == gen, self.player?.currentItem === item else { return }
+        self.handleTrackEnded(skipped: false)
       }
     }
 
@@ -773,7 +800,7 @@ final class AudioPlayer: ObservableObject {
     guard let fb = pendingFallbackURL, currentTrack?.id == track.id else { return false }
     pendingFallbackURL = nil
     let resumeAt = player.map { $0.currentTime().seconds } ?? 0
-    currentBitrateLabel = "AAC · Estéreo"
+    currentBitrateLabel = L("AAC · Estéreo")
     beginAVPlayback(asset: AVURLAsset(url: fb), track: track)
     if resumeAt.isFinite && resumeAt > 1 {
       player?.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
@@ -812,13 +839,10 @@ final class AudioPlayer: ObservableObject {
     }
   }
 
-  private func cleanupPlayerObservers() {
+  /// Solta só os observadores do item (status/fim/falha); o áudio e o relógio continuam (usado no crossfade).
+  private func detachItemObservers() {
     statusObs?.invalidate()
     statusObs = nil
-    if let obs = timeObserver, let p = player {
-      p.removeTimeObserver(obs)
-    }
-    timeObserver = nil
     if let eo = endObserver {
       NotificationCenter.default.removeObserver(eo)
     }
@@ -827,6 +851,14 @@ final class AudioPlayer: ObservableObject {
       NotificationCenter.default.removeObserver(fo)
     }
     failObserver = nil
+  }
+
+  private func cleanupPlayerObservers() {
+    detachItemObservers()
+    if let obs = timeObserver, let p = player {
+      p.removeTimeObserver(obs)
+    }
+    timeObserver = nil
     player?.pause()
   }
 

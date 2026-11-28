@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui.stage
 
+import com.adriano.lumemusic.i18n.L
 import androidx.lifecycle.repeatOnLifecycle
 
 import android.graphics.Bitmap
@@ -156,18 +157,18 @@ private fun CassetteStageContent(track: Track, artwork: String, modifier: Modifi
                     }.padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
                 ) {
-                    Icon(Icons.Rounded.Autorenew, if (sideB) "Virar para o lado A" else "Virar para o lado B", tint = StageText, modifier = Modifier.size(17.dp))
-                    Text(if (sideB) "Lado A" else "Lado B", style = Theme.font(13.5f, FontWeight.SemiBold, StageText), modifier = Modifier.padding(start = 6.dp), maxLines = 1)
+                    Icon(Icons.Rounded.Autorenew, if (sideB) L("Virar para o lado A") else L("Virar para o lado B"), tint = StageText, modifier = Modifier.size(17.dp))
+                    Text(if (sideB) L("Lado A") else L("Lado B"), style = Theme.font(13.5f, FontWeight.SemiBold, StageText), modifier = Modifier.padding(start = 6.dp), maxLines = 1)
                 }
                 VUDock(Modifier.weight(1f).defaultMinSize(minWidth = 100.dp))
             }
         }
 
-        StageStyleOrb(icon = "recordingtape", desc = "Estilo da fita K7") {
+        StageStyleOrb(icon = "recordingtape", desc = L("Estilo da fita K7")) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 4.dp)) {
-                StageSectionHeader("FITA", store.cassetteStyle.raw)
+                StageSectionHeader(L("FITA"), L(store.cassetteStyle.raw))
                 for (st in CassetteStyle.entries) {
-                    StageOptionRow(st.raw, subtitleFor(st), store.cassetteStyle == st, { store.cassetteStyle = st }) {
+                    StageOptionRow(L(st.raw), subtitleFor(st), store.cassetteStyle == st, { store.cassetteStyle = st }) {
                         Box(Modifier.fillMaxSize().clip(CircleShape).background(swatchFor(st)).border(0.8.dp, Color.White.copy(0.45f), CircleShape))
                     }
                 }
@@ -177,10 +178,10 @@ private fun CassetteStageContent(track: Track, artwork: String, modifier: Modifi
 }
 
 private fun subtitleFor(s: CassetteStyle) = when (s) {
-    CassetteStyle.SMOKED_STUDIO -> "Plástico fumê, engrenagens à vista"
-    CassetteStyle.CRYSTAL_CLEAR -> "Transparente, mecanismo visível"
-    CassetteStyle.METALLIC_CHROME -> "Cromo Tipo II, acabamento espelhado"
-    CassetteStyle.VINTAGE_CREAM -> "Creme dos anos 80"
+    CassetteStyle.SMOKED_STUDIO -> L("Plástico fumê, engrenagens à vista")
+    CassetteStyle.CRYSTAL_CLEAR -> L("Transparente, mecanismo visível")
+    CassetteStyle.METALLIC_CHROME -> L("Cromo Tipo II, acabamento espelhado")
+    CassetteStyle.VINTAGE_CREAM -> L("Creme dos anos 80")
 }
 
 private fun swatchFor(s: CassetteStyle): Brush = when (s) {

@@ -47,23 +47,23 @@ actor ImportService {
       MPMediaLibrary.requestAuthorization { st in cont.resume(returning: st) }
     }
     guard status == .authorized else {
-      throw fail(1, "Permita o acesso à Biblioteca de Mídia nos Ajustes do iPhone para importar do Apple Music.")
+      throw fail(1, L("Permita o acesso à Biblioteca de Mídia nos Ajustes do iPhone para importar do Apple Music."))
     }
 
     let collections = MPMediaQuery.playlists().collections ?? []
     let songItems = MPMediaQuery.songs().items ?? []
     let grandTotal = collections.reduce(0) { $0 + min($1.count, 150) } + min(songItems.count, 200)
     var processed = 0
-    progress?(ImportProgress(phase: "Lendo a biblioteca do Apple Music", done: 0, total: grandTotal))
+    progress?(ImportProgress(phase: L("Lendo a biblioteca do Apple Music"), done: 0, total: grandTotal))
 
     var results: [ImportResult] = []
     for pl in collections {
-      let name = (pl.value(forProperty: MPMediaPlaylistPropertyName) as? String) ?? "Playlist Apple Music"
+      let name = (pl.value(forProperty: MPMediaPlaylistPropertyName) as? String) ?? L("Playlist Apple Music")
       let tracks = pl.items.prefix(150).compactMap { item -> Track? in
         guard let title = item.title, !title.isEmpty else { return nil }
         return Track(
           title: title,
-          artist: item.artist ?? item.albumArtist ?? "Artista",
+          artist: item.artist ?? item.albumArtist ?? L("Artista"),
           album: item.albumTitle ?? "",
           duration: item.playbackDuration,
           artworkURL: "",
@@ -83,7 +83,7 @@ actor ImportService {
       guard let title = item.title, !title.isEmpty else { return nil }
       return Track(
         title: title,
-        artist: item.artist ?? item.albumArtist ?? "Artista",
+        artist: item.artist ?? item.albumArtist ?? L("Artista"),
         album: item.albumTitle ?? "",
         duration: item.playbackDuration,
         artworkURL: "",
@@ -91,12 +91,12 @@ actor ImportService {
       )
     }
     if !songTracks.isEmpty {
-      results.insert(ImportResult(playlistName: "Minha Biblioteca Apple Music", sourceBadge: "Apple Music", artworkURL: "", tracks: songTracks), at: 0)
+      results.insert(ImportResult(playlistName: L("Minha Biblioteca Apple Music"), sourceBadge: "Apple Music", artworkURL: "", tracks: songTracks), at: 0)
     }
-    progress?(ImportProgress(phase: "Biblioteca lida", done: grandTotal, total: grandTotal))
+    progress?(ImportProgress(phase: L("Biblioteca lida"), done: grandTotal, total: grandTotal))
 
     if results.isEmpty {
-      throw fail(2, "Nenhuma música encontrada na biblioteca local do Apple Music neste iPhone. Você também pode colar o link de uma playlist pública do Apple Music, Spotify ou Deezer.")
+      throw fail(2, L("Nenhuma música encontrada na biblioteca local do Apple Music neste iPhone. Você também pode colar o link de uma playlist pública do Apple Music, Spotify ou Deezer."))
     }
     return results
 #else
@@ -118,27 +118,27 @@ actor ImportService {
     }
 
     guard var url = URL(string: trimmed), var host = url.host?.lowercased() else {
-      throw fail(3, "Link inválido. Cole o link completo de uma playlist ou álbum.")
+      throw fail(3, L("Link inválido. Cole o link completo de uma playlist ou álbum."))
     }
 
     // Links curtos (spotify.link, link.deezer.com, amzn.to…): segue o redirecionamento.
     let shortHosts = ["spotify.link", "spotify.app.link", "link.deezer.com", "deezer.page.link", "dzr.page.link", "amzn.to", "amzn.eu", "amzn.asia", "music.youtube.com/s", "tidal.link", "apple.co"]
     if shortHosts.contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
-      progress?(ImportProgress(phase: "Abrindo o link", done: 0, total: 0))
+      progress?(ImportProgress(phase: L("Abrindo o link"), done: 0, total: 0))
       if let resolved = await resolveRedirect(url) {
         url = resolved
         host = resolved.host?.lowercased() ?? host
       }
     }
 
-    progress?(ImportProgress(phase: "Lendo a playlist", done: 0, total: 0))
+    progress?(ImportProgress(phase: L("Lendo a playlist"), done: 0, total: 0))
     if host.contains("spotify.com") { return try await importSpotify(url: url, progress: progress) }
     if host.contains("deezer.com") || host.contains("deezer.page.link") { return try await importDeezer(url: url, progress: progress) }
     if host.contains("youtube.com") || host.contains("youtu.be") { return try await importYouTube(url: url) }
     if host.contains("music.apple.com") { return try await importAppleMusicURL(url: url) }
     if host.contains("tidal.com") { return try await importGenericMusicPage(url: url, badge: "Tidal") }
     if host.contains("amazon.") { return try await importGenericMusicPage(url: url, badge: "Amazon Music") }
-    return try await importGenericMusicPage(url: url, badge: "Importada")
+    return try await importGenericMusicPage(url: url, badge: N("Importada"))
   }
 
   /// Primeiro `http(s)://…` encontrado em um texto (ou nil).
@@ -195,7 +195,7 @@ actor ImportService {
         tracks.append(Track(title: clean, artist: "", sourceService: "Lista"))
       }
     }
-    return ImportResult(playlistName: name.isEmpty ? "Playlist Importada" : name, sourceBadge: "Importada", artworkURL: "", tracks: tracks)
+    return ImportResult(playlistName: name.isEmpty ? L("Playlist Importada") : name, sourceBadge: N("Importada"), artworkURL: "", tracks: tracks)
   }
 
   // MARK: - 4. Arquivo (CSV / M3U / TXT)
@@ -206,10 +206,10 @@ actor ImportService {
       ?? String(data: data, encoding: .utf16)
       ?? String(data: data, encoding: .isoLatin1)
       ?? ""
-    guard !text.isEmpty else { throw fail(11, "Não consegui ler esse arquivo. Use CSV, M3U ou TXT.") }
+    guard !text.isEmpty else { throw fail(11, L("Não consegui ler esse arquivo. Use CSV, M3U ou TXT.")) }
 
     let base = (filename as NSString).deletingPathExtension
-    let name = base.isEmpty ? "Playlist Importada" : base
+    let name = base.isEmpty ? L("Playlist Importada") : base
     let ext = (filename as NSString).pathExtension.lowercased()
 
     var result: ImportResult
@@ -219,9 +219,9 @@ actor ImportService {
       result = importFromText(text, name: name)
     }
     guard !result.tracks.isEmpty else {
-      throw fail(12, "Não encontrei músicas nesse arquivo. Ele precisa ter uma música por linha (Artista - Música) ou um CSV com colunas de título e artista.")
+      throw fail(12, L("Não encontrei músicas nesse arquivo. Ele precisa ter uma música por linha (Artista - Música) ou um CSV com colunas de título e artista."))
     }
-    result = ImportResult(playlistName: result.playlistName, sourceBadge: "Arquivo", artworkURL: "", tracks: result.tracks)
+    result = ImportResult(playlistName: result.playlistName, sourceBadge: N("Arquivo"), artworkURL: "", tracks: result.tracks)
     return result
   }
 
@@ -235,7 +235,7 @@ actor ImportService {
     let firstLine = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
     let delimiter: Character = (firstLine.filter { $0 == ";" }.count > firstLine.filter { $0 == "," }.count) ? ";" : ","
     let rows = Self.parseCSV(text, delimiter: delimiter)
-    guard let header = rows.first else { return ImportResult(playlistName: name, sourceBadge: "Arquivo", artworkURL: "", tracks: []) }
+    guard let header = rows.first else { return ImportResult(playlistName: name, sourceBadge: N("Arquivo"), artworkURL: "", tracks: []) }
     let h = header.map { $0.lowercased().trimmingCharacters(in: .whitespaces) }
 
     func col(_ keys: [String], exclude: [String] = []) -> Int? {
@@ -271,7 +271,7 @@ actor ImportService {
         tracks.append(Track(title: a, artist: b, sourceService: "Arquivo"))
       }
     }
-    return ImportResult(playlistName: name, sourceBadge: "Arquivo", artworkURL: "", tracks: tracks)
+    return ImportResult(playlistName: name, sourceBadge: N("Arquivo"), artworkURL: "", tracks: tracks)
   }
 
   /// Parser CSV com aspas ("a, b", "" escapado) e quebras de linha dentro de campos.
@@ -312,7 +312,7 @@ actor ImportService {
     let comps = url.pathComponents.filter { $0 != "/" }
     guard let idx = comps.firstIndex(where: { ["playlist", "album", "track"].contains($0) }), idx + 1 < comps.count,
           let id = Int(comps[idx + 1].filter(\.isNumber)) ?? Int(comps[idx + 1]) else {
-      throw fail(13, "Use o link de uma playlist, álbum ou faixa pública do Deezer (Compartilhar > Copiar link).")
+      throw fail(13, L("Use o link de uma playlist, álbum ou faixa pública do Deezer (Compartilhar > Copiar link)."))
     }
     let kind = comps[idx]
 
@@ -332,16 +332,16 @@ actor ImportService {
 
     if kind == "track" {
       guard let d = await get("track/\(id)"), d["error"] == nil, let t = map(d) else {
-        throw fail(14, "Não consegui abrir essa faixa do Deezer. Ela pode ser privada ou ter sido removida.")
+        throw fail(14, L("Não consegui abrir essa faixa do Deezer. Ela pode ser privada ou ter sido removida."))
       }
       return ImportResult(playlistName: t.title, sourceBadge: "Deezer", artworkURL: t.artworkURL, tracks: [t])
     }
 
     let isAlbum = kind == "album"
     guard let meta = await get("\(kind)/\(id)"), meta["error"] == nil else {
-      throw fail(14, "Playlist privada ou indisponível no Deezer. Deixe-a pública para importar.")
+      throw fail(14, L("Playlist privada ou indisponível no Deezer. Deixe-a pública para importar."))
     }
-    let title = (meta["title"] as? String) ?? (isAlbum ? "Álbum Deezer" : "Playlist Deezer")
+    let title = (meta["title"] as? String) ?? (isAlbum ? L("Álbum Deezer") : L("Playlist Deezer"))
     let cover = (meta["cover_xl"] as? String) ?? (meta["picture_xl"] as? String) ?? (meta["cover_big"] as? String) ?? (meta["picture_big"] as? String) ?? ""
     let declared = (meta["nb_tracks"] as? Int) ?? 0
     progress?(ImportProgress(phase: title, done: 0, total: declared))
@@ -357,7 +357,7 @@ actor ImportService {
       progress?(ImportProgress(phase: title, done: tracks.count, total: max(declared, tracks.count)))
       if page["next"] == nil || data.count < pageSize { break }
     }
-    guard !tracks.isEmpty else { throw fail(15, "Nenhuma faixa encontrada nessa lista do Deezer.") }
+    guard !tracks.isEmpty else { throw fail(15, L("Nenhuma faixa encontrada nessa lista do Deezer.")) }
     return ImportResult(playlistName: title, sourceBadge: "Deezer", artworkURL: cover, tracks: tracks)
   }
 
@@ -366,7 +366,7 @@ actor ImportService {
   private func importSpotify(url: URL, progress: ImportProgressHandler?) async throws -> ImportResult {
     let comps = url.pathComponents.filter { $0 != "/" }
     guard comps.count >= 2 else {
-      throw fail(4, "Use o link de uma playlist ou álbum público do Spotify.")
+      throw fail(4, L("Use o link de uma playlist ou álbum público do Spotify."))
     }
     let kind: String
     let id: String
@@ -379,7 +379,7 @@ actor ImportService {
     }
 
     guard let embedURL = URL(string: "https://open.spotify.com/embed/\(kind)/\(id)") else {
-      throw fail(4, "Não foi possível ler esse link do Spotify.")
+      throw fail(4, L("Não foi possível ler esse link do Spotify."))
     }
     var req = URLRequest(url: embedURL)
     req.setValue(Self.mobileUA, forHTTPHeaderField: "User-Agent")
@@ -388,7 +388,7 @@ actor ImportService {
     guard let html = String(data: data, encoding: .utf8),
           let r1 = html.range(of: "<script id=\"__NEXT_DATA__\" type=\"application/json\">"),
           let r2 = html.range(of: "</script>", range: r1.upperBound..<html.endIndex) else {
-      throw fail(5, "Playlist privada ou indisponível no Spotify. Deixe-a pública para importar.")
+      throw fail(5, L("Playlist privada ou indisponível no Spotify. Deixe-a pública para importar."))
     }
     let jsonStr = String(html[r1.upperBound..<r2.lowerBound])
     guard let jdata = jsonStr.data(using: .utf8),
@@ -398,9 +398,9 @@ actor ImportService {
           let state = pageProps["state"] as? [String: Any],
           let sdata = state["data"] as? [String: Any],
           let entity = sdata["entity"] as? [String: Any] else {
-      throw fail(6, "Não foi possível extrair as faixas do Spotify.")
+      throw fail(6, L("Não foi possível extrair as faixas do Spotify."))
     }
-    let title = (entity["name"] as? String) ?? (entity["title"] as? String) ?? "Playlist Spotify"
+    let title = (entity["name"] as? String) ?? (entity["title"] as? String) ?? L("Playlist Spotify")
     let cover = (((entity["visualIdentity"] as? [String: Any])?["image"] as? [[String: Any]])?.first?["url"] as? String)
       ?? ((entity["coverArt"] as? [String: Any])?["sources"] as? [[String: Any]])?.first?["url"] as? String ?? ""
 
@@ -420,7 +420,7 @@ actor ImportService {
     }
 
     guard !tracks.isEmpty else {
-      throw fail(7, "Nenhuma faixa encontrada nessa playlist do Spotify.")
+      throw fail(7, L("Nenhuma faixa encontrada nessa playlist do Spotify."))
     }
     return ImportResult(playlistName: title, sourceBadge: "Spotify", artworkURL: cover, tracks: tracks)
   }
@@ -432,11 +432,11 @@ actor ImportService {
     if let listId = comps?.queryItems?.first(where: { $0.name == "list" })?.value, !listId.isEmpty {
       let (name, tracks) = await MusicEngine.shared.fetchYTMPlaylist(listId: listId)
       guard !tracks.isEmpty else {
-        throw fail(8, "Playlist do YouTube Music vazia ou privada. Deixe-a pública ou não listada para importar.")
+        throw fail(8, L("Playlist do YouTube Music vazia ou privada. Deixe-a pública ou não listada para importar."))
       }
       return ImportResult(playlistName: name, sourceBadge: "YouTube Music", artworkURL: tracks.first?.artworkURL ?? "", tracks: tracks)
     }
-    throw fail(8, "Cole um link de playlist do YouTube Music contendo '?list=...'.")
+    throw fail(8, L("Cole um link de playlist do YouTube Music contendo '?list=...'."))
   }
 
   // MARK: - Apple Music Public Link Parser
@@ -448,7 +448,7 @@ actor ImportService {
         let (data, _) = try await URLSession.shared.data(from: lookupURL)
         if let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
            let items = root["results"] as? [[String: Any]] {
-          let albTitle = (items.first?["collectionName"] as? String) ?? "Álbum Apple Music"
+          let albTitle = (items.first?["collectionName"] as? String) ?? L("Álbum Apple Music")
           let albArt = ((items.first?["artworkUrl100"] as? String) ?? "").replacingOccurrences(of: "100x100bb", with: "1400x1400bb")
           let tracks = items.compactMap { it -> Track? in
             guard (it["wrapperType"] as? String) == "track", let n = it["trackName"] as? String else { return nil }
@@ -474,11 +474,11 @@ actor ImportService {
     req.timeoutInterval = 15
     let (data, _) = try await URLSession.shared.data(for: req)
     guard let html = String(data: data, encoding: .utf8) else {
-      throw fail(9, "Não foi possível abrir essa página.")
+      throw fail(9, L("Não foi possível abrir essa página."))
     }
 
     var tracks: [Track] = []
-    var playlistTitle = "Playlist \(badge)"
+    var playlistTitle = L("Playlist {0}", badge)
     var cover = ""
 
     // Try og:title & og:image
@@ -512,7 +512,7 @@ actor ImportService {
     }
 
     guard !tracks.isEmpty else {
-      throw fail(10, "O \(badge) não deixa o Lume ler esse link automaticamente. Sem problema: exporte a playlist em CSV (o site gratuito TuneMyMusic ou Soundiiz faz isso em 1 minuto) e escolha “Arquivo”, ou cole os nomes na lista de texto.")
+      throw fail(10, L("O {0} não deixa o Lume ler esse link automaticamente. Sem problema: exporte a playlist em CSV (o site gratuito TuneMyMusic ou Soundiiz faz isso em 1 minuto) e escolha “Arquivo”, ou cole os nomes na lista de texto.", badge))
     }
     return ImportResult(playlistName: playlistTitle, sourceBadge: badge, artworkURL: cover, tracks: tracks)
   }

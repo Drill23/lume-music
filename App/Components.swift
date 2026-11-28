@@ -98,24 +98,24 @@ struct TrackMenuItems: View {
   private var app: AppModel { AppModel.shared }
 
   var body: some View {
-    Button { player.play(track, in: queue) } label: { Label("Tocar agora", systemImage: "play.fill") }
-    Button { player.playNextInQueue(track); app.showToast("Toca a seguir: \(track.title)") } label: { Label("Tocar a seguir", systemImage: "text.line.first.and.arrowtriangle.forward") }
-    Button { player.addToQueue(track); app.showToast("Adicionada à fila") } label: { Label("Adicionar à fila", systemImage: "text.line.last.and.arrowtriangle.forward") }
-    Button { player.startRadio(from: track) } label: { Label("Iniciar rádio", systemImage: "dot.radiowaves.left.and.right") }
+    Button { player.play(track, in: queue) } label: { Label(L("Tocar agora"), systemImage: "play.fill") }
+    Button { player.playNextInQueue(track); app.showToast(L("Toca a seguir: {0}", track.title)) } label: { Label(L("Tocar a seguir"), systemImage: "text.line.first.and.arrowtriangle.forward") }
+    Button { player.addToQueue(track); app.showToast(L("Adicionada à fila")) } label: { Label(L("Adicionar à fila"), systemImage: "text.line.last.and.arrowtriangle.forward") }
+    Button { player.startRadio(from: track) } label: { Label(L("Iniciar rádio"), systemImage: "dot.radiowaves.left.and.right") }
     Divider()
     Button { store.toggleFavorite(track) } label: {
       Label(store.isFavorite(track.id) ? "Remover das curtidas" : "Curtir", systemImage: store.isFavorite(track.id) ? "heart.slash" : "heart")
     }
-    Button { app.playlistPickerTrack = track } label: { Label("Adicionar a uma playlist", systemImage: "text.badge.plus") }
+    Button { app.playlistPickerTrack = track } label: { Label(L("Adicionar a uma playlist"), systemImage: "text.badge.plus") }
     if store.isDownloaded(track.id) {
-      Button(role: .destructive) { store.removeDownload(track.id) } label: { Label("Remover download", systemImage: "trash") }
+      Button(role: .destructive) { store.removeDownload(track.id) } label: { Label(L("Remover download"), systemImage: "trash") }
     } else if downloads.isDownloading(track.id) {
-      Button { downloads.cancel(track.id) } label: { Label("Cancelar download", systemImage: "xmark.circle") }
+      Button { downloads.cancel(track.id) } label: { Label(L("Cancelar download"), systemImage: "xmark.circle") }
     } else {
-      Button { downloads.download(track) } label: { Label("Baixar", systemImage: "arrow.down.circle") }
+      Button { downloads.download(track) } label: { Label(L("Baixar"), systemImage: "arrow.down.circle") }
     }
     Divider()
-    Button { app.openArtist(track.artist) } label: { Label("Ver artista", systemImage: "music.mic") }
+    Button { app.openArtist(track.artist) } label: { Label(L("Ver artista"), systemImage: "music.mic") }
   }
 }
 
@@ -185,7 +185,7 @@ struct TrackRow: View {
           .frame(width: 44, height: 44)
           .contentShape(Rectangle())
       }
-      .accessibilityLabel("Mais opções")
+      .accessibilityLabel(L("Mais opções"))
     }
     .padding(.vertical, 5)
     .contentShape(Rectangle())
@@ -322,7 +322,7 @@ struct ArtistBubble: View {
 struct TallTrackCard: View {
   let track: Track
   let rank: Int
-  var caption: String = "no Brasil"
+  var caption: String = L("no Brasil")
   let onPlay: () -> Void
 
   var body: some View {
@@ -350,7 +350,7 @@ struct TallTrackCard: View {
                 .font(Theme.font(12.5, .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-              Text("Top \(rank) \(caption)")
+              Text(L("Top {0} {1}", rank, caption))
                 .font(Theme.font(10.5, .medium))
                 .foregroundStyle(.white.opacity(0.75))
                 .lineLimit(1)
@@ -410,7 +410,7 @@ struct PlayCard: View {
             .frame(width: size, height: size * 1.12)
           HStack(spacing: 4) {
             Image(systemName: "play.fill").font(.system(size: 9, weight: .bold))
-            Text("Tocar").font(Theme.font(11, .semibold))
+            Text(L("Tocar")).font(Theme.font(11, .semibold))
           }
           .foregroundStyle(.white)
           .padding(.horizontal, 10)

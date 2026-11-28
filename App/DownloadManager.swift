@@ -184,7 +184,7 @@ final class DownloadManager: ObservableObject {
       var working = track
       guard let vid = await MusicEngine.shared.resolveVideoId(for: working) else {
         await MainActor.run {
-          self?.markFailed(working, reason: "Áudio não localizado")
+          self?.markFailed(working, reason: N("Áudio não localizado"))
         }
         return
       }
@@ -198,7 +198,7 @@ final class DownloadManager: ObservableObject {
 
       guard let resolved = await MusicEngine.shared.resolveStream(videoId: vid) else {
         await MainActor.run {
-          self?.markFailed(working, reason: "Stream indisponível")
+          self?.markFailed(working, reason: N("Stream indisponível"))
         }
         return
       }
@@ -241,7 +241,7 @@ final class DownloadManager: ObservableObject {
           try? FileManager.default.removeItem(at: dlURL)
           let failedTrack = working
           await MainActor.run {
-            self?.markFailed(failedTrack, reason: "Arquivo incompleto")
+            self?.markFailed(failedTrack, reason: N("Arquivo incompleto"))
           }
           return
         }
@@ -271,7 +271,7 @@ final class DownloadManager: ObservableObject {
           self.progressById.removeValue(forKey: track.id)
           self.failedTracks.removeValue(forKey: track.id)
           Haptics.success()
-          self.lastMessage = "Baixada offline: \(track.title)"
+          self.lastMessage = L("Baixada offline: {0}", track.title)
         }
 
         // Prefetch de capa e letra em segundo plano para nunca travar a conclusão em 95–99%.
@@ -288,7 +288,7 @@ final class DownloadManager: ObservableObject {
         try? FileManager.default.removeItem(at: dlURL)
         let failedTrack = working
         await MainActor.run {
-          self?.markFailed(failedTrack, reason: "Falha de rede")
+          self?.markFailed(failedTrack, reason: N("Falha de rede"))
         }
       }
     }
@@ -300,7 +300,7 @@ final class DownloadManager: ObservableObject {
     progressById.removeValue(forKey: track.id)
     statesById[track.id] = .failed(reason)
     failedTracks[track.id] = track
-    lastMessage = "Erro ao baixar \(track.title): \(reason)"
+    lastMessage = L("Erro ao baixar {0}: {1}", track.title, reason)
   }
 }
 

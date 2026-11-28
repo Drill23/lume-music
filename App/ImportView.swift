@@ -14,9 +14,9 @@ struct ImportView: View {
   var body: some View {
     ScrollView(showsIndicators: false) {
       LazyVStack(alignment: .leading, spacing: 18) {
-        LumeLargeTitle("Importar músicas")
+        LumeLargeTitle(L("Importar músicas"))
           .padding(.horizontal, -20)
-        Text("Traga suas playlists e músicas de outros serviços para a Lume.")
+        Text(L("Traga suas playlists e músicas de outros serviços para a Lume."))
           .font(Theme.font(15))
           .foregroundStyle(Theme.secondary)
           .padding(.horizontal, 4)
@@ -31,9 +31,9 @@ struct ImportView: View {
     }
     .lumeTabScroll()
     .background(Theme.canvas.ignoresSafeArea())
-    .lumeDetailChrome(title: "Importar músicas")
+    .lumeDetailChrome(title: L("Importar músicas"))
     .onChange(of: coordinator.importedTracks) { _, new in
-      if new > 0 { AppModel.shared.showToast("\(new) músicas importadas para a sua biblioteca") }
+      if new > 0 { AppModel.shared.showToast(L("{0} músicas importadas para a sua biblioteca", new)) }
     }
   }
 
@@ -53,9 +53,9 @@ struct ImportView: View {
             .background(Circle().fill(Theme.prismDiagonal))
             .overlay(Circle().stroke(.white.opacity(0.5), lineWidth: 0.8))
           VStack(alignment: .leading, spacing: 3) {
-            Text("Lista de texto")
+            Text(L("Lista de texto"))
               .font(Theme.font(17, .semibold)).foregroundStyle(Theme.text)
-            Text("Uma música por linha, no formato Artista - Música.")
+            Text(L("Uma música por linha, no formato Artista - Música."))
               .font(Theme.font(13.5)).foregroundStyle(Theme.secondary)
               .multilineTextAlignment(.leading)
           }
@@ -70,7 +70,7 @@ struct ImportView: View {
       .buttonStyle(.plain)
 
       if showList {
-        TextField("Nome da playlist", text: $rawListName)
+        TextField(L("Nome da playlist"), text: $rawListName)
           .submitLabel(.done)
           .onSubmit { LumeKeyboard.dismiss() }
           .font(Theme.font(15))
@@ -87,7 +87,7 @@ struct ImportView: View {
           .glass(18)
           .overlay(alignment: .topLeading) {
             if rawListText.isEmpty {
-              Text("Uma música por linha:\nArtista - Música\nOutro Artista - Outra Música")
+              Text(L("Uma música por linha:\nArtista - Música\nOutro Artista - Outra Música"))
                 .font(Theme.font(13.5))
                 .foregroundStyle(Theme.tertiary)
                 .padding(.horizontal, 15)
@@ -95,7 +95,7 @@ struct ImportView: View {
                 .allowsHitTesting(false)
             }
           }
-        GlassButton(title: "Criar playlist da lista", systemImage: "music.note.list", height: 48) {
+        GlassButton(title: L("Criar playlist da lista"), systemImage: "music.note.list", height: 48) {
           coordinator.runText(rawListText, name: rawListName)
           rawListText = ""; rawListName = ""; showList = false
         }

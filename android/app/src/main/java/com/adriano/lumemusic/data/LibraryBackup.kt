@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.data
 
+import com.adriano.lumemusic.i18n.L
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
@@ -166,14 +167,14 @@ object LibraryMerge {
 /** "Último backup: hoje às 21:40" (puro e testável). */
 object BackupText {
     fun last(savedAt: Long, now: Long = System.currentTimeMillis(), zone: TimeZone = TimeZone.getDefault()): String {
-        if (savedAt <= 0) return "Nenhum backup ainda"
+        if (savedAt <= 0) return L("Nenhum backup ainda")
         fun dayStart(t: Long) = Calendar.getInstance(zone).apply { timeInMillis = t; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
-        val hour = SimpleDateFormat("HH:mm", Locale("pt", "BR")).apply { timeZone = zone }.format(Date(savedAt))
+        val hour = SimpleDateFormat("HH:mm", com.adriano.lumemusic.i18n.Lang.locale()).apply { timeZone = zone }.format(Date(savedAt))
         val days = Math.round((dayStart(now) - dayStart(savedAt)) / 86_400_000.0).toInt()
         return when {
-            days <= 0 -> "Último backup: hoje às $hour"
-            days == 1 -> "Último backup: ontem às $hour"
-            else -> "Último backup: " + SimpleDateFormat("dd/MM", Locale("pt", "BR")).apply { timeZone = zone }.format(Date(savedAt)) + " às $hour"
+            days <= 0 -> L("Último backup: hoje às {0}", hour)
+            days == 1 -> L("Último backup: ontem às {0}", hour)
+            else -> L("Último backup: {0} às {1}", SimpleDateFormat("dd/MM", com.adriano.lumemusic.i18n.Lang.locale()).apply { timeZone = zone }.format(Date(savedAt)), hour)
         }
     }
 }
@@ -197,7 +198,7 @@ object LibraryBackup {
 
     private lateinit var prefs: SharedPreferences
     private var ready = false
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.adriano.lumemusic.engine.LumeCoroutineHandler)
     private val mutex = Mutex()
     private var debounce: Job? = null
     private val http: AccessHttp by lazy { OkHttpAccessHttp() }
@@ -272,7 +273,7 @@ object LibraryBackup {
 
     /** Faz o backup. [manual] = botão dos Ajustes: devolve mensagens; no automático falha em silêncio. */
     suspend fun backup(manual: Boolean = false): BackupOutcome = mutex.withLock {
-        val s = session() ?: return if (manual) BackupOutcome.Failed("Ative seu acesso para guardar a biblioteca.") else BackupOutcome.Skipped
+        val s = session() ?: return if (manual) BackupOutcome.Failed(L("Ative seu acesso para guardar a biblioteca.")) else BackupOutcome.Skipped
         busy = true
         try {
             // Antes do primeiro backup deste aparelho, junta o que já está guardado: o backup SUBSTITUI o anterior.
@@ -284,7 +285,7 @@ object LibraryBackup {
             var json = body(s, payload.toJsonObject())
             if (json.toByteArray().size > MAX_BYTES + 2_000) json = body(s, payload.toJsonObject(withArtwork = false))
             val r = try { http.post("${s.base}/api/library/backup", json, s.token, 20_000) }
-            catch (_: IOException) { return if (manual) BackupOutcome.Failed("Sem conexão. Tente de novo mais tarde.") else BackupOutcome.Skipped }
+            catch (_: IOException) { return if (manual) BackupOutcome.Failed(L("Sem conexão. Tente de novo mais tarde.")) else BackupOutcome.Skipped }
             when {
                 r.code == 200 -> {
                     val savedAt = (parse(r.body)?.get("savedAt") as? JsonPrimitive)?.longOrNull ?: System.currentTimeMillis()
@@ -292,16 +293,16 @@ object LibraryBackup {
                     prefs.edit().putLong("lastBackupAt", savedAt).putBoolean("dirty", false).apply()
                     BackupOutcome.Done(savedAt)
                 }
-                r.code == 413 -> BackupOutcome.Failed(errorMessage(r.body) ?: "Sua biblioteca ficou grande demais para o backup.")
-                r.code == 429 -> BackupOutcome.Failed("Muitos backups seguidos. Tente de novo em alguns minutos.")
-                else -> if (manual) BackupOutcome.Failed(errorMessage(r.body) ?: "O painel ainda não está disponível. Tente mais tarde.") else BackupOutcome.Skipped
+                r.code == 413 -> BackupOutcome.Failed(errorMessage(r.body) ?: L("Sua biblioteca ficou grande demais para o backup."))
+                r.code == 429 -> BackupOutcome.Failed(L("Muitos backups seguidos. Tente de novo em alguns minutos."))
+                else -> if (manual) BackupOutcome.Failed(errorMessage(r.body) ?: L("O painel ainda não está disponível. Tente mais tarde.")) else BackupOutcome.Skipped
             }
         } finally { busy = false }
     }
 
     /** Restaura do painel e MESCLA com a biblioteca local (nunca apaga). */
     suspend fun restore(manual: Boolean = false): BackupOutcome = mutex.withLock {
-        val s = session() ?: return if (manual) BackupOutcome.Failed("Ative seu acesso para restaurar a biblioteca.") else BackupOutcome.Skipped
+        val s = session() ?: return if (manual) BackupOutcome.Failed(L("Ative seu acesso para restaurar a biblioteca.")) else BackupOutcome.Skipped
         busy = true
         try {
             val r = restoreLocked(s)
@@ -311,10 +312,10 @@ object LibraryBackup {
 
     private suspend fun restoreLocked(s: Session): BackupOutcome {
         val r = try { http.post("${s.base}/api/library/restore", body(s, null), s.token, 20_000) }
-        catch (_: IOException) { return BackupOutcome.Failed("Sem conexão. Tente de novo mais tarde.") }
-        if (r.code != 200) return BackupOutcome.Failed(errorMessage(r.body) ?: "O painel ainda não está disponível. Tente mais tarde.")
+        catch (_: IOException) { return BackupOutcome.Failed(L("Sem conexão. Tente de novo mais tarde.")) }
+        if (r.code != 200) return BackupOutcome.Failed(errorMessage(r.body) ?: L("O painel ainda não está disponível. Tente mais tarde."))
         val o = parse(r.body)
-        if (o == null || (o["ok"] as? JsonPrimitive)?.content != "true") return BackupOutcome.Failed("Resposta inesperada do painel.")
+        if (o == null || (o["ok"] as? JsonPrimitive)?.content != "true") return BackupOutcome.Failed(L("Resposta inesperada do painel."))
         val savedAt = (o["savedAt"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.longOrNull
         val remote = (o["library"] as? JsonObject)?.let { LibraryV1.fromJsonObject(it) }
         var changed = false

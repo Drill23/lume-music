@@ -11,6 +11,8 @@ final class Popups: ObservableObject {
     case paid(code: String, order: String?, debug: Bool)
     case pin(mandatory: Bool)
     case transferDemo
+    /// Aviso legal da primeira abertura (uma única vez; só some ao tocar em "Entendi, estou ciente").
+    case legalNotice
   }
 
   @Published private(set) var current: Kind?
@@ -126,6 +128,7 @@ struct PopupHost: View {
           case .welcome(let days, let reminder): WelcomePopupCard(days: days, reminder: reminder)
           case .paid(let code, let order, let debug): PaidPopupCard(code: code, order: order, debug: debug)
           case .transferDemo: TransferDemoCard()
+          case .legalNotice: LegalNoticeCard()
           default:
             if let offer = update.offer { UpdatePopupCard(offer: offer) }
           }
@@ -168,6 +171,8 @@ struct PopupHost: View {
       popups.present(.pin(mandatory: true))
     }
     guard !blocked else { return }
+    // Aviso legal: aparece só depois da interface principal estar visível (sem onboarding/abertura/código por cima).
+    if !LegalText.accepted { popups.present(.legalNotice) }
     await purchase.resumeIfPending()
     popups.checkReminders(access)
   }
@@ -192,7 +197,7 @@ struct CodeBoxesRow: View {
       }
     }
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Código \(code.map(String.init).joined(separator: " "))")
+    .accessibilityLabel(L("Código {0}", code.map(String.init).joined(separator: " ")))
   }
 }
 
@@ -240,7 +245,7 @@ struct WelcomePopupCard: View {
   @ObservedObject private var purchase = PurchaseService.shared
   @ObservedObject private var popups = Popups.shared
 
-  private var daysText: String { days == 1 ? "1 dia" : "\(days) dias" }
+  private var daysText: String { days == 1 ? L("1 dia") : L("{0} dias", days) }
 
   var body: some View {
     GlassPopup {
@@ -251,29 +256,29 @@ struct WelcomePopupCard: View {
           .foregroundStyle(Theme.prismDiagonal)
       }
       VStack(spacing: 8) {
-        Text(reminder ? (days == 1 ? "Seu período grátis acaba amanhã" : "Seu período grátis está acabando") : "Bem-vindo à Lume ✨")
+        Text(reminder ? (days == 1 ? L("Seu período grátis acaba amanhã") : L("Seu período grátis está acabando")) : L("Bem-vindo à Lume ✨"))
           .font(.system(size: 23, weight: .bold, design: .rounded))
           .foregroundStyle(Theme.text)
           .multilineTextAlignment(.center)
         Group {
           if reminder {
-            Text(days == 1 ? "Falta **1 dia** para o fim do período grátis." : "Faltam **\(days) dias** para o fim do período grátis.")
+            Text(LocalizedStringKey(days == 1 ? L("Falta **1 dia** para o fim do período grátis.") : L("Faltam **{0} dias** para o fim do período grátis.", days)))
           } else {
-            Text("Você tem **\(daysText) grátis** para curtir tudo.")
+            Text(LocalizedStringKey(L("Você tem **{0} grátis** para curtir tudo.", daysText)))
           }
         }
         .font(Theme.font(16.5, .medium))
         .foregroundStyle(Theme.text)
         .multilineTextAlignment(.center)
-        Text(reminder ? "Garanta a Lume para sempre com um pagamento único, sem mensalidade."
-                      : "Música sem limites. Quando quiser, leve a Lume para sempre com um pagamento único.")
+        Text(reminder ? L("Garanta a Lume para sempre com um pagamento único, sem mensalidade.")
+                      : L("Música sem limites. Quando quiser, leve a Lume para sempre com um pagamento único."))
           .font(Theme.font(14))
           .foregroundStyle(Theme.secondary)
           .multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
       }
       VStack(spacing: 10) {
-        PrismButton(title: "Começar a ouvir", systemImage: "play.fill", height: 50) { popups.dismiss() }
+        PrismButton(title: L("Começar a ouvir"), systemImage: "play.fill", height: 50) { popups.dismiss() }
         if purchase.available || Onboarding.debugValue("-LMDebugWelcome") != nil {
           GlassButton(title: purchase.priceText.map { "Quero o vitalício · \($0)" } ?? "Quero o vitalício", systemImage: "infinity", height: 50) {
             popups.openUpgrade()
@@ -314,7 +319,7 @@ struct PaidPopupCard: View {
       .frame(height: 96)
 
       VStack(spacing: 6) {
-        Text("Pagamento confirmado!")
+        Text(L("Pagamento confirmado!"))
           .font(.system(size: 24, weight: .bold, design: .rounded))
           .foregroundStyle(Theme.text)
           .multilineTextAlignment(.center)
@@ -322,10 +327,10 @@ struct PaidPopupCard: View {
         case .activating:
           HStack(spacing: 8) {
             PrismSpinner(size: 18)
-            Text("Ativando seu acesso vitalício…").font(Theme.font(15, .medium)).foregroundStyle(Theme.secondary)
+            Text(L("Ativando seu acesso vitalício…")).font(Theme.font(15, .medium)).foregroundStyle(Theme.secondary)
           }
         case .done:
-          Text("Acesso vitalício ✨ Obrigado por comprar!")
+          Text(L("Acesso vitalício ✨ Obrigado por comprar!"))
             .font(Theme.font(16, .medium)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
         case .failed(let msg):
           Label(msg, systemImage: "exclamationmark.circle.fill")
@@ -334,13 +339,13 @@ struct PaidPopupCard: View {
       }
 
       VStack(spacing: 8) {
-        Text("Seu código vitalício").font(Theme.font(13)).foregroundStyle(Theme.secondary)
+        Text(L("Seu código vitalício")).font(Theme.font(13)).foregroundStyle(Theme.secondary)
         CodeBoxesRow(code: code)
         if let o = shownOrder ?? order {
-          Text("Pedido \(o)")
+          Text(L("Pedido {0}", o))
             .font(.system(size: 16, weight: .semibold, design: .monospaced)).foregroundStyle(Theme.text)
         }
-        Text("Guarde o número do pedido e o seu PIN: com eles você recupera a conta em outro celular. O número também aparece no comprovante do seu Pix.")
+        Text(L("Guarde o número do pedido e o seu PIN: com eles você recupera a conta em outro celular. O número também aparece no comprovante do seu Pix."))
           .font(Theme.font(12.5)).foregroundStyle(Theme.tertiary).multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
         Button {
@@ -360,12 +365,12 @@ struct PaidPopupCard: View {
       switch phase {
       case .activating: EmptyView()
       case .done:
-        PrismButton(title: "Continuar", systemImage: "arrow.right", height: 50) {
+        PrismButton(title: L("Continuar"), systemImage: "arrow.right", height: 50) {
           popups.dismiss()
           if !debug, purchase.pinPending { popups.present(.pin(mandatory: true)) }
         }
       case .failed:
-        PrismButton(title: "Tentar de novo", systemImage: "arrow.clockwise", height: 50) { Task { await activate() } }
+        PrismButton(title: L("Tentar de novo"), systemImage: "arrow.clockwise", height: 50) { Task { await activate() } }
       }
     }
     .task {
@@ -453,12 +458,12 @@ struct UpgradeView: View {
           Circle().fill(Color.clear).frame(width: 78, height: 78).glassCircle(tint: Theme.lavender.opacity(0.35))
           Image(systemName: "infinity").font(.system(size: 32, weight: .bold)).foregroundStyle(Theme.prismDiagonal)
         }
-        Text("Lume Vitalício")
+        Text(L("Lume Vitalício"))
           .font(.system(size: 28, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
         if let p = purchase.order?.amountText ?? purchase.priceText {
           Text(p)
             .font(.system(size: 34, weight: .heavy, design: .rounded)).foregroundStyle(Theme.prismDiagonal)
-          Text("pagamento único").font(Theme.font(13.5)).foregroundStyle(Theme.secondary)
+          Text(L("pagamento único")).font(Theme.font(13.5)).foregroundStyle(Theme.secondary)
         }
       }
       .frame(maxWidth: .infinity)
@@ -471,16 +476,16 @@ struct UpgradeView: View {
             .frame(width: 44, height: 44).glassCircle(interactive: true)
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel("Fechar")
+        .accessibilityLabel(L("Fechar"))
       }
     }
   }
 
   private var benefits: some View {
     VStack(alignment: .leading, spacing: 14) {
-      benefit("infinity", "Para sempre no seu aparelho")
-      benefit("arrow.triangle.2.circlepath", "Todas as atualizações")
-      benefit("calendar.badge.minus", "Sem mensalidade")
+      benefit("infinity", L("Para sempre no seu aparelho"))
+      benefit("arrow.triangle.2.circlepath", L("Todas as atualizações"))
+      benefit("calendar.badge.minus", L("Sem mensalidade"))
     }
     .padding(18)
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -502,7 +507,7 @@ struct UpgradeView: View {
     if let o = purchase.order {
       VStack(spacing: 16) {
         if let url = o.checkoutUrl.flatMap(URL.init(string:)) {
-          PrismButton(title: "Pagar com Pix ou cartão", systemImage: "creditcard.fill", height: 54) {
+          PrismButton(title: L("Pagar com Pix ou cartão"), systemImage: "creditcard.fill", height: 54) {
             UIApplication.shared.open(url)
           }
         }
@@ -512,13 +517,13 @@ struct UpgradeView: View {
     } else if purchase.loading {
       HStack(spacing: 10) {
         PrismSpinner()
-        Text("Preparando seu pagamento…").font(Theme.font(15, .medium)).foregroundStyle(Theme.secondary)
+        Text(L("Preparando seu pagamento…")).font(Theme.font(15, .medium)).foregroundStyle(Theme.secondary)
       }
       .frame(maxWidth: .infinity, minHeight: 80)
     } else {
       VStack(spacing: 14) {
-        errorLine(purchase.errorText ?? "Não foi possível preparar o pagamento.")
-        GlassButton(title: "Tentar de novo", systemImage: "arrow.clockwise", height: 50) { Task { await purchase.prepare() } }
+        errorLine(purchase.errorText ?? L("Não foi possível preparar o pagamento."))
+        GlassButton(title: L("Tentar de novo"), systemImage: "arrow.clockwise", height: 50) { Task { await purchase.prepare() } }
       }
     }
   }
@@ -531,7 +536,7 @@ struct UpgradeView: View {
 
   private func pixSection(_ o: PurchaseOrder) -> some View {
     VStack(spacing: 16) {
-      Text(o.checkoutUrl == nil ? "Pague com Pix" : "Ou pague com Pix")
+      Text(o.checkoutUrl == nil ? L("Pague com Pix") : L("Ou pague com Pix"))
         .font(.system(size: 19, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
 
       if !o.copiaECola.isEmpty {
@@ -547,7 +552,7 @@ struct UpgradeView: View {
         .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white))
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.white.opacity(0.6), lineWidth: 0.8))
         .shadow(color: .black.opacity(0.18), radius: 16, y: 8)
-        .accessibilityLabel("QR Code do Pix")
+        .accessibilityLabel(L("QR Code do Pix"))
 
         VStack(spacing: 10) {
           GlassButton(title: copiedPix ? "Copiado" : "Copiar Pix copia e cola", systemImage: copiedPix ? "checkmark" : "doc.on.doc", height: 52) {
@@ -570,7 +575,7 @@ struct UpgradeView: View {
       if o.automatic {
         HStack(spacing: 12) {
           PrismSpinner(size: 22)
-          Text("Assim que o Pix cair, seu acesso vitalício é liberado sozinho — pode deixar esta tela aberta")
+          Text(L("Assim que o Pix cair, seu acesso vitalício é liberado sozinho — pode deixar esta tela aberta"))
             .font(Theme.font(14.5, .medium)).foregroundStyle(Theme.text)
             .fixedSize(horizontal: false, vertical: true)
           Spacer(minLength: 0)
@@ -592,8 +597,8 @@ struct UpgradeView: View {
       HStack(spacing: 12) {
         PrismSpinner(size: 22)
         VStack(alignment: .leading, spacing: 2) {
-          Text("Aguardando confirmação").font(Theme.font(15, .semibold)).foregroundStyle(Theme.text)
-          Text(purchase.message ?? "Assim que o pagamento for confirmado, seu código aparece aqui.")
+          Text(L("Aguardando confirmação")).font(Theme.font(15, .semibold)).foregroundStyle(Theme.text)
+          Text(purchase.message.map { L($0) } ?? L("Assim que o pagamento for confirmado, seu código aparece aqui."))
             .font(Theme.font(13)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
         }
         Spacer(minLength: 0)
@@ -608,7 +613,7 @@ struct UpgradeView: View {
         }
         .disabled(purchase.claiming)
         .opacity(purchase.claiming ? 0.6 : 1)
-        Text("Depois de pagar, toque aqui para avisar. A liberação acontece assim que o pagamento for confirmado.")
+        Text(L("Depois de pagar, toque aqui para avisar. A liberação acontece assim que o pagamento for confirmado."))
           .font(Theme.font(12.5)).foregroundStyle(Theme.tertiary).multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
       }

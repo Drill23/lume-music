@@ -76,9 +76,9 @@ extension ChartPlace {
   /// Nome curto para o chip.
   var short: String {
     switch id {
-    case "us": return "EUA"
-    case "kr": return "Coreia"
-    default: return name
+    case "us": return L("EUA")
+    case "kr": return L("Coreia")
+    default: return localizedName
     }
   }
 }
@@ -139,7 +139,7 @@ private struct PlaceChip: View {
       .contentShape(Capsule())
     }
     .buttonStyle(PressableStyle(scale: 0.94))
-    .accessibilityLabel(place.name)
+    .accessibilityLabel(place.localizedName)
     .accessibilityAddTraits(active ? .isSelected : [])
   }
 }
@@ -156,7 +156,7 @@ struct ChartTrackList: View {
     Group {
       if let list, !list.songs.isEmpty {
         VStack(spacing: 0) {
-          ForEach(Array(list.songs.prefix(limit).enumerated()), id: \.element.id) { idx, tr in
+          ForEach(Array(list.songs.prefix(limit).uniqueById().enumerated()), id: \.element.id) { idx, tr in
             TrackRow(track: tr, rank: idx + 1, queue: list.songs)
           }
         }
@@ -166,12 +166,12 @@ struct ChartTrackList: View {
       } else {
         VStack(spacing: 12) {
           Image(systemName: "wifi.exclamationmark").font(.system(size: 26, weight: .semibold)).foregroundStyle(Theme.tertiary)
-          Text("Parada indisponível agora").font(Theme.font(15, .semibold)).foregroundStyle(Theme.text)
+          Text(L("Parada indisponível agora")).font(Theme.font(15, .semibold)).foregroundStyle(Theme.text)
           Button {
             Haptics.light()
             retry()
           } label: {
-            Text("Tentar de novo")
+            Text(L("Tentar de novo"))
               .font(Theme.font(14, .semibold))
               .foregroundStyle(Theme.text)
               .padding(.horizontal, 18)
@@ -191,9 +191,9 @@ extension ChartList {
   /// "Apple Music · atualizado há 5 min" — para o usuário saber de onde vem cada ranking.
   var caption: String {
     let f = RelativeDateTimeFormatter()
-    f.locale = Locale(identifier: "pt_BR")
+    f.locale = LumeI18n.locale
     f.unitsStyle = .short
-    let when = abs(updatedAt.timeIntervalSinceNow) < 60 ? "agora" : f.localizedString(for: updatedAt, relativeTo: Date())
-    return "\(source) · atualizado \(when)"
+    let when = abs(updatedAt.timeIntervalSinceNow) < 60 ? L("agora") : f.localizedString(for: updatedAt, relativeTo: Date())
+    return L("{0} · atualizado {1}", source, when)
   }
 }

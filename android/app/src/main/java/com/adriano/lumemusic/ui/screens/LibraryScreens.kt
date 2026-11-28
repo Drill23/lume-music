@@ -1,5 +1,7 @@
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.i18n.L
+import com.adriano.lumemusic.i18n.N
 import androidx.compose.foundation.layout.heightIn
 import com.adriano.lumemusic.ui.Chrome
 import androidx.compose.foundation.text.KeyboardActions
@@ -86,7 +88,7 @@ import com.adriano.lumemusic.ui.theme.Theme
 import com.adriano.lumemusic.ui.theme.sf
 import kotlinx.coroutines.launch
 
-private val filters = listOf("Tudo", "Playlists", "Álbuns", "Artistas", "Baixadas")
+private val filters = listOf(N("Tudo"), N("Playlists"), N("Álbuns"), N("Artistas"), N("Baixadas"))
 
 @Composable
 fun LibraryScreen(bottomInset: Dp) {
@@ -97,19 +99,19 @@ fun LibraryScreen(bottomInset: Dp) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         item {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Biblioteca", style = Theme.font(34f, FontWeight.Bold, Theme.text), modifier = Modifier.weight(1f))
-                GlassIconButton("plus", size = 42.dp, desc = "Nova playlist") { showNew = true }
+                Text(L("Biblioteca"), style = Theme.font(34f, FontWeight.Bold, Theme.text), modifier = Modifier.weight(1f))
+                GlassIconButton("plus", size = 42.dp, desc = L("Nova playlist")) { showNew = true }
             }
         }
-        item { HRow(spacing = 8.dp) { items(filters) { f -> PrismChip(f, filter == f) { filter = f } } } }
+        item { HRow(spacing = 8.dp) { items(filters) { f -> PrismChip(L(f), filter == f) { filter = f } } } }
         if (DownloadManager.pendingCount > 0) item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).pressable(0.98f) { AppModel.push(LumeRoute.Downloads) }.glass(RoundedCornerShape(18.dp), tint = Theme.sky).padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(sf("arrow.down.circle.fill"), null, tint = Theme.sky, modifier = Modifier.size(22.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        if (DownloadManager.paused) "Downloads pausados (${DownloadManager.pendingCount})"
-                        else "Baixando ${DownloadManager.pendingCount} ${if (DownloadManager.pendingCount == 1) "música" else "músicas"}…",
+                        if (DownloadManager.paused) L("Downloads pausados ({0})", DownloadManager.pendingCount)
+                        else if (DownloadManager.pendingCount == 1) L("Baixando 1 música…") else L("Baixando {0} músicas…", DownloadManager.pendingCount),
                         style = Theme.font(15f, FontWeight.SemiBold, Theme.text),
                     )
                     LinearProgressIndicator(progress = { DownloadManager.overallProgress.toFloat() }, modifier = Modifier.fillMaxWidth().clip(CircleShape), color = Theme.sky, trackColor = Theme.fill)
@@ -121,15 +123,15 @@ fun LibraryScreen(bottomInset: Dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).pressable(0.98f) { DownloadManager.retryAllFailed() }.glass(RoundedCornerShape(18.dp), tint = Theme.danger).padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(sf("exclamationmark.triangle.fill"), null, tint = Theme.danger, modifier = Modifier.size(22.dp))
-                Column { Text("${failed.size} downloads falharam", style = Theme.font(15f, FontWeight.SemiBold, Theme.text)); Text("Toque para tentar novamente", style = Theme.font(12.5f, color = Theme.secondary)) }
+                Column { Text(L("{0} downloads falharam", failed.size), style = Theme.font(15f, FontWeight.SemiBold, Theme.text)); Text(L("Toque para tentar novamente"), style = Theme.font(12.5f, color = Theme.secondary)) }
             }
         }
         if (filter == "Tudo") item {
             val quick = listOf(
-                Triple("Curtidas", "heart.fill", Pair(store.favoriteTracks, Theme.rose)),
-                Triple("Histórico", "clock.fill", Pair(store.recentTracks, Theme.peach)),
-                Triple("Mais ouvidas", "chart.line.uptrend.xyaxis", Pair(store.mostPlayedTracks, Theme.lavender)),
-                Triple("Baixadas", "arrow.down.circle.fill", Pair(store.downloadedTracks, Theme.sky)),
+                Triple(N("Curtidas"), "heart.fill", Pair(store.favoriteTracks, Theme.rose)),
+                Triple(N("Histórico"), "clock.fill", Pair(store.recentTracks, Theme.peach)),
+                Triple(N("Mais ouvidas"), "chart.line.uptrend.xyaxis", Pair(store.mostPlayedTracks, Theme.lavender)),
+                Triple(N("Baixadas"), "arrow.down.circle.fill", Pair(store.downloadedTracks, Theme.sky)),
             )
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 quick.chunked(2).forEach { pair ->
@@ -139,7 +141,7 @@ fun LibraryScreen(bottomInset: Dp) {
                             Row(
                                 Modifier.weight(1f).heightIn(min = 66.dp).pressable(0.96f) {
                                     if (t == "Baixadas") AppModel.push(LumeRoute.Downloads)
-                                    else AppModel.push(LumeRoute.Tracks(t, list))
+                                    else AppModel.push(LumeRoute.Tracks(L(t), list))
                                 }
                                     .glass(RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -163,7 +165,7 @@ fun LibraryScreen(bottomInset: Dp) {
                     Box(Modifier.size(36.dp).clip(CircleShape).background(Theme.lavender.copy(0.18f)), contentAlignment = Alignment.Center) {
                         Icon(sf("sparkles"), null, tint = Theme.lavender, modifier = Modifier.size(18.dp))
                     }
-                    Text("Lume Replay · Seu Resumo", style = Theme.font(15f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(L("Lume Replay · Seu Resumo"), style = Theme.font(15f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Icon(sf("chevron.right"), null, tint = Theme.tertiary, modifier = Modifier.size(17.dp))
                 }
                 Row(
@@ -174,29 +176,29 @@ fun LibraryScreen(bottomInset: Dp) {
                     Box(Modifier.size(36.dp).clip(CircleShape).background(Theme.sky.copy(0.18f)), contentAlignment = Alignment.Center) {
                         Icon(sf("square.and.arrow.down"), null, tint = Theme.sky, modifier = Modifier.size(18.dp))
                     }
-                    Text("Importar músicas", style = Theme.font(15f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(L("Importar músicas"), style = Theme.font(15f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Icon(sf("chevron.right"), null, tint = Theme.tertiary, modifier = Modifier.size(17.dp))
                 }
             }
         }
         if (filter in listOf("Tudo", "Playlists")) item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionHeader("Suas playlists")
-                if (store.playlists.isEmpty()) EmptyState("music.note.list", "Nenhuma playlist", "Crie uma playlist ou importe do Spotify, YouTube Music e Apple Music.")
+                SectionHeader(L("Suas playlists"))
+                if (store.playlists.isEmpty()) EmptyState("music.note.list", L("Nenhuma playlist"), L("Crie uma playlist ou importe do Spotify, YouTube Music e Apple Music."))
                 else store.playlists.forEach { PlaylistRow(it) }
             }
         }
         if (filter in listOf("Tudo", "Álbuns")) item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionHeader("Álbuns salvos")
-                if (store.savedAlbums.isEmpty()) EmptyState("square.stack.fill", "Nenhum álbum salvo", "Salve álbuns para tê-los sempre à mão.")
-                else HRow { items(store.savedAlbums, key = { it.id }) { a -> AlbumTile(a) { AppModel.push(LumeRoute.Album(a)) } } }
+                SectionHeader(L("Álbuns salvos"))
+                if (store.savedAlbums.isEmpty()) EmptyState("square.stack.fill", L("Nenhum álbum salvo"), L("Salve álbuns para tê-los sempre à mão."))
+                else HRow { items(store.savedAlbums.distinctBy { it.id }, key = { it.id }) { a -> AlbumTile(a) { AppModel.push(LumeRoute.Album(a)) } } }
             }
         }
         if (filter in listOf("Tudo", "Artistas")) item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionHeader("Artistas")
-                if (store.followedArtists.isEmpty()) EmptyState("person.fill", "Nenhum artista encontrado", "Siga artistas pela página deles.")
+                SectionHeader(L("Artistas"))
+                if (store.followedArtists.isEmpty()) EmptyState("person.fill", L("Nenhum artista encontrado"), L("Siga artistas pela página deles."))
                 else store.followedArtists.forEach { a ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).pressable(0.98f) { AppModel.openArtist(a) }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         ArtistAvatar(a, 48.dp); Text(a, style = Theme.font(16f, color = Theme.text), maxLines = 1, modifier = Modifier.weight(1f)); Icon(sf("chevron.right"), null, tint = Theme.tertiary)
@@ -206,13 +208,13 @@ fun LibraryScreen(bottomInset: Dp) {
         }
         if (filter in listOf("Tudo", "Baixadas")) {
             val dl = store.downloadedTracks
-            item { SectionHeader("Baixadas (${dl.size})", actionLabel = "Central", onAction = { AppModel.push(LumeRoute.Downloads) }) }
-            if (dl.isEmpty()) item { EmptyState("arrow.down.circle", "Nenhuma música baixada", "Baixe músicas para ouvir sem internet.") }
-            else items(dl.take(if (filter == "Tudo") 6 else 500), key = { "dl${it.id}" }) { TrackRow(it, queue = dl) }
+            item { SectionHeader(L("Baixadas ({0})", dl.size), actionLabel = L("Central"), onAction = { AppModel.push(LumeRoute.Downloads) }) }
+            if (dl.isEmpty()) item { EmptyState("arrow.down.circle", L("Nenhuma música baixada"), L("Baixe músicas para ouvir sem internet.")) }
+            else items(dl.distinctBy { it.id }.take(if (filter == "Tudo") 6 else 500), key = { "dl${it.id}" }) { TrackRow(it, queue = dl) }
         }
         if (filter == "Tudo" && store.recentTracks.isNotEmpty()) {
-            item { SectionHeader("Tocadas recentemente", actionLabel = "Ver tudo", onAction = { AppModel.push(LumeRoute.Tracks("Histórico", store.recentTracks)) }) }
-            items(store.recentTracks.take(5), key = { "rc${it.id}" }) { TrackRow(it, queue = store.recentTracks) }
+            item { SectionHeader(L("Tocadas recentemente"), actionLabel = L("Ver tudo"), onAction = { AppModel.push(LumeRoute.Tracks(L("Histórico"), store.recentTracks)) }) }
+            items(store.recentTracks.distinctBy { it.id }.take(5), key = { "rc${it.id}" }) { TrackRow(it, queue = store.recentTracks) }
         }
     }
     if (showNew) NewPlaylistDialog { showNew = false }
@@ -224,20 +226,20 @@ fun NewPlaylistDialog(onDismiss: () -> Unit) {
     val closeKeyboard = rememberKeyboardCloser()
     AlertDialog(
         onDismissRequest = onDismiss, containerColor = Theme.canvasRaised,
-        title = { Text("Nova playlist", color = Theme.text) },
+        title = { Text(L("Nova playlist"), color = Theme.text) },
         text = {
             Column(Modifier.keyboardDismissing(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Dê um nome para a sua nova playlist.", style = Theme.font(14f, color = Theme.secondary))
+                Text(L("Dê um nome para a sua nova playlist."), style = Theme.font(14f, color = Theme.secondary))
                 Box(Modifier.fillMaxWidth().height(48.dp).glass(RoundedCornerShape(24.dp)).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-                    if (name.isEmpty()) Text("Nome", style = Theme.font(16f, color = Theme.tertiary))
+                    if (name.isEmpty()) Text(L("Nome"), style = Theme.font(16f, color = Theme.tertiary))
                     BasicTextField(name, { name = it }, singleLine = true, textStyle = Theme.font(16f, color = Theme.text), cursorBrush = SolidColor(Theme.rose),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { closeKeyboard() }),
                         modifier = Modifier.fillMaxWidth())
                 }
             }
         },
-        confirmButton = { TextButton({ if (name.isNotBlank()) { LibraryStore.createPlaylist(name.trim()); onDismiss() } }) { Text("Criar", color = Theme.accent) } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancelar", color = Theme.secondary) } },
+        confirmButton = { TextButton({ if (name.isNotBlank()) { LibraryStore.createPlaylist(name.trim()); onDismiss() } }) { Text(L("Criar"), color = Theme.accent) } },
+        dismissButton = { TextButton(onDismiss) { Text(L("Cancelar"), color = Theme.secondary) } },
     )
 }
 
@@ -247,7 +249,7 @@ private fun PlaylistRow(pl: MusicPlaylist) {
         ArtworkImage(pl.artworkURL, Modifier.size(54.dp), 12.dp, icon = "music.note.list")
         Column(Modifier.weight(1f)) {
             Text(pl.name, style = Theme.font(16f, FontWeight.Medium, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${pl.trackIds.size} músicas" + if (pl.sourceBadge != "Lume") " · ${pl.sourceBadge}" else "", style = Theme.font(13f, color = Theme.secondary), maxLines = 1)
+            Text(L("{0} músicas", pl.trackIds.size) + if (pl.sourceBadge != "Lume") " · ${L(pl.sourceBadge)}" else "", style = Theme.font(13f, color = Theme.secondary), maxLines = 1)
         }
         Icon(sf("chevron.right"), null, tint = Theme.tertiary, modifier = Modifier.size(18.dp))
     }
@@ -259,10 +261,10 @@ fun PlaylistScreen(id: String, bottomInset: Dp) {
     var confirm by remember { mutableStateOf(false) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     Column(Modifier.fillMaxSize()) {
-        DetailHeader(pl?.name ?: "Playlist", listState, 230.dp) {
-            GlassIconButton("trash", size = 42.dp, desc = "Excluir") { confirm = true }
+        DetailHeader(pl?.name ?: L("Playlist"), listState, 230.dp) {
+            GlassIconButton("trash", size = 42.dp, desc = L("Excluir")) { confirm = true }
         }
-        if (pl == null) { EmptyState("music.note.list", "Playlist não encontrada", ""); return@Column }
+        if (pl == null) { EmptyState("music.note.list", L("Playlist não encontrada"), ""); return@Column }
         val tracks = LibraryStore.tracks(pl)
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
@@ -270,35 +272,35 @@ fun PlaylistScreen(id: String, bottomInset: Dp) {
                     val coverShape = RoundedCornerShape(24.dp)
                     ArtworkImage(pl.artworkURL, Modifier.size(200.dp).shadow(18.dp, coverShape, ambientColor = Theme.shadow, spotColor = Theme.shadow).border(0.6.dp, Theme.hairline, coverShape), 24.dp, icon = "music.note.list")
                     Text(pl.name, style = Theme.font(24f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp))
-                    Text("${tracks.size} músicas · ${pl.sourceBadge}", style = Theme.font(13.5f, color = Theme.secondary))
+                    Text(L("{0} músicas · {1}", tracks.size, L(pl.sourceBadge)), style = Theme.font(13.5f, color = Theme.secondary))
                 }
             }
             item {
                 Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.weight(1f)) { PlayShuffleRow(tracks, pl.name, horizontalPadding = 0.dp) }
-                    GlassIconButton("arrow.down.circle", size = 48.dp, desc = "Baixar tudo") {
+                    GlassIconButton("arrow.down.circle", size = 48.dp, desc = L("Baixar tudo")) {
                         val pending = tracks.filter { !LibraryStore.isDownloaded(it.id) }
-                        if (pending.isEmpty()) AppModel.showToast("Todas as músicas já estão baixadas")
-                        else { DownloadManager.downloadBatch(pending); AppModel.showToast("Baixando ${pending.size} músicas") }
+                        if (pending.isEmpty()) AppModel.showToast(L("Todas as músicas já estão baixadas"))
+                        else { DownloadManager.downloadBatch(pending); AppModel.showToast(L("Baixando {0} músicas", pending.size)) }
                     }
                 }
             }
-            if (tracks.isEmpty()) item { EmptyState("music.note", "Playlist vazia", "Adicione músicas pelo menu ••• de qualquer faixa.") }
-            items(tracks, key = { "pl${it.id}" }) { t ->
+            if (tracks.isEmpty()) item { EmptyState("music.note", L("Playlist vazia"), L("Adicione músicas pelo menu ••• de qualquer faixa.")) }
+            items(tracks.distinctBy { it.id }, key = { "pl${it.id}" }) { t ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { TrackRow(t, queue = tracks) }
                     Box(Modifier.padding(end = 6.dp).size(width = 38.dp, height = Chrome.minTouch).pressable(0.85f) { LibraryStore.removeTrack(t.id, pl.id) }, contentAlignment = Alignment.Center) {
-                        Icon(sf("minus.circle.fill"), "Remover da playlist", tint = Theme.tertiary, modifier = Modifier.size(20.dp))
+                        Icon(sf("minus.circle.fill"), L("Remover da playlist"), tint = Theme.tertiary, modifier = Modifier.size(20.dp))
                     }
                 }
             }
         }
     }
     if (confirm && pl != null) AlertDialog(
-        onDismissRequest = { confirm = false }, containerColor = Theme.canvasRaised, title = { Text("Excluir playlist?", color = Theme.text) },
-        text = { Text("“${pl.name}” será removida. As músicas continuam na biblioteca.", color = Theme.secondary) },
-        confirmButton = { TextButton({ LibraryStore.deletePlaylist(pl.id); confirm = false; AppModel.pop() }) { Text("Excluir", color = Theme.danger) } },
-        dismissButton = { TextButton({ confirm = false }) { Text("Cancelar", color = Theme.secondary) } },
+        onDismissRequest = { confirm = false }, containerColor = Theme.canvasRaised, title = { Text(L("Excluir playlist?"), color = Theme.text) },
+        text = { Text(L("“{0}” será removida. As músicas continuam na biblioteca.", pl.name), color = Theme.secondary) },
+        confirmButton = { TextButton({ LibraryStore.deletePlaylist(pl.id); confirm = false; AppModel.pop() }) { Text(L("Excluir"), color = Theme.danger) } },
+        dismissButton = { TextButton({ confirm = false }) { Text(L("Cancelar"), color = Theme.secondary) } },
     )
 }
 
@@ -309,24 +311,24 @@ fun DownloadsScreen(bottomInset: Dp) {
     val active = states.filter { it.value.isActive }
     var confirmClearAll by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        DetailHeader("Central de Downloads")
+        DetailHeader(L("Central de Downloads"))
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).glass(RoundedCornerShape(22.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Armazenamento offline", style = Theme.font(13f, color = Theme.secondary))
+                    Text(L("Armazenamento offline"), style = Theme.font(13f, color = Theme.secondary))
                     Text(LibraryStore.offlineStorageFormatted, style = Theme.font(28f, FontWeight.Bold, Theme.text))
-                    Text("${dl.size} músicas baixadas · ${DownloadManager.pendingCount} na fila", style = Theme.font(13.5f, color = Theme.secondary))
+                    Text(L("{0} músicas baixadas · {1} na fila", dl.size, DownloadManager.pendingCount), style = Theme.font(13.5f, color = Theme.secondary))
                     if (DownloadManager.pendingCount > 0) {
                         LinearProgressIndicator(progress = { DownloadManager.overallProgress.toFloat() }, modifier = Modifier.fillMaxWidth().clip(CircleShape), color = Theme.rose, trackColor = Theme.fill)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            GlassButton(if (DownloadManager.paused) "Retomar" else "Pausar", if (DownloadManager.paused) "play.fill" else "pause.fill", height = 46.dp, fontSize = 14.5f, modifier = Modifier.weight(1f)) { DownloadManager.togglePauseAll() }
-                            GlassButton("Cancelar tudo", "xmark.circle", height = 46.dp, fontSize = 14.5f, modifier = Modifier.weight(1f)) { DownloadManager.cancelAll() }
+                            GlassButton(if (DownloadManager.paused) L("Retomar") else L("Pausar"), if (DownloadManager.paused) "play.fill" else "pause.fill", height = 46.dp, fontSize = 14.5f, modifier = Modifier.weight(1f)) { DownloadManager.togglePauseAll() }
+                            GlassButton(L("Cancelar tudo"), "xmark.circle", height = 46.dp, fontSize = 14.5f, modifier = Modifier.weight(1f)) { DownloadManager.cancelAll() }
                         }
                     }
                 }
             }
             if (active.isNotEmpty()) {
-                item { SectionHeader("Em andamento") }
+                item { SectionHeader(L("Em andamento")) }
                 items(active.keys.toList(), key = { "act$it" }) { id ->
                     val t = LibraryStore.tracksById[id] ?: return@items
                     val st = states[id]
@@ -337,52 +339,52 @@ fun DownloadsScreen(bottomInset: Dp) {
                             LinearProgressIndicator(progress = { (st?.fraction ?: 0.0).toFloat() }, modifier = Modifier.fillMaxWidth().clip(CircleShape), color = Theme.rose, trackColor = Theme.fill)
                             Text(
                                 when (st) {
-                                    is DownloadState.Queued -> "Na fila"
-                                    is DownloadState.Resolving -> "Preparando…"
-                                    is DownloadState.Downloading -> "Baixando ${(st.progress * 100).toInt()}%"
-                                    else -> "Baixando…"
+                                    is DownloadState.Queued -> L("Na fila")
+                                    is DownloadState.Resolving -> L("Preparando…")
+                                    is DownloadState.Downloading -> L("Baixando {0}%", (st.progress * 100).toInt())
+                                    else -> L("Baixando…")
                                 },
                                 style = Theme.font(12f, color = Theme.secondary),
                             )
                         }
-                        Box(Modifier.size(Chrome.minTouch).pressable(0.85f) { DownloadManager.cancel(id) }, contentAlignment = Alignment.Center) { Icon(sf("xmark.circle.fill"), "Cancelar", tint = Theme.tertiary) }
+                        Box(Modifier.size(Chrome.minTouch).pressable(0.85f) { DownloadManager.cancel(id) }, contentAlignment = Alignment.Center) { Icon(sf("xmark.circle.fill"), L("Cancelar"), tint = Theme.tertiary) }
                     }
                 }
             }
             val failed = DownloadManager.failedItems
             if (failed.isNotEmpty()) {
-                item { SectionHeader("Falharam", actionLabel = "Tentar todas", onAction = { DownloadManager.retryAllFailed() }) }
-                items(failed, key = { "f${it.first.id}" }) { (t, reason) ->
+                item { SectionHeader(L("Falharam"), actionLabel = L("Tentar todas"), onAction = { DownloadManager.retryAllFailed() }) }
+                items(failed.distinctBy { it.first.id }, key = { "f${it.first.id}" }) { (t, reason) ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Column(Modifier.weight(1f)) { Text(t.title, style = Theme.font(15f, color = Theme.text), maxLines = 1); Text(reason, style = Theme.font(12.5f, color = Theme.danger)) }
-                        Box(Modifier.size(Chrome.minTouch).pressable(0.85f) { DownloadManager.retry(t.id) }, contentAlignment = Alignment.Center) { Icon(sf("arrow.clockwise"), "Tentar de novo", tint = Theme.accent) }
+                        Box(Modifier.size(Chrome.minTouch).pressable(0.85f) { DownloadManager.retry(t.id) }, contentAlignment = Alignment.Center) { Icon(sf("arrow.clockwise"), L("Tentar de novo"), tint = Theme.accent) }
                     }
                 }
             }
-            item { SectionHeader("Baixadas (${dl.size})") }
-            if (dl.isEmpty()) item { EmptyState("arrow.down.circle", "Nenhuma música baixada", "Use ••• › Baixar em qualquer música.") }
-            items(dl, key = { "d${it.id}" }) { t ->
+            item { SectionHeader(L("Baixadas ({0})", dl.size)) }
+            if (dl.isEmpty()) item { EmptyState("arrow.down.circle", L("Nenhuma música baixada"), L("Use ••• › Baixar em qualquer música.")) }
+            items(dl.distinctBy { it.id }, key = { "d${it.id}" }) { t ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { TrackRow(t, queue = dl) }
                     Text(LibraryStore.fileSizeFormatted(t.id), style = Theme.font(12f, color = Theme.tertiary), modifier = Modifier.padding(end = 20.dp))
                 }
             }
-            if (dl.isNotEmpty()) item { Box(Modifier.padding(horizontal = 20.dp)) { GlassButton("Apagar todos os downloads", "trash") { confirmClearAll = true } } }
+            if (dl.isNotEmpty()) item { Box(Modifier.padding(horizontal = 20.dp)) { GlassButton(L("Apagar todos os downloads"), "trash") { confirmClearAll = true } } }
         }
     }
     if (confirmClearAll) AlertDialog(
         onDismissRequest = { confirmClearAll = false },
         containerColor = Theme.canvasRaised,
-        title = { Text("Apagar todos os downloads?", color = Theme.text) },
-        text = { Text("Todas as ${dl.size} músicas salvas offline serão removidas deste aparelho. Suas playlists e curtidas continuam intactas.", color = Theme.secondary) },
+        title = { Text(L("Apagar todos os downloads?"), color = Theme.text) },
+        text = { Text(L("Todas as {0} músicas salvas offline serão removidas deste aparelho. Suas playlists e curtidas continuam intactas.", dl.size), color = Theme.secondary) },
         confirmButton = {
             TextButton({
                 LibraryStore.removeAllDownloads()
                 confirmClearAll = false
-                AppModel.showToast("Downloads apagados")
-            }) { Text("Apagar", color = Theme.danger) }
+                AppModel.showToast(L("Downloads apagados"))
+            }) { Text(L("Apagar"), color = Theme.danger) }
         },
-        dismissButton = { TextButton({ confirmClearAll = false }) { Text("Cancelar", color = Theme.secondary) } },
+        dismissButton = { TextButton({ confirmClearAll = false }) { Text(L("Cancelar"), color = Theme.secondary) } },
     )
 }
 
@@ -390,29 +392,29 @@ fun DownloadsScreen(bottomInset: Dp) {
 fun ReplayScreen(bottomInset: Dp) {
     val s = LibraryStore.replaySummary
     Column(Modifier.fillMaxSize()) {
-        DetailHeader("Lume Replay")
+        DetailHeader(L("Lume Replay"))
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).clip(RoundedCornerShape(28.dp)).background(Theme.prismDiagonal).padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Seu resumo", style = Theme.font(14f, FontWeight.SemiBold, Theme.onPrism.copy(0.7f)))
-                    Text("${s.totalMinutes} min", style = Theme.rounded(48f, FontWeight.Bold, Theme.onPrism))
-                    Text("ouvidos em ${s.totalPlays} reproduções", style = Theme.font(15f, color = Theme.onPrism.copy(0.8f)))
+                    Text(L("Seu resumo"), style = Theme.font(14f, FontWeight.SemiBold, Theme.onPrism.copy(0.7f)))
+                    Text(L("{0} min", s.totalMinutes), style = Theme.rounded(48f, FontWeight.Bold, Theme.onPrism))
+                    Text(L("ouvidos em {0} reproduções", s.totalPlays), style = Theme.font(15f, color = Theme.onPrism.copy(0.8f)))
                     Row(horizontalArrangement = Arrangement.spacedBy(22.dp), modifier = Modifier.padding(top = 8.dp)) {
-                        Column { Text("${s.uniqueTracks}", style = Theme.rounded(24f, FontWeight.Bold, Theme.onPrism)); Text("músicas", style = Theme.font(12f, color = Theme.onPrism.copy(0.7f))) }
-                        Column { Text("${s.uniqueArtists}", style = Theme.rounded(24f, FontWeight.Bold, Theme.onPrism)); Text("artistas", style = Theme.font(12f, color = Theme.onPrism.copy(0.7f))) }
+                        Column { Text("${s.uniqueTracks}", style = Theme.rounded(24f, FontWeight.Bold, Theme.onPrism)); Text(L("músicas"), style = Theme.font(12f, color = Theme.onPrism.copy(0.7f))) }
+                        Column { Text("${s.uniqueArtists}", style = Theme.rounded(24f, FontWeight.Bold, Theme.onPrism)); Text(L("artistas"), style = Theme.font(12f, color = Theme.onPrism.copy(0.7f))) }
                     }
                 }
             }
-            if (s.topTracks.isEmpty()) item { EmptyState("sparkles", "Ainda sem histórico", "Ouça algumas músicas e volte aqui para ver o seu resumo.") }
+            if (s.topTracks.isEmpty()) item { EmptyState("sparkles", L("Ainda sem histórico"), L("Ouça algumas músicas e volte aqui para ver o seu resumo.")) }
             else {
-                item { SectionHeader("Suas músicas favoritas") }
+                item { SectionHeader(L("Suas músicas favoritas")) }
                 items(s.topTracks.size) { i -> val (t, n) = s.topTracks[i]
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { TrackRow(t, rank = i + 1, queue = s.topTracks.map { it.first }) }
                         Text("$n×", style = Theme.font(13f, FontWeight.SemiBold, Theme.secondary), modifier = Modifier.padding(end = 20.dp))
                     }
                 }
-                item { SectionHeader("Seus artistas") }
+                item { SectionHeader(L("Seus artistas")) }
                 items(s.topArtists.size) { i -> val (name, n) = s.topArtists[i]
                     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).pressable(0.98f) { AppModel.openArtist(name) }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Text("${i + 1}", style = Theme.font(14.5f, FontWeight.Bold, Theme.secondary), modifier = Modifier.width(26.dp))
@@ -436,12 +438,12 @@ fun ImportScreen(bottomInset: Dp) {
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     Column(Modifier.fillMaxSize()) {
-        DetailHeader("Importar músicas", listState, 48.dp)
+        DetailHeader(L("Importar músicas"), listState, 48.dp)
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 6.dp, bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             item {
                 Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Importar músicas", style = Theme.font(32f, FontWeight.Bold, Theme.text))
-                    Text("Traga suas playlists e músicas de outros serviços para a Lume.", style = Theme.font(15f, color = Theme.secondary))
+                    Text(L("Importar músicas"), style = Theme.font(32f, FontWeight.Bold, Theme.text))
+                    Text(L("Traga suas playlists e músicas de outros serviços para a Lume."), style = Theme.font(15f, color = Theme.secondary))
                 }
             }
             item {
@@ -464,14 +466,14 @@ fun ImportScreen(bottomInset: Dp) {
                                 contentAlignment = Alignment.Center,
                             ) { Icon(sf("text.badge.plus"), null, tint = Theme.onPrism, modifier = Modifier.size(20.dp)) }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Lista de texto", style = Theme.font(17f, FontWeight.SemiBold, Theme.text))
-                                Text("Uma música por linha, no formato Artista - Música.", style = Theme.font(13.5f, color = Theme.secondary))
+                                Text(L("Lista de texto"), style = Theme.font(17f, FontWeight.SemiBold, Theme.text))
+                                Text(L("Uma música por linha, no formato Artista - Música."), style = Theme.font(13.5f, color = Theme.secondary))
                             }
                             Icon(sf(if (showList) "chevron.up" else "chevron.down"), null, tint = Theme.tertiary, modifier = Modifier.size(18.dp))
                         }
                         if (showList) {
                             Box(Modifier.fillMaxWidth().height(48.dp).glass(RoundedCornerShape(24.dp)).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-                                if (rawListName.isEmpty()) Text("Nome da playlist", style = Theme.font(15f, color = Theme.tertiary))
+                                if (rawListName.isEmpty()) Text(L("Nome da playlist"), style = Theme.font(15f, color = Theme.tertiary))
                                 BasicTextField(
                                     rawListName, { rawListName = it }, singleLine = true,
                                     textStyle = Theme.font(15f, color = Theme.text), cursorBrush = SolidColor(Theme.rose),
@@ -480,7 +482,7 @@ fun ImportScreen(bottomInset: Dp) {
                                 )
                             }
                             Box(Modifier.fillMaxWidth().height(140.dp).glass(RoundedCornerShape(18.dp)).padding(12.dp)) {
-                                if (rawListText.isEmpty()) Text("Uma música por linha:\nArtista - Música\nOutro Artista - Outra Música", style = Theme.font(13.5f, color = Theme.tertiary))
+                                if (rawListText.isEmpty()) Text(L("Uma música por linha:\nArtista - Música\nOutro Artista - Outra Música"), style = Theme.font(13.5f, color = Theme.tertiary))
                                 BasicTextField(
                                     rawListText, { rawListText = it },
                                     textStyle = Theme.font(14.5f, color = Theme.text), cursorBrush = SolidColor(Theme.rose),
@@ -489,15 +491,15 @@ fun ImportScreen(bottomInset: Dp) {
                                 )
                                 if (textFocused) KeyboardOkButton(Modifier.align(Alignment.BottomEnd))
                             }
-                            GlassButton("Criar playlist da lista", "music.note.list", height = 48.dp) {
+                            GlassButton(L("Criar playlist da lista"), "music.note.list", height = 48.dp) {
                                 closeKeyboard()
                                 val t = rawListText.trim()
                                 val n = rawListName.trim()
                                 if (t.isNotEmpty()) {
                                     scope.launch {
-                                        coordinator.run("Lista") {
+                                        coordinator.run(L("Lista")) {
                                             val res = ImportService.importFromText(t, n)
-                                            if (res.tracks.isEmpty()) throw ImportException("Cole pelo menos uma música na lista.")
+                                            if (res.tracks.isEmpty()) throw ImportException(L("Cole pelo menos uma música na lista."))
                                             listOf(res)
                                         }
                                         rawListText = ""; rawListName = ""; showList = false

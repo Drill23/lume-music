@@ -1,5 +1,8 @@
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.i18n.L
+import com.adriano.lumemusic.i18n.Lang
+import com.adriano.lumemusic.i18n.N
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -76,13 +79,15 @@ import com.adriano.lumemusic.ui.theme.Theme
 @Composable
 fun AlbumScreen(album: AlbumShowcase, bottomInset: Dp) {
     val tracks by produceState(album.tracks, album.id) {
-        if (album.tracks.isEmpty()) value = DiscoveryService.albumTracks(album).ifEmpty { com.adriano.lumemusic.engine.MusicEngine.fetchAlbumTracks(album.title, album.artist, album.artworkURL) }
+        if (album.tracks.isEmpty()) value = com.adriano.lumemusic.engine.safely(emptyList<Track>()) {
+            DiscoveryService.albumTracks(album).ifEmpty { com.adriano.lumemusic.engine.MusicEngine.fetchAlbumTracks(album.title, album.artist, album.artworkURL) }
+        }
     }
     val saved = LibraryStore.isAlbumSaved(album.id)
     val listState = rememberLazyListState()
     Column(Modifier.fillMaxSize()) {
         DetailHeader(album.title, listState, 240.dp) {
-            GlassIconButton(if (saved) "heart.fill" else "heart", size = 42.dp, foreground = if (saved) Theme.rose else Theme.text, desc = "Salvar álbum") { LibraryStore.toggleSaveAlbum(album, tracks) }
+            GlassIconButton(if (saved) "heart.fill" else "heart", size = 42.dp, foreground = if (saved) Theme.rose else Theme.text, desc = L("Salvar álbum")) { LibraryStore.toggleSaveAlbum(album, tracks) }
         }
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
@@ -91,28 +96,28 @@ fun AlbumScreen(album: AlbumShowcase, bottomInset: Dp) {
                     ArtworkImage(album.artworkURL, Modifier.size(220.dp).shadow(20.dp, coverShape, ambientColor = Theme.shadow, spotColor = Theme.shadow).border(0.6.dp, Theme.hairline, coverShape), 26.dp, icon = "square.stack.fill")
                     Text(album.title, style = Theme.font(24f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp))
                     Text(album.artist, style = Theme.font(16f, FontWeight.SemiBold, Theme.accent), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.pressable(0.95f) { AppModel.openArtist(album.artist) })
-                    Text(listOfNotNull(album.kind, album.year.ifEmpty { null }, album.genre.ifEmpty { null }).joinToString(" · "), style = Theme.font(13f, color = Theme.secondary))
+                    Text(listOfNotNull(album.kind?.let { L(it) }, album.year.ifEmpty { null }, album.genre.ifEmpty { null }?.let { L(it) }).joinToString(" · "), style = Theme.font(13f, color = Theme.secondary))
                 }
             }
             item {
                 Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.weight(1f)) { PlayShuffleRow(tracks, album.title, horizontalPadding = 0.dp) }
-                    GlassIconButton("arrow.down.circle", size = 48.dp, desc = "Baixar álbum") {
+                    GlassIconButton("arrow.down.circle", size = 48.dp, desc = L("Baixar álbum")) {
                         val pending = tracks.filter { !LibraryStore.isDownloaded(it.id) }
-                        if (pending.isEmpty()) AppModel.showToast("Todas as músicas deste álbum já estão baixadas")
-                        else { DownloadManager.downloadBatch(pending); AppModel.showToast("Baixando ${pending.size} músicas") }
+                        if (pending.isEmpty()) AppModel.showToast(L("Todas as músicas deste álbum já estão baixadas"))
+                        else { DownloadManager.downloadBatch(pending); AppModel.showToast(L("Baixando {0} músicas", pending.size)) }
                     }
                 }
             }
             if (tracks.isEmpty()) item { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { repeat(6) { Skeleton(Modifier.fillMaxWidth().height(56.dp)) } } }
-            items(tracks.size) { i -> TrackRow(tracks[i], rank = i + 1, queue = tracks) }
+            items(tracks.size) { i -> tracks.getOrNull(i)?.let { TrackRow(it, rank = i + 1, queue = tracks) } }
         }
     }
 }
 
 @Composable
 fun ArtistScreen(name: String, deezerId: Long?, bottomInset: Dp) {
-    val detail by produceState<ArtistDetail?>(null, name, deezerId) { value = DiscoveryService.artistDetail(name, deezerId) }
+    val detail by produceState<ArtistDetail?>(null, name, deezerId) { value = com.adriano.lumemusic.engine.safely<ArtistDetail?>(null) { DiscoveryService.artistDetail(name, deezerId) } }
     val following = LibraryStore.isFollowing(name)
     var expandTop by remember(name) { mutableStateOf(false) }
     var discogFilter by remember(name) { mutableStateOf("Todos") }
@@ -135,7 +140,7 @@ fun ArtistScreen(name: String, deezerId: Long?, bottomInset: Dp) {
                             Icon(sf("checkmark.seal.fill"), null, tint = Theme.accent, modifier = Modifier.size(20.dp))
                         }
                         d?.artist?.fans?.takeIf { it > 0 }?.let {
-                            Text("${"%,d".format(it).replace(',', '.')} fãs", style = Theme.font(14f, FontWeight.Medium, Theme.secondary))
+                            Text(L("{0} fãs", "%,d".format(Lang.locale(), it)), style = Theme.font(14f, FontWeight.Medium, Theme.secondary))
                         }
                     }
                 }
@@ -145,17 +150,17 @@ fun ArtistScreen(name: String, deezerId: Long?, bottomInset: Dp) {
                 // Ações: Tocar (prisma) · Rádio · Seguir (compacto sem quebrar linha em telas de 360dp)
                 item {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PrismButton("Tocar", "play.fill", height = 46.dp, fontSize = 14f, iconSize = 16.dp, modifier = Modifier.weight(1f)) {
+                        PrismButton(L("Tocar"), "play.fill", height = 46.dp, fontSize = 14f, iconSize = 16.dp, modifier = Modifier.weight(1f)) {
                             d.topTracks.firstOrNull()?.let { first ->
                                 AudioPlayer.shuffleEnabled = false
                                 AudioPlayer.play(first, d.topTracks, d.artist.name)
                             }
                         }
-                        GlassButton("Rádio", "dot.radiowaves.left.and.right", height = 46.dp, fontSize = 14f, iconSize = 16.dp, modifier = Modifier.weight(1f)) {
-                            d.topTracks.firstOrNull()?.let { AudioPlayer.startRadio(it) } ?: AppModel.showToast("Sem músicas para iniciar a rádio")
+                        GlassButton(L("Rádio"), "dot.radiowaves.left.and.right", height = 46.dp, fontSize = 14f, iconSize = 16.dp, modifier = Modifier.weight(1f)) {
+                            d.topTracks.firstOrNull()?.let { AudioPlayer.startRadio(it) } ?: AppModel.showToast(L("Sem músicas para iniciar a rádio"))
                         }
                         GlassButton(
-                            if (following) "Seguindo" else "Seguir",
+                            if (following) L("Seguindo") else L("Seguir"),
                             if (following) "checkmark" else "plus",
                             height = 46.dp, fontSize = 14f, iconSize = 15.dp,
                             tint = if (following) Theme.rose else null,
@@ -171,8 +176,8 @@ fun ArtistScreen(name: String, deezerId: Long?, bottomInset: Dp) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             SectionHeader(
-                                "Mais tocadas",
-                                actionLabel = if (d.topTracks.size > 5) (if (expandTop) "Ver menos" else "Ver tudo") else null,
+                                L("Mais tocadas"),
+                                actionLabel = if (d.topTracks.size > 5) (if (expandTop) L("Ver menos") else L("Ver tudo")) else null,
                                 onAction = if (d.topTracks.size > 5) { { expandTop = !expandTop } } else null,
                             )
                             d.topTracks.take(limit).forEachIndexed { i, t -> TrackRow(t, rank = i + 1, queue = d.topTracks) }
@@ -189,18 +194,18 @@ fun ArtistScreen(name: String, deezerId: Long?, bottomInset: Dp) {
                     }.ifEmpty { d.albums }
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            SectionHeader("Discografia", actionLabel = "Ver tudo", onAction = { AppModel.push(LumeRoute.Albums("Discografia · ${d.artist.name}", filtered)) })
+                            SectionHeader(L("Discografia"), actionLabel = L("Ver tudo"), onAction = { AppModel.push(LumeRoute.Albums(L("Discografia · {0}", d.artist.name), filtered)) })
                             HRow(spacing = 8.dp) {
-                                items(listOf("Todos", "Álbuns", "Singles e EPs")) { f -> PrismChip(f, discogFilter == f) { discogFilter = f } }
+                                items(listOf(N("Todos"), N("Álbuns"), N("Singles e EPs"))) { f -> PrismChip(L(f), discogFilter == f) { discogFilter = f } }
                             }
-                            HRow { items(filtered.take(20), key = { it.id }) { a -> AlbumTile(a, subtitle = listOfNotNull(a.kind, a.year.ifEmpty { null }).joinToString(" · ")) { AppModel.push(LumeRoute.Album(a)) } } }
+                            HRow { items(filtered.distinctBy { it.id }.take(20), key = { it.id }) { a -> AlbumTile(a, subtitle = listOfNotNull(a.kind?.let { L(it) }, a.year.ifEmpty { null }).joinToString(" · ")) { AppModel.push(LumeRoute.Album(a)) } } }
                         }
                     }
                 }
                 if (d.related.isNotEmpty()) item {
                     Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionHeader("Artistas parecidos")
-                        HRow(spacing = 16.dp) { items(d.related, key = { it.id }) { a -> ArtistBubble(a) { AppModel.openArtist(a.name, a.deezerId) } } }
+                        SectionHeader(L("Artistas parecidos"))
+                        HRow(spacing = 16.dp) { items(d.related.distinctBy { it.id }, key = { it.id }) { a -> ArtistBubble(a) { AppModel.openArtist(a.name, a.deezerId) } } }
                     }
                 }
             }
@@ -211,7 +216,7 @@ fun ArtistScreen(name: String, deezerId: Long?, bottomInset: Dp) {
 
 @Composable
 fun RemotePlaylistScreen(pl: RemotePlaylist, bottomInset: Dp) {
-    val tracks by produceState<List<Track>?>(null, pl.deezerId) { value = CatalogExplorerService.playlistTracks(pl.deezerId) }
+    val tracks by produceState<List<Track>?>(null, pl.deezerId) { value = com.adriano.lumemusic.engine.safely<List<Track>?>(emptyList()) { CatalogExplorerService.playlistTracks(pl.deezerId) } }
     val listState = rememberLazyListState()
     Column(Modifier.fillMaxSize()) {
         DetailHeader(pl.title, listState, 235.dp)
@@ -229,12 +234,12 @@ fun RemotePlaylistScreen(pl: RemotePlaylist, bottomInset: Dp) {
                 item { PlayShuffleRow(t, pl.title) }
                 item {
                     Row(Modifier.padding(horizontal = 20.dp)) {
-                        GlassButton("Salvar na biblioteca", "plus", modifier = Modifier.weight(1f)) {
+                        GlassButton(L("Salvar na biblioteca"), "plus", modifier = Modifier.weight(1f)) {
                             if (LibraryStore.playlists.any { it.name == pl.title }) {
-                                AppModel.showToast("Esta playlist já está na sua biblioteca")
+                                AppModel.showToast(L("Esta playlist já está na sua biblioteca"))
                             } else {
                                 LibraryStore.createPlaylist(pl.title, "Deezer", "Deezer", pl.artworkURL, t)
-                                AppModel.showToast("Playlist salva na biblioteca")
+                                AppModel.showToast(L("Playlist salva na biblioteca"))
                             }
                         }
                     }
@@ -249,10 +254,10 @@ fun RemotePlaylistScreen(pl: RemotePlaylist, bottomInset: Dp) {
 fun MixScreen(mix: PersonalizedMix, bottomInset: Dp) {
     val listState = rememberLazyListState()
     Column(Modifier.fillMaxSize()) {
-        DetailHeader(mix.title, listState, 100.dp)
+        DetailHeader(L(mix.title), listState, 100.dp)
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            item { GradientCard(mix.title, mix.subtitle, mix.icon, mix.hexA, mix.hexB, Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(130.dp)) {} }
-            item { PlayShuffleRow(mix.tracks, mix.title) }
+            item { GradientCard(L(mix.title), L(mix.subtitle), mix.icon, mix.hexA, mix.hexB, Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(130.dp)) {} }
+            item { PlayShuffleRow(mix.tracks, L(mix.title)) }
             items(mix.tracks.size) { TrackRow(mix.tracks[it], queue = mix.tracks) }
         }
     }
@@ -265,12 +270,12 @@ fun ReleasesScreen(bottomInset: Dp) {
     val world = AppModel.feed?.newReleases ?: emptyList()
     val br = AppModel.feed?.brazilReleases ?: emptyList()
     Column(Modifier.fillMaxSize()) {
-        DetailHeader("Lançamentos")
+        DetailHeader(L("Lançamentos"))
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            if (mine.isNotEmpty()) item { ReleaseSection("De quem você ouve", mine) }
-            if (br.isNotEmpty()) item { ReleaseSection("Novidades do Brasil", br) }
-            if (world.isNotEmpty()) item { ReleaseSection("Lançamentos no mundo", world) }
-            if (mine.isEmpty() && br.isEmpty() && world.isEmpty()) item { EmptyState("bell", "Sem lançamentos por enquanto", "Puxe a Início para atualizar.") }
+            if (mine.isNotEmpty()) item { ReleaseSection(L("De quem você ouve"), mine) }
+            if (br.isNotEmpty()) item { ReleaseSection(L("Novidades do Brasil"), br) }
+            if (world.isNotEmpty()) item { ReleaseSection(L("Lançamentos no mundo"), world) }
+            if (mine.isEmpty() && br.isEmpty() && world.isEmpty()) item { EmptyState("bell", L("Sem lançamentos por enquanto"), L("Puxe a Início para atualizar.")) }
         }
     }
 }
@@ -297,10 +302,10 @@ fun TrackListScreen(title: String, tracks: List<Track>, bottomInset: Dp) {
     Column(Modifier.fillMaxSize()) {
         DetailHeader(title)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (tracks.isEmpty()) item { EmptyState("music.note", "Nada por aqui ainda", "As músicas aparecem aqui assim que você ouvir ou curtir.") }
+            if (tracks.isEmpty()) item { EmptyState("music.note", L("Nada por aqui ainda"), L("As músicas aparecem aqui assim que você ouvir ou curtir.")) }
             else {
                 item { PlayShuffleRow(tracks, title) }
-                items(tracks.size, key = { "$it${tracks[it].id}" }) { TrackRow(tracks[it], queue = tracks) }
+                items(tracks.size, key = { "$it|${tracks[it].id}" }) { TrackRow(tracks[it], queue = tracks) }
             }
         }
     }
@@ -312,7 +317,7 @@ fun AlbumGridScreen(title: String, albums: List<AlbumShowcase>, bottomInset: Dp)
         DetailHeader(title)
         LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = bottomInset, top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            items(albums, key = { it.id }) { a ->
+            items(albums.distinctBy { it.id }, key = { it.id }) { a ->
                 BoxWithConstraints {
                     AlbumTile(a, width = maxWidth) { AppModel.push(LumeRoute.Album(a)) }
                 }
@@ -328,7 +333,7 @@ fun ArtistGridScreen(title: String, artists: List<ArtistInfo>, bottomInset: Dp) 
         DetailHeader(title)
         LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomInset, top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            items(artists, key = { it.id }) { a ->
+            items(artists.distinctBy { it.id }, key = { it.id }) { a ->
                 BoxWithConstraints(contentAlignment = Alignment.Center) {
                     ArtistBubble(a, size = (maxWidth - 8.dp).coerceIn(76.dp, 106.dp)) { AppModel.openArtist(a.name, a.deezerId) }
                 }

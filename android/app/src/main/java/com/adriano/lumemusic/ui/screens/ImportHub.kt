@@ -1,5 +1,7 @@
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.i18n.L
+import com.adriano.lumemusic.i18n.N
 import android.Manifest
 import android.content.ClipboardManager
 import android.content.Context
@@ -101,65 +103,65 @@ enum class ImportServiceKind(
     val howTo: List<String>,
 ) {
     DEVICE(
-        "Músicas do celular", "1 toque · biblioteca deste Android", "music.note",
+        N("Músicas do celular"), N("1 toque · biblioteca deste Android"), "music.note",
         0xFF5A74, 0xFA2D48, null, emptyList(),
     ),
     SPOTIFY(
-        "Spotify", "Colar link ou vários links", "dot.radiowaves.left.and.right",
+        "Spotify", N("Colar link ou vários links"), "dot.radiowaves.left.and.right",
         0x3DDC84, 0x14A44D, "https://open.spotify.com",
         listOf(
-            "Abra o Spotify e entre na playlist (ela precisa estar pública).",
-            "Toque em ••• › Compartilhar › Copiar link.",
-            "Volte aqui e toque em “Colar link e importar”. Você também pode colar vários links de uma vez (um por linha) ou exportar tudo em CSV pelo site Exportify e usar “Arquivo”.",
+            N("Abra o Spotify e entre na playlist (ela precisa estar pública)."),
+            N("Toque em ••• › Compartilhar › Copiar link."),
+            N("Volte aqui e toque em “Colar link e importar”. Você também pode colar vários links de uma vez (um por linha) ou exportar tudo em CSV pelo site Exportify e usar “Arquivo”."),
         ),
     ),
     YOUTUBE_MUSIC(
-        "YouTube Music", "Colar link da playlist", "play.fill",
+        "YouTube Music", N("Colar link da playlist"), "play.fill",
         0xFF5E5E, 0xE00000, "https://music.youtube.com",
         listOf(
-            "Abra o YouTube Music e entre na playlist (pública ou não listada).",
-            "Toque em Compartilhar › Copiar link.",
-            "Volte aqui e toque em “Colar link e importar”.",
+            N("Abra o YouTube Music e entre na playlist (pública ou não listada)."),
+            N("Toque em Compartilhar › Copiar link."),
+            N("Volte aqui e toque em “Colar link e importar”."),
         ),
     ),
     DEEZER(
-        "Deezer", "Colar link da playlist", "chart.bar.fill",
+        "Deezer", N("Colar link da playlist"), "chart.bar.fill",
         0xB86BFF, 0x7B2FF2, "https://www.deezer.com",
         listOf(
-            "Abra o Deezer e entre na playlist ou álbum.",
-            "Toque em ••• › Compartilhar › Copiar link.",
-            "Volte aqui e toque em “Colar link e importar”.",
+            N("Abra o Deezer e entre na playlist ou álbum."),
+            N("Toque em ••• › Compartilhar › Copiar link."),
+            N("Volte aqui e toque em “Colar link e importar”."),
         ),
     ),
     APPLE_MUSIC(
-        "Apple Music", "Colar link da playlist", "music.note.list",
+        "Apple Music", N("Colar link da playlist"), "music.note.list",
         0xFF5A74, 0xFA2D48, "https://music.apple.com",
         listOf(
-            "Abra o Apple Music e entre na playlist ou álbum público.",
-            "Toque em ••• › Compartilhar › Copiar link.",
-            "Volte aqui e toque em “Colar link e importar”.",
+            N("Abra o Apple Music e entre na playlist ou álbum público."),
+            N("Toque em ••• › Compartilhar › Copiar link."),
+            N("Volte aqui e toque em “Colar link e importar”."),
         ),
     ),
     AMAZON_MUSIC(
-        "Amazon Music", "Colar link ou CSV", "waveform",
+        "Amazon Music", N("Colar link ou CSV"), "waveform",
         0x4FE3F0, 0x1AA7D6, "https://music.amazon.com.br",
         listOf(
-            "Abra o Amazon Music e entre na playlist.",
-            "Toque em Compartilhar › Copiar link.",
-            "Volte aqui e cole. Se a Amazon bloquear, exporte em CSV e use “Arquivo”.",
+            N("Abra o Amazon Music e entre na playlist."),
+            N("Toque em Compartilhar › Copiar link."),
+            N("Volte aqui e cole. Se a Amazon bloquear, exporte em CSV e use “Arquivo”."),
         ),
     ),
     TIDAL(
-        "Tidal", "Colar link ou CSV", "sparkles",
+        "Tidal", N("Colar link ou CSV"), "sparkles",
         0x6B7280, 0x111827, "https://listen.tidal.com",
         listOf(
-            "Abra o Tidal e entre na playlist.",
-            "Toque em ••• › Compartilhar › Copiar link.",
-            "Volte aqui e cole. Se o Tidal bloquear, exporte em CSV e use “Arquivo”.",
+            N("Abra o Tidal e entre na playlist."),
+            N("Toque em ••• › Compartilhar › Copiar link."),
+            N("Volte aqui e cole. Se o Tidal bloquear, exporte em CSV e use “Arquivo”."),
         ),
     ),
     FILE(
-        "Arquivo", "CSV, M3U ou TXT", "doc.on.doc",
+        N("Arquivo"), N("CSV, M3U ou TXT"), "doc.on.doc",
         0xFFC4A0, 0xFF9EC4, null, emptyList(),
     ),
 }
@@ -191,7 +193,7 @@ class ImportCoordinator {
         if (phase is ImportPhase.Running) return
         activeJob = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
         Haptics.medium()
-        phase = ImportPhase.Running(service, "Conectando…")
+        phase = ImportPhase.Running(service, L("Conectando…"))
         try {
             val packs = work { msg -> if (phase is ImportPhase.Running) phase = ImportPhase.Running(service, msg) }
             kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.let { if (!it.isActive) return }
@@ -204,17 +206,17 @@ class ImportCoordinator {
             importedPlaylists += saved.size
             SoundFX.play(SoundFX.Effect.SUCCESS)
             Haptics.success()
-            AppModel.showToast("$total músicas importadas para a sua biblioteca")
+            AppModel.showToast(L("{0} músicas importadas para a sua biblioteca", total))
             phase = ImportPhase.Done(packs.firstOrNull()?.sourceBadge ?: service, saved)
         } catch (e: kotlinx.coroutines.CancellationException) {
             if (phase is ImportPhase.Running) phase = ImportPhase.Idle
             throw e
         } catch (e: ImportException) {
             SoundFX.play(SoundFX.Effect.ERROR)
-            phase = ImportPhase.Failed(e.message ?: "Não foi possível importar.")
+            phase = ImportPhase.Failed(e.message ?: L("Não foi possível importar."))
         } catch (_: Exception) {
             SoundFX.play(SoundFX.Effect.ERROR)
-            phase = ImportPhase.Failed("Não foi possível importar agora. Confira sua conexão e tente novamente.")
+            phase = ImportPhase.Failed(L("Não foi possível importar agora. Confira sua conexão e tente novamente."))
         } finally {
             activeJob = null
         }
@@ -232,17 +234,17 @@ fun ImportHubPanel(
 
     val devicePerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) {
-            scope.launch { coordinator.run("Aparelho") { ImportService.importFromDevice(ctx) } }
+            scope.launch { coordinator.run(L("Aparelho")) { ImportService.importFromDevice(ctx) } }
         } else {
-            coordinator.phase = ImportPhase.Failed("Permita o acesso às músicas do aparelho para importar com 1 toque.")
+            coordinator.phase = ImportPhase.Failed(L("Permita o acesso às músicas do aparelho para importar com 1 toque."))
         }
     }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            coordinator.run("Arquivo") { onProgress ->
-                onProgress("Lendo arquivo…")
+            coordinator.run(L("Arquivo")) { onProgress ->
+                onProgress(L("Lendo arquivo…"))
                 val (name, text) = withContext(Dispatchers.IO) {
                     val displayName = queryFileName(ctx, uri) ?: "Playlist.csv"
                     val content = ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
@@ -307,8 +309,8 @@ private fun ServiceGrid(onTap: (ImportServiceKind) -> Unit) {
         ) {
             ServiceIcon(ImportServiceKind.DEVICE, 48.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Importar músicas do celular", style = Theme.font(17f, FontWeight.SemiBold, Theme.text))
-                Text("Traz todas as músicas salvas neste Android com 1 toque", style = Theme.font(13f, color = Theme.secondary))
+                Text(L("Importar músicas do celular"), style = Theme.font(17f, FontWeight.SemiBold, Theme.text))
+                Text(L("Traz todas as músicas salvas neste Android com 1 toque"), style = Theme.font(13f, color = Theme.secondary))
             }
             Icon(sf("chevron.right"), null, tint = Theme.tertiary, modifier = Modifier.size(16.dp))
         }
@@ -324,8 +326,8 @@ private fun ServiceGrid(onTap: (ImportServiceKind) -> Unit) {
                     ) {
                         ServiceIcon(kind, 38.dp)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(kind.title, style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(kind.tagline, style = Theme.font(11.5f, color = Theme.secondary), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(L(kind.title), style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(L(kind.tagline), style = Theme.font(11.5f, color = Theme.secondary), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -354,9 +356,9 @@ private fun ImportProgressCard(service: String, message: String, onCancel: () ->
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         CircularProgressIndicator(color = Theme.rose, strokeWidth = 3.5.dp, modifier = Modifier.size(44.dp))
-        Text("Importando de $service…", style = Theme.font(18f, FontWeight.SemiBold, Theme.text), textAlign = TextAlign.Center)
+        Text(L("Importando de {0}…", service), style = Theme.font(18f, FontWeight.SemiBold, Theme.text), textAlign = TextAlign.Center)
         Text(message, style = Theme.font(13.5f, color = Theme.secondary), textAlign = TextAlign.Center, maxLines = 2)
-        GlassButton("Cancelar", height = 44.dp, modifier = Modifier.fillMaxWidth(0.55f)) { onCancel() }
+        GlassButton(L("Cancelar"), height = 44.dp, modifier = Modifier.fillMaxWidth(0.55f)) { onCancel() }
     }
 }
 
@@ -371,10 +373,8 @@ private fun ImportDoneCard(done: ImportPhase.Done, onMore: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) { Icon(sf("checkmark"), null, tint = Theme.text, modifier = Modifier.size(28.dp)) }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val s = if (done.totalTracks == 1) "" else "s"
-            Text("Pronto! ${done.totalTracks} música$s importada$s", style = Theme.font(18f, FontWeight.SemiBold, Theme.text), textAlign = TextAlign.Center)
-            val ps = if (done.items.size == 1) "" else "s"
-            Text("${done.items.size} playlist$ps (${done.service}) já salva$ps na sua biblioteca", style = Theme.font(13.5f, color = Theme.secondary), textAlign = TextAlign.Center)
+            Text(if (done.totalTracks == 1) L("Pronto! 1 música importada") else L("Pronto! {0} músicas importadas", done.totalTracks), style = Theme.font(18f, FontWeight.SemiBold, Theme.text), textAlign = TextAlign.Center)
+            Text(if (done.items.size == 1) L("1 playlist ({0}) já salva na sua biblioteca", done.service) else L("{0} playlists ({1}) já salvas na sua biblioteca", done.items.size, done.service), style = Theme.font(13.5f, color = Theme.secondary), textAlign = TextAlign.Center)
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             done.items.take(4).forEach { it ->
@@ -385,10 +385,10 @@ private fun ImportDoneCard(done: ImportPhase.Done, onMore: () -> Unit) {
                 }
             }
             if (done.items.size > 4) {
-                Text("+ ${done.items.size - 4} playlists", style = Theme.font(12.5f, color = Theme.tertiary))
+                Text(L("+ {0} playlists", done.items.size - 4), style = Theme.font(12.5f, color = Theme.tertiary))
             }
         }
-        GlassButton("Importar de outro lugar", "plus", height = 46.dp) { onMore() }
+        GlassButton(L("Importar de outro lugar"), "plus", height = 46.dp) { onMore() }
     }
 }
 
@@ -400,7 +400,7 @@ private fun ImportFailedCard(message: String, onRetry: () -> Unit) {
     ) {
         Icon(sf("exclamationmark.triangle.fill"), null, tint = Theme.peach, modifier = Modifier.size(30.dp))
         Text(message, style = Theme.font(14.5f, FontWeight.Medium, Theme.text), textAlign = TextAlign.Center)
-        GlassButton("Tentar de outro jeito", "arrow.counterclockwise", height = 46.dp) { onRetry() }
+        GlassButton(L("Tentar de outro jeito"), "arrow.counterclockwise", height = 46.dp) { onRetry() }
     }
 }
 
@@ -435,7 +435,7 @@ private fun ServiceLinkSheet(kind: ImportServiceKind, onDismiss: () -> Unit, onS
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             ServiceIcon(kind, 68.dp)
-            Text("Importar do ${kind.title}", style = Theme.rounded(24f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center)
+            Text(L("Importar do {0}", L(kind.title)), style = Theme.rounded(24f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center)
 
             Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 kind.howTo.forEachIndexed { idx, line ->
@@ -449,7 +449,7 @@ private fun ServiceLinkSheet(kind: ImportServiceKind, onDismiss: () -> Unit, onS
             }
 
             if (kind.openUrl != null) {
-                GlassButton("Abrir ${kind.title}", "arrow.right", height = 50.dp) {
+                GlassButton(L("Abrir {0}", L(kind.title)), "arrow.right", height = 50.dp) {
                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(kind.openUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }
             }
@@ -459,25 +459,25 @@ private fun ServiceLinkSheet(kind: ImportServiceKind, onDismiss: () -> Unit, onS
                     Modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp), tint = Theme.lavender).padding(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("Você copiou um link. É o da playlist?", style = Theme.font(14f, FontWeight.Medium, Theme.text), textAlign = TextAlign.Center)
-                    PrismButton("Colar link e importar", "link", height = 50.dp) {
+                    Text(L("Você copiou um link. É o da playlist?"), style = Theme.font(14f, FontWeight.Medium, Theme.text), textAlign = TextAlign.Center)
+                    PrismButton(L("Colar link e importar"), "link", height = 50.dp) {
                         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         val full = cm?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
                         onSubmit(full.ifBlank { clipLink!! })
                     }
                 }
             } else {
-                PrismButton("Colar link e importar", "link", height = 50.dp) {
+                PrismButton(L("Colar link e importar"), "link", height = 50.dp) {
                     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                     val txt = cm?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
                     if (txt.isNotBlank()) onSubmit(txt)
-                    else AppModel.showToast("Copie o link da playlist primeiro")
+                    else AppModel.showToast(L("Copie o link da playlist primeiro"))
                 }
             }
 
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.fillMaxWidth().heightIn(min = 50.dp, max = 120.dp).glass(RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    if (manual.isEmpty()) Text("…ou cole 1 ou vários links aqui (um por linha)", style = Theme.font(14.5f, color = Theme.tertiary))
+                    if (manual.isEmpty()) Text(L("…ou cole 1 ou vários links aqui (um por linha)"), style = Theme.font(14.5f, color = Theme.tertiary))
                     BasicTextField(
                         manual, { manual = it },
                         textStyle = Theme.font(15f, color = Theme.text),
@@ -488,14 +488,14 @@ private fun ServiceLinkSheet(kind: ImportServiceKind, onDismiss: () -> Unit, onS
                     )
                 }
                 if (manual.isNotBlank()) {
-                    PrismButton("Importar do link", "arrow.down.circle", height = 48.dp) {
+                    PrismButton(L("Importar do link"), "arrow.down.circle", height = 48.dp) {
                         closeKeyboard()
                         onSubmit(manual)
                     }
                 }
             }
 
-            Text("Seus dados não saem do celular. O Lume só lê a playlist pública.", style = Theme.font(12f, color = Theme.tertiary), textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 12.dp))
+            Text(L("Seus dados não saem do celular. O Lume só lê a playlist pública."), style = Theme.font(12f, color = Theme.tertiary), textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 12.dp))
         }
     }
 }

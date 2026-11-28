@@ -142,7 +142,7 @@ final class LibraryBackupService: ObservableObject {
     if !hasRestoredHere {
       let r = await restoreNow(manual: false)
       if r == .failed || r == .unavailable {
-        if manual { message = "Não foi possível falar com o servidor agora. Tente de novo em instantes." }
+        if manual { message = L("Não foi possível falar com o servidor agora. Tente de novo em instantes.") }
         retryLater()
         return .failed
       }
@@ -152,7 +152,7 @@ final class LibraryBackupService: ObservableObject {
     guard let token = access.token else { return .unavailable }
     let lib = LibraryStore.shared.exportBackup()
     guard let data = lib.fittedJSON(), let libObj = try? JSONSerialization.jsonObject(with: data) else {
-      let m = "Sua biblioteca ficou grande demais para o backup."
+      let m = L("Sua biblioteca ficou grande demais para o backup.")
       if manual { message = m }
       return .tooLarge(m)
     }
@@ -165,19 +165,19 @@ final class LibraryBackupService: ObservableObject {
         lastBackupAt = when
         defaults.set(when.timeIntervalSince1970, forKey: Key.last)
         defaults.set(false, forKey: Key.dirty)
-        if manual { message = "Backup feito." }
+        if manual { message = L("Backup feito.") }
         return .saved(when)
       }
       if status == 413 {
-        let m = (json["message"] as? String) ?? "Sua biblioteca ficou grande demais para o backup."
+        let m = (json["message"] as? String) ?? L("Sua biblioteca ficou grande demais para o backup.")
         if manual { message = m }
         return .tooLarge(m)
       }
-      if manual { message = status == 429 ? "Muitos backups seguidos. Tente de novo daqui a pouco." : "O backup ainda não está disponível. Tentaremos de novo mais tarde." }
+      if manual { message = status == 429 ? L("Muitos backups seguidos. Tente de novo daqui a pouco.") : L("O backup ainda não está disponível. Tentaremos de novo mais tarde.") }
       retryLater()
       return .failed
     } catch {
-      if manual { message = "Sem conexão. O backup será feito quando a internet voltar." }
+      if manual { message = L("Sem conexão. O backup será feito quando a internet voltar.") }
       retryLater()
       return .failed
     }
@@ -196,34 +196,34 @@ final class LibraryBackupService: ObservableObject {
     do {
       let (status, json) = try await access.send("POST", "/api/library/restore", body: body, bearer: token, timeout: 20)
       guard status == 200, (json["ok"] as? Bool) == true else {
-        if manual { message = "O backup ainda não está disponível. Tente de novo mais tarde." }
+        if manual { message = L("O backup ainda não está disponível. Tente de novo mais tarde.") }
         return .failed
       }
       markRestoredHere()
       guard let libObj = json["library"], !(libObj is NSNull), JSONSerialization.isValidJSONObject(libObj),
             let data = try? JSONSerialization.data(withJSONObject: libObj),
             let remote = try? JSONDecoder().decode(LibraryV1.self, from: data), remote.v == 1 else {
-        if manual { message = "Ainda não há backup guardado para o seu acesso." }
+        if manual { message = L("Ainda não há backup guardado para o seu acesso.") }
         return .nothingSaved
       }
       let summary = LibraryStore.shared.applyBackupMerge(remote)
       if manual { message = Self.summaryText(summary) }
       return .merged(summary)
     } catch {
-      if manual { message = "Sem conexão. Tente de novo quando a internet voltar." }
+      if manual { message = L("Sem conexão. Tente de novo quando a internet voltar.") }
       return .failed
     }
   }
 
   static func summaryText(_ s: LibraryStore.BackupApplySummary) -> String {
-    guard s.changed else { return "Tudo certo: sua biblioteca já estava igual ao backup." }
+    guard s.changed else { return L("Tudo certo: sua biblioteca já estava igual ao backup.") }
     var parts: [String] = []
     let pl = s.addedPlaylists + s.updatedPlaylists
-    if pl > 0 { parts.append(pl == 1 ? "1 playlist" : "\(pl) playlists") }
-    if s.addedLiked > 0 { parts.append(s.addedLiked == 1 ? "1 curtida" : "\(s.addedLiked) curtidas") }
-    if s.addedFollowed > 0 { parts.append(s.addedFollowed == 1 ? "1 artista" : "\(s.addedFollowed) artistas") }
-    if s.removedPlaylists > 0 { parts.append(s.removedPlaylists == 1 ? "1 playlist apagada em outro aparelho saiu daqui" : "\(s.removedPlaylists) playlists apagadas em outro aparelho saíram daqui") }
-    return "Restaurado: " + parts.joined(separator: ", ") + "."
+    if pl > 0 { parts.append(pl == 1 ? L("1 playlist") : L("{0} playlists", pl)) }
+    if s.addedLiked > 0 { parts.append(s.addedLiked == 1 ? L("1 curtida") : L("{0} curtidas", s.addedLiked)) }
+    if s.addedFollowed > 0 { parts.append(s.addedFollowed == 1 ? L("1 artista") : L("{0} artistas", s.addedFollowed)) }
+    if s.removedPlaylists > 0 { parts.append(s.removedPlaylists == 1 ? L("1 playlist apagada em outro aparelho saiu daqui") : L("{0} playlists apagadas em outro aparelho saíram daqui", s.removedPlaylists)) }
+    return L("Restaurado: {0}.", parts.joined(separator: ", "))
   }
 
   // MARK: Estado
@@ -252,16 +252,16 @@ final class LibraryBackupService: ObservableObject {
   // MARK: Texto
 
   static func lastBackupText(_ date: Date?, now: Date = Date(), calendar: Calendar = .current) -> String {
-    guard let date else { return "Nenhum backup ainda" }
+    guard let date else { return L("Nenhum backup ainda") }
     let f = DateFormatter()
-    f.locale = Locale(identifier: "pt_BR")
+    f.locale = LumeI18n.locale
     f.calendar = calendar
     f.timeZone = calendar.timeZone
     f.dateFormat = "HH:mm"
     let hm = f.string(from: date)
-    if calendar.isDate(date, inSameDayAs: now) { return "Último backup: hoje às \(hm)" }
-    if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: y) { return "Último backup: ontem às \(hm)" }
+    if calendar.isDate(date, inSameDayAs: now) { return L("Último backup: hoje às {0}", hm) }
+    if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: y) { return L("Último backup: ontem às {0}", hm) }
     f.dateFormat = "dd/MM"
-    return "Último backup: \(f.string(from: date)) às \(hm)"
+    return L("Último backup: {0} às {1}", f.string(from: date), hm)
   }
 }

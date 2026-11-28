@@ -300,7 +300,7 @@ actor MusicEngine {
       let (data, _) = try await session.data(for: req)
       guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return ("YouTube Music", []) }
       let tracks = Self.extractResponsiveListTracks(from: json, source: "YouTube Music")
-      let title = Self.extractFirstTitle(from: json) ?? "Playlist YouTube Music"
+      let title = Self.extractFirstTitle(from: json) ?? L("Playlist YouTube Music")
       return (title, tracks)
     } catch { return ("YouTube Music", []) }
   }

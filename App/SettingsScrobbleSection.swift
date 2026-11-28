@@ -10,18 +10,18 @@ struct SettingsScrobbleSection: View {
     Section {
       if lb.connected {
         Toggle(isOn: $lb.enabled) {
-          Label("Registrar no ListenBrainz", systemImage: "waveform.badge.mic")
+          Label(L("Registrar no ListenBrainz"), systemImage: "waveform.badge.mic")
         }
         LabeledContent {
           Text(lb.userName ?? "").foregroundStyle(Theme.secondary)
         } label: {
-          Label("Conectado como", systemImage: "person.crop.circle.badge.checkmark")
+          Label(L("Conectado como"), systemImage: "person.crop.circle.badge.checkmark")
         }
         if lb.pending > 0 {
           LabeledContent {
             Text("\(lb.pending)").foregroundStyle(Theme.secondary)
           } label: {
-            Label("Aguardando envio", systemImage: "tray.and.arrow.up")
+            Label(L("Aguardando envio"), systemImage: "tray.and.arrow.up")
           }
         }
         Button(role: .destructive) {
@@ -29,14 +29,14 @@ struct SettingsScrobbleSection: View {
           tokenText = ""
           lb.disconnect()
         } label: {
-          Label("Desconectar", systemImage: "xmark.circle")
+          Label(L("Desconectar"), systemImage: "xmark.circle")
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(Theme.danger)
       } else {
-        SecureField("Cole o seu token do ListenBrainz", text: $tokenText)
+        SecureField(L("Cole o seu token do ListenBrainz"), text: $tokenText)
           .textInputAutocapitalization(.never)
           .autocorrectionDisabled()
           .focused($focused)
@@ -45,7 +45,7 @@ struct SettingsScrobbleSection: View {
           .frame(minHeight: 44)
         if let url = URL(string: "https://listenbrainz.org/settings/") {
           Link(destination: url) {
-            Label("Pegar meu token", systemImage: "arrow.up.right.square")
+            Label(L("Pegar meu token"), systemImage: "arrow.up.right.square")
               .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
               .contentShape(Rectangle())
           }
@@ -54,7 +54,7 @@ struct SettingsScrobbleSection: View {
           connect()
         } label: {
           HStack {
-            Label("Conectar", systemImage: "link").foregroundStyle(Theme.text)
+            Label(L("Conectar"), systemImage: "link").foregroundStyle(Theme.text)
             Spacer()
             if lb.busy { ProgressView().controlSize(.small) }
           }
@@ -71,9 +71,9 @@ struct SettingsScrobbleSection: View {
           .fixedSize(horizontal: false, vertical: true)
       }
     } header: {
-      Text("Registrar o que eu ouço")
+      Text(L("Registrar o que eu ouço"))
     } footer: {
-      Text("Envia ao ListenBrainz as músicas que você ouve (a faixa que começa agora e as que passam da metade). Fica desligado até você conectar. O token fica guardado com segurança no Keychain.")
+      Text(L("Envia ao ListenBrainz as músicas que você ouve (a faixa que começa agora e as que passam da metade). Fica desligado até você conectar. O token fica guardado com segurança no Keychain."))
     }
     .listRowBackground(Theme.canvasRaised)
   }

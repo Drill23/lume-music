@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui
 
+import com.adriano.lumemusic.i18n.L
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -101,7 +102,7 @@ object OnboardingGenres {
  */
 object HomeStore {
     private const val PLACE_KEY = "lume.home.chartPlace"
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + com.adriano.lumemusic.engine.LumeCoroutineHandler)
     private var appCtx: Context? = null
     private var started = false
 
@@ -131,7 +132,7 @@ object HomeStore {
     fun start() {
         if (started) return
         started = true
-        scope.launch { bootstrap() }
+        scope.launch { try { bootstrap() } finally { settled = true } }
     }
 
     private suspend fun bootstrap() {
@@ -210,7 +211,7 @@ object HomeStore {
     // ---- "Para você" por gênero ----
 
     fun mix(g: MusicGenre, tracks: List<com.adriano.lumemusic.data.Track>) = PersonalizedMix(
-        id = "genre_${g.id}", title = g.title, subtitle = g.subtitle, tag = "PARA VOCÊ", icon = g.icon,
+        id = "genre_${g.id}", title = g.title, subtitle = g.subtitle, tag = L("PARA VOCÊ"), icon = g.icon,
         hexA = g.hexA, hexB = g.hexB, tracks = tracks.take(30),
     )
 

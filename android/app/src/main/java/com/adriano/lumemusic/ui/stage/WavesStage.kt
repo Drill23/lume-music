@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui.stage
 
+import com.adriano.lumemusic.i18n.L
 import android.content.Context
 import android.os.PowerManager
 import androidx.compose.foundation.Canvas
@@ -89,8 +90,8 @@ object WavesStage : PlayerStage {
 private val waveStyles = listOf(VisualizerStyle.ARES, VisualizerStyle.AURORA, VisualizerStyle.ORB, VisualizerStyle.OSCILLOSCOPE, VisualizerStyle.NEBULA)
 private fun resolved(s: VisualizerStyle) = when (s) { VisualizerStyle.SOLAR_RING -> VisualizerStyle.ORB; VisualizerStyle.OFF -> VisualizerStyle.ARES; else -> s }
 private fun titleFor(s: VisualizerStyle) = when (s) {
-    VisualizerStyle.ARES -> "Ondas Líquidas"; VisualizerStyle.AURORA -> "Espectro"; VisualizerStyle.ORB -> "Orbe"
-    VisualizerStyle.SOLAR_RING -> "Anel Solar"; VisualizerStyle.OSCILLOSCOPE -> "Osciloscópio"; VisualizerStyle.NEBULA -> "Nebulosa"; VisualizerStyle.OFF -> "Desligado"
+    VisualizerStyle.ARES -> L("Ondas Líquidas"); VisualizerStyle.AURORA -> L("Espectro"); VisualizerStyle.ORB -> L("Orbe")
+    VisualizerStyle.SOLAR_RING -> L("Anel Solar"); VisualizerStyle.OSCILLOSCOPE -> L("Osciloscópio"); VisualizerStyle.NEBULA -> L("Nebulosa"); VisualizerStyle.OFF -> L("Desligado")
 }
 private fun iconFor(s: VisualizerStyle): ImageVector = if (s == VisualizerStyle.ARES) Icons.Rounded.Waves else sf(s.icon)
 
@@ -109,9 +110,9 @@ private fun WavesStageContent(track: Track, artwork: String, modifier: Modifier)
                 }
             },
         )
-        StageStyleOrb(icon = "waveform", desc = "Estilo das ondas", top = true) { dismiss ->
+        StageStyleOrb(icon = "waveform", desc = L("Estilo das ondas"), top = true) { dismiss ->
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("VISUALIZADOR", style = Theme.font(10f, FontWeight.ExtraBold, StageSecondary, letterSpacing = spF(0.8f)), modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 2.dp))
+                Text(L("VISUALIZADOR"), style = Theme.font(10f, FontWeight.ExtraBold, StageSecondary, letterSpacing = spF(0.8f)), modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 2.dp))
                 for (st in waveStyles) {
                     val active = style == st
                     val shape = RoundedCornerShape(10.dp)

@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.i18n.L
 import com.adriano.lumemusic.ui.Chrome
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -115,10 +116,10 @@ object LyricsStage : PlayerStage {
                 bundle == null && AudioPlayer.isLoadingLyrics -> CircularProgressIndicator(Modifier.align(Alignment.Center), color = Theme.rose)
                 bundle == null -> Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Icon(sf("quote.bubble"), null, tint = Color.White.copy(0.6f), modifier = Modifier.size(40.dp))
-                    Text("Letra não encontrada", style = Theme.font(17f, FontWeight.SemiBold, Color.White))
-                    Text("Não achamos a letra desta faixa.", style = Theme.font(14f, color = Color.White.copy(0.7f)), textAlign = TextAlign.Center)
+                    Text(L("Letra não encontrada"), style = Theme.font(17f, FontWeight.SemiBold, Color.White))
+                    Text(L("Não achamos a letra desta faixa."), style = Theme.font(14f, color = Color.White.copy(0.7f)), textAlign = TextAlign.Center)
                     Box(Modifier.padding(top = 6.dp).height(Chrome.minTouch).clip(RoundedCornerShape(50)).glass(RoundedCornerShape(50)).clickable { AudioPlayer.reloadLyrics() }.padding(horizontal = 22.dp), contentAlignment = Alignment.Center) {
-                        Text("Tentar de novo", style = Theme.font(15f, FontWeight.SemiBold, Color.White))
+                        Text(L("Tentar de novo"), style = Theme.font(15f, FontWeight.SemiBold, Color.White))
                     }
                 }
                 else -> LyricsList(bundle)
@@ -156,7 +157,7 @@ private fun LyricsList(bundle: com.adriano.lumemusic.data.LyricsBundle) {
             )
         },
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 28.dp, vertical = 80.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        items(lines.size, key = { lines[it].id }) { i ->
+        items(lines.size, key = { it }) { i ->
             val l = lines[i]
             val isActive = i == active
             val a by animateFloatAsState(if (!bundle.synced) 0.92f else if (isActive) 1f else if (active >= 0 && i < active) 0.38f else 0.5f, tween(300), label = "la")
@@ -166,7 +167,7 @@ private fun LyricsList(bundle: com.adriano.lumemusic.data.LyricsBundle) {
                 if (AudioPlayer.showTranslation && l.translated != null) Text(l.translated, style = Theme.font(15.5f, FontWeight.Medium, Theme.peach), modifier = Modifier.padding(top = 3.dp))
             }
         }
-        item { Text(bundle.source, style = Theme.font(12f, color = Color.White.copy(0.45f)), modifier = Modifier.padding(top = 24.dp)) }
+        item { Text(L(bundle.source), style = Theme.font(12f, color = Color.White.copy(0.45f)), modifier = Modifier.padding(top = 24.dp)) }
     }
 }
 

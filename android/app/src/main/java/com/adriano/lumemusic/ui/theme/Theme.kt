@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui.theme
 
+import com.adriano.lumemusic.i18n.L
 import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -90,10 +91,10 @@ object Theme {
         val f = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val d = try { f.parse(iso.take(10)) } catch (_: Exception) { null } ?: return ""
         val days = ((System.currentTimeMillis() - d.time) / 86_400_000L).toInt()
-        if (days <= 0) return "Hoje"
-        if (days == 1) return "Ontem"
-        if (days < 7) return "Há $days dias"
-        return SimpleDateFormat("d MMM", Locale("pt", "BR")).format(Date(d.time)).replace(".", "")
+        if (days <= 0) return L("Hoje")
+        if (days == 1) return L("Ontem")
+        if (days < 7) return L("Há {0} dias", days)
+        return SimpleDateFormat("d MMM", com.adriano.lumemusic.i18n.Lang.locale()).format(Date(d.time)).replace(".", "")
     }
 }
 

@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.update
 
+import com.adriano.lumemusic.i18n.L
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -31,7 +32,7 @@ enum class UpdateCheckOutcome { Found, UpToDate, Offline }
 
 /** Estado do pop-up "Nova versão disponível" + download do APK (OkHttp → cacheDir/updates) + instalador via FileProvider. */
 object UpdateController {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + com.adriano.lumemusic.engine.LumeCoroutineHandler)
     private var job: Job? = null
     private var service: UpdateService? = null
 
@@ -92,7 +93,7 @@ object UpdateController {
 
     /** Depuração: oferece uma versão fake. */
     fun debugOffer() {
-        available = UpdateInfo(BuildConfig.VERSION_CODE + 1, "9.9.9", "https://example.invalid/Lume-Music-Android.apk", "• Melhorias de desempenho\n• Correções e novidades", false)
+        available = UpdateInfo(BuildConfig.VERSION_CODE + 1, "9.9.9", "https://example.invalid/Lume-Music-Android.apk", L("• Melhorias de desempenho\n• Correções e novidades"), false)
         phase = UpdatePhase.Idle; progress = 0f; downloadedBytes = 0L; totalBytes = -1L; error = null
     }
 
@@ -123,7 +124,7 @@ object UpdateController {
                 install(app, f)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: Exception) {
-                phase = UpdatePhase.Error; error = e.message?.takeIf { it.isNotBlank() } ?: "Não foi possível baixar a atualização. Tente de novo."
+                phase = UpdatePhase.Error; error = e.message?.takeIf { it.isNotBlank() } ?: L("Não foi possível baixar a atualização. Tente de novo.")
             }
         }
     }
@@ -151,8 +152,8 @@ object UpdateController {
         val out = File(dir, "Lume-Music-$safeVer.apk")
         val client = DiscNet.client.newBuilder().callTimeout(0, TimeUnit.MILLISECONDS).readTimeout(30, TimeUnit.SECONDS).build()
         client.newCall(Request.Builder().url(info.url).build()).execute().use { r ->
-            if (!r.isSuccessful) throw java.io.IOException("O servidor da atualização respondeu ${r.code}. Tente de novo mais tarde.")
-            val body = r.body ?: throw java.io.IOException("Download vazio.")
+            if (!r.isSuccessful) throw java.io.IOException(L("O servidor da atualização respondeu {0}. Tente de novo mais tarde.", r.code))
+            val body = r.body ?: throw java.io.IOException(L("Download vazio."))
             val total = body.contentLength()
             withContext(Dispatchers.Main) { totalBytes = total; downloadedBytes = 0L; progress = 0f }
             var read = 0L
@@ -175,7 +176,7 @@ object UpdateController {
                 }
             }
         }
-        if (!samePackage(ctx, out)) { out.delete(); throw java.io.IOException("O arquivo baixado não é a Lume Music. Atualização cancelada.") }
+        if (!samePackage(ctx, out)) { out.delete(); throw java.io.IOException(L("O arquivo baixado não é a Lume Music. Atualização cancelada.")) }
         out
     }
 
@@ -189,7 +190,7 @@ object UpdateController {
             phase = UpdatePhase.NeedPermission
             try {
                 ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (_: Exception) { phase = UpdatePhase.Error; error = "Libere \"Instalar apps desconhecidos\" para a Lume nas configurações." }
+            } catch (_: Exception) { phase = UpdatePhase.Error; error = L("Libere \"Instalar apps desconhecidos\" para a Lume nas configurações.") }
             return
         }
         try {
@@ -197,6 +198,6 @@ object UpdateController {
             ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
             phase = UpdatePhase.Idle
-        } catch (_: Exception) { phase = UpdatePhase.Error; error = "Não foi possível abrir o instalador." }
+        } catch (_: Exception) { phase = UpdatePhase.Error; error = L("Não foi possível abrir o instalador.") }
     }
 }

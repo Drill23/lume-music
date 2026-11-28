@@ -168,7 +168,7 @@ final class HomeStore: ObservableObject {
 
   nonisolated static func mix(for g: MusicGenre, tracks: [Track]) -> PersonalizedMix {
     PersonalizedMix(
-      id: "genre_\(g.id)", title: g.title, subtitle: g.subtitle, tag: "PARA VOCÊ", icon: g.icon,
+      id: "genre_\(g.id)", title: g.title, subtitle: g.subtitle, tag: N("PARA VOCÊ"), icon: g.icon,
       hexA: g.hexA, hexB: g.hexB, tracks: Array(tracks.prefix(30)))
   }
 

@@ -59,10 +59,10 @@ struct HomeView: View {
 
   private var greeting: String {
     let hour = Calendar.current.component(.hour, from: Date())
-    if hour < 5 { return "Boa madrugada" }
-    if hour < 12 { return "Bom dia" }
-    if hour < 18 { return "Boa tarde" }
-    return "Boa noite"
+    if hour < 5 { return L("Boa madrugada") }
+    if hour < 12 { return L("Bom dia") }
+    if hour < 18 { return L("Boa tarde") }
+    return L("Boa noite")
   }
 
   // MARK: Cabeçalho
@@ -72,7 +72,7 @@ struct HomeView: View {
       HStack(spacing: 10) {
         LumeWordmark(size: 24)
         if store.offlineMode {
-          Label("Offline", systemImage: "airplane")
+          Label(L("Offline"), systemImage: "airplane")
             .font(Theme.font(11, .semibold))
             .foregroundStyle(Theme.accent)
             .padding(.horizontal, 9)
@@ -81,11 +81,11 @@ struct HomeView: View {
         }
         Spacer()
         GlassIconButton(systemName: "sparkles", size: 44) { app.push(.replay) }
-          .accessibilityLabel("Lume Replay")
+          .accessibilityLabel(L("Lume Replay"))
         GlassIconButton(systemName: "bell", size: 44, badge: app.hasUnseenReleases) { app.push(.releases) }
-          .accessibilityLabel("Novidades dos seus artistas")
+          .accessibilityLabel(L("Novidades dos seus artistas"))
         GlassIconButton(systemName: "gearshape", size: 44) { app.push(.settings) }
-          .accessibilityLabel("Ajustes")
+          .accessibilityLabel(L("Ajustes"))
       }
       .glassGroup()
 
@@ -104,7 +104,7 @@ struct HomeView: View {
         HStack(spacing: 10) {
           Image(systemName: "magnifyingglass")
             .font(.system(size: 17, weight: .semibold))
-          Text("Músicas, artistas, álbuns e trechos")
+          Text(L("Músicas, artistas, álbuns e trechos"))
             .font(Theme.font(15.5))
             .lineLimit(1)
           Spacer()
@@ -122,7 +122,7 @@ struct HomeView: View {
         HStack(spacing: 4) {
           Image(systemName: "quote.bubble.fill")
             .font(.system(size: 12, weight: .semibold))
-          Text("Letra")
+          Text(L("Letra"))
             .font(Theme.font(12, .semibold))
         }
         .foregroundStyle(Theme.accent)
@@ -133,7 +133,7 @@ struct HomeView: View {
         .contentShape(Capsule())
       }
       .buttonStyle(PressableStyle(scale: 0.94))
-      .accessibilityLabel("Buscar por trecho da letra")
+      .accessibilityLabel(L("Buscar por trecho da letra"))
     }
     .padding(.leading, 18)
     .padding(.trailing, 7)
@@ -149,11 +149,11 @@ struct HomeView: View {
     let recent = Array(store.recentTracks.prefix(10))
     if !recent.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: "Continuar ouvindo", actionLabel: "Histórico") {
-          app.push(.tracks("Histórico", store.recentTracks))
+        SectionHeader(title: L("Continuar ouvindo"), actionLabel: L("Histórico")) {
+          app.push(.tracks(L("Histórico"), store.recentTracks))
         }
         HRow(spacing: 12) {
-          ForEach(recent) { tr in PlayCard(track: tr, queue: recent, size: 128) }
+          ForEach(recent.uniqueById()) { tr in PlayCard(track: tr, queue: recent, size: 128) }
         }
       }
     }
@@ -169,17 +169,17 @@ struct HomeView: View {
     let albums = chartAlbums.isEmpty ? fallback : chartAlbums
     VStack(alignment: .leading, spacing: 12) {
       SectionHeader(
-        title: chartAlbums.isEmpty ? "Em destaque" : "Álbuns em alta · \(place.name)",
-        subtitle: chartAlbums.isEmpty ? "Lançamentos que estão chamando atenção" : "Os mais ouvidos \(place.isGlobal ? "no mundo" : "no país") agora",
-        actionLabel: albums.isEmpty ? nil : "Ver tudo"
+        title: chartAlbums.isEmpty ? L("Em destaque") : L("Álbuns em alta · {0}", place.localizedName),
+        subtitle: chartAlbums.isEmpty ? L("Lançamentos que estão chamando atenção") : (place.isGlobal ? L("Os mais ouvidos no mundo agora") : L("Os mais ouvidos no país agora")),
+        actionLabel: albums.isEmpty ? nil : L("Ver tudo")
       ) {
-        app.push(.albums("Álbuns em alta · \(place.name)", chartAlbums.isEmpty ? fallback : (home.homeList?.albums ?? [])))
+        app.push(.albums(L("Álbuns em alta · {0}", place.localizedName), chartAlbums.isEmpty ? fallback : (home.homeList?.albums ?? [])))
       }
       if albums.isEmpty {
         SoftBlock(height: 332, radius: 30).padding(.horizontal, gutter)
       } else {
         ReleaseHeroCarousel(albums: albums, kicker: chartAlbums.isEmpty ? nil : { idx, _ in
-          "#\(idx + 1) · \(place.name.uppercased())"
+          "#\(idx + 1) · \(place.localizedName.uppercased())"
         })
         .id(chartAlbums.isEmpty ? "fallback" : "chart_\(place.id)")
         .transition(.opacity)
@@ -199,24 +199,24 @@ struct HomeView: View {
 
   private var shortcutItems: [Shortcut] {
     [
-      Shortcut(id: "charts", title: "Paradas", icon: "chart.bar.fill") {
+      Shortcut(id: "charts", title: L("Paradas"), icon: "chart.bar.fill") {
         app.push(.country(home.place.chartCountry))
       },
-      Shortcut(id: "genres", title: "Gêneros", icon: "square.grid.2x2.fill") {
+      Shortcut(id: "genres", title: L("Gêneros"), icon: "square.grid.2x2.fill") {
         app.homePath.append(LumeHub.genres)
       },
-      Shortcut(id: "releases", title: "Lançamentos", icon: "sparkles.rectangle.stack.fill") {
+      Shortcut(id: "releases", title: L("Lançamentos"), icon: "sparkles.rectangle.stack.fill") {
         let list = releaseItems
-        if list.isEmpty { app.push(.releases) } else { app.push(.albums("Lançamentos", list)) }
+        if list.isEmpty { app.push(.releases) } else { app.push(.albums(L("Lançamentos"), list)) }
       },
-      Shortcut(id: "coverflow", title: "Cover Flow", icon: "square.stack.3d.down.right.fill") {
+      Shortcut(id: "coverflow", title: L("Cover Flow"), icon: "square.stack.3d.down.right.fill") {
         Haptics.medium()
         app.showCoverFlow = true
       },
-      Shortcut(id: "playlists", title: "Minhas playlists", icon: "music.note.list") {
+      Shortcut(id: "playlists", title: L("Minhas playlists"), icon: "music.note.list") {
         app.select(.library)
       },
-      Shortcut(id: "flow", title: "Lume Flow", icon: "infinity") {
+      Shortcut(id: "flow", title: L("Lume Flow"), icon: "infinity") {
         Haptics.medium()
         app.startFlow()
       },
@@ -272,8 +272,8 @@ struct HomeView: View {
     Group {
       if !mixes.isEmpty {
         VStack(alignment: .leading, spacing: 12) {
-          SectionHeader(title: "Para você", subtitle: OnboardingGenres.selected().isEmpty
-                        ? "Com base no que você ouve" : "Seus gêneros e o que você ouve")
+          SectionHeader(title: L("Para você"), subtitle: OnboardingGenres.selected().isEmpty
+                        ? L("Com base no que você ouve") : L("Seus gêneros e o que você ouve"))
           HRow(spacing: 14) {
             ForEach(mixes) { mix in PersonalizedMixCard(mix: mix) }
           }
@@ -306,8 +306,8 @@ struct HomeView: View {
     return VStack(alignment: .leading, spacing: 14) {
       SectionHeader(
         title: place.title,
-        subtitle: home.current?.caption ?? (place.isGlobal ? "Parada mundial · Deezer" : "Carregando a parada…"),
-        actionLabel: "Top 50"
+        subtitle: home.current?.caption ?? (place.isGlobal ? L("Parada mundial · Deezer") : L("Carregando a parada…")),
+        actionLabel: L("Top 50")
       ) {
         app.push(.country(place.chartCountry))
       }
@@ -346,11 +346,11 @@ struct HomeView: View {
     let items = releaseItems
     VStack(alignment: .leading, spacing: 12) {
       SectionHeader(
-        title: "Lançamentos",
-        subtitle: app.artistReleases.isEmpty ? "Álbuns e singles recentes" : "Novidades dos seus artistas e do que está em alta",
-        actionLabel: items.isEmpty ? nil : "Ver tudo"
+        title: L("Lançamentos"),
+        subtitle: app.artistReleases.isEmpty ? L("Álbuns e singles recentes") : L("Novidades dos seus artistas e do que está em alta"),
+        actionLabel: items.isEmpty ? nil : L("Ver tudo")
       ) {
-        app.push(.albums("Lançamentos", items))
+        app.push(.albums(L("Lançamentos"), items))
       }
       if items.isEmpty {
         HStack(spacing: 14) {
@@ -366,7 +366,7 @@ struct HomeView: View {
         .clipped()
       } else {
         HRow {
-          ForEach(items.prefix(16)) { a in AlbumTile(album: a, width: 150, showDate: a.releaseDate != nil) }
+          ForEach(items.prefix(16).uniqueById()) { a in AlbumTile(album: a, width: 150, showDate: a.releaseDate != nil) }
         }
       }
     }
@@ -385,7 +385,7 @@ struct ReleaseHeroCarousel: View {
     VStack(spacing: 12) {
       ScrollView(.horizontal, showsIndicators: false) {
         LazyHStack(spacing: 12) {
-          ForEach(Array(albums.prefix(8).enumerated()), id: \.element.id) { idx, alb in
+          ForEach(Array(albums.prefix(8).uniqueById().enumerated()), id: \.element.id) { idx, alb in
             ReleaseHeroCard(album: alb, strip: strip(after: idx), kickerOverride: kicker?(idx, alb))
               .containerRelativeFrame(.horizontal) { w, _ in w - 40 }
               .id(idx)
@@ -501,7 +501,7 @@ struct ReleaseHeroCard: View {
   private var kicker: String {
     if let kickerOverride { return kickerOverride }
     var parts: [String] = []
-    parts.append((album.kind ?? "Lançamento").uppercased())
+    parts.append((album.kind ?? L("Lançamento")).uppercased())
     let d = Theme.shortDate(album.releaseDate)
     if !d.isEmpty { parts.append(d.uppercased()) }
     return parts.joined(separator: " · ")

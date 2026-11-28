@@ -476,7 +476,7 @@ actor DiscoveryService {
                       fans: int(d["nb_fan"]), rank: nil)
   }
 
-  private static func deezerTrack(_ d: [String: Any], fallbackArtist: String) -> Track? {
+  static func deezerTrack(_ d: [String: Any], fallbackArtist: String) -> Track? {
     guard let title = d["title"] as? String, !title.isEmpty else { return nil }
     let artistName = ((d["artist"] as? [String: Any])?["name"] as? String) ?? fallbackArtist
     let album = d["album"] as? [String: Any]

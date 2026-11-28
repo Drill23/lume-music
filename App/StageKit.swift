@@ -95,7 +95,7 @@ struct StageSwitcher: View {
           HStack(spacing: 5) {
             Image(systemName: t.icon)
               .font(.system(size: 16, weight: .semibold))
-            Text(t.rawValue)
+            Text(t.label)
               .font(Theme.font(12.5, .semibold))
               .lineLimit(1)
               .minimumScaleFactor(0.8)
@@ -114,7 +114,7 @@ struct StageSwitcher: View {
           .contentShape(Capsule())
         }
         .buttonStyle(StageTabStyle())
-        .accessibilityLabel(t.rawValue)
+        .accessibilityLabel(t.label)
         .accessibilityAddTraits(active ? [.isSelected, .isButton] : .isButton)
       }
     }
@@ -301,7 +301,7 @@ struct StageDockButton: View {
 /// e o painel nunca é cortado: ele ocupa só a área do palco e rola quando não cabe.
 struct StageStyleOrb<Content: View>: View {
   var icon: String = "paintpalette.fill"
-  var accessibilityLabel: String = "Estilos visuais"
+  var accessibilityLabel: String = L("Estilos visuais")
   var title: String? = nil
   var placement: Alignment = .topTrailing
   @ViewBuilder let content: (_ dismiss: @escaping () -> Void) -> Content
@@ -380,7 +380,7 @@ struct StageStyleOrb<Content: View>: View {
             .contentShape(Circle())
         }
         .buttonStyle(StageTabStyle())
-        .accessibilityLabel("Fechar")
+        .accessibilityLabel(L("Fechar"))
       }
       .padding(.leading, 6)
 

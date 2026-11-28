@@ -1,5 +1,7 @@
 package com.adriano.lumemusic.ui
 
+import com.adriano.lumemusic.i18n.L
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -115,6 +117,6 @@ fun KeyboardOkButton(modifier: Modifier = Modifier, onOk: () -> Unit = {}) {
             Modifier.width(120.dp).height(Chrome.minTouch).pressable(0.94f) { onOk(); close() }
                 .glass(androidx.compose.foundation.shape.RoundedCornerShape(50)).padding(horizontal = 20.dp),
             contentAlignment = Alignment.Center,
-        ) { Text("OK", style = Theme.font(16f, FontWeight.Bold, Theme.accent)) }
+        ) { Text(L("OK"), style = Theme.font(16f, FontWeight.Bold, Theme.accent)) }
     }
 }

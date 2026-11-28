@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui
 
+import com.adriano.lumemusic.i18n.L
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -42,6 +43,8 @@ sealed interface LumeRoute {
     data object Replay : LumeRoute
     data object Equalizer : LumeRoute
     data object Settings : LumeRoute
+    data object Terms : LumeRoute
+    data object Language : LumeRoute
     data class Tracks(val title: String, val tracks: List<Track>) : LumeRoute
     data class Albums(val title: String, val albums: List<AlbumShowcase>) : LumeRoute
     data class Artists(val title: String, val artists: List<ArtistInfo>) : LumeRoute
@@ -49,7 +52,7 @@ sealed interface LumeRoute {
 
 /** Estado global de navegação e UI (porta de AppModel do RootView.swift). */
 object AppModel {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + com.adriano.lumemusic.engine.LumeCoroutineHandler)
 
     var tab by mutableStateOf(AppTab.HOME)
     val stacks: Map<AppTab, androidx.compose.runtime.snapshots.SnapshotStateList<LumeRoute>> =
@@ -63,6 +66,7 @@ object AppModel {
     var showPlayer by mutableStateOf(false)
     var playerTab by mutableStateOf(PlayerSurfaceTab.ARTWORK)
     var showQueue by mutableStateOf(false)
+    var showSuggestions by mutableStateOf(false)
     var showCoverFlow by mutableStateOf(false)
     var playlistPickerTrack by mutableStateOf<Track?>(null)
     var menuTrack by mutableStateOf<Track?>(null)
@@ -153,8 +157,8 @@ object AppModel {
         if (feed == null) DiscoveryService.cachedFeed()?.let { feed = it }
         if (!force && System.currentTimeMillis() - lastFeedLoad < 600_000L && feed != null) return
         loadingFeed = feed == null
-        val fresh = DiscoveryService.refresh()
-        feed = fresh
+        val fresh = try { DiscoveryService.refresh() } catch (e: kotlinx.coroutines.CancellationException) { loadingFeed = false; throw e } catch (_: Throwable) { null }
+        if (fresh != null) feed = fresh
         loadingFeed = false
         lastFeedLoad = System.currentTimeMillis()
     }
@@ -173,7 +177,7 @@ object AppModel {
         if (mode != null) playerTab = mode else if (playerTab != PlayerSurfaceTab.LYRICS) playerTab = playerStyle
         if (AudioPlayer.currentTrack == null) {
             val list = feed?.topBrazil ?: emptyList()
-            if (list.isNotEmpty()) AudioPlayer.play(list.first(), list) else { showToast("Escolha uma música para começar"); return }
+            if (list.isNotEmpty()) AudioPlayer.play(list.first(), list) else { showToast(L("Escolha uma música para começar")); return }
         }
         showPlayer = true
     }
@@ -183,10 +187,10 @@ object AppModel {
         var seeds = LibraryStore.mostPlayedTracks.take(12) + LibraryStore.favoriteTracks.take(12) + LibraryStore.recentTracks.take(8)
         if (seeds.isEmpty()) seeds = (feed?.topBrazil ?: emptyList()).take(15)
         val seed = seeds.randomOrNull()
-        if (seed == null) { showToast("Carregando as paradas… tente de novo em instantes"); return }
+        if (seed == null) { showToast(L("Carregando as paradas… tente de novo em instantes")); return }
         AudioPlayer.autoplayRadio = true
         AudioPlayer.play(seed, listOf(seed))
-        showToast("Lume Flow ligado · rádio infinita a partir de ${seed.artist}")
+        showToast(L("Lume Flow ligado · rádio infinita a partir de {0}", seed.artist))
         showPlayer = true
     }
 

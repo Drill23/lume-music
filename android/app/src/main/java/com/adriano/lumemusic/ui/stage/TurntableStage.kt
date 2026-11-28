@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui.stage
 
+import com.adriano.lumemusic.i18n.L
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
@@ -140,7 +141,7 @@ private fun TurntableStage(track: Track, artwork: String, modifier: Modifier) {
             }
         }
 
-        StageStyleOrb(icon = "slider.horizontal.3", desc = "Personalizar toca-discos") { TurntablePanel() }
+        StageStyleOrb(icon = "slider.horizontal.3", desc = L("Personalizar toca-discos")) { TurntablePanel() }
     }
 }
 
@@ -171,8 +172,8 @@ private fun PlayDockButton(playing: Boolean) {
             .pressable(0.94f) { Haptics.medium(); AudioPlayer.togglePlayPause() }.padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
-        Icon(sf(if (playing) "pause.fill" else "play.fill"), if (playing) "Parar o disco" else "Iniciar o disco", tint = StageText, modifier = Modifier.size(18.dp))
-        Text(if (playing) "Parar" else "Iniciar", style = Theme.font(13.5f, FontWeight.SemiBold, StageText), modifier = Modifier.padding(start = 6.dp), maxLines = 1)
+        Icon(sf(if (playing) "pause.fill" else "play.fill"), if (playing) L("Parar o disco") else L("Iniciar o disco"), tint = StageText, modifier = Modifier.size(18.dp))
+        Text(if (playing) L("Parar") else L("Iniciar"), style = Theme.font(13.5f, FontWeight.SemiBold, StageText), modifier = Modifier.padding(start = 6.dp), maxLines = 1)
     }
 }
 
@@ -225,20 +226,20 @@ private fun PitchSlider(value: Float, modifier: Modifier, onChange: (Float) -> U
 private fun TurntablePanel() {
     val s = LibraryStore
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 4.dp)) {
-        StageSegmented(listOf(true to "3D Estúdio", false to "Vista Topo"), s.turntable3D) { s.turntable3D = it }
-        StageSectionHeader("MESA", s.turntableFinish.raw)
+        StageSegmented(listOf(true to L("3D Estúdio"), false to L("Vista Topo")), s.turntable3D) { s.turntable3D = it }
+        StageSectionHeader(L("MESA"), L(s.turntableFinish.raw))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             for (f in TurntableFinish.entries) {
                 val bmp by produceState<Bitmap?>(null, f) { value = withContext(Dispatchers.Default) { StageTextures.surfaceFor(f) } }
-                StageSwatch(s.turntableFinish == f, f.raw, { s.turntableFinish = f }) {
+                StageSwatch(s.turntableFinish == f, L(f.raw), { s.turntableFinish = f }) {
                     bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
                 }
             }
         }
-        StageSectionHeader("VINIL", s.vinylEdition.raw)
+        StageSectionHeader(L("VINIL"), L(s.vinylEdition.raw))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             for (e in VinylEdition.entries) {
-                StageSwatch(s.vinylEdition == e, e.raw, { s.vinylEdition = e }) { VinylSwatch(e) }
+                StageSwatch(s.vinylEdition == e, L(e.raw), { s.vinylEdition = e }) { VinylSwatch(e) }
             }
         }
     }
@@ -390,7 +391,7 @@ private fun TurntableDeck(
         ) {
             Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = spinAngle.floatValue }, contentAlignment = Alignment.Center) {
                 recBmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize()) }
-                VinylLabel(labelD, artwork, if (rpm45) "LADO A · 45 RPM" else "LADO A · 33⅓ RPM")
+                VinylLabel(labelD, artwork, if (rpm45) L("LADO A · 45 RPM") else L("LADO A · 33⅓ RPM"))
             }
         }
 
@@ -484,7 +485,7 @@ fun VinylLabel(diameter: Float, artworkURL: String, rpmText: String) {
             modifier = Modifier.offset(y = (d * 0.33f).dp), maxLines = 1, softWrap = false,
         )
         Text(
-            "STEREO", style = Theme.rounded(max(4.5f, d * 0.050f), FontWeight.ExtraBold, Color.White.copy(0.8f)).copy(letterSpacing = spF(1.2f), shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(0.8f), Offset.Zero, 3f)),
+            L("STEREO"), style = Theme.rounded(max(4.5f, d * 0.050f), FontWeight.ExtraBold, Color.White.copy(0.8f)).copy(letterSpacing = spF(1.2f), shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(0.8f), Offset.Zero, 3f)),
             modifier = Modifier.offset(y = (-d * 0.33f).dp), maxLines = 1, softWrap = false,
         )
     }

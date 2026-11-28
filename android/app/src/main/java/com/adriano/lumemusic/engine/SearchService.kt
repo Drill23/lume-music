@@ -1,5 +1,7 @@
 package com.adriano.lumemusic.engine
 
+import com.adriano.lumemusic.i18n.L
+import com.adriano.lumemusic.i18n.N
 import com.adriano.lumemusic.data.AlbumShowcase
 import com.adriano.lumemusic.data.ArtistInfo
 import com.adriano.lumemusic.data.LyricSearchHit
@@ -42,8 +44,8 @@ object SearchService {
             val title = d["title"].str()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             var cover = d["cover_xl"].str() ?: d["cover_big"].str() ?: ""
             if (cover.contains("/cover//")) cover = ""
-            val artist = d["artist"]["name"].str() ?: "Artista"
-            val kind = when ((d["record_type"].str() ?: "").lowercase()) { "single" -> "Single"; "ep" -> "EP"; else -> "Álbum" }
+            val artist = d["artist"]["name"].str() ?: L("Artista")
+            val kind = when ((d["record_type"].str() ?: "").lowercase()) { "single" -> N("Single"); "ep" -> "EP"; else -> N("Álbum") }
             val date = d["release_date"].str()
             AlbumShowcase(id = "dzalb_$id", title = title, artist = artist, artworkURL = cover,
                 year = (date ?: "").take(4), genre = "", releaseDate = date, kind = kind, deezerId = id)
@@ -61,8 +63,8 @@ object SearchService {
             if (count <= 0) return@mapNotNull null
             var cover = d["picture_xl"].str() ?: d["picture_big"].str() ?: d["picture_medium"].str() ?: ""
             if (cover.contains("/cover//")) cover = ""
-            val creator = d["user"]["name"].str() ?: "Curadoria"
-            RemotePlaylist(id, title, "$count músicas · $creator", cover, count, creator)
+            val creator = d["user"]["name"].str() ?: L("Curadoria")
+            RemotePlaylist(id, title, L("{0} músicas · {1}", count, creator), cover, count, creator)
         }
     }
 

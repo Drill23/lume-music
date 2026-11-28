@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.i18n.L
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,45 +45,45 @@ fun SettingsBackupSection() {
     val busy = LibraryBackup.busy
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("BACKUP DA BIBLIOTECA", style = Theme.font(12f, FontWeight.SemiBold, Theme.secondary), modifier = Modifier.padding(start = 6.dp))
+        Text(L("BACKUP DA BIBLIOTECA"), style = Theme.font(12f, FontWeight.SemiBold, Theme.secondary), modifier = Modifier.padding(start = 6.dp))
         Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Icon(sf("cloud"), null, tint = Theme.accent, modifier = Modifier.size(26.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("Suas playlists, curtidas e artistas ficam guardados com o seu acesso. Ao levar o Vitalício para outro celular, tudo vem junto.",
+                    Text(L("Suas playlists, curtidas e artistas ficam guardados com o seu acesso. Ao levar o Vitalício para outro celular, tudo vem junto."),
                         style = Theme.font(13.5f, color = Theme.secondary))
-                    Text(if (busy) "Sincronizando…" else BackupText.last(LibraryBackup.lastBackupAt), style = Theme.font(13.5f, FontWeight.Medium, Theme.text))
+                    Text(if (busy) L("Sincronizando…") else BackupText.last(LibraryBackup.lastBackupAt), style = Theme.font(13.5f, FontWeight.Medium, Theme.text))
                 }
             }
-            GlassButton(if (busy) "Aguarde…" else "Fazer backup agora", "cloud") {
+            GlassButton(if (busy) L("Aguarde…") else L("Fazer backup agora"), "cloud") {
                 if (busy) return@GlassButton
                 scope.launch {
                     when (val r = LibraryBackup.backup(manual = true)) {
-                        is BackupOutcome.Done -> AppModel.showToast("Backup feito")
+                        is BackupOutcome.Done -> AppModel.showToast(L("Backup feito"))
                         is BackupOutcome.Failed -> AppModel.showToast(r.message)
-                        BackupOutcome.Skipped -> AppModel.showToast("Não foi possível fazer o backup agora")
+                        BackupOutcome.Skipped -> AppModel.showToast(L("Não foi possível fazer o backup agora"))
                     }
                 }
             }
-            GlassButton("Restaurar do backup", "arrow.counterclockwise") { if (!busy) confirmRestore = true }
+            GlassButton(L("Restaurar do backup"), "arrow.counterclockwise") { if (!busy) confirmRestore = true }
         }
     }
 
     if (confirmRestore) AlertDialog(
         onDismissRequest = { confirmRestore = false }, containerColor = Theme.canvasRaised,
-        title = { Text("Restaurar do backup?", color = Theme.text) },
-        text = { Text("Vamos juntar o que está guardado com a sua biblioteca deste celular. Nada do que você tem aqui é apagado: só entram playlists, curtidas e artistas que estiverem faltando.", color = Theme.secondary) },
+        title = { Text(L("Restaurar do backup?"), color = Theme.text) },
+        text = { Text(L("Vamos juntar o que está guardado com a sua biblioteca deste celular. Nada do que você tem aqui é apagado: só entram playlists, curtidas e artistas que estiverem faltando."), color = Theme.secondary) },
         confirmButton = { TextButton({
             confirmRestore = false
             scope.launch {
                 when (val r = LibraryBackup.restore(manual = true)) {
                     is BackupOutcome.Done -> AppModel.showToast(
-                        if (r.changed) "Biblioteca restaurada e mesclada" else if (r.savedAt > 0) "Sua biblioteca já está igual ao backup" else "Ainda não há backup guardado")
+                        if (r.changed) L("Biblioteca restaurada e mesclada") else if (r.savedAt > 0) L("Sua biblioteca já está igual ao backup") else L("Ainda não há backup guardado"))
                     is BackupOutcome.Failed -> AppModel.showToast(r.message)
-                    BackupOutcome.Skipped -> AppModel.showToast("Não foi possível restaurar agora")
+                    BackupOutcome.Skipped -> AppModel.showToast(L("Não foi possível restaurar agora"))
                 }
             }
-        }) { Text("Restaurar", color = Theme.accent) } },
-        dismissButton = { TextButton({ confirmRestore = false }) { Text("Cancelar", color = Theme.secondary) } },
+        }) { Text(L("Restaurar"), color = Theme.accent) } },
+        dismissButton = { TextButton({ confirmRestore = false }) { Text(L("Cancelar"), color = Theme.secondary) } },
     )
 }

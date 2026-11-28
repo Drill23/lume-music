@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui
 
+import com.adriano.lumemusic.i18n.L
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -215,7 +216,7 @@ fun SectionHeader(title: String, subtitle: String? = null, actionLabel: String? 
                 Modifier.height(40.dp).pressable(0.94f) { Haptics.light(); onAction() }.padding(start = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(actionLabel ?: "Ver tudo", style = Theme.font(14f, FontWeight.SemiBold, Theme.accent), maxLines = 1)
+                Text(actionLabel ?: L("Ver tudo"), style = Theme.font(14f, FontWeight.SemiBold, Theme.accent), maxLines = 1)
                 Icon(sf("chevron.right"), null, tint = Theme.accent.copy(0.85f), modifier = Modifier.size(15.dp))
             }
         }
@@ -319,7 +320,7 @@ fun TrackRow(track: Track, rank: Int? = null, queue: List<Track>? = null, showAr
         if (progress != null) Box(Modifier.size(18.dp).drawBehind {
             drawArc(Theme.accentStatic, -90f, (360f * progress.toFloat()), false, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round))
         })
-        Box(Modifier.size(width = 44.dp, height = Chrome.minTouch).pressable(0.85f) { AppModel.showTrackMenu(track, queue) }.semantics { contentDescription = "Mais opções" }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(width = 44.dp, height = Chrome.minTouch).pressable(0.85f) { AppModel.showTrackMenu(track, queue) }.semantics { contentDescription = L("Mais opções") }, contentAlignment = Alignment.Center) {
             Icon(sf("ellipsis"), null, tint = Theme.secondary, modifier = Modifier.size(19.dp))
         }
     }
@@ -422,7 +423,7 @@ fun DetailHeader(
             Modifier.fillMaxWidth().heightIn(min = Chrome.detailHeaderMin).padding(horizontal = 14.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            GlassIconButton("chevron.left", size = 42.dp, desc = "Voltar") { AppModel.pop() }
+            GlassIconButton("chevron.left", size = 42.dp, desc = L("Voltar")) { AppModel.pop() }
             Text(
                 title, style = Theme.font(17f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).graphicsLayer { alpha = titleAlpha },

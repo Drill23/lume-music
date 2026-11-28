@@ -82,7 +82,7 @@ struct IntroView: View {
     }
     .contentShape(Rectangle())
     .onTapGesture { finish(fast: true) }
-    .accessibilityLabel("Lume Music")
+    .accessibilityLabel(L("Lume Music"))
     .task { await run() }
   }
 

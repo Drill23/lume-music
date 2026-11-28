@@ -166,12 +166,12 @@ final class ListenBrainzService: ObservableObject {
         Haptics.success()
         kickFlush()
       } else if status == 429 || status >= 500 {
-        message = "O ListenBrainz está fora do ar agora. Tente de novo em instantes."
+        message = L("O ListenBrainz está fora do ar agora. Tente de novo em instantes.")
       } else {
-        message = "Esse token não é válido. Confira e tente de novo."
+        message = L("Esse token não é válido. Confira e tente de novo.")
       }
     } catch {
-      message = "Sem conexão com o ListenBrainz. Verifique a internet e tente de novo."
+      message = L("Sem conexão com o ListenBrainz. Verifique a internet e tente de novo.")
     }
   }
 

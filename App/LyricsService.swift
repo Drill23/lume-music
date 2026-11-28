@@ -235,7 +235,7 @@ actor LyricsService {
       let lines = parseLRC(synced)
       if usable(lines.map { $0.text }) {
         out.append(Cand(
-          bundle: LyricsBundle(trackKey: key, synced: true, lines: lines, source: "LRCLIB · Sincronizada", translatedToPT: false),
+          bundle: LyricsBundle(trackKey: key, synced: true, lines: lines, source: N("LRCLIB · Sincronizada"), translatedToPT: false),
           duration: duration, score: 100 + bonus - pen))
       }
     }
@@ -281,7 +281,7 @@ actor LyricsService {
     }
     lines = lines.enumerated().map { LyricLine(id: $0.offset, time: $0.element.time, text: $0.element.text, translated: nil) }
     guard usable(lines.map { $0.text }) else { return [] }
-    return [Cand(bundle: LyricsBundle(trackKey: key, synced: true, lines: lines, source: "NetEase · Sincronizada", translatedToPT: false),
+    return [Cand(bundle: LyricsBundle(trackKey: key, synced: true, lines: lines, source: N("NetEase · Sincronizada"), translatedToPT: false),
                  duration: pick.dur, score: 80 - durationPenalty(track: track, candidate: pick.dur))]
   }
 

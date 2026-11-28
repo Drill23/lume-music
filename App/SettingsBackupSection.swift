@@ -37,17 +37,17 @@ struct SettingsBackupSection: View {
           .fixedSize(horizontal: false, vertical: true)
       }
     } header: {
-      Text("Backup da biblioteca")
+      Text(L("Backup da biblioteca"))
     } footer: {
-      Text("Suas playlists, curtidas e artistas ficam guardados com o seu acesso. Ao levar o Vitalício para outro celular, tudo vem junto."
-        + (ready ? "" : " O backup funciona quando o seu acesso está ativo."))
+      Text(L("Suas playlists, curtidas e artistas ficam guardados com o seu acesso. Ao levar o Vitalício para outro celular, tudo vem junto.")
+        + (ready ? "" : " " + L("O backup funciona quando o seu acesso está ativo.")))
     }
     .listRowBackground(Theme.canvasRaised)
-    .confirmationDialog("Restaurar do backup?", isPresented: $confirmRestore, titleVisibility: .visible) {
-      Button("Restaurar") { Task { await backup.restoreNow(manual: true) } }
-      Button("Cancelar", role: .cancel) {}
+    .confirmationDialog(L("Restaurar do backup?"), isPresented: $confirmRestore, titleVisibility: .visible) {
+      Button(L("Restaurar")) { Task { await backup.restoreNow(manual: true) } }
+      Button(L("Cancelar"), role: .cancel) {}
     } message: {
-      Text("O que está guardado no backup é mesclado com a sua biblioteca daqui. Nada do que você tem neste celular é apagado.")
+      Text(L("O que está guardado no backup é mesclado com a sua biblioteca daqui. Nada do que você tem neste celular é apagado."))
     }
   }
 

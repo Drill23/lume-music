@@ -21,8 +21,8 @@ android {
         applicationId = "com.adriano.lumemusic"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20
-        versionName = "5.2.4"
+        versionCode = 21
+        versionName = "5.3.0"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -73,6 +73,17 @@ android {
         unitTests.isReturnDefaultValues = true
     }
 }
+
+// Traduções: os .json da pasta i18n/ da RAIZ do repositório entram no APK em assets/i18n/.
+val copyI18nAssets = tasks.register<Sync>("copyI18nAssets") {
+    from(rootProject.file("../i18n")) {
+        include("*.json")
+        exclude("strings.pt.json")
+    }
+    into(layout.buildDirectory.dir("generated/i18nAssets/i18n"))
+}
+android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/i18nAssets"))
+tasks.named("preBuild") { dependsOn(copyI18nAssets) }
 
 kotlin {
     compilerOptions {

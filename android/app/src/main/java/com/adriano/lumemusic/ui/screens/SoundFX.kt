@@ -29,7 +29,7 @@ object SoundFX {
     private const val MASTER = 0.6f
     private val scale = doubleArrayOf(523.25, 587.33, 659.25, 783.99, 880.00, 1046.50, 1174.66, 1318.51, 1567.98)
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + com.adriano.lumemusic.engine.LumeCoroutineHandler)
     private val buffers = HashMap<String, ShortArray>()
     private val voices = arrayOfNulls<AudioTrack>(4)
     private var nextVoice = 0

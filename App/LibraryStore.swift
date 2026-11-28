@@ -207,7 +207,9 @@ final class LibraryStore: ObservableObject {
   }
 
   var effectiveEQGains: [Float] {
-    soundProfile == .custom ? customEQGains : soundProfile.defaultGains
+    let g = soundProfile == .custom ? customEQGains : soundProfile.defaultGains
+    // Sempre 5 bandas (biblioteca antiga/corrompida com lista curta quebraria os sliders).
+    return Array((g + [Float](repeating: 0, count: 5)).prefix(5))
   }
 
   func isAlbumSaved(_ id: String) -> Bool {
@@ -343,7 +345,7 @@ final class LibraryStore: ObservableObject {
     return out
   }
 
-  static func mainArtist(_ s: String) -> String {
+  nonisolated static func mainArtist(_ s: String) -> String {
     // Keep duo names intact ("Henrique e Juliano", "Jorge & Mateus"); only split real collaborations.
     let seps = [",", " feat", " ft.", " x ", " part.", " (", " com "]
     var out = s
@@ -575,23 +577,23 @@ final class LibraryStore: ObservableObject {
 }
 
 extension LibraryStore {
-  private static let gbFormatter: NumberFormatter = {
+  private static var gbFormatter: NumberFormatter {
     let f = NumberFormatter()
-    f.locale = Locale(identifier: "pt_BR")
+    f.locale = LumeI18n.locale
     f.numberStyle = .decimal
     f.minimumFractionDigits = 2
     f.maximumFractionDigits = 2
     return f
-  }()
+  }
 
-  private static let mbFormatter: NumberFormatter = {
+  private static var mbFormatter: NumberFormatter {
     let f = NumberFormatter()
-    f.locale = Locale(identifier: "pt_BR")
+    f.locale = LumeI18n.locale
     f.numberStyle = .decimal
     f.minimumFractionDigits = 0
     f.maximumFractionDigits = 1
     return f
-  }()
+  }
 
   /// "0 MB", "12,4 MB", "1,25 GB" (vírgula decimal pt-BR).
   static func formatMB(_ mb: Double) -> String {

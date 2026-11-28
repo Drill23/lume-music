@@ -1,5 +1,7 @@
 package com.adriano.lumemusic.access
 
+import com.adriano.lumemusic.i18n.L
+import com.adriano.lumemusic.i18n.N
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -52,6 +54,36 @@ class PurchaseService(
         const val K_PIN_HASH = "purchase.pin.hash"
         const val K_PRICE = "purchase.price"
         const val K_PIN_PENDING = "purchase.pin.pending"
+        // Recuperação do PIN por pergunta (5.3.0). Chaves NOVAS: nada do que já existia muda.
+        const val K_REC_QUESTION = "lume.purchase.recoveryQuestion"
+        const val K_REC_HASH = "lume.purchase.recoveryHash"
+        const val K_REC_FAILS = "lume.purchase.recoveryFails"
+        const val K_REC_LOCK = "lume.purchase.recoveryLockUntil"
+        const val K_REC_PROMPTED = "lume.purchase.recoveryPrompted"
+        const val MAX_RECOVERY_FAILS = 5
+        const val RECOVERY_LOCK_MS = 15 * 60_000L
+
+        /** Perguntas oferecidas (a frase em português é a chave de tradução e também o que vai para o painel). */
+        val RECOVERY_QUESTIONS: List<String> = listOf(
+            N("Qual é o nome do seu primeiro animal de estimação?"),
+            N("Em que cidade você nasceu?"),
+            N("Qual é a sua comida favorita?"),
+            N("Qual foi o nome da sua primeira escola?"),
+            N("Qual era o seu apelido de infância?"),
+            N("Qual é o nome do seu melhor amigo de infância?"),
+        )
+
+        private val reMarks = Regex("\\p{M}+")
+        private val reSpaces = Regex("\\s+")
+
+        /** NFD sem acentos, minúsculas, trim e espaços repetidos viram um só ("  Bób " → "bob"). Igual ao painel e ao iPhone. */
+        fun normalizeAnswer(raw: String): String =
+            java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD).replace(reMarks, "").lowercase().trim().replace(reSpaces, " ")
+
+        /** SHA256("lume|<deviceId>|rec|" + normalizar(resposta)) em hexa minúsculo (mesmo padrão do pinDigest do iPhone). */
+        fun recoveryDigest(deviceId: String, answer: String): String =
+            java.security.MessageDigest.getInstance("SHA-256").digest("lume|$deviceId|rec|${normalizeAnswer(answer)}".toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
         private fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
@@ -99,15 +131,15 @@ class PurchaseService(
     private fun err(code: Int, body: String?, fallback: String): PurchaseResult.Err {
         val (e, m) = AccessService.parseError(code, body)
         val msg = when (e) {
-            "rate_limited" -> if (code == 429 && body?.contains("message") != true) "Muitas tentativas. Tente de novo mais tarde." else m
-            "purchase_disabled" -> if (body?.contains("message") != true) "A compra ainda não está disponível. Tente mais tarde." else m
-            else -> if (m.startsWith("Não foi possível validar")) fallback else m
+            "rate_limited" -> if (code == 429 && body?.contains("message") != true) L("Muitas tentativas. Tente de novo mais tarde.") else m
+            "purchase_disabled" -> if (body?.contains("message") != true) L("A compra ainda não está disponível. Tente mais tarde.") else m
+            else -> if (m == L("Não foi possível validar o código agora.")) fallback else m
         }
         return PurchaseResult.Err(e, msg)
     }
 
-    private val noNet = PurchaseResult.Err("network", "Sem conexão. Verifique a internet e tente de novo.")
-    private val noPanel = PurchaseResult.Err("no_panel", "O painel ainda não está disponível.")
+    private val noNet get() = PurchaseResult.Err("network", L("Sem conexão. Verifique a internet e tente de novo."))
+    private val noPanel get() = PurchaseResult.Err("no_panel", L("O painel ainda não está disponível."))
     private fun base() = access.effectiveApiBase()
 
     // ---------------- pedido pendente / preço / flags ----------------
@@ -137,21 +169,116 @@ class PurchaseService(
         return pinHash(pin, salt) == h
     }
 
+    // ---------------- Pergunta de recuperação ----------------
+
+    fun recoveryQuestion(): String? = store.get(K_REC_QUESTION)?.takeIf { it.isNotBlank() && store.get(K_REC_HASH) != null }
+    fun hasRecovery(): Boolean = recoveryQuestion() != null
+    /** Este aparelho conhece um PIN (criado/confirmado aqui). */
+    fun hasLocalPin(): Boolean = store.get(K_PIN_HASH) != null
+    fun recoveryPrompted(): Boolean = store.get(K_REC_PROMPTED) == "1"
+    fun setRecoveryPrompted() = store.put(K_REC_PROMPTED, "1")
+
+    private fun saveRecoveryLocally(question: String, answer: String) {
+        store.put(K_REC_QUESTION, question)
+        store.put(K_REC_HASH, recoveryDigest(access.deviceId(), answer))
+        store.put(K_REC_FAILS, null); store.put(K_REC_LOCK, null)
+    }
+
+    /** Minutos que faltam da trava local (5 erros seguidos = 15 min); 0 = livre. */
+    fun recoveryLockedMinutes(): Int {
+        val until = store.get(K_REC_LOCK)?.toLongOrNull() ?: return 0
+        val left = until - now()
+        if (left <= 0) { store.put(K_REC_LOCK, null); store.put(K_REC_FAILS, null); return 0 }
+        return ((left + 59_999) / 60_000).toInt()
+    }
+
+    sealed class AnswerCheck {
+        data object Correct : AnswerCheck()
+        data object Wrong : AnswerCheck()
+        data class Locked(val minutes: Int) : AnswerCheck()
+        data object NoRecovery : AnswerCheck()
+    }
+
+    /** Confere a resposta só neste aparelho. Após 5 erros seguidos trava por 15 minutos. */
+    fun checkRecoveryAnswer(answer: String): AnswerCheck {
+        val m = recoveryLockedMinutes()
+        if (m > 0) return AnswerCheck.Locked(m)
+        val saved = store.get(K_REC_HASH) ?: return AnswerCheck.NoRecovery
+        if (normalizeAnswer(answer).isEmpty()) return AnswerCheck.Wrong
+        if (recoveryDigest(access.deviceId(), answer) == saved) {
+            store.put(K_REC_FAILS, null); store.put(K_REC_LOCK, null)
+            return AnswerCheck.Correct
+        }
+        val fails = (store.get(K_REC_FAILS)?.toIntOrNull() ?: 0) + 1
+        if (fails >= MAX_RECOVERY_FAILS) {
+            store.put(K_REC_FAILS, null); store.put(K_REC_LOCK, (now() + RECOVERY_LOCK_MS).toString())
+            return AnswerCheck.Locked(15)
+        }
+        store.put(K_REC_FAILS, fails.toString())
+        return AnswerCheck.Wrong
+    }
+
+    private fun recoveryErr(code: Int, body: String?, fallback: String): PurchaseResult.Err {
+        val o = try { body?.let { Json.parseToJsonElement(it) as? JsonObject } } catch (_: Exception) { null }
+        val e = o?.s("error")
+        val m = o?.s("message")
+        return when {
+            code == 404 && e == "no_recovery" ->
+                PurchaseResult.Err("no_recovery", m ?: L("Esta conta ainda não tem pergunta de recuperação. Como você está com o acesso ativo neste celular, pode criar um PIN novo agora."))
+            code == 404 || code == 405 -> PurchaseResult.Err("no_route", fallback)   // o painel ainda não tem a rota
+            code == 403 && e == "wrong_answer" -> PurchaseResult.Err("wrong_answer", m ?: L("Resposta incorreta."))
+            code == 429 -> PurchaseResult.Err("locked", m ?: L("Muitas tentativas. Tente de novo em 1 hora."))
+            code >= 500 -> PurchaseResult.Err("server", L("O servidor está indisponível. Tente de novo em instantes."))
+            else -> PurchaseResult.Err(e ?: "http_$code", m ?: fallback)
+        }
+    }
+
+    private fun idFields(order: String?, code: String?): String = buildString {
+        if (!order.isNullOrBlank()) append("\"order\":${JsonPrimitive(order)},")
+        if (!code.isNullOrBlank()) append("\"code\":${JsonPrimitive(code)},")
+    }
+
+    /** POST /api/purchase/pin/question: pergunta cadastrada para o pedido (ou código). Rota ausente → Err("no_route"). */
+    suspend fun fetchRecoveryQuestion(order: String?, code: String?): PurchaseResult<String> {
+        val b = base(); if (b.isEmpty()) return noPanel
+        val body = "{${idFields(order, code)}\"device\":\"${access.deviceId()}\",\"platform\":\"${AccessConfig.PLATFORM}\",\"appVersion\":\"${AccessConfig.APP_VERSION}\"}"
+        val r = try { http.post("$b/api/purchase/pin/question", body, null, 10_000) } catch (_: IOException) { return noNet }
+        if (r.code == 200 && r.body != null) {
+            val o = try { Json.parseToJsonElement(r.body) as? JsonObject } catch (_: Exception) { null }
+            val q = o?.s("question")?.takeIf { it.isNotBlank() }
+            return if (o?.b("ok") == true && q != null) PurchaseResult.Ok(q) else PurchaseResult.Err("no_recovery", L("Esta conta ainda não tem pergunta de recuperação. Como você está com o acesso ativo neste celular, pode criar um PIN novo agora."))
+        }
+        return recoveryErr(r.code, r.body, L("Para recuperar sem o PIN, gere um código de transferência no celular antigo (Ajustes › Acesso › Transferir) ou fale com o suporte."))
+    }
+
+    /** POST /api/purchase/pin/recover: responde à pergunta e define um PIN novo. NÃO transfere aparelho (a transferência é outra chamada). */
+    suspend fun recoverPin(order: String?, code: String?, answer: String, newPin: String): PurchaseResult<Unit> {
+        if (!isValidPin(newPin)) return PurchaseResult.Err("bad_request", L("O PIN tem 6 números."))
+        val b = base(); if (b.isEmpty()) return noPanel
+        val body = "{${idFields(order, code)}\"answer\":${JsonPrimitive(answer)},\"newPin\":\"$newPin\",\"device\":\"${access.deviceId()}\"}"
+        val r = try { http.post("$b/api/purchase/pin/recover", body, null, 10_000) } catch (_: IOException) { return noNet }
+        if (r.code == 200) return PurchaseResult.Ok(Unit)
+        return recoveryErr(r.code, r.body, L("Para recuperar sem o PIN, gere um código de transferência no celular antigo (Ajustes › Acesso › Transferir) ou fale com o suporte."))
+    }
+
+    /** Neste aparelho (acesso ativo) o PIN novo passa a valer também no cofre local. */
+    fun rememberPinLocally(pin: String) { if (isValidPin(pin)) { savePinLocally(pin); setPinPending(false) } }
+
     /**
      * "Ver meu código": exige o PIN. Com PIN conhecido localmente e código salvo, mostra direto; senão pergunta ao painel
      * (/api/purchase/restore, mesmo aparelho; a resposta traz code e order) e salva.
      */
     suspend fun revealCode(pin: String): PurchaseResult<Pair<String, String?>> {
-        if (!isValidPin(pin)) return PurchaseResult.Err("bad_request", "O PIN tem 6 números.")
+        if (!isValidPin(pin)) return PurchaseResult.Err("bad_request", L("O PIN tem 6 números."))
         val local = verifyLocalPin(pin)
-        if (local == false) return PurchaseResult.Err("bad_pin", "PIN incorreto.")
+        if (local == false) return PurchaseResult.Err("bad_pin", L("PIN incorreto."))
         val saved = access.lifetimeCode()
         if (local == true && saved != null) return PurchaseResult.Ok(saved to access.lifetimeOrder())
         return when (val r = access.restorePurchase(saved, access.lifetimeOrder(), pin)) {
             is ActivateResult.Success -> {
                 // Sem PIN conhecido neste aparelho, só mostra o código se o PAINEL confirmou o PIN.
                 if (local != true && !r.info.pinVerified) {
-                    PurchaseResult.Err("pin_unverified", "Não foi possível confirmar o seu PIN agora. Tente de novo em instantes.")
+                    PurchaseResult.Err("pin_unverified", L("Não foi possível confirmar o seu PIN agora. Tente de novo em instantes."))
                 } else {
                     savePinLocally(pin)
                     PurchaseResult.Ok(r.info.code to (r.info.purchase ?: access.lifetimeOrder()))
@@ -170,13 +297,13 @@ class PurchaseService(
         val body = "{\"device\":\"${access.deviceId()}\",\"platform\":\"${AccessConfig.PLATFORM}\",\"app\":\"${AccessConfig.APP_VERSION}\",\"method\":\"$method\"}"
         val r = try { http.post("$b/api/purchase/create", body, null, 12_000) } catch (_: IOException) { return noNet }
         if (r.code == 200 && r.body != null) {
-            val o = parseOrder(r.body) ?: return PurchaseResult.Err("bad_response", "Resposta inesperada do servidor.")
+            val o = parseOrder(r.body) ?: return PurchaseResult.Err("bad_response", L("Resposta inesperada do servidor."))
             store.put(K_PENDING, json.encodeToString(PurchaseOrder.serializer(), o))
             if (o.amountText.isNotBlank()) store.put(K_PRICE, o.amountText)
             return PurchaseResult.Ok(o)
         }
-        if (r.code >= 500 && r.code != 503) return PurchaseResult.Err("server", "O servidor está indisponível. Tente de novo em instantes.")
-        return err(r.code, r.body, "Não foi possível criar o pedido agora.")
+        if (r.code >= 500 && r.code != 503) return PurchaseResult.Err("server", L("O servidor está indisponível. Tente de novo em instantes."))
+        return err(r.code, r.body, L("Não foi possível criar o pedido agora."))
     }
 
     /** Consulta o pedido. Se vier `paid` com código: guarda o código (vitalício pegajoso) e limpa o pedido pendente. */
@@ -185,15 +312,15 @@ class PurchaseService(
         val url = "$b/api/purchase/status?order=${java.net.URLEncoder.encode(orderId, "UTF-8")}&device=${java.net.URLEncoder.encode(access.deviceId(), "UTF-8")}"
         val r = try { http.get(url, 8000) } catch (_: IOException) { return noNet }
         if (r.code == 200 && r.body != null) {
-            val st = parseStatus(r.body) ?: return PurchaseResult.Err("bad_response", "Resposta inesperada do servidor.")
+            val st = parseStatus(r.body) ?: return PurchaseResult.Err("bad_response", L("Resposta inesperada do servidor."))
             when (st.status) {
                 "paid" -> if (st.code != null) { access.rememberLifetime(st.code, orderId); setPaidCode(st.code, orderId); clearPending() }
                 "canceled" -> clearPending()
             }
             return PurchaseResult.Ok(st)
         }
-        if (r.code >= 500) return PurchaseResult.Err("server", "O servidor está indisponível.")
-        return err(r.code, r.body, "Não foi possível consultar o pedido agora.")
+        if (r.code >= 500) return PurchaseResult.Err("server", L("O servidor está indisponível."))
+        return err(r.code, r.body, L("Não foi possível consultar o pedido agora."))
     }
 
     suspend fun claim(orderId: String): PurchaseResult<Unit> {
@@ -201,14 +328,14 @@ class PurchaseService(
         val body = "{\"order\":\"$orderId\",\"device\":\"${access.deviceId()}\"}"
         val r = try { http.post("$b/api/purchase/claim", body, null, 10_000) } catch (_: IOException) { return noNet }
         if (r.code == 200) return PurchaseResult.Ok(Unit)
-        if (r.code >= 500) return PurchaseResult.Err("server", "O servidor está indisponível. Tente de novo em instantes.")
-        return err(r.code, r.body, "Não foi possível avisar o pagamento agora.")
+        if (r.code >= 500) return PurchaseResult.Err("server", L("O servidor está indisponível. Tente de novo em instantes."))
+        return err(r.code, r.body, L("Não foi possível avisar o pagamento agora."))
     }
 
     /** "Restaurar compra" (mesmo aparelho): código vitalício ou número do pedido. */
     suspend fun restore(raw: String): ActivateResult {
         val parsed = AccessService.parseRestoreInput(raw)
-            ?: return ActivateResult.Failure("bad_request", "Digite o código vitalício (6 caracteres) ou o número do pedido (LM-XXXXXX).")
+            ?: return ActivateResult.Failure("bad_request", L("Digite o código vitalício (6 caracteres) ou o número do pedido (LM-XXXXXX)."))
         return access.restorePurchase(parsed.first, parsed.second)
     }
 
@@ -219,29 +346,39 @@ class PurchaseService(
         return r
     }
 
-    /** POST /api/purchase/pin: PIN de recuperação (6 dígitos). */
-    suspend fun setPin(pin: String): PurchaseResult<Unit> {
-        if (!isValidPin(pin)) return PurchaseResult.Err("bad_request", "O PIN tem 6 números.")
+    /**
+     * POST /api/purchase/pin: PIN de recuperação (6 dígitos). Com [question] e [answer] manda também a pergunta de recuperação
+     * (o painel antigo ignora campos a mais); sem eles, a pergunta que já existe fica como está.
+     */
+    suspend fun setPin(pin: String, question: String? = null, answer: String? = null): PurchaseResult<Unit> {
+        if (!isValidPin(pin)) return PurchaseResult.Err("bad_request", L("O PIN tem 6 números."))
+        val withQuestion = !question.isNullOrBlank() && !answer.isNullOrBlank() && normalizeAnswer(answer).isNotEmpty()
+        if (withQuestion && answer!!.trim().length > 80) return PurchaseResult.Err("bad_request", L("A resposta pode ter até 80 caracteres."))
         val b = base(); if (b.isEmpty()) return noPanel
-        val token = access.savedToken() ?: return PurchaseResult.Err("no_token", "Ative seu acesso antes de criar o PIN.")
-        val body = "{\"device\":\"${access.deviceId()}\",\"token\":${JsonPrimitive(token)},\"pin\":\"$pin\"}"
+        val token = access.savedToken() ?: return PurchaseResult.Err("no_token", L("Ative seu acesso antes de criar o PIN."))
+        val extra = if (withQuestion) ",\"recoveryQuestion\":${JsonPrimitive(question)},\"recoveryAnswer\":${JsonPrimitive(answer!!.trim())}" else ""
+        val body = "{\"device\":\"${access.deviceId()}\",\"token\":${JsonPrimitive(token)},\"pin\":\"$pin\"$extra}"
         val r = try { http.post("$b/api/purchase/pin", body, token, 10_000) } catch (_: IOException) { return noNet }
-        if (r.code == 200) { setPinPending(false); savePinLocally(pin); return PurchaseResult.Ok(Unit) }
-        if (r.code >= 500) return PurchaseResult.Err("server", "O servidor está indisponível. Tente de novo em instantes.")
-        return err(r.code, r.body, "Não foi possível salvar o PIN agora.")
+        if (r.code == 200) {
+            setPinPending(false); savePinLocally(pin)
+            if (withQuestion) saveRecoveryLocally(question!!, answer!!)
+            return PurchaseResult.Ok(Unit)
+        }
+        if (r.code >= 500) return PurchaseResult.Err("server", L("O servidor está indisponível. Tente de novo em instantes."))
+        return err(r.code, r.body, L("Não foi possível salvar o PIN agora."))
     }
 
     /** POST /api/purchase/transfer-code: código de 8 caracteres, 15 min, uso único. */
     suspend fun transferCode(): PurchaseResult<TransferCode> {
         val b = base(); if (b.isEmpty()) return noPanel
-        val token = access.savedToken() ?: return PurchaseResult.Err("no_token", "Abra a Lume com internet para gerar o código de transferência.")
+        val token = access.savedToken() ?: return PurchaseResult.Err("no_token", L("Abra a Lume com internet para gerar o código de transferência."))
         val body = "{\"device\":\"${access.deviceId()}\",\"token\":${JsonPrimitive(token)}}"
         val r = try { http.post("$b/api/purchase/transfer-code", body, token, 10_000) } catch (_: IOException) { return noNet }
         if (r.code == 200 && r.body != null) {
-            val tc = parseTransferCode(r.body, now()) ?: return PurchaseResult.Err("bad_response", "Resposta inesperada do servidor.")
+            val tc = parseTransferCode(r.body, now()) ?: return PurchaseResult.Err("bad_response", L("Resposta inesperada do servidor."))
             return PurchaseResult.Ok(tc)
         }
-        if (r.code >= 500) return PurchaseResult.Err("server", "O servidor está indisponível. Tente de novo em instantes.")
-        return err(r.code, r.body, "Não foi possível gerar o código agora.")
+        if (r.code >= 500) return PurchaseResult.Err("server", L("O servidor está indisponível. Tente de novo em instantes."))
+        return err(r.code, r.body, L("Não foi possível gerar o código agora."))
     }
 }

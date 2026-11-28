@@ -235,6 +235,17 @@ enum AccessSelfTest {
       s2.applyConfig(base: "https://painel.test", required: true)
       try? await p2.setPin("246810")
       expect("PIN criado neste aparelho é conferido localmente", p2.verifyPin("246810") && !p2.verifyPin("000000") && vault2.get(AccessKeys.pinHash) != "246810")
+      // Pergunta de recuperação (5.3): só acrescenta; resposta normalizada e conferida localmente.
+      expect("recuperação: normaliza \"  Bób \" → bob", PurchaseService.normalizeAnswer("  Bób ") == "bob" && PurchaseService.normalizeAnswer("  São   PAULO ") == "sao paulo")
+      let oldPinHash = vault2.get(AccessKeys.pinHash)
+      try? await p2.setPin("246810", question: PurchaseService.recoveryQuestions[1], answer: "  Bób ")
+      expect("recuperação: PIN + pergunta vão na rota /api/purchase/pin", path == "/api/purchase/pin" && (body["recoveryQuestion"] as? String) == PurchaseService.recoveryQuestions[1] && (body["recoveryAnswer"] as? String) == "Bób")
+      expect("recuperação: hash local da resposta (e o do PIN não mudou)", vault2.get(AccessKeys.recoveryHash) == PurchaseService.recoveryDigest(answer: "bob", deviceId: s2.deviceId) && p2.verifyRecoveryAnswer("BOB") && !p2.verifyRecoveryAnswer("bobo") && vault2.get(AccessKeys.pinHash) == oldPinHash && p2.hasLocalRecovery)
+      try? await p2.setPin("135790")
+      expect("recuperação: trocar PIN sem pergunta mantém a pergunta e não manda os campos", body["recoveryQuestion"] == nil && body["recoveryAnswer"] == nil && p2.hasLocalRecovery && p2.verifyPin("135790") && p2.verifyRecoveryAnswer("bob"))
+      var lockMsg: String?
+      for _ in 0..<5 { lockMsg = p2.checkLocalRecovery("errada") }
+      expect("recuperação: 5 erros travam por 15 minutos (até acertando)", lockMsg == L("Muitas tentativas. Tente de novo em 15 minutos.") && p2.recoveryLockSeconds > 800 && p2.checkLocalRecovery("bob") != nil)
     }
 
     // 8c. Teste grátis automático (v2.3).

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -162,7 +163,7 @@ fun sf(name: String): ImageVector = when (name) {
     "car.fill" -> Icons.Rounded.DirectionsCar
     "cup.and.saucer.fill" -> Icons.Rounded.FreeBreakfast
     "brain.head.profile" -> Icons.Rounded.Psychology
-    "globe.americas.fill" -> Icons.Rounded.Public
+    "globe.americas.fill", "globe" -> Icons.Rounded.Public
     "film.fill" -> Icons.Rounded.Movie
     "pianokeys" -> Icons.Rounded.Piano
     "headphones" -> Icons.Rounded.Headphones
@@ -192,7 +193,8 @@ fun sf(name: String): ImageVector = when (name) {
     "info.circle" -> Icons.Rounded.Info
     "airplane", "airplane.circle", "airplane.circle.fill" -> Icons.Rounded.FlightTakeoff
     "wifi.exclamationmark" -> Icons.Rounded.WifiOff
-    "exclamationmark.triangle.fill" -> Icons.Rounded.WarningAmber
+    "exclamationmark.triangle.fill", "exclamationmark.triangle" -> Icons.Rounded.WarningAmber
+    "doc.text" -> Icons.Rounded.Description
     "eject.fill" -> Icons.Rounded.ArrowUpward
     "e.square.fill" -> Icons.Rounded.Square
     "text.line.first.and.arrowtriangle.forward" -> Icons.AutoMirrored.Rounded.PlaylistAdd

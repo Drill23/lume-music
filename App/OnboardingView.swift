@@ -312,13 +312,13 @@ struct OnboardingView: View {
               .frame(width: 44, height: 44)
               .glassCircle(interactive: true)
           }
-          .accessibilityLabel("Voltar")
+          .accessibilityLabel(L("Voltar"))
           .transition(.scale.combined(with: .opacity))
         }
         Spacer()
         if canSkip {
           Button { skip() } label: {
-            Text("Pular")
+            Text(L("Pular"))
               .font(Theme.font(15, .semibold))
               .foregroundStyle(Theme.secondary)
               .padding(.horizontal, 16)
@@ -498,8 +498,8 @@ private struct WelcomeStep: View {
   @State private var spin = false
   @State private var pulse = false
 
-  private let words1 = ["Sua", "música,"]
-  private let words2 = ["em", "outra", "luz."]
+  private var words1: [String] { L("Sua música,").split(separator: " ").map(String.init) }
+  private var words2: [String] { L("em outra luz.").split(separator: " ").map(String.init) }
 
   var body: some View {
     ZStack {
@@ -539,7 +539,7 @@ private struct WelcomeStep: View {
           wordLine(words1, offset: 0)
           wordLine(words2, offset: words1.count, prism: true)
         }
-        Text("Vamos deixar a Lume com a sua cara em menos de um minuto.")
+        Text(L("Vamos deixar a Lume com a sua cara em menos de um minuto."))
           .font(Theme.font(15.5))
           .foregroundStyle(Theme.secondary)
           .multilineTextAlignment(.center)
@@ -556,9 +556,9 @@ private struct WelcomeStep: View {
           .animation(.spring(response: 0.6, dampingFraction: 0.8).delay(1.1), value: appear)
         HStack(spacing: 6) {
           if showLinks {
-            Button("Tenho um código", action: onHaveCode)
+            Button(L("Tenho um código"), action: onHaveCode)
             Text("·").foregroundStyle(Theme.tertiary)
-            Button("Já sou vitalício", action: onClaim)
+            Button(L("Já sou vitalício"), action: onClaim)
           }
         }
         .font(Theme.font(13.5, .medium))
@@ -608,14 +608,14 @@ private struct AccessStep: View {
       VStack {
         Spacer(minLength: 20)
         if let info {
-          AccessSuccessView(info: info, buttonTitle: "Continuar", onContinue: onDone)
+          AccessSuccessView(info: info, buttonTitle: L("Continuar"), onContinue: onDone)
             .transition(.scale(scale: 0.94).combined(with: .opacity))
         } else {
           AccessCodeView(prefill: AccessService.shared.prefillCode) { i in
             withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) { info = i }
           }
           .transition(.opacity)
-          GlassButton(title: "Já sou vitalício", systemImage: "person.badge.key.fill", height: 46) { claiming = true }
+          GlassButton(title: L("Já sou vitalício"), systemImage: "person.badge.key.fill", height: 46) { claiming = true }
             .padding(.top, 14)
         }
         Spacer(minLength: 20)
@@ -636,19 +636,19 @@ private struct AccessStep: View {
 private enum GenreLabel {
   static func short(_ g: MusicGenre) -> String {
     switch g.id {
-    case "funk_br": return "Funk"
-    case "pagode": return "Pagode"
-    case "mpb": return "MPB"
-    case "forro": return "Forró / Piseiro"
-    case "gospel": return "Gospel"
-    case "hiphop": return "Hip-Hop / Rap"
-    case "eletronica": return "Eletrônica"
-    case "rnb": return "R&B"
-    case "latina": return "Latina"
-    case "indie": return "Indie"
-    case "classica": return "Clássica"
-    case "soundtrack": return "Trilhas & Games"
-    default: return g.title
+    case "funk_br": return L("Funk")
+    case "pagode": return L("Pagode")
+    case "mpb": return L("MPB")
+    case "forro": return L("Forró / Piseiro")
+    case "gospel": return L("Gospel")
+    case "hiphop": return L("Hip-Hop / Rap")
+    case "eletronica": return L("Eletrônica")
+    case "rnb": return L("R&B")
+    case "latina": return L("Latina")
+    case "indie": return L("Indie")
+    case "classica": return L("Clássica")
+    case "soundtrack": return L("Trilhas & Games")
+    default: return L(g.title)
     }
   }
 }
@@ -662,11 +662,11 @@ private struct GenresStep: View {
   var body: some View {
     VStack(spacing: 0) {
       VStack(spacing: 8) {
-        Text("Qual estilo você mais curte?")
+        Text(L("Qual estilo você mais curte?"))
           .font(.system(size: 28, weight: .bold, design: .rounded))
           .foregroundStyle(Theme.text)
           .multilineTextAlignment(.center)
-        Text("Toque nos que combinam com você. Pode escolher vários.")
+        Text(L("Toque nos que combinam com você. Pode escolher vários."))
           .font(Theme.font(14.5))
           .foregroundStyle(Theme.secondary)
           .multilineTextAlignment(.center)
@@ -694,12 +694,12 @@ private struct GenresStep: View {
 
   private var bottomBar: some View {
     VStack(spacing: 10) {
-      Text(selected.isEmpty ? "Escolha pelo menos um" : "\(selected.count) escolhido\(selected.count == 1 ? "" : "s")")
+      Text(selected.isEmpty ? L("Escolha pelo menos um") : (selected.count == 1 ? L("1 escolhido") : L("{0} escolhidos", selected.count)))
         .font(Theme.font(13.5, .medium))
         .foregroundStyle(Theme.secondary)
         .contentTransition(.numericText())
         .animation(.snappy, value: selected.count)
-      PrismButton(title: "Continuar", systemImage: "arrow.right", height: 54, action: onNext)
+      PrismButton(title: L("Continuar"), systemImage: "arrow.right", height: 54, action: onNext)
         .disabled(selected.isEmpty)
         .opacity(selected.isEmpty ? 0.4 : 1)
         .animation(.easeOut(duration: 0.25), value: selected.isEmpty)
@@ -876,10 +876,10 @@ private struct ArtistsStep: View {
   var body: some View {
     VStack(spacing: 0) {
       VStack(spacing: 8) {
-        Text("Artistas que você ama")
+        Text(L("Artistas que você ama"))
           .font(.system(size: 28, weight: .bold, design: .rounded))
           .foregroundStyle(Theme.text)
-        Text("Opcional. Eles aparecem primeiro nos seus lançamentos.")
+        Text(L("Opcional. Eles aparecem primeiro nos seus lançamentos."))
           .font(Theme.font(14.5))
           .foregroundStyle(Theme.secondary)
           .multilineTextAlignment(.center)
@@ -888,7 +888,7 @@ private struct ArtistsStep: View {
 
       HStack(spacing: 8) {
         Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.secondary)
-        TextField("Buscar outro artista", text: $query)
+        TextField(L("Buscar outro artista"), text: $query)
           .font(Theme.font(15.5))
           .foregroundStyle(Theme.text)
           .autocorrectionDisabled()
@@ -899,7 +899,7 @@ private struct ArtistsStep: View {
           Button { query = "" } label: {
             Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.tertiary).frame(width: 44, height: 44)
           }
-          .accessibilityLabel("Limpar busca")
+          .accessibilityLabel(L("Limpar busca"))
         }
       }
       .padding(.leading, 16)
@@ -1009,10 +1009,10 @@ private struct ImportStep: View {
   var body: some View {
     VStack(spacing: 0) {
       VStack(spacing: 8) {
-        Text("Traga sua música")
+        Text(L("Traga sua música"))
           .font(.system(size: 28, weight: .bold, design: .rounded))
           .foregroundStyle(Theme.text)
-        Text("Já tem playlists em outro serviço? Traga tudo para cá com um toque.")
+        Text(L("Já tem playlists em outro serviço? Traga tudo para cá com um toque."))
           .font(Theme.font(14.5))
           .foregroundStyle(Theme.secondary)
           .multilineTextAlignment(.center)
@@ -1027,12 +1027,12 @@ private struct ImportStep: View {
 
       VStack(spacing: 8) {
         if importer.importedTracks > 0 {
-          PrismButton(title: "Continuar", systemImage: "arrow.right", height: 54, action: onNext)
+          PrismButton(title: L("Continuar"), systemImage: "arrow.right", height: 54, action: onNext)
         } else {
-          GlassButton(title: "Agora não, importo depois", height: 54, action: onNext)
+          GlassButton(title: L("Agora não, importo depois"), height: 54, action: onNext)
         }
         if importer.importedTracks == 0 {
-          Text("Você pode importar a qualquer hora em Biblioteca.")
+          Text(L("Você pode importar a qualquer hora em Biblioteca."))
             .font(Theme.font(12)).foregroundStyle(Theme.tertiary)
         }
       }
@@ -1078,7 +1078,7 @@ private struct DoneStep: View {
 
       VStack(spacing: 0) {
         Spacer()
-        Text("Tudo pronto!")
+        Text(L("Tudo pronto!"))
           .font(.system(size: 36, weight: .bold, design: .rounded))
           .foregroundStyle(Theme.text)
         Text(summary)
@@ -1087,7 +1087,7 @@ private struct DoneStep: View {
           .multilineTextAlignment(.center)
           .padding(.horizontal, 36)
           .padding(.top, 10)
-        PrismButton(title: "Entrar na Lume", systemImage: "sparkles", height: 56, action: onEnter)
+        PrismButton(title: L("Entrar na Lume"), systemImage: "sparkles", height: 56, action: onEnter)
           .padding(.horizontal, 28)
           .padding(.top, 28)
           .padding(.bottom, 40)
@@ -1107,12 +1107,12 @@ private struct DoneStep: View {
     var parts: [String] = []
     if !genres.isEmpty {
       let names = genres.prefix(3).map { GenreLabel.short($0) }
-      parts.append("Montamos a sua Lume com \(names.joined(separator: ", "))" + (genres.count > 3 ? " e mais \(genres.count - 3)" : "") + ".")
+      parts.append(genres.count > 3 ? L("Montamos a sua Lume com {0} e mais {1}.", names.joined(separator: ", "), genres.count - 3) : L("Montamos a sua Lume com {0}.", names.joined(separator: ", ")))
     } else {
-      parts.append("A sua Lume está pronta. Você pode afinar os estilos depois.")
+      parts.append(L("A sua Lume está pronta. Você pode afinar os estilos depois."))
     }
-    if artists > 0 { parts.append("\(artists) artista\(artists == 1 ? "" : "s") para acompanhar.") }
-    if imported > 0 { parts.append("\(imported) músicas importadas.") }
+    if artists > 0 { parts.append(artists == 1 ? L("1 artista para acompanhar.") : L("{0} artistas para acompanhar.", artists)) }
+    if imported > 0 { parts.append(L("{0} músicas importadas.", imported)) }
     return parts.joined(separator: " ")
   }
 }

@@ -6,6 +6,7 @@ struct SettingsView: View {
   @ObservedObject private var store = LibraryStore.shared
   @ObservedObject private var player = AudioPlayer.shared
   @ObservedObject private var update = UpdateService.shared
+  @ObservedObject private var lang = LanguageManager.shared
   @AppStorage("lume.appearance") private var appearance = "system"
   @State private var confirmClear = false
 
@@ -17,7 +18,7 @@ struct SettingsView: View {
             .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
             .listRowBackground(Color.clear)
         } header: {
-          Text("Seu acesso")
+          Text(L("Seu acesso"))
         }
       }
 
@@ -26,27 +27,27 @@ struct SettingsView: View {
           .listRowInsets(EdgeInsets())
           .listRowBackground(Color.clear)
       } header: {
-        Text("Estilo do Tocando agora")
+        Text(L("Estilo do Tocando agora"))
       } footer: {
-        Text("Escolha como a capa aparece na tela de reprodução.")
+        Text(L("Escolha como a capa aparece na tela de reprodução."))
       }
 
-      Section("Aparência") {
-        Picker("Aparência", selection: $appearance) {
-          Text("Automático").tag("system")
-          Text("Claro").tag("light")
-          Text("Escuro").tag("dark")
+      Section(L("Aparência")) {
+        Picker(L("Aparência"), selection: $appearance) {
+          Text(L("Automático")).tag("system")
+          Text(L("Claro")).tag("light")
+          Text(L("Escuro")).tag("dark")
         }
         .pickerStyle(.segmented)
         .onChange(of: appearance) { _, _ in Haptics.selection() }
         Toggle(isOn: $store.introEnabled) {
-          Label("Abertura animada", systemImage: "sparkles")
+          Label(L("Abertura animada"), systemImage: "sparkles")
         }
         Button {
           Haptics.success()
           Onboarding.reset()
         } label: {
-          Label("Rever apresentação", systemImage: "play.rectangle.on.rectangle")
+          Label(L("Rever apresentação"), systemImage: "play.rectangle.on.rectangle")
             .foregroundStyle(Theme.text)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
@@ -55,67 +56,80 @@ struct SettingsView: View {
       }
       .listRowBackground(Theme.canvasRaised)
 
-      Section("Reprodução") {
+      Section {
+        NavigationLink {
+          LanguageSettingsScreen()
+        } label: {
+          LabeledContent {
+            Text(lang.currentName)
+          } label: {
+            Label(L("Idioma"), systemImage: "globe")
+          }
+        }
+      }
+      .listRowBackground(Theme.canvasRaised)
+
+      Section(L("Reprodução")) {
         Toggle(isOn: $player.autoplayRadio) {
-          Label("Rádio automática", systemImage: "dot.radiowaves.left.and.right")
+          Label(L("Rádio automática"), systemImage: "dot.radiowaves.left.and.right")
         }
         NavigationLink(value: LumeRoute.equalizer) {
           LabeledContent {
-            Text(store.soundProfile.rawValue)
+            Text(store.soundProfile.label)
           } label: {
-            Label("Equalizador (5 bandas)", systemImage: "dial.medium")
+            Label(L("Equalizador (5 bandas)"), systemImage: "dial.medium")
           }
         }
         Picker(selection: Binding(
           get: { store.soundProfile },
           set: { player.applySoundProfile($0) }
         )) {
-          ForEach(SoundProfile.allCases) { Text($0.rawValue).tag($0) }
+          ForEach(SoundProfile.allCases) { Text($0.label).tag($0) }
         } label: {
-          Label("Perfil de som", systemImage: "slider.horizontal.3")
+          Label(L("Perfil de som"), systemImage: "slider.horizontal.3")
         }
         Picker(selection: $store.crossfadeSeconds) {
-          Text("Desligado").tag(0.0)
-          Text("3 segundos").tag(3.0)
-          Text("6 segundos").tag(6.0)
-          Text("9 segundos").tag(9.0)
+          Text(L("Desligado")).tag(0.0)
+          Text(L("3 segundos")).tag(3.0)
+          Text(L("6 segundos")).tag(6.0)
+          Text(L("9 segundos")).tag(9.0)
         } label: {
-          Label("Crossfade entre faixas", systemImage: "waveform.path")
+          Label(L("Crossfade entre faixas"), systemImage: "waveform.path")
         }
         Toggle(isOn: $store.animatedArtEnabled) {
-          Label("Capas animadas", systemImage: "sparkles.tv")
+          Label(L("Capas animadas"), systemImage: "sparkles.tv")
         }
         Toggle(isOn: $store.autoTranslateLyrics) {
-          Label("Traduzir letras automaticamente", systemImage: "translate")
+          Label(L("Traduzir letras automaticamente"), systemImage: "translate")
         }
         Picker(selection: $store.visualizerStyle) {
           ForEach(VisualizerStyle.activeStyles) { Text($0.title).tag($0) }
         } label: {
-          Label("Estilo das ondas", systemImage: "waveform")
+          Label(L("Estilo das ondas"), systemImage: "waveform")
         }
       }
       .listRowBackground(Theme.canvasRaised)
 
       SettingsAudioExtras()
 
-      Section("Estúdio Vinil & K7") {
+      Section(L("Estúdio Vinil & K7")) {
         Picker(selection: $store.turntableFinish) {
-          ForEach(TurntableFinish.allCases) { Text($0.rawValue).tag($0) }
+          ForEach(TurntableFinish.allCases) { Text($0.label).tag($0) }
         } label: {
-          Label("Acabamento do toca-discos", systemImage: "paintpalette")
+          Label(L("Acabamento do toca-discos"), systemImage: "paintpalette")
         }
         Picker(selection: $store.vinylEdition) {
-          ForEach(VinylEdition.allCases) { Text($0.rawValue).tag($0) }
+          ForEach(VinylEdition.allCases) { Text($0.label).tag($0) }
         } label: {
-          Label("Edição do disco", systemImage: "record.circle")
+          Label(L("Edição do disco"), systemImage: "record.circle")
         }
         Toggle(isOn: $store.turntable3D) {
-          Label("Perspectiva 3D no Vinil", systemImage: "cube")
+          Label(L("Perspectiva 3D no Vinil"), systemImage: "cube")
         }
         Picker(selection: $store.cassetteStyle) {
-          ForEach(CassetteStyle.allCases) { Text($0.rawValue).tag($0) }
+          ForEach(CassetteStyle.allCases) { Text($0.label).tag($0) }
         } label: {
-          Label("Estilo da fita K7", systemImage: "recordingtape")
+          Label(L("Estilo da fita K7"), systemImage: "recordingtape")
         }
       }
       .listRowBackground(Theme.canvasRaised)
@@ -131,23 +145,23 @@ struct SettingsView: View {
         )) {
           ForEach(LockArtStyle.allCases) { Text($0.title).tag($0) }
         } label: {
-          Label("Arte na tela de bloqueio", systemImage: "lock.iphone")
+          Label(L("Arte na tela de bloqueio"), systemImage: "lock.iphone")
         }
       } header: {
-        Text("Tela de bloqueio")
+        Text(L("Tela de bloqueio"))
       } footer: {
-        Text("Com o celular bloqueado aparece o disco de vinil ou a fita K7 com a capa da música. No Automático, segue o estilo do Tocando agora.")
+        Text(L("Com o celular bloqueado aparece o disco de vinil ou a fita K7 com a capa da música. No Automático, segue o estilo do Tocando agora."))
       }
       .listRowBackground(Theme.canvasRaised)
 
       Section {
         Toggle(isOn: $store.economyMode) {
-          Label("Modo economia", systemImage: "leaf")
+          Label(L("Modo economia"), systemImage: "leaf")
         }
       } header: {
-        Text("Desempenho")
+        Text(L("Desempenho"))
       } footer: {
-        Text("Menos quadros por segundo e efeitos mais leves: o celular esquenta menos e a bateria dura mais. Liga sozinho no Modo de Pouca Energia ou quando o aparelho está quente.")
+        Text(L("Menos quadros por segundo e efeitos mais leves: o celular esquenta menos e a bateria dura mais. Liga sozinho no Modo de Pouca Energia ou quando o aparelho está quente."))
       }
       .listRowBackground(Theme.canvasRaised)
 
@@ -155,50 +169,50 @@ struct SettingsView: View {
 
       SettingsBackupSection()
 
-      Section("Biblioteca") {
+      Section(L("Biblioteca")) {
         NavigationLink(value: LumeRoute.replay) {
-          Label("Lume Replay · Seu Resumo", systemImage: "sparkles")
+          Label(L("Lume Replay · Seu Resumo"), systemImage: "sparkles")
         }
         NavigationLink(value: LumeRoute.importHub) {
-          Label("Importar músicas", systemImage: "square.and.arrow.down")
+          Label(L("Importar músicas"), systemImage: "square.and.arrow.down")
         }
         if store.followedArtists.isEmpty {
           LabeledContent {
             Text("0")
           } label: {
-            Label("Artistas seguidos", systemImage: "person.2")
+            Label(L("Artistas seguidos"), systemImage: "person.2")
           }
         } else {
-          NavigationLink(value: LumeRoute.artists("Artistas seguidos", followedInfos)) {
+          NavigationLink(value: LumeRoute.artists(L("Artistas seguidos"), followedInfos)) {
             LabeledContent {
               Text("\(store.followedArtists.count)")
             } label: {
-              Label("Artistas seguidos", systemImage: "person.2")
+              Label(L("Artistas seguidos"), systemImage: "person.2")
             }
           }
         }
       }
       .listRowBackground(Theme.canvasRaised)
 
-      Section("Armazenamento & Offline") {
+      Section(L("Armazenamento & Offline")) {
         Toggle(isOn: $store.offlineMode) {
-          Label("Modo Offline", systemImage: "airplane.circle")
+          Label(L("Modo Offline"), systemImage: "airplane.circle")
         }
         Toggle(isOn: $store.autoDownloadFavorites) {
-          Label("Baixar curtidas automaticamente", systemImage: "heart.circle")
+          Label(L("Baixar curtidas automaticamente"), systemImage: "heart.circle")
         }
         NavigationLink(value: LumeRoute.downloads) {
           LabeledContent {
             Text(store.offlineStorageFormatted)
           } label: {
-            Label("Central de Downloads", systemImage: "arrow.down.circle")
+            Label(L("Central de Downloads"), systemImage: "arrow.down.circle")
           }
         }
         Button {
           Haptics.light()
           confirmClear = true
         } label: {
-          Label("Limpar cache de imagens e letras", systemImage: "trash")
+          Label(L("Limpar cache de imagens e letras"), systemImage: "trash")
             .foregroundStyle(Theme.danger)
         }
       }
@@ -214,9 +228,9 @@ struct SettingsView: View {
             case .found:
               Haptics.success()
             case .upToDate:
-              app.showToast("Você já está na versão mais recente (\(AccessConfig.appVersion))")
+              app.showToast(L("Você já está na versão mais recente ({0})", AccessConfig.appVersion))
             case .offline:
-              app.showToast("Sem conexão para verificar atualizações")
+              app.showToast(L("Sem conexão para verificar atualizações"))
             }
           }
         } label: {
@@ -227,7 +241,7 @@ struct SettingsView: View {
             if update.checking {
               ProgressView().controlSize(.small)
             } else {
-              Text("v\(AccessConfig.appVersion)")
+              Text(L("v{0}", AccessConfig.appVersion))
                 .font(Theme.font(14))
                 .foregroundStyle(Theme.secondary)
             }
@@ -237,18 +251,23 @@ struct SettingsView: View {
         }
         .buttonStyle(.plain)
         .disabled(update.checking)
-        LabeledContent("Versão", value: versionString)
+        LabeledContent(L("Versão"), value: versionString)
+        NavigationLink {
+          TermsOfUseScreen()
+        } label: {
+          Label(L("Termos de Uso e aviso legal"), systemImage: "doc.text")
+        }
         VStack(alignment: .leading, spacing: 6) {
           Text(Theme.credit)
             .font(Theme.font(14, .medium))
             .foregroundStyle(Theme.text)
-          Text("Fontes: Apple Music · Deezer · YouTube Music · LRCLIB · NetEase · Letras.mus.br")
+          Text(L("Fontes: Apple Music · Deezer · YouTube Music · LRCLIB · NetEase · Letras.mus.br"))
             .font(Theme.font(12.5))
             .foregroundStyle(Theme.secondary)
         }
         .padding(.vertical, 2)
       } header: {
-        Text("Sobre")
+        Text(L("Sobre"))
       }
       .listRowBackground(Theme.canvasRaised)
     }
@@ -257,12 +276,12 @@ struct SettingsView: View {
     .lumeTabScroll()
     .background(Theme.canvas.ignoresSafeArea())
     .tint(Theme.accent)
-    .lumeDetailChrome(title: "Ajustes", alwaysShowTitle: true)
-    .confirmationDialog("Limpar cache?", isPresented: $confirmClear, titleVisibility: .visible) {
-      Button("Limpar cache", role: .destructive) { clearCache() }
-      Button("Cancelar", role: .cancel) {}
+    .lumeDetailChrome(title: L("Ajustes"), alwaysShowTitle: true)
+    .confirmationDialog(L("Limpar cache?"), isPresented: $confirmClear, titleVisibility: .visible) {
+      Button(L("Limpar cache"), role: .destructive) { clearCache() }
+      Button(L("Cancelar"), role: .cancel) {}
     } message: {
-      Text("Imagens e letras salvas serão apagadas e baixadas de novo quando precisar. Suas músicas baixadas não são afetadas.")
+      Text(L("Imagens e letras salvas serão apagadas e baixadas de novo quando precisar. Suas músicas baixadas não são afetadas."))
     }
   }
 
@@ -286,7 +305,7 @@ struct SettingsView: View {
       try? FileManager.default.removeItem(at: caches.appendingPathComponent("LumeMusicLyrics", isDirectory: true))
     }
     Haptics.success()
-    app.showToast("Cache limpo")
+    app.showToast(L("Cache limpo"))
   }
 }
 
@@ -323,11 +342,11 @@ struct PlayerStylePicker: View {
           .frame(width: 116, height: 92)
           .clipped()
         VStack(spacing: 2) {
-          Text(option.title)
+          Text(L(option.title))
             .font(Theme.font(13, .semibold))
             .foregroundStyle(Theme.text)
             .lineLimit(1)
-          Text(option.subtitle)
+          Text(L(option.subtitle))
             .font(Theme.font(10.5))
             .foregroundStyle(Theme.secondary)
             .multilineTextAlignment(.center)
@@ -359,7 +378,7 @@ struct PlayerStylePicker: View {
       .contentShape(shape)
     }
     .buttonStyle(PressableStyle(scale: 0.96))
-    .accessibilityLabel(option.title)
+    .accessibilityLabel(L(option.title))
     .accessibilityAddTraits(selected ? [.isSelected] : [])
   }
 

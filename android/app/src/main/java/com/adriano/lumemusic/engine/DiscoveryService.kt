@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.engine
 
+import com.adriano.lumemusic.i18n.N
 import com.adriano.lumemusic.data.AlbumShowcase
 import com.adriano.lumemusic.data.ArtistDetail
 import com.adriano.lumemusic.data.ArtistInfo
@@ -50,7 +51,7 @@ object DiscoveryService {
 
     private val refreshLock = Mutex()
     private var refreshTask: Deferred<DiscoverFeed>? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.adriano.lumemusic.engine.LumeCoroutineHandler)
 
     /** Atualização coalescida: chamadas simultâneas (Home, Explorar, RootScreen) compartilham a mesma busca. */
     suspend fun refresh(): DiscoverFeed {
@@ -366,7 +367,7 @@ object DiscoveryService {
         val id = d["id"].lng() ?: return null
         val title = d["title"].str() ?: return null
         val date = d["release_date"].str()
-        val kind = when (d["record_type"].str()?.lowercase()) { "single" -> "Single"; "ep" -> "EP"; else -> "Álbum" }
+        val kind = when (d["record_type"].str()?.lowercase()) { "single" -> N("Single"); "ep" -> "EP"; else -> N("Álbum") }
         val cover = d["cover_xl"].str() ?: d["cover_big"].str() ?: ""
         return AlbumShowcase(id = "dzalb_$id", title = title, artist = artist, artworkURL = cover,
             year = DiscText.year(date), genre = "", releaseDate = date, kind = kind, deezerId = id)

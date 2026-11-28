@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.i18n.L
 import com.adriano.lumemusic.ui.rememberImeVisible
 import com.adriano.lumemusic.ui.rememberKeyboardCloser
 import com.adriano.lumemusic.ui.keyboardDismissing
@@ -89,6 +90,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.adriano.lumemusic.access.Access
 import com.adriano.lumemusic.access.AccessService
+import com.adriano.lumemusic.access.PurchaseService
+import com.adriano.lumemusic.ui.AppModel
 import com.adriano.lumemusic.access.AccessState
 import com.adriano.lumemusic.access.ActivateResult
 import com.adriano.lumemusic.access.Purchase
@@ -165,7 +168,7 @@ fun GlassOverlay(onDismiss: (() -> Unit)?, sheet: Boolean = false, content: @Com
 private fun CloseRow(onClose: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         Box(Modifier.size(48.dp).pressable(0.9f) { Haptics.light(); onClose() }.glass(CircleShape), contentAlignment = Alignment.Center) {
-            Icon(sf("xmark"), "Fechar", tint = Theme.text, modifier = Modifier.size(18.dp))
+            Icon(sf("xmark"), L("Fechar"), tint = Theme.text, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -193,7 +196,7 @@ private fun CopyButton(title: String, text: String, prism: Boolean = false, sens
     val ctx = LocalContext.current
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
-    val label = if (copied) "Copiado ✓" else title
+    val label = if (copied) L("Copiado ✓") else title
     if (prism) PrismButton(label, "doc.on.doc") { copyToClipboard(ctx, text, sensitive); copied = true }
     else GlassButton(label, "doc.on.doc") { copyToClipboard(ctx, text, sensitive); copied = true }
 }
@@ -281,18 +284,18 @@ fun QrCode(text: String, size: Dp = 224.dp) {
 
 @Composable
 fun WelcomeDialog(days: Int, reminder: Boolean) {
-    val dayText = if (days == 1) "1 dia" else "$days dias"
+    val dayText = if (days == 1) L("1 dia") else L("{0} dias", days)
     GlassOverlay(onDismiss = { UpgradeModel.dismissWelcome() }) {
         HeaderIcon("sparkles")
-        Title(if (reminder) (if (days <= 1) "Seu acesso grátis termina amanhã" else "Faltam $dayText do seu acesso") else "Bem-vindo à Lume ✨")
+        Title(if (reminder) (if (days <= 1) L("Seu acesso grátis termina amanhã") else L("Faltam {0} do seu acesso", dayText)) else L("Bem-vindo à Lume ✨"))
         Text(
-            if (reminder) "Garanta o vitalício e continue ouvindo sem limites." else "Você tem $dayText grátis para curtir tudo.",
+            if (reminder) L("Garanta o vitalício e continue ouvindo sem limites.") else L("Você tem {0} grátis para curtir tudo.", dayText),
             style = Theme.font(17f, FontWeight.SemiBold, Theme.text), textAlign = TextAlign.Center,
         )
-        Body(if (reminder) "É um pagamento único: sem mensalidade e com todas as atualizações." else "Músicas, letras, ondas, vinil e K7 — sem pressa. Se gostar, o vitalício é um pagamento único.")
+        Body(if (reminder) L("É um pagamento único: sem mensalidade e com todas as atualizações.") else L("Músicas, letras, ondas, vinil e K7 — sem pressa. Se gostar, o vitalício é um pagamento único."))
         Spacer(Modifier.height(2.dp))
-        PrismButton("Começar a ouvir") { UpgradeModel.dismissWelcome() }
-        GlassButton("Quero o vitalício · ${UpgradeModel.shortPrice}") { UpgradeModel.openUpgrade() }
+        PrismButton(L("Começar a ouvir")) { UpgradeModel.dismissWelcome() }
+        GlassButton(L("Quero o vitalício · {0}", UpgradeModel.shortPrice)) { UpgradeModel.openUpgrade() }
     }
 }
 
@@ -308,11 +311,11 @@ fun UpgradeSheet() {
     GlassOverlay(onDismiss = close, sheet = true) {
         CloseRow(close)
         HeaderIcon("sparkles")
-        Title("Lume Vitalício")
+        Title(L("Lume Vitalício"))
         Text(order?.amountText?.ifBlank { null } ?: UpgradeModel.priceText, style = Theme.rounded(40f, FontWeight.Bold, Theme.text))
-        Body("pagamento único", Theme.tertiary, 13f)
+        Body(L("pagamento único"), Theme.tertiary, 13f)
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (b in listOf("Para sempre no seu aparelho", "Todas as atualizações", "Sem mensalidade")) {
+            for (b in listOf(L("Para sempre no seu aparelho"), L("Todas as atualizações"), L("Sem mensalidade"))) {
                 Row(Modifier.height(30.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PrismIcon("checkmark", 18.dp)
                     Text(b, style = Theme.font(16f, FontWeight.Medium, Theme.text))
@@ -320,15 +323,15 @@ fun UpgradeSheet() {
             }
         }
         val url = order?.checkoutUrl
-        if (url != null) PrismButton("Pagar com Pix ou cartão") {
+        if (url != null) PrismButton(L("Pagar com Pix ou cartão")) {
             try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
         }
         when {
-            UpgradeModel.loading && order == null -> { Spacer(Modifier.height(6.dp)); Busy(); Body("Preparando seu Pix…") }
+            UpgradeModel.loading && order == null -> { Spacer(Modifier.height(6.dp)); Busy(); Body(L("Preparando seu Pix…")) }
             order?.pix != null -> PixSection(order, hasCheckout = url != null)
             else -> {
-                ErrorText(UpgradeModel.loadError ?: "Não foi possível preparar o pagamento agora.")
-                GlassButton("Tentar de novo", "arrow.clockwise") { Haptics.light(); scope.launch { UpgradeModel.loadOrder() } }
+                ErrorText(UpgradeModel.loadError ?: L("Não foi possível preparar o pagamento agora."))
+                GlassButton(L("Tentar de novo"), "arrow.clockwise") { Haptics.light(); scope.launch { UpgradeModel.loadOrder() } }
             }
         }
     }
@@ -338,21 +341,21 @@ fun UpgradeSheet() {
 private fun PixSection(order: PurchaseOrder, hasCheckout: Boolean) {
     val pix = order.pix ?: return
     val automatic = pix.automatic
-    Text(if (hasCheckout) "Ou pague com Pix" else "Pague com Pix", style = Theme.font(18f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center)
+    Text(if (hasCheckout) L("Ou pague com Pix") else L("Pague com Pix"), style = Theme.font(18f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center)
     QrCode(pix.copiaECola)
-    CopyButton("Copiar Pix copia e cola", pix.copiaECola, prism = !hasCheckout)
+    CopyButton(L("Copiar Pix copia e cola"), pix.copiaECola, prism = !hasCheckout)
     if (automatic) {
         WaitingIndicator()
-        Body("Assim que o Pix cair, seu acesso vitalício é liberado sozinho — pode deixar esta tela aberta", Theme.secondary, 14.5f)
+        Body(L("Assim que o Pix cair, seu acesso vitalício é liberado sozinho — pode deixar esta tela aberta"), Theme.secondary, 14.5f)
     } else {
         val key = pix.key
-        if (key != null) CopyButton("Copiar chave", key)
+        if (key != null) CopyButton(L("Copiar chave"), key)
         if (UpgradeModel.claimState == "review") {
             WaitingIndicator()
-            Text("Aguardando confirmação", style = Theme.font(16f, FontWeight.SemiBold, Theme.text), textAlign = TextAlign.Center)
-            Body(UpgradeModel.statusMessage ?: "Recebemos seu aviso. Assim que o pagamento for confirmado, seu código aparece aqui.", Theme.secondary, 14f)
+            Text(L("Aguardando confirmação"), style = Theme.font(16f, FontWeight.SemiBold, Theme.text), textAlign = TextAlign.Center)
+            Body(UpgradeModel.statusMessage ?: L("Recebemos seu aviso. Assim que o pagamento for confirmado, seu código aparece aqui."), Theme.secondary, 14f)
         } else if (UpgradeModel.claimState == "sending") Busy()
-        else GlassButton("Já paguei", "checkmark") { UpgradeModel.claim() }
+        else GlassButton(L("Já paguei"), "checkmark") { UpgradeModel.claim() }
     }
     ErrorText(UpgradeModel.loadError)
     UpgradeModel.statusMessage?.takeIf { UpgradeModel.claimState != "review" }?.let { Body(it, Theme.secondary, 13.5f) }
@@ -381,25 +384,25 @@ fun PaidDialog() {
     GlassOverlay(onDismiss = null) {
         Confetti()
         HeaderIcon("checkmark.seal.fill")
-        Title("Pagamento confirmado!")
+        Title(L("Pagamento confirmado!"))
         when (phase) {
             "done" -> {
-                Text("Acesso vitalício ✨ Obrigado por comprar!", style = Theme.font(17f, FontWeight.SemiBold, Theme.text), textAlign = TextAlign.Center)
-                Body("Seu código vitalício:")
+                Text(L("Acesso vitalício ✨ Obrigado por comprar!"), style = Theme.font(17f, FontWeight.SemiBold, Theme.text), textAlign = TextAlign.Center)
+                Body(L("Seu código vitalício:"))
                 CodeDisplay(code)
-                UpgradeModel.paidOrder?.let { Text("Pedido $it", style = Theme.rounded(17f, FontWeight.Bold, Theme.text)) }
-                CopyButton("Copiar código", code, sensitive = true)
-                Body("Guarde o número do pedido e o seu PIN: com eles você recupera a conta em outro celular. O número também aparece no comprovante do seu Pix.", Theme.secondary, 13.5f)
-                PrismButton("Continuar") { UpgradeModel.finishPaid() }
+                UpgradeModel.paidOrder?.let { Text(L("Pedido {0}", it), style = Theme.rounded(17f, FontWeight.Bold, Theme.text)) }
+                CopyButton(L("Copiar código"), code, sensitive = true)
+                Body(L("Guarde o número do pedido e o seu PIN: com eles você recupera a conta em outro celular. O número também aparece no comprovante do seu Pix."), Theme.secondary, 13.5f)
+                PrismButton(L("Continuar")) { UpgradeModel.finishPaid() }
             }
             "error", "denied" -> {
-                Body("Seu código vitalício:")
+                Body(L("Seu código vitalício:"))
                 CodeDisplay(code)
                 ErrorText(UpgradeModel.paidError)
-                if (phase == "error") PrismButton("Tentar de novo") { UpgradeModel.activatePaid() }
-                else GlassButton("Fechar") { UpgradeModel.finishPaid() }
+                if (phase == "error") PrismButton(L("Tentar de novo")) { UpgradeModel.activatePaid() }
+                else GlassButton(L("Fechar")) { UpgradeModel.finishPaid() }
             }
-            else -> { Busy(); Body("Liberando seu acesso vitalício…") }
+            else -> { Busy(); Body(L("Liberando seu acesso vitalício…")) }
         }
     }
 }
@@ -425,47 +428,270 @@ private fun Confetti() {
 
 // ============================================================ PIN de recuperação
 
+/** Campo de texto de vidro (resposta de recuperação, número do pedido…). */
+@Composable
+private fun GlassField(value: String, onChange: (String) -> Unit, placeholder: String, maxLen: Int = 80, onDone: () -> Unit = {}) {
+    val closeKeyboard = rememberKeyboardCloser()
+    Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).glass(RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 14.dp), contentAlignment = Alignment.CenterStart) {
+        if (value.isEmpty()) Text(placeholder, style = Theme.font(17f, color = Theme.tertiary))
+        BasicTextField(
+            value, { onChange(it.take(maxLen)) }, singleLine = true,
+            textStyle = Theme.font(17f, FontWeight.Medium, Theme.text), cursorBrush = SolidColor(Theme.rose),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { closeKeyboard(); onDone() }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** Texto-botão discreto ("Esqueci meu PIN"). */
+@Composable
+private fun LinkButton(text: String, onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).pressable(0.97f) { Haptics.light(); onClick() }, contentAlignment = Alignment.Center) {
+        Text(text, style = Theme.font(14.5f, FontWeight.SemiBold, Theme.accent), textAlign = TextAlign.Center)
+    }
+}
+
+/** Lista das perguntas de recuperação (uma marcada). */
+@Composable
+private fun QuestionPicker(selected: String, onSelect: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (q in PurchaseService.RECOVERY_QUESTIONS) {
+            val on = q == selected
+            val shape = RoundedCornerShape(16.dp)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).pressable(0.98f) { Haptics.selection(); onSelect(q) }
+                    .then(if (on) Modifier.clip(shape).background(Theme.prismDiagonal) else Modifier.glass(shape)).padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(L(q), style = Theme.font(14.5f, if (on) FontWeight.SemiBold else FontWeight.Medium, if (on) Theme.onPrism else Theme.text), modifier = Modifier.weight(1f))
+                if (on) Icon(sf("checkmark"), null, tint = Theme.onPrism, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+/**
+ * Criar / trocar PIN. Modos de [UpgradeModel.pinMode]:
+ * "create" (obrigatório, depois da compra), "change" (Ajustes › Trocar PIN), "reset" (depois de acertar a pergunta em "Esqueci meu PIN":
+ * só o PIN novo, a pergunta continua) e "question" (usuário antigo cadastra só a pergunta, confirmando o PIN atual).
+ * Passos: 0 PIN → 1 confirmar → 2 pergunta de recuperação.
+ */
 @Composable
 fun PinScreen() {
     val mode = UpgradeModel.pinMode ?: return
     val mandatory = mode == "create"
+    val svc = Purchase.service
+    val reset = mode == "reset"
+    val questionOnly = mode == "question"
+    val hadQuestion = remember { svc.recoveryQuestion() }
     var step by remember { mutableStateOf(0) }
     var first by remember { mutableStateOf("") }
     var pin by remember { mutableStateOf("") }
+    var question by remember { mutableStateOf(hadQuestion ?: PurchaseService.RECOVERY_QUESTIONS[0]) }
+    var answer by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    fun advance() {
+    fun save(pinToSave: String) {
         if (busy) return
-        if (!isValidPin(pin)) { error = "O PIN tem 6 números."; return }
-        if (step == 0) { first = pin; pin = ""; step = 1; error = null; return }
-        if (pin != first) { error = "Os PINs não são iguais. Tente de novo."; pin = ""; first = ""; step = 0; return }
+        // Trocar PIN de quem já tem pergunta: resposta vazia mantém a antiga (nem manda os campos).
+        val keepOld = mode == "change" && hadQuestion != null && answer.isBlank() && question == hadQuestion
+        val wantsQuestion = !reset && !keepOld
+        if (wantsQuestion && answer.isBlank()) { error = L("Escreva a sua resposta."); return }
+        if (wantsQuestion && answer.trim().length > 80) { error = L("A resposta pode ter até 80 caracteres."); return }
         busy = true; error = null
         scope.launch {
             if (UpgradeModel.debugFake) { delay(500); done = true; busy = false; return@launch }
-            when (val r = Purchase.service.setPin(pin)) {
+            when (val r = if (wantsQuestion) svc.setPin(pinToSave, question, answer) else svc.setPin(pinToSave)) {
                 is PurchaseResult.Ok -> done = true
                 is PurchaseResult.Err -> error = r.message
             }
             busy = false
         }
     }
+
+    fun advance() {
+        if (busy) return
+        if (!isValidPin(pin)) { error = L("O PIN tem 6 números."); return }
+        if (questionOnly) {
+            // O PIN atual NÃO pode mudar aqui: só segue se for o PIN que este aparelho conhece.
+            if (svc.verifyLocalPin(pin) != true) { error = L("PIN incorreto."); pin = ""; return }
+            first = pin; pin = ""; step = 2; error = null; return
+        }
+        if (step == 0) { first = pin; pin = ""; step = 1; error = null; return }
+        if (pin != first) { error = L("Os PINs não são iguais. Tente de novo."); pin = ""; first = ""; step = 0; return }
+        if (reset) { save(first); return }
+        step = 2; error = null
+    }
     GlassOverlay(onDismiss = if (mandatory) null else ({ UpgradeModel.pinMode = null })) {
         if (!mandatory) CloseRow { UpgradeModel.pinMode = null }
         HeaderIcon("lock.fill")
         if (done) {
-            Title("PIN criado ✨")
-            Body("Guarde seu PIN em um lugar seguro. Você vai usar o código vitalício + PIN se perder o aparelho.")
-            PrismButton("Pronto") { UpgradeModel.pinMode = null }
+            Title(if (questionOnly) L("Pergunta de recuperação salva") else L("PIN criado ✨"))
+            Body(if (questionOnly) L("Se um dia você esquecer o PIN, é só responder esta pergunta para criar um novo.") else L("Guarde seu PIN em um lugar seguro. Você vai usar o código vitalício + PIN se perder o aparelho."))
+            PrismButton(L("Pronto")) { UpgradeModel.pinMode = null }
+        } else if (step == 2) {
+            Title(L("Pergunta de recuperação"))
+            Body(L("Se um dia você esquecer o PIN, é só responder esta pergunta para criar um novo."))
+            QuestionPicker(question) { question = it; error = null }
+            GlassField(answer, { answer = it; error = null }, L("Sua resposta"), onDone = { save(first) })
+            Text(L("Não importa se usar maiúsculas, minúsculas ou acentos."), style = Theme.font(12.5f, color = Theme.tertiary), textAlign = TextAlign.Center)
+            ErrorText(error)
+            if (busy) Busy() else PrismButton(L("Salvar PIN")) { save(first) }
         } else {
-            Title(if (mode == "change") "Trocar PIN" else "Crie seu PIN de recuperação")
-            Body(if (step == 0) "6 números. Com ele você traz sua conta vitalícia para outro celular se perder este." else "Digite o PIN de novo para confirmar.")
+            when {
+                questionOnly -> { Title(L("Digite seu PIN")); Body(L("Digite o seu PIN atual para cadastrar a pergunta de recuperação.")) }
+                step == 1 -> { Title(L("Crie um PIN para proteger seu código")); Body(L("Digite o PIN de novo para confirmar")) }
+                reset -> { Title(L("Crie um novo PIN")); Body(L("6 números. Com ele você traz sua conta vitalícia para outro celular se perder este.")) }
+                else -> {
+                    Title(L("Crie um PIN para proteger seu código"))
+                    Body(L("Seu código vitalício é a chave da sua compra. Para ninguém ver esse código sem você deixar, o app pede este PIN de 6 números sempre que você tocar em “Ver meu código”. Ele também serve para levar sua conta para outro celular."))
+                }
+            }
             CodeBoxes(pin, 6, { pin = it; error = null }, hidden = true, numeric = true, autoFocus = true, onDone = { advance() })
             ErrorText(error)
-            if (busy) Busy() else PrismButton(if (step == 0) "Continuar" else "Salvar PIN") { advance() }
+            if (busy) Busy() else PrismButton(L("Continuar")) { advance() }
         }
+    }
+}
+
+// ============================================================ Esqueci meu PIN
+
+/**
+ * Recuperação pelo painel (pergunta + resposta + PIN novo). Serve ao "Esqueci meu PIN" deste celular (sem pergunta local)
+ * e ao de OUTRO celular (pede o número do pedido). [onSuccess] recebe o PIN novo e a identificação usada.
+ */
+@Composable
+private fun PinRecoveryDialog(
+    activeDevice: Boolean, prefill: String, askId: Boolean,
+    onSuccess: (newPin: String, order: String?, code: String?) -> Unit, onClose: () -> Unit,
+) {
+    val svc = Purchase.service
+    var step by remember { mutableStateOf(if (askId) "id" else "lookup") }
+    var idText by remember { mutableStateOf(prefill) }
+    var order by remember { mutableStateOf(if (askId) null else Access.service.lifetimeOrder()) }
+    var code by remember { mutableStateOf(if (askId || Access.service.lifetimeOrder() != null) null else Access.service.lifetimeCode()) }
+    var question by remember { mutableStateOf("") }
+    var answer by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
+    var first by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun lookup() {
+        busy = true; error = null
+        scope.launch {
+            if (UpgradeModel.debugFake) { delay(300); step = "none"; busy = false; return@launch }
+            if (order == null && code == null) { step = "none"; busy = false; return@launch }
+            when (val r = svc.fetchRecoveryQuestion(order, code)) {
+                is PurchaseResult.Ok -> { question = r.value; step = "answer" }
+                is PurchaseResult.Err -> if (r.error == "no_recovery" || r.error == "no_route") step = "none" else { error = r.message; step = if (askId) "id" else "retry" }
+            }
+            busy = false
+        }
+    }
+    fun submitId() {
+        if (busy) return
+        val parsed = AccessService.parseRestoreInput(idText)
+        if (parsed == null) { error = L("Digite o código vitalício (6 caracteres) ou o número do pedido (LM-XXXXXX)."); return }
+        code = parsed.first; order = parsed.second
+        lookup()
+    }
+    fun finish() {
+        if (busy) return
+        busy = true; error = null
+        scope.launch {
+            if (UpgradeModel.debugFake) { delay(300); busy = false; onSuccess(first, order, code); return@launch }
+            when (val r = svc.recoverPin(order, code, answer, first)) {
+                is PurchaseResult.Ok -> onSuccess(first, order, code)
+                is PurchaseResult.Err -> {
+                    if (r.error == "no_route" || r.error == "no_recovery") step = "none"
+                    else { error = r.message; pin = ""; first = ""; if (r.error == "wrong_answer" || r.error == "locked") { answer = ""; step = "answer" } else step = "pin" }
+                }
+            }
+            busy = false
+        }
+    }
+    LaunchedEffect(Unit) { if (!askId) lookup() }
+    GlassOverlay(onDismiss = onClose) {
+        CloseRow(onClose)
+        HeaderIcon("lock.fill")
+        when (step) {
+            "id" -> {
+                Title(L("Esqueci meu PIN"))
+                Body(L("Digite o código vitalício (6 caracteres) ou o número do pedido (LM-XXXXXX)."), Theme.secondary, 14f)
+                GlassField(idText, { idText = it.uppercase(); error = null }, L("Número do pedido"), maxLen = 14, onDone = { submitId() })
+                ErrorText(error)
+                if (busy) Busy() else PrismButton(L("Continuar")) { submitId() }
+            }
+            "lookup" -> { Title(L("Esqueci meu PIN")); Busy() }
+            "retry" -> { Title(L("Esqueci meu PIN")); ErrorText(error); GlassButton(L("Tentar de novo"), "arrow.clockwise") { step = "lookup"; lookup() } }
+            "answer" -> {
+                Title(L("Pergunta de recuperação"))
+                Body(L(question))
+                GlassField(answer, { answer = it; error = null }, L("Sua resposta"), onDone = { if (answer.isNotBlank()) { step = "pin"; error = null } })
+                ErrorText(error)
+                PrismButton(L("Continuar")) { if (answer.isBlank()) error = L("Escreva a sua resposta.") else { step = "pin"; error = null } }
+            }
+            "pin" -> {
+                Title(L("Crie um novo PIN"))
+                Body(if (first.isEmpty()) L("6 números. Com ele você traz sua conta vitalícia para outro celular se perder este.") else L("Digite o PIN de novo para confirmar"))
+                CodeBoxes(pin, 6, { pin = it; error = null }, hidden = true, numeric = true, autoFocus = true, onDone = {
+                    if (!isValidPin(pin)) error = L("O PIN tem 6 números.")
+                    else if (first.isEmpty()) { first = pin; pin = "" }
+                    else if (pin != first) { error = L("Os PINs não são iguais. Tente de novo."); pin = ""; first = "" }
+                    else finish()
+                })
+                ErrorText(error)
+                if (busy) Busy()
+            }
+            else -> {
+                Title(L("Esqueci meu PIN"))
+                if (activeDevice) {
+                    Body(L("Esta conta ainda não tem pergunta de recuperação. Como você está com o acesso ativo neste celular, pode criar um PIN novo agora."))
+                    PrismButton(L("Criar PIN novo")) { onClose(); UpgradeModel.pinMode = "change" }
+                } else {
+                    Body(L("Para recuperar sem o PIN, gere um código de transferência no celular antigo (Ajustes › Acesso › Transferir) ou fale com o suporte."))
+                    GlassButton(L("Fechar")) { onClose() }
+                }
+            }
+        }
+    }
+}
+
+/** "Esqueci meu PIN" no mesmo celular (acesso ativo): pergunta salva aqui → confere local; senão pergunta ao painel. */
+@Composable
+fun ForgotPinDialog() {
+    val close = { UpgradeModel.showForgotPin = false }
+    val svc = Purchase.service
+    val local = remember { svc.recoveryQuestion() }
+    if (local == null) {
+        PinRecoveryDialog(activeDevice = true, prefill = "", askId = false, onClose = close, onSuccess = { newPin, _, _ ->
+            svc.rememberPinLocally(newPin); close(); AppModel.showToast(L("PIN criado ✨"))
+        })
+        return
+    }
+    var answer by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    GlassOverlay(onDismiss = close) {
+        CloseRow(close)
+        HeaderIcon("lock.fill")
+        Title(L("Pergunta de recuperação"))
+        Body(L(local))
+        fun confirm() {
+            when (svc.checkRecoveryAnswer(answer)) {
+                PurchaseService.AnswerCheck.Correct -> { close(); UpgradeModel.pinMode = "reset" }
+                is PurchaseService.AnswerCheck.Locked -> { error = L("Muitas tentativas. Tente de novo em 15 minutos."); answer = "" }
+                else -> { error = L("Resposta incorreta."); answer = "" }
+            }
+        }
+        GlassField(answer, { answer = it; error = null }, L("Sua resposta"), onDone = { confirm() })
+        ErrorText(error)
+        PrismButton(L("Confirmar")) { confirm() }
     }
 }
 
@@ -494,20 +720,20 @@ fun TransferDialog() {
     GlassOverlay(onDismiss = close) {
         CloseRow(close)
         HeaderIcon("arrow.left.arrow.right")
-        Title("Transferir para outro aparelho")
+        Title(L("Transferir para outro aparelho"))
         when {
-            loading -> { Busy(); Body("Gerando seu código…") }
+            loading -> { Busy(); Body(L("Gerando seu código…")) }
             code != null && left > 0 -> {
-                Body("No aparelho novo, abra a Lume › Já sou vitalício › Tenho um código de transferência e digite:")
+                Body(L("No aparelho novo, abra a Lume › Já sou vitalício › Tenho um código de transferência e digite:"))
                 Box(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
                     Text(code!!.chunked(4).joinToString("  "), style = Theme.rounded(34f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center)
                 }
-                Text("Vale por %d:%02d · uso único".format(left / 60, left % 60), style = Theme.font(14f, FontWeight.SemiBold, Theme.secondary))
-                CopyButton("Copiar", code!!, prism = true, sensitive = true)
-                Body("Ao usar o código, este aparelho deixa de ter o vitalício.", Theme.tertiary, 12.5f)
+                Text(L("Vale por {0} · uso único", "%d:%02d".format(left / 60, left % 60)), style = Theme.font(14f, FontWeight.SemiBold, Theme.secondary))
+                CopyButton(L("Copiar"), code!!, prism = true, sensitive = true)
+                Body(L("Ao usar o código, este aparelho deixa de ter o vitalício."), Theme.tertiary, 12.5f)
             }
-            code != null -> { Body("O código expirou."); PrismButton("Gerar novo código") { generation++ } }
-            else -> { ErrorText(error); GlassButton("Tentar de novo", "arrow.clockwise") { generation++ } }
+            code != null -> { Body(L("O código expirou.")); PrismButton(L("Gerar novo código")) { generation++ } }
+            else -> { ErrorText(error); GlassButton(L("Tentar de novo"), "arrow.clockwise") { generation++ } }
         }
     }
 }
@@ -525,6 +751,7 @@ fun RecoverSheet() {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var success by remember { mutableStateOf<com.adriano.lumemusic.access.AccessInfo?>(null) }
+    var showForgot by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun submit() {
@@ -549,13 +776,13 @@ fun RecoverSheet() {
         if (info != null) {
             HeaderIcon("checkmark.seal.fill")
             Text(info.successMessage(), style = Theme.font(22f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center)
-            Body("Sua conta Lume Vitalício está neste aparelho.")
-            PrismButton("Continuar") { close() }
+            Body(L("Sua conta Lume Vitalício está neste aparelho."))
+            PrismButton(L("Continuar")) { close() }
         } else {
             HeaderIcon("key.fill")
-            Title("Já sou vitalício")
+            Title(L("Já sou vitalício"))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((i, label) in listOf("Código de transferência", "Código + PIN", "Esqueci meu código").withIndex()) {
+                for ((i, label) in listOf(L("Código de transferência"), L("Código + PIN"), L("Esqueci meu código")).withIndex()) {
                     val active = mode == i
                     val shape = RoundedCornerShape(50)
                     Box(
@@ -566,29 +793,41 @@ fun RecoverSheet() {
                 }
             }
             if (mode == 0) {
-                Body("No aparelho antigo: Ajustes › Seu acesso › Transferir para outro aparelho. Digite o código de 8 caracteres que aparecer.", Theme.secondary, 14f)
+                Body(L("No aparelho antigo: Ajustes › Seu acesso › Transferir para outro aparelho. Digite o código de 8 caracteres que aparecer."), Theme.secondary, 14f)
                 CodeBoxes(tcode, 8, { tcode = it; error = null }, autoFocus = true, onDone = { submit() })
             } else if (mode == 2) {
-                Body("Perdeu o código? Digite o número do pedido (aparece no comprovante do Pix) e o PIN de recuperação.", Theme.secondary, 14f)
-                Text("Número do pedido", style = Theme.font(12.5f, FontWeight.SemiBold, Theme.secondary))
+                Body(L("Perdeu o código? Digite o número do pedido (aparece no comprovante do Pix) e o PIN de recuperação."), Theme.secondary, 14f)
+                Text(L("Número do pedido"), style = Theme.font(12.5f, FontWeight.SemiBold, Theme.secondary))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("LM-", style = Theme.rounded(24f, FontWeight.Bold, Theme.text))
                     Box(Modifier.weight(1f)) { CodeBoxes(orderText, 6, { orderText = it; error = null }, autoFocus = true, stripPrefix = "LM") }
                 }
-                Text("PIN de recuperação", style = Theme.font(12.5f, FontWeight.SemiBold, Theme.secondary))
+                Text(L("PIN de recuperação"), style = Theme.font(12.5f, FontWeight.SemiBold, Theme.secondary))
                 CodeBoxes(pin, 6, { pin = it; error = null }, hidden = true, numeric = true, onDone = { submit() })
-                Body("Isso desconecta a Lume do outro aparelho.", Theme.tertiary, 12.5f)
+                Body(L("Isso desconecta a Lume do outro aparelho."), Theme.tertiary, 12.5f)
             } else {
-                Body("Perdeu o aparelho antigo? Digite seu código vitalício e o PIN de recuperação.", Theme.secondary, 14f)
-                Text("Código vitalício", style = Theme.font(12.5f, FontWeight.SemiBold, Theme.secondary))
+                Body(L("Perdeu o aparelho antigo? Digite seu código vitalício e o PIN de recuperação."), Theme.secondary, 14f)
+                Text(L("Código vitalício"), style = Theme.font(12.5f, FontWeight.SemiBold, Theme.secondary))
                 CodeBoxes(code, 6, { code = it; error = null }, autoFocus = code.isEmpty())
-                Text("PIN de recuperação", style = Theme.font(12.5f, FontWeight.SemiBold, Theme.secondary))
+                Text(L("PIN de recuperação"), style = Theme.font(12.5f, FontWeight.SemiBold, Theme.secondary))
                 CodeBoxes(pin, 6, { pin = it; error = null }, hidden = true, numeric = true, onDone = { submit() })
             }
             ErrorText(error)
-            if (busy) Busy() else PrismButton("Trazer minha conta") { submit() }
+            if (busy) Busy() else PrismButton(L("Trazer minha conta")) { submit() }
+            if (mode != 0) LinkButton(L("Esqueci meu PIN")) { showForgot = true }
         }
     }
+    if (showForgot) PinRecoveryDialog(
+        activeDevice = false, askId = true, prefill = if (mode == 2) (if (orderText.isBlank()) "" else "LM-$orderText") else code,
+        onClose = { showForgot = false },
+        onSuccess = { newPin, o, c ->
+            showForgot = false
+            pin = newPin
+            // Em seguida faz a transferência que já existe, agora com o PIN novo.
+            if (o != null) { orderText = o.removePrefix("LM-"); mode = 2 } else if (c != null) { code = c; mode = 1 }
+            submit()
+        },
+    )
 }
 
 // ============================================================ Ver meu código (PIN)
@@ -602,11 +841,12 @@ fun RevealCodeDialog() {
     val scope = rememberCoroutineScope()
     fun submit() {
         if (busy) return
-        if (!isValidPin(pin)) { error = "O PIN tem 6 números."; return }
+        if (!isValidPin(pin)) { error = L("O PIN tem 6 números."); return }
         busy = true; error = null
+        val typed = pin
         scope.launch {
             if (UpgradeModel.debugFake) { delay(400); UpgradeModel.revealed = "AB12CD" to "LM-7K3Q9X"; close(); return@launch }
-            when (val r = Purchase.service.revealCode(pin)) {
+            when (val r = Purchase.service.revealCode(typed)) {
                 is PurchaseResult.Ok -> { UpgradeModel.revealed = r.value; close() }
                 is PurchaseResult.Err -> { error = r.message; pin = "" }
             }
@@ -616,11 +856,12 @@ fun RevealCodeDialog() {
     GlassOverlay(onDismiss = close) {
         CloseRow(close)
         HeaderIcon("lock.fill")
-        Title("Ver meu código")
-        Body("Digite seu PIN de recuperação para mostrar o código vitalício e o número do pedido.")
+        Title(L("Digite seu PIN"))
+        Body(L("Para ver seu código vitalício, digite o PIN de 6 números que você criou."))
         CodeBoxes(pin, 6, { pin = it; error = null }, hidden = true, numeric = true, autoFocus = true, onDone = { submit() })
         ErrorText(error)
-        if (busy) Busy() else PrismButton("Mostrar") { submit() }
+        if (busy) Busy() else PrismButton(L("Mostrar")) { submit() }
+        LinkButton(L("Esqueci meu PIN")) { close(); UpgradeModel.showForgotPin = true }
     }
 }
 
@@ -634,9 +875,9 @@ fun CodeEntryDialog() {
         CloseRow(close)
         val i = info
         if (i != null) {
-            AccessSuccessView(i, "Continuar") { close(); UpgradeModel.onActivated(i) }
+            AccessSuccessView(i, L("Continuar")) { close(); UpgradeModel.onActivated(i) }
         } else {
-            AccessCodeEntry("Tenho um código", "Digite o código que você recebeu.", "Ativar") { info = it }
+            AccessCodeEntry(L("Tenho um código"), L("Digite o código que você recebeu."), L("Ativar")) { info = it }
         }
     }
 }
@@ -667,11 +908,11 @@ fun RestoreDialog() {
         if (info != null) {
             HeaderIcon("checkmark.seal.fill")
             Text(info.successMessage(), style = Theme.font(22f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center)
-            PrismButton("Continuar") { close() }
+            PrismButton(L("Continuar")) { close() }
         } else {
             HeaderIcon("arrow.counterclockwise")
-            Title("Restaurar compra")
-            Body("Digite o código vitalício ou o número do pedido (LM-XXXXXX). Funciona neste aparelho; para trazer a conta de outro, use Já sou vitalício.", Theme.secondary, 14f)
+            Title(L("Restaurar compra"))
+            Body(L("Digite o código vitalício ou o número do pedido (LM-XXXXXX). Funciona neste aparelho; para trazer a conta de outro, use Já sou vitalício."), Theme.secondary, 14f)
             BasicTextField(
                 text, { text = it.uppercase().take(12); error = null }, singleLine = true,
                 textStyle = Theme.rounded(20f, FontWeight.Bold, Theme.text), cursorBrush = SolidColor(Theme.rose),
@@ -681,8 +922,8 @@ fun RestoreDialog() {
             )
             ErrorText(error)
             KeyboardOkButton { if (text.isNotBlank()) submit() }
-            if (busy) Busy() else PrismButton("Restaurar") { submit() }
-            GlassButton("Já sou vitalício em outro aparelho") { close(); UpgradeModel.showRecover = true }
+            if (busy) Busy() else PrismButton(L("Restaurar")) { submit() }
+            GlassButton(L("Já sou vitalício em outro aparelho")) { close(); UpgradeModel.showRecover = true }
         }
     }
 }
@@ -696,7 +937,7 @@ fun UpdateDialog() {
     val phase = UpdateController.phase
     GlassOverlay(onDismiss = if (info.mandatory || phase == UpdatePhase.Downloading) null else ({ UpdateController.later() })) {
         HeaderIcon("system.update")
-        Title("Nova versão ${info.versionName} disponível")
+        Title(L("Nova versão {0} disponível", info.versionName))
         if (info.notes.isNotBlank()) {
             Column(Modifier.fillMaxWidth().heightIn(max = 180.dp).glass(RoundedCornerShape(18.dp)).verticalScroll(rememberScrollState()).padding(14.dp)) {
                 Text(info.notes.trim(), style = Theme.font(14f, color = Theme.text))
@@ -707,29 +948,29 @@ fun UpdateDialog() {
                 val p = UpdateController.progress
                 val got = UpdateController.downloadedBytes
                 val total = UpdateController.totalBytes
-                fun fmtMb(bytes: Long) = String.format(java.util.Locale.forLanguageTag("pt-BR"), "%.1f MB", bytes / 1_048_576.0)
+                fun fmtMb(bytes: Long) = String.format(com.adriano.lumemusic.i18n.Lang.locale(), "%.1f MB", bytes / 1_048_576.0)
                 Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(Theme.fillStrong)) {
                     Box(Modifier.fillMaxWidth(if (total > 0) p.coerceIn(0.03f, 1f) else 0.35f).fillMaxSize().background(Theme.prismHorizontal))
                 }
-                val label = if (total > 0) "Baixando… ${(p * 100).toInt()}% · ${fmtMb(got)} / ${fmtMb(total)}" else "Baixando… ${fmtMb(got)}"
+                val label = if (total > 0) L("Baixando… {0}% · {1} / {2}", (p * 100).toInt(), fmtMb(got), fmtMb(total)) else L("Baixando… {0}", fmtMb(got))
                 Body(label, Theme.secondary, 14f)
             }
             UpdatePhase.NeedPermission -> {
-                Body("Libere \"Instalar apps desconhecidos\" para a Lume nas configurações que abriram. Ao voltar, a atualização continua sozinha.", Theme.secondary, 14f)
-                PrismButton("Abrir configurações") { UpdateController.start(ctx) }
+                Body(L("Libere \"Instalar apps desconhecidos\" para a Lume nas configurações que abriram. Ao voltar, a atualização continua sozinha."), Theme.secondary, 14f)
+                PrismButton(L("Abrir configurações")) { UpdateController.start(ctx) }
             }
             else -> {
                 ErrorText(UpdateController.error)
                 if (phase != UpdatePhase.Error) {
-                    Body("O download e a instalação acontecem direto por aqui, sem perder suas playlists.", Theme.tertiary, 12.5f)
+                    Body(L("O download e a instalação acontecem direto por aqui, sem perder suas playlists."), Theme.tertiary, 12.5f)
                 }
-                PrismButton(if (phase == UpdatePhase.Error) "Tentar de novo" else "Atualizar agora") { UpdateController.start(ctx) }
+                PrismButton(if (phase == UpdatePhase.Error) L("Tentar de novo") else L("Atualizar agora")) { UpdateController.start(ctx) }
                 if (phase == UpdatePhase.Error) {
-                    GlassButton("Baixar pelo navegador") { UpdateController.openInBrowser(ctx) }
+                    GlassButton(L("Baixar pelo navegador")) { UpdateController.openInBrowser(ctx) }
                 }
             }
         }
-        if (!info.mandatory && phase != UpdatePhase.Downloading) GlassButton("Depois") { UpdateController.later() }
+        if (!info.mandatory && phase != UpdatePhase.Downloading) GlassButton(L("Depois")) { UpdateController.later() }
     }
 }
 
@@ -763,13 +1004,14 @@ fun UpgradeHost(onboarding: Boolean) {
     }
 
     val anyOther = UpgradeModel.welcomeDays != null || UpgradeModel.showUpgrade || UpgradeModel.paidCode != null || UpgradeModel.pinMode != null ||
-        UpgradeModel.showReveal || UpgradeModel.showTransfer || UpgradeModel.showRecover || UpgradeModel.showRestore || UpgradeModel.showCodeEntry
+        UpgradeModel.showReveal || UpgradeModel.showForgotPin || UpgradeModel.showTransfer || UpgradeModel.showRecover || UpgradeModel.showRestore || UpgradeModel.showCodeEntry
     if (!blocked && !anyOther && UpdateController.available != null) UpdateDialog()
     UpgradeModel.welcomeDays?.let { if (!blocked) WelcomeDialog(it, UpgradeModel.welcomeReminder) }
     if (UpgradeModel.showUpgrade) UpgradeSheet()
     if (UpgradeModel.showCodeEntry) CodeEntryDialog()
     if (UpgradeModel.showRestore) RestoreDialog()
     if (UpgradeModel.showReveal) RevealCodeDialog()
+    if (UpgradeModel.showForgotPin) ForgotPinDialog()
     if (UpgradeModel.showRecover) RecoverSheet()
     if (UpgradeModel.showTransfer) TransferDialog()
     if (UpgradeModel.paidCode != null) PaidDialog()

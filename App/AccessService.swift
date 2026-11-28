@@ -23,6 +23,8 @@ enum AccessKeys {
   static let lifetimeOrder = "lume.access.order"
   static let paidCode = "lume.purchase.paidCode"
   static let pinHash = "lume.purchase.pinHash"
+  /// 5.3: hash (SHA-256) da resposta da pergunta de recuperação do PIN. Só acrescenta; nada acima mudou.
+  static let recoveryHash = "lume.purchase.recoveryHash"
 }
 
 struct AccessInfo: Codable, Equatable {
@@ -183,7 +185,7 @@ final class AccessService: ObservableObject {
     }
     if info == nil, let code = secrets.get(AccessKeys.lifetimeCode), code.count == 6 {
       info = AccessInfo(code: code, lifetime: true, expires: nil, planKind: "lifetime", planValue: nil,
-                        message: "Acesso vitalício.", note: nil, activatedAt: nil, purchase: secrets.get(AccessKeys.lifetimeOrder))
+                        message: L("Acesso vitalício."), note: nil, activatedAt: nil, purchase: secrets.get(AccessKeys.lifetimeOrder))
     }
   }
 
@@ -292,14 +294,14 @@ final class AccessService: ObservableObject {
   func activate(code raw: String) async throws -> AccessInfo {
     let code = Self.normalize(raw)
     guard code.count == 6 else {
-      throw AccessError(code: "bad_request", message: "O código tem 6 caracteres.", isDenial: true)
+      throw AccessError(code: "bad_request", message: L("O código tem 6 caracteres."), isDenial: true)
     }
     // Quem já é vitalício e está com acesso válido não troca por outro código (o vitalício nunca é rebaixado).
     if let i = info, i.lifetime, hasValidAccess, i.code != code, gateEnabled {
-      throw AccessError(code: "already_lifetime", message: "Este aparelho já tem o acesso vitalício. Não precisa de outro código.", isDenial: true)
+      throw AccessError(code: "already_lifetime", message: L("Este aparelho já tem o acesso vitalício. Não precisa de outro código."), isDenial: true)
     }
     if mock { return try await mockActivate(code) }
-    guard gateEnabled else { throw AccessError(code: "no_panel", message: "O painel de códigos ainda não está disponível.", isDenial: false) }
+    guard gateEnabled else { throw AccessError(code: "no_panel", message: L("O painel de códigos ainda não está disponível."), isDenial: false) }
 
     let body: [String: Any] = [
       "code": code, "device": deviceId, "platform": AccessConfig.platform,
@@ -319,10 +321,10 @@ final class AccessService: ObservableObject {
     let code = rawCode.map(Self.normalize).flatMap { $0.count == 6 ? $0 : nil }
     let order = rawOrder.flatMap(Self.normalizeOrder)
     guard code != nil || order != nil || deviceOnly else {
-      throw AccessError(code: "bad_request", message: "Digite o código de 6 caracteres ou o número do pedido (LM-XXXXXX).", isDenial: true)
+      throw AccessError(code: "bad_request", message: L("Digite o código de 6 caracteres ou o número do pedido (LM-XXXXXX)."), isDenial: true)
     }
     if mock, let code { return try await activate(code: code) }
-    guard panelAvailable else { throw AccessError(code: "no_panel", message: "O painel ainda não está disponível.", isDenial: false) }
+    guard panelAvailable else { throw AccessError(code: "no_panel", message: L("O painel ainda não está disponível."), isDenial: false) }
     var body: [String: Any] = ["device": deviceId, "platform": AccessConfig.platform, "app": AccessConfig.appVersion, "name": UIDevice.current.name]
     if let code { body["code"] = code }
     if let order { body["order"] = order }
@@ -342,25 +344,25 @@ final class AccessService: ObservableObject {
     var code = ""
     if let rawTransfer {
       let t = Self.normalizeTransfer(rawTransfer)
-      guard t.count == 8 else { throw AccessError(code: "bad_request", message: "O código de transferência tem 8 caracteres.", isDenial: true) }
+      guard t.count == 8 else { throw AccessError(code: "bad_request", message: L("O código de transferência tem 8 caracteres."), isDenial: true) }
       body["transferCode"] = t
     } else if let rawOrder {
       // "Esqueci meu código": número do pedido + PIN (aceita sem hífen e em minúsculas).
       let raw = rawOrder.uppercased().filter { $0.isLetter || $0.isNumber }
       guard let o = Self.normalizeOrder(raw.count == 6 ? "LM" + raw : raw) else {
-        throw AccessError(code: "bad_request", message: "O número do pedido parece LM-XXXXXX.", isDenial: true)
+        throw AccessError(code: "bad_request", message: L("O número do pedido parece LM-XXXXXX."), isDenial: true)
       }
       let p = (pin ?? "").filter(\.isNumber)
-      guard p.count == 6 else { throw AccessError(code: "bad_request", message: "O PIN tem 6 dígitos.", isDenial: true) }
+      guard p.count == 6 else { throw AccessError(code: "bad_request", message: L("O PIN tem 6 dígitos."), isDenial: true) }
       body["order"] = o; body["pin"] = p
     } else {
       code = Self.normalize(rawCode ?? "")
       let p = (pin ?? "").filter(\.isNumber)
-      guard code.count == 6 else { throw AccessError(code: "bad_request", message: "O código vitalício tem 6 caracteres.", isDenial: true) }
-      guard p.count == 6 else { throw AccessError(code: "bad_request", message: "O PIN tem 6 dígitos.", isDenial: true) }
+      guard code.count == 6 else { throw AccessError(code: "bad_request", message: L("O código vitalício tem 6 caracteres."), isDenial: true) }
+      guard p.count == 6 else { throw AccessError(code: "bad_request", message: L("O PIN tem 6 dígitos."), isDenial: true) }
       body["code"] = code; body["pin"] = p
     }
-    guard panelAvailable else { throw AccessError(code: "no_panel", message: "O painel ainda não está disponível.", isDenial: false) }
+    guard panelAvailable else { throw AccessError(code: "no_panel", message: L("O painel ainda não está disponível."), isDenial: false) }
     let (status, json) = try await send("POST", "/api/purchase/transfer", body: body)
     guard status == 200, (json["ok"] as? Bool) == true, let tok = json["token"] as? String else {
       let msg = (json["message"] as? String) ?? Self.defaultMessage(status)
@@ -429,14 +431,14 @@ final class AccessService: ObservableObject {
       var c = DateComponents(); c.year = 2027; c.month = 2; c.day = 26; c.hour = 12
       let exp = Calendar(identifier: .gregorian).date(from: c) ?? Date().addingTimeInterval(90 * 86400)
       let i = AccessInfo(code: code, lifetime: false, expires: exp.timeIntervalSince1970 * 1000, planKind: "months", planValue: 3,
-                         message: "Código válido por 3 meses.", note: nil, activatedAt: Date().timeIntervalSince1970 * 1000)
+                         message: L("Código válido por 3 meses."), note: nil, activatedAt: Date().timeIntervalSince1970 * 1000)
       store(i); return i
     case "VITA01":
       let i = AccessInfo(code: code, lifetime: true, expires: nil, planKind: "lifetime", planValue: nil,
-                         message: "Acesso vitalício.", note: "Obrigado por comprar!", activatedAt: Date().timeIntervalSince1970 * 1000)
+                         message: L("Acesso vitalício."), note: "Obrigado por comprar!", activatedAt: Date().timeIntervalSince1970 * 1000)
       rememberLifetime(i); store(i); return i
     default:
-      throw AccessError(code: "invalid_code", message: "Código inválido. Confira e tente de novo.", isDenial: true)
+      throw AccessError(code: "invalid_code", message: L("Código inválido. Confira e tente de novo."), isDenial: true)
     }
   }
 
@@ -457,7 +459,7 @@ final class AccessService: ObservableObject {
 
   private func performTrial() async -> TrialResult {
     if debugTrialUsed {
-      let m = "Seu teste grátis já terminou neste aparelho. Garanta a Lume para sempre com o Vitalício."
+      let m = N("Seu teste grátis já terminou neste aparelho. Garanta a Lume para sempre com o Vitalício.")
       trialUsedMessage = m; lockedMessage = m
       return .used(m)
     }
@@ -465,7 +467,7 @@ final class AccessService: ObservableObject {
       try? await Task.sleep(for: .milliseconds(500))
       let exp = Date().addingTimeInterval(Double(days) * 86400 + 60)
       let i = AccessInfo(code: "TESTE0", lifetime: false, expires: exp.timeIntervalSince1970 * 1000, planKind: "days", planValue: days,
-                         message: "Você tem \(days) dias grátis.", note: nil, activatedAt: Date().timeIntervalSince1970 * 1000)
+                         message: L("Você tem {0} dias grátis.", days), note: nil, activatedAt: Date().timeIntervalSince1970 * 1000)
       info = i   // só em memória (depuração)
       pendingTrialWelcome = true
       return .started(i)
@@ -489,7 +491,7 @@ final class AccessService: ObservableObject {
         }
       }
       if status == 403, err == "trial_used" {
-        let m = (json["message"] as? String) ?? "Seu teste grátis já terminou neste aparelho. Garanta a Lume para sempre com o Vitalício."
+        let m = (json["message"] as? String) ?? N("Seu teste grátis já terminou neste aparelho. Garanta a Lume para sempre com o Vitalício.")
         trialUsedMessage = m
         defaults.set(m, forKey: "lume.trial.usedMessage")
         lockedMessage = m
@@ -564,7 +566,7 @@ final class AccessService: ObservableObject {
     checking = true
     defer { checking = false }
     guard let tok = token else {
-      await recoverOrLock(message: "Digite seu código de acesso novamente para continuar.", current: current)
+      await recoverOrLock(message: N("Digite seu código de acesso novamente para continuar."), current: current)
       return
     }
     let body: [String: Any] = ["device": deviceId, "app": AccessConfig.appVersion, "platform": AccessConfig.platform]
@@ -583,7 +585,7 @@ final class AccessService: ObservableObject {
         lockedMessage = nil
         lastCheck = Date()
       } else if status == 401 || status == 403 {
-        let msg = (json["message"] as? String) ?? "Seu acesso não está mais ativo. Digite um código válido."
+        let msg = (json["message"] as? String) ?? N("Seu acesso não está mais ativo. Digite um código válido.")
         let err = (json["error"] as? String) ?? ""
         if Self.finalDenials.contains(err) {
           // v2.1: transferido para outro aparelho / revogado é decisão do painel — nunca "restaurar" por cima.
@@ -663,41 +665,35 @@ final class AccessService: ObservableObject {
   // MARK: Textos
 
   func successTitle(_ i: AccessInfo) -> String {
-    i.lifetime ? "Acesso vitalício ✨" : "Código válido por \(Self.planText(i))"
+    i.lifetime ? L("Acesso vitalício ✨") : L("Código válido por {0}", Self.planText(i))
   }
 
   func successSubtitle(_ i: AccessInfo) -> String {
-    if i.lifetime { return "Obrigado por comprar!" }
-    if let d = i.expiresDate { return "até \(Self.longDate(d))" }
+    if i.lifetime { return L("Obrigado por comprar!") }
+    if let d = i.expiresDate { return L("até {0}", Self.longDate(d)) }
     return i.message ?? ""
   }
 
   static func planText(_ i: AccessInfo) -> String {
     let v = i.planValue ?? 0
     switch i.planKind {
-    case "months": return v == 1 ? "1 mês" : "\(v) meses"
-    case "days": return v == 1 ? "1 dia" : "\(v) dias"
+    case "months": return v == 1 ? L("1 mês") : L("{0} meses", v)
+    case "days": return v == 1 ? L("1 dia") : L("{0} dias", v)
     default:
       if let d = i.expiresDate {
         let days = max(1, Int(d.timeIntervalSinceNow / 86400))
-        return days >= 60 ? "\(days / 30) meses" : "\(days) dias"
+        return days >= 60 ? L("{0} meses", days / 30) : L("{0} dias", days)
       }
-      return "tempo limitado"
+      return L("tempo limitado")
     }
   }
 
   static func longDate(_ d: Date) -> String {
-    let f = DateFormatter()
-    f.locale = Locale(identifier: "pt_BR")
-    f.dateFormat = "d 'de' MMMM 'de' yyyy"
-    return f.string(from: d)
+    return LumeI18n.dateFormatter(template: "dMMMMyyyy").string(from: d)
   }
 
   static func shortDate(_ d: Date) -> String {
-    let f = DateFormatter()
-    f.locale = Locale(identifier: "pt_BR")
-    f.dateFormat = "dd/MM/yyyy"
-    return f.string(from: d)
+    return LumeI18n.dateFormatter(template: "ddMMyyyy").string(from: d)
   }
 
   // MARK: Rede / persistência
@@ -726,20 +722,20 @@ final class AccessService: ObservableObject {
 
   static func defaultMessage(_ status: Int) -> String {
     switch status {
-    case 429: return "Muitas tentativas. Aguarde alguns minutos e tente de novo."
-    case 500...: return "O servidor está indisponível agora. Tente de novo em instantes."
-    default: return "Não foi possível validar o código."
+    case 429: return L("Muitas tentativas. Aguarde alguns minutos e tente de novo.")
+    case 500...: return L("O servidor está indisponível agora. Tente de novo em instantes.")
+    default: return L("Não foi possível validar o código.")
     }
   }
 
   /// Requisição JSON ao painel (usada pelo acesso, compra e atualização). Lança `AccessError` (isDenial=false) em falha de rede.
   func send(_ method: String, _ path: String, query: [String: String] = [:], body: [String: Any]? = nil, bearer: String? = nil, timeout: TimeInterval = 12) async throws -> (Int, [String: Any]) {
     guard var comps = URLComponents(string: apiBase + path), !apiBase.isEmpty else {
-      throw AccessError(code: "bad_url", message: "Endereço do painel inválido.", isDenial: false)
+      throw AccessError(code: "bad_url", message: L("Endereço do painel inválido."), isDenial: false)
     }
     if !query.isEmpty { comps.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) } }
     guard let url = comps.url else {
-      throw AccessError(code: "bad_url", message: "Endereço do painel inválido.", isDenial: false)
+      throw AccessError(code: "bad_url", message: L("Endereço do painel inválido."), isDenial: false)
     }
     var req = URLRequest(url: url)
     req.httpMethod = method
@@ -757,7 +753,7 @@ final class AccessService: ObservableObject {
       let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
       return (status, json)
     } catch {
-      throw AccessError(code: "network", message: "Sem conexão com o servidor. Verifique a internet e tente de novo.", isDenial: false)
+      throw AccessError(code: "network", message: L("Sem conexão com o servidor. Verifique a internet e tente de novo."), isDenial: false)
     }
   }
 }
@@ -818,8 +814,8 @@ struct ShakeEffect: GeometryEffect {
 
 /// Entrada do código: 6 caixinhas de vidro, teclado ASCII maiúsculo, colar funciona, "tremer" no erro e brilho prisma carregando.
 struct AccessCodeView: View {
-  var title: String = "Digite seu código de acesso"
-  var subtitle: String = "O código tem 6 letras e números. Ele chegou junto com a sua compra."
+  var title: String = L("Digite seu código de acesso")
+  var subtitle: String = L("O código tem 6 letras e números. Ele chegou junto com a sua compra.")
   /// Mensagem exibida logo ao abrir (ex.: quando o servidor tirou o acesso).
   var initialMessage: String?
   var autoFocus = true
@@ -864,7 +860,7 @@ struct AccessCodeView: View {
             .onSubmit { Task { await submit() } }
             .opacity(0.015)
             .disabled(loading)
-            .accessibilityLabel("Código de acesso")
+            .accessibilityLabel(L("Código de acesso"))
         }
         .onChange(of: code) { _, new in
           let n = AccessService.normalize(new)
@@ -878,20 +874,20 @@ struct AccessCodeView: View {
 
       Group {
         if let errorText {
-          Label(errorText, systemImage: "exclamationmark.circle.fill")
+          Label(L(errorText), systemImage: "exclamationmark.circle.fill")
             .font(Theme.font(14, .medium))
             .foregroundStyle(Theme.danger)
             .multilineTextAlignment(.center)
             .transition(.scale(scale: 0.9).combined(with: .opacity))
         } else if loading {
-          Text("Conferindo seu código…")
+          Text(L("Conferindo seu código…"))
             .font(Theme.font(14, .medium))
             .foregroundStyle(Theme.secondary)
             .transition(.opacity)
         } else if focused {
           // Teclado aberto: botão visível para fechá-lo (o campo de código é invisível, sem barra própria).
           Button { focused = false } label: {
-            Label("Fechar teclado", systemImage: "keyboard.chevron.compact.down")
+            Label(L("Fechar teclado"), systemImage: "keyboard.chevron.compact.down")
               .font(Theme.font(14, .semibold))
               .foregroundStyle(Theme.secondary)
               .padding(.horizontal, 16)
@@ -923,7 +919,7 @@ struct AccessCodeView: View {
           Task { await submit() }
         } label: {
           HStack(spacing: 8) {
-            Text("Ativar").font(Theme.font(16, .semibold))
+            Text(L("Ativar")).font(Theme.font(16, .semibold))
             Image(systemName: "arrow.right").font(.system(size: 14, weight: .bold))
           }
           .foregroundStyle(Theme.onPrism)
@@ -1026,7 +1022,7 @@ struct AccessCodeView: View {
 
 struct AccessSuccessView: View {
   let info: AccessInfo
-  var buttonTitle = "Continuar"
+  var buttonTitle = L("Continuar")
   /// Com prazo: depois de continuar, abre o pop-up de boas-vindas com os dias grátis.
   var showsWelcome = true
   let onContinue: () -> Void
@@ -1074,7 +1070,7 @@ struct AccessSuccessView: View {
           .foregroundStyle(Theme.secondary)
           .multilineTextAlignment(.center)
         if let note = info.note, !(info.lifetime && note.caseInsensitiveCompare("Obrigado por comprar!") == .orderedSame) {
-          Text(note)
+          Text(L(note))
             .font(Theme.font(15))
             .foregroundStyle(Theme.secondary)
             .multilineTextAlignment(.center)
@@ -1119,17 +1115,17 @@ struct AccessGateView: View {
           Spacer(minLength: 24)
           PrismMark(size: 64)
           if let info = activated {
-            AccessSuccessView(info: info, buttonTitle: "Entrar na Lume") {
+            AccessSuccessView(info: info, buttonTitle: L("Entrar na Lume")) {
               withAnimation(.easeInOut(duration: 0.3)) { access.releaseGate() }
             }
             .transition(.scale(scale: 0.95).combined(with: .opacity))
           } else {
             AccessCodeView(
-              title: access.trialUsedMessage != nil ? "Seu teste grátis terminou"
-                : (access.lockedMessage == nil ? "Digite seu código de acesso" : "Precisamos do seu código"),
+              title: access.trialUsedMessage != nil ? L("Seu teste grátis terminou")
+                : (access.lockedMessage == nil ? L("Digite seu código de acesso") : L("Precisamos do seu código")),
               subtitle: access.trialUsedMessage != nil
-                ? "Garanta a Lume para sempre com o Vitalício. Se você recebeu um código, digite-o abaixo."
-                : "O código tem 6 letras e números. Ele chegou junto com a sua compra.",
+                ? L("Garanta a Lume para sempre com o Vitalício. Se você recebeu um código, digite-o abaixo.")
+                : L("O código tem 6 letras e números. Ele chegou junto com a sua compra."),
               initialMessage: access.lockedMessage,
               autoFocus: access.trialUsedMessage == nil,
               prefill: access.prefillCode
@@ -1140,7 +1136,7 @@ struct AccessGateView: View {
             actions
           }
           Spacer(minLength: 16)
-          Text("Sua biblioteca continua guardada neste iPhone.")
+          Text(L("Sua biblioteca continua guardada neste iPhone."))
             .font(Theme.font(12.5))
             .foregroundStyle(Theme.tertiary)
         }
@@ -1169,13 +1165,13 @@ struct AccessGateView: View {
   @ViewBuilder private var actions: some View {
     VStack(spacing: 10) {
       if access.panelAvailable {
-        PrismButton(title: purchase.priceText.map { "Comprar vitalício · \($0)" } ?? "Comprar vitalício", systemImage: "infinity", height: 50) {
+        PrismButton(title: purchase.priceText.map { L("Comprar vitalício · {0}", $0) } ?? L("Comprar vitalício"), systemImage: "infinity", height: 50) {
           Popups.shared.openUpgrade()
         }
       }
-      GlassButton(title: "Já sou vitalício", systemImage: "person.badge.key.fill", height: 48) { sheet = .claim }
+      GlassButton(title: L("Já sou vitalício"), systemImage: "person.badge.key.fill", height: 48) { sheet = .claim }
       Button { Haptics.light(); sheet = .restore } label: {
-        Text("Restaurar compra").font(Theme.font(15, .semibold)).foregroundStyle(Theme.secondary)
+        Text(L("Restaurar compra")).font(Theme.font(15, .semibold)).foregroundStyle(Theme.secondary)
           .frame(maxWidth: .infinity, minHeight: 44)
       }
       .buttonStyle(PressableStyle())
@@ -1204,7 +1200,7 @@ struct AccessStatusCard: View {
           .frame(width: 44, height: 44)
           .background(Circle().fill(Theme.prismDiagonal))
         VStack(alignment: .leading, spacing: 2) {
-          Text("Seu acesso")
+          Text(L("Seu acesso"))
             .font(Theme.font(17, .semibold))
             .foregroundStyle(Theme.text)
           Text(statusLine)
@@ -1216,31 +1212,31 @@ struct AccessStatusCard: View {
       if let info = access.info {
         if info.lifetime { lifetimeCodeRow(info) } else { codeRow(info) }
         if info.lifetime {
-          Text("Guarde este código: com ele você recupera a Lume em outro celular ou se reinstalar")
+          Text(L("Guarde este código: com ele você recupera a Lume em outro celular ou se reinstalar"))
             .font(Theme.font(12.5)).foregroundStyle(Theme.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
         if let note = info.note, !(info.lifetime && note.caseInsensitiveCompare("Obrigado por comprar!") == .orderedSame) {
-          Text(note).font(Theme.font(13)).foregroundStyle(Theme.secondary)
+          Text(L(note)).font(Theme.font(13)).foregroundStyle(Theme.secondary)
         }
       }
       if access.gateEnabled {
         VStack(spacing: 10) {
           if access.isLifetime {
-            GlassButton(title: "Ver meu código", systemImage: "eye.fill", height: 46) { sheet = .reveal }
-            GlassButton(title: "Transferir para outro aparelho", systemImage: "iphone.and.arrow.forward", height: 46) { sheet = .transfer }
-            GlassButton(title: purchase.pinSet ? "Trocar PIN" : "Criar PIN de recuperação", systemImage: "lock.shield.fill", height: 46) { sheet = .pin }
+            GlassButton(title: L("Ver meu código"), systemImage: "eye.fill", height: 46) { sheet = .reveal }
+            GlassButton(title: L("Transferir para outro aparelho"), systemImage: "iphone.and.arrow.forward", height: 46) { sheet = .transfer }
+            GlassButton(title: purchase.pinSet ? L("Trocar PIN") : L("Criar PIN de recuperação"), systemImage: "lock.shield.fill", height: 46) { sheet = .pin }
           } else {
             if purchase.available {
-              PrismButton(title: "Fazer upgrade para o Vitalício", systemImage: "infinity", height: 48) { Popups.shared.openUpgrade() }
+              PrismButton(title: L("Fazer upgrade para o Vitalício"), systemImage: "infinity", height: 48) { Popups.shared.openUpgrade() }
             }
-            GlassButton(title: "Tenho um código", systemImage: "key.fill", height: 46) { sheet = .code }
-            GlassButton(title: "Já sou vitalício", systemImage: "person.badge.key.fill", height: 46) { sheet = .claim }
+            GlassButton(title: L("Tenho um código"), systemImage: "key.fill", height: 46) { sheet = .code }
+            GlassButton(title: L("Já sou vitalício"), systemImage: "person.badge.key.fill", height: 46) { sheet = .claim }
           }
           if access.isLifetime {
-            GlassButton(title: "Tenho um código", systemImage: "key.fill", height: 46) { sheet = .code }
+            GlassButton(title: L("Tenho um código"), systemImage: "key.fill", height: 46) { sheet = .code }
           }
-          GlassButton(title: "Restaurar compra", systemImage: "arrow.counterclockwise", height: 46) { sheet = .restore }
+          GlassButton(title: L("Restaurar compra"), systemImage: "arrow.counterclockwise", height: 46) { sheet = .restore }
         }
       }
     }
@@ -1264,13 +1260,13 @@ struct AccessStatusCard: View {
   private func lifetimeCodeRow(_ info: AccessInfo) -> some View {
     VStack(spacing: 4) {
       HStack {
-        Text("Código").font(Theme.font(14)).foregroundStyle(Theme.secondary)
+        Text(L("Código")).font(Theme.font(14)).foregroundStyle(Theme.secondary)
         Spacer()
         Text(info.maskedCode).font(.system(size: 17, weight: .bold, design: .monospaced)).foregroundStyle(Theme.text)
       }
       if let order = access.lifetimeOrder {
         HStack {
-          Text("Pedido").font(Theme.font(14)).foregroundStyle(Theme.secondary)
+          Text(L("Pedido")).font(Theme.font(14)).foregroundStyle(Theme.secondary)
           Spacer()
           Text(order).font(.system(size: 15, weight: .semibold, design: .monospaced)).foregroundStyle(Theme.text)
         }
@@ -1294,9 +1290,9 @@ struct AccessStatusCard: View {
       }
     } label: {
       HStack(spacing: 8) {
-        Text("Código").font(Theme.font(14)).foregroundStyle(Theme.secondary)
+        Text(L("Código")).font(Theme.font(14)).foregroundStyle(Theme.secondary)
         Spacer()
-        Text(copied ? "Copiado" : (revealed ? info.code : info.maskedCode))
+        Text(copied ? L("Copiado") : (revealed ? info.code : info.maskedCode))
           .font(.system(size: 17, weight: .bold, design: .monospaced))
           .foregroundStyle(copied ? Theme.ok : Theme.text)
         Image(systemName: copied ? "checkmark" : (revealed ? "doc.on.doc" : "eye"))
@@ -1306,7 +1302,7 @@ struct AccessStatusCard: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .accessibilityLabel(revealed ? "Código \(info.code). Toque para copiar" : "Código oculto. Toque para mostrar")
+    .accessibilityLabel(revealed ? L("Código {0}. Toque para copiar", info.code) : L("Código oculto. Toque para mostrar"))
   }
 
   private var icon: String {
@@ -1315,16 +1311,16 @@ struct AccessStatusCard: View {
   }
 
   private var statusLine: String {
-    guard access.gateEnabled else { return "Acesso livre" }
-    guard let i = access.info else { return "Sem código ativado" }
-    if access.lockedMessage != nil { return "Acesso interrompido" }
-    if i.lifetime { return "Vitalício" }
+    guard access.gateEnabled else { return L("Acesso livre") }
+    guard let i = access.info else { return L("Sem código ativado") }
+    if access.lockedMessage != nil { return L("Acesso interrompido") }
+    if i.lifetime { return L("Vitalício") }
     if let d = i.expiresDate {
-      guard d > Date() else { return "Venceu em \(AccessService.shortDate(d))" }
+      guard d > Date() else { return L("Venceu em {0}", AccessService.shortDate(d)) }
       let n = i.daysLeft ?? 0
-      return "Grátis · \(n == 1 ? "falta 1 dia" : "faltam \(n) dias")"
+      return n == 1 ? L("Grátis · falta 1 dia") : L("Grátis · faltam {0} dias", n)
     }
-    return "Ativo"
+    return L("Ativo")
   }
 
   private var statusColor: Color {
@@ -1343,9 +1339,9 @@ struct ChangeCodeSheet: View {
       ScrollView {
         VStack {
           if let done {
-            AccessSuccessView(info: done, buttonTitle: "Pronto") { dismiss() }
+            AccessSuccessView(info: done, buttonTitle: L("Pronto")) { dismiss() }
           } else {
-            AccessCodeView(title: "Trocar código", subtitle: "Digite o novo código. O código atual só é substituído se o novo for válido.") { info in
+            AccessCodeView(title: L("Trocar código"), subtitle: L("Digite o novo código. O código atual só é substituído se o novo for válido.")) { info in
               withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { done = info }
             }
           }

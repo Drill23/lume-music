@@ -41,32 +41,113 @@ struct PinBoxes: View {
         .textContentType(.oneTimeCode)
         .opacity(0.015)
         .disabled(disabled)
-        .accessibilityLabel("PIN de 6 dígitos")
+        .accessibilityLabel(L("PIN de 6 dígitos"))
         .onChange(of: pin) { _, new in
           let n = String(new.filter(\.isNumber).prefix(6))
           if n != new { pin = n }
+          // Passo seguinte (ex.: "Digite o PIN de novo"): o PIN volta vazio e o teclado deve continuar aberto.
+          if new.isEmpty && !disabled { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { focused = true } }
         }
+    }
+    .onChange(of: disabled) { _, now in
+      if !now { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { focused = true } }
     }
     .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { focused = true } }
   }
 }
 
+// MARK: - Pergunta de recuperação (lista + resposta)
+
+/// Lista de perguntas + campo de resposta (usado ao criar/trocar o PIN e ao cadastrar a pergunta depois).
+struct RecoveryQuestionForm: View {
+  @Binding var question: String
+  @Binding var answer: String
+
+  var body: some View {
+    VStack(spacing: 10) {
+      ForEach(PurchaseService.recoveryQuestions, id: \.self) { q in
+        Button {
+          Haptics.selection()
+          question = q
+        } label: {
+          HStack(spacing: 10) {
+            Text(L(q)).font(Theme.font(14.5, .medium)).foregroundStyle(Theme.text)
+              .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Image(systemName: question == q ? "checkmark.circle.fill" : "circle")
+              .font(.system(size: 19)).foregroundStyle(question == q ? Theme.accent : Theme.tertiary)
+          }
+          .padding(.horizontal, 14).padding(.vertical, 10)
+          .frame(maxWidth: .infinity, minHeight: 48)
+          .glass(16, tint: question == q ? Theme.lavender.opacity(0.3) : nil)
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityAddTraits(question == q ? .isSelected : [])
+      }
+      TextField(L("Sua resposta"), text: $answer)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .font(Theme.font(17, .medium)).foregroundStyle(Theme.text)
+        .multilineTextAlignment(.center)
+        .frame(height: 52)
+        .glass(16, tint: answer.isEmpty ? nil : Theme.lavender.opacity(0.3))
+        .onChange(of: answer) { _, new in if new.count > 80 { answer = String(new.prefix(80)) } }
+      Text(L("Não importa se usar maiúsculas, minúsculas ou acentos."))
+        .font(Theme.font(12.5)).foregroundStyle(Theme.tertiary).multilineTextAlignment(.center)
+    }
+  }
+}
+
 // MARK: - Criar / trocar PIN de recuperação
+
+/// Como a tela de PIN é usada.
+enum PinSetupMode {
+  /// PIN novo (obrigatório após a compra, "Criar PIN de recuperação"): explica o PIN e pede a pergunta.
+  case create
+  /// "Trocar PIN": a pergunta atual vem selecionada e pode ser mantida (resposta vazia = mantém).
+  case change
+  /// "Esqueci meu PIN" já com a pergunta respondida neste aparelho: só o PIN novo; a pergunta continua.
+  case reset
+  /// Quem já tem PIN mas não tem pergunta: confirma o PIN atual e cadastra só a pergunta.
+  case addQuestion
+  /// "Esqueci meu PIN" respondendo a pergunta guardada no painel (pedido/código): grava o PIN novo no painel.
+  case recoverRemote(question: String, answer: String, order: String?, code: String?)
+}
 
 struct PinSetupView: View {
   let mandatory: Bool
+  var mode: PinSetupMode? = nil
+  /// Resposta errada/bloqueio vindos do painel (recuperação remota): volta para a tela da pergunta.
+  var onRejected: ((String) -> Void)? = nil
   let onDone: () -> Void
 
-  private enum Stage { case enter, confirm, saving, done }
+  private enum Stage { case current, enter, confirm, question, saving, done }
 
   @ObservedObject private var purchase = PurchaseService.shared
   @State private var stage: Stage = .enter
+  @State private var started = false
   @State private var pin = ""
   @State private var first = ""
+  @State private var currentPin = ""
+  @State private var question = PurchaseService.recoveryQuestions[0]
+  @State private var answer = ""
   @State private var errorText: String?
   @State private var shakes: CGFloat = 0
   @State private var appear = false
   @ObservedObject private var keyboard = KeyboardState.shared
+
+  /// Fixado ao abrir: `pinSet` vira true no meio do fluxo e não pode trocar o modo.
+  @State private var fixedMode: PinSetupMode?
+  private var resolved: PinSetupMode { mode ?? fixedMode ?? (purchase.pinSet ? .change : .create) }
+  private var isReset: Bool { if case .reset = resolved { return true }; if case .recoverRemote = resolved { return true }; return false }
+  private var needsQuestionStep: Bool {
+    switch resolved { case .create, .change: return true; default: return false }
+  }
+  private var keepsOldQuestion: Bool {
+    if case .change = resolved { return purchase.recoveryQuestion != nil && question == purchase.recoveryQuestion && answer.trimmingCharacters(in: .whitespaces).isEmpty }
+    return false
+  }
+  private var questionReady: Bool { keepsOldQuestion || !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
   var body: some View {
     ZStack {
@@ -77,7 +158,7 @@ struct PinSetupView: View {
           Spacer()
           if !mandatory && stage != .done {
             Button { onDone() } label: {
-              Text("Cancelar").font(Theme.font(15, .semibold)).foregroundStyle(Theme.text)
+              Text(L("Cancelar")).font(Theme.font(15, .semibold)).foregroundStyle(Theme.text)
                 .padding(.horizontal, 16).frame(minHeight: 44).glassCapsule(interactive: true)
             }
             .buttonStyle(PressableStyle())
@@ -87,9 +168,9 @@ struct PinSetupView: View {
         // Conteúdo rolável: com o teclado aberto (ou fonte grande / iPhone SE) os botões continuam alcançáveis.
         ScrollView {
           VStack(spacing: 24) {
-            if stage == .done { doneView } else { formView }
-            if !keyboard.visible {
-              Text("Seu PIN fica guardado só no painel, de forma protegida.")
+            if stage == .done { doneView } else if stage == .question || (stage == .saving && !isPinStageActive) { questionView } else { formView }
+            if !keyboard.visible && stage != .question {
+              Text(L("Seu PIN fica guardado só no painel, de forma protegida."))
                 .font(Theme.font(12.5)).foregroundStyle(Theme.tertiary)
             }
           }
@@ -102,6 +183,36 @@ struct PinSetupView: View {
       .padding(.horizontal, 24)
       .padding(.vertical, 12)
     }
+    .onAppear {
+      guard !started else { return }
+      started = true
+      if mode == nil { fixedMode = purchase.pinSet ? .change : .create }
+      if case .addQuestion = resolved { stage = .current }
+      if let q = purchase.recoveryQuestion, PurchaseService.recoveryQuestions.contains(q) { question = q }
+    }
+  }
+
+  /// Durante o "saving" depois do passo da pergunta mostramos o formulário da pergunta (com o spinner no botão).
+  private var isPinStageActive: Bool { savingFrom != .question }
+  @State private var savingFrom: Stage = .confirm
+
+  private var titleText: String {
+    switch stage {
+    case .current: return L("Digite seu PIN")
+    case .enter: return isReset ? L("Crie um novo PIN") : L("Crie um PIN para proteger seu código")
+    default: return L("Digite o PIN de novo para confirmar")
+    }
+  }
+
+  private var bodyText: String {
+    switch stage {
+    case .current: return L("Para cadastrar a pergunta, confirme o PIN que você já usa.")
+    case .enter:
+      return isReset
+        ? L("Escolha 6 números para o seu novo PIN. Só você deve saber.")
+        : L("Seu código vitalício é a chave da sua compra. Para ninguém ver esse código sem você deixar, o app pede este PIN de 6 números sempre que você tocar em “Ver meu código”. Ele também serve para levar sua conta para outro celular.")
+    default: return L("Digite o mesmo PIN mais uma vez.")
+    }
   }
 
   private var formView: some View {
@@ -113,11 +224,9 @@ struct PinSetupView: View {
       .scaleEffect(keyboard.visible ? 0.7 : 1)
       .frame(height: keyboard.visible ? 54 : 76)
       VStack(spacing: 8) {
-        Text(stage == .enter ? "Crie seu PIN de recuperação" : "Confirme seu PIN")
+        Text(titleText)
           .font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
-        Text(stage == .enter
-             ? "São 6 números. Com ele você leva a sua conta Lume Vitalício para outro celular se perder este aparelho. Só você deve saber."
-             : "Digite o mesmo PIN mais uma vez.")
+        Text(bodyText)
           .font(Theme.font(14.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
       }
@@ -125,20 +234,57 @@ struct PinSetupView: View {
         .onChange(of: pin) { _, new in if new.count == 6 { Task { await advance() } } else if errorText != nil { errorText = nil } }
       Group {
         if let errorText {
-          Label(errorText, systemImage: "exclamationmark.circle.fill")
+          Label(L(errorText), systemImage: "exclamationmark.circle.fill")
             .font(Theme.font(14, .medium)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
         } else if stage == .saving {
-          HStack(spacing: 8) { PrismSpinner(size: 18); Text("Guardando seu PIN…").font(Theme.font(14, .medium)).foregroundStyle(Theme.secondary) }
+          HStack(spacing: 8) { PrismSpinner(size: 18); Text(L("Guardando seu PIN…")).font(Theme.font(14, .medium)).foregroundStyle(Theme.secondary) }
         } else {
           Text(" ").font(Theme.font(14))
         }
       }
       .frame(minHeight: 32)
       if keyboard.visible && stage != .saving {
-        GlassButton(title: "OK", systemImage: "keyboard.chevron.compact.down", height: 46) { LumeKeyboard.dismiss() }
+        GlassButton(title: L("OK"), systemImage: "keyboard.chevron.compact.down", height: 46) { LumeKeyboard.dismiss() }
       }
       if stage == .confirm {
-        GlassButton(title: "Voltar", systemImage: "chevron.left", height: 46) { pin = ""; first = ""; stage = .enter; errorText = nil }
+        GlassButton(title: L("Voltar"), systemImage: "chevron.left", height: 46) { pin = ""; first = ""; stage = .enter; errorText = nil }
+      }
+    }
+  }
+
+  private var questionView: some View {
+    VStack(spacing: 16) {
+      ZStack {
+        Circle().fill(Color.clear).frame(width: 64, height: 64).glassCircle(tint: Theme.lavender.opacity(0.35))
+        Image(systemName: "questionmark.circle.fill").font(.system(size: 28, weight: .bold)).foregroundStyle(Theme.prismDiagonal)
+      }
+      Text(L("Pergunta de recuperação"))
+        .font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
+      Text(L("Se um dia você esquecer o PIN, é só responder esta pergunta para criar um novo."))
+        .font(Theme.font(14.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+      RecoveryQuestionForm(question: $question, answer: $answer)
+      if let errorText {
+        Label(L(errorText), systemImage: "exclamationmark.circle.fill")
+          .font(Theme.font(14, .medium)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
+      }
+      Button {
+        LumeKeyboard.dismiss()
+        Task { await save() }
+      } label: {
+        HStack(spacing: 8) {
+          if stage == .saving { PrismSpinner(size: 18) }
+          Text(L("Salvar PIN")).font(Theme.font(16, .semibold))
+        }
+        .foregroundStyle(Theme.onPrism).frame(maxWidth: .infinity, minHeight: 52)
+        .background(Capsule().fill(Theme.prismDiagonal))
+        .overlay(Capsule().stroke(Color.white.opacity(0.5), lineWidth: 0.8))
+      }
+      .buttonStyle(PressableStyle())
+      .disabled(!questionReady || stage == .saving)
+      .opacity(questionReady ? 1 : 0.45)
+      if stage != .saving, case .addQuestion = resolved {} else if stage != .saving {
+        GlassButton(title: L("Voltar"), systemImage: "chevron.left", height: 46) { pin = ""; first = ""; stage = .enter; errorText = nil }
       }
     }
   }
@@ -152,40 +298,75 @@ struct PinSetupView: View {
           .scaleEffect(appear ? 1 : 0.3)
       }
       .frame(height: 120)
-      Text("PIN criado!").font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
-      Text("Guarde-o em um lugar seguro. Você vai precisar dele para trazer sua conta a outro celular se perder este.")
+      Text(L("PIN criado!")).font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+      Text(L("Guarde-o em um lugar seguro. Você vai precisar dele para trazer sua conta a outro celular se perder este."))
         .font(Theme.font(14.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
-      PrismButton(title: "Concluir", systemImage: "arrow.right", height: 52) { onDone() }
+      PrismButton(title: L("Concluir"), systemImage: "arrow.right", height: 52) { onDone() }
     }
     .onAppear { withAnimation(.spring(response: 0.6, dampingFraction: 0.7)) { appear = true } }
+  }
+
+  private func fail(_ message: String) {
+    withAnimation(.easeOut(duration: 0.5)) { shakes += 1 }
+    withAnimation { errorText = message }
+    UINotificationFeedbackGenerator().notificationOccurred(.error)
   }
 
   private func advance() async {
     guard pin.count == 6 else { return }
     switch stage {
+    case .current:
+      guard purchase.verifyPin(pin) else { fail(L("PIN incorreto.")); pin = ""; return }
+      currentPin = pin; first = pin; pin = ""; stage = .question
+      Haptics.light()
     case .enter:
       first = pin; pin = ""; stage = .confirm
       Haptics.light()
     case .confirm:
       if pin != first {
-        withAnimation(.easeOut(duration: 0.5)) { shakes += 1 }
-        withAnimation { errorText = "Os PINs não são iguais. Tente de novo." }
-        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        fail(L("Os PINs não são iguais. Tente de novo."))
         pin = ""; first = ""; stage = .enter
         return
       }
-      stage = .saving
-      do {
-        try await purchase.setPin(pin)
-        Haptics.success()
-        withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { stage = .done }
-      } catch {
-        stage = .confirm
-        withAnimation(.easeOut(duration: 0.5)) { shakes += 1 }
-        withAnimation { errorText = (error as? AccessError)?.message ?? error.localizedDescription }
-        pin = ""
+      if needsQuestionStep {
+        pin = ""; stage = .question
+        Haptics.light()
+      } else {
+        await save()
       }
     default: break
+    }
+  }
+
+  private func save() async {
+    guard stage != .saving else { return }
+    let from = stage
+    savingFrom = from
+    stage = .saving
+    errorText = nil
+    let pinToSave = first
+    do {
+      switch resolved {
+      case .create, .change, .addQuestion:
+        let a = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        if keepsOldQuestion { try await purchase.setPin(pinToSave) }
+        else { try await purchase.setPin(pinToSave, question: question, answer: a) }
+      case .reset:
+        try await purchase.setPin(pinToSave)
+      case .recoverRemote(let q, let a, let order, let code):
+        try await purchase.recoverPin(order: order, code: code, answer: a, newPin: pinToSave)
+        purchase.adoptRecoveredPin(pinToSave, question: q, answer: a)
+      }
+      Haptics.success()
+      withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { stage = .done }
+    } catch {
+      let msg = (error as? AccessError)?.message ?? error.localizedDescription
+      pin = ""
+      if let rejected = onRejected, let code = (error as? AccessError)?.code, ["wrong_answer", "locked", "no_recovery"].contains(code) {
+        rejected(msg); return
+      }
+      if from == .question { stage = .question; withAnimation { errorText = msg } }
+      else { stage = .confirm; fail(msg) }
     }
   }
 }
@@ -207,7 +388,7 @@ struct TransferCodeView: View {
         Circle().fill(Color.clear).frame(width: 72, height: 72).glassCircle(tint: Theme.lavender.opacity(0.35))
         Image(systemName: "iphone.and.arrow.forward").font(.system(size: 28, weight: .bold)).foregroundStyle(Theme.prismDiagonal)
       }
-      Text("Transferir para outro aparelho")
+      Text(L("Transferir para outro aparelho"))
         .font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
 
       if let code {
@@ -220,7 +401,7 @@ struct TransferCodeView: View {
                 .minimumScaleFactor(0.6).lineLimit(1)
                 .padding(.horizontal, 18).padding(.vertical, 14)
                 .glass(20, tint: Theme.lavender.opacity(0.3))
-                .accessibilityLabel("Código de transferência \(code.map(String.init).joined(separator: " "))")
+                .accessibilityLabel(L("Código de transferência {0}", code.map(String.init).joined(separator: " ")))
               Label(String(format: "Vale por mais %02d:%02d", left / 60, left % 60), systemImage: "timer")
                 .font(Theme.font(14, .semibold)).foregroundStyle(left < 60 ? Theme.danger : Theme.secondary)
                 .monospacedDigit()
@@ -230,27 +411,27 @@ struct TransferCodeView: View {
                 Task { try? await Task.sleep(for: .seconds(1.6)); copied = false }
               }
             } else {
-              Text("O código venceu.").font(Theme.font(15, .medium)).foregroundStyle(Theme.secondary)
-              GlassButton(title: "Gerar novo código", systemImage: "arrow.clockwise", height: 50) { Task { await generate() } }
+              Text(L("O código venceu.")).font(Theme.font(15, .medium)).foregroundStyle(Theme.secondary)
+              GlassButton(title: L("Gerar novo código"), systemImage: "arrow.clockwise", height: 50) { Task { await generate() } }
             }
           }
         }
-        Text("No aparelho novo: abra a Lume › “Já sou vitalício” › “Tenho um código de transferência” e digite este código. Vale uma vez só. Depois, este aparelho perde o acesso.")
+        Text(L("No aparelho novo: abra a Lume › “Já sou vitalício” › “Tenho um código de transferência” e digite este código. Vale uma vez só. Depois, este aparelho perde o acesso."))
           .font(Theme.font(13)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
       } else {
-        Text("Gere um código de uso único (vale 15 minutos) e digite no aparelho novo. Depois da transferência, este aparelho perde o acesso vitalício.")
+        Text(L("Gere um código de uso único (vale 15 minutos) e digite no aparelho novo. Depois da transferência, este aparelho perde o acesso vitalício."))
           .font(Theme.font(14)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
         if loading {
-          HStack(spacing: 8) { PrismSpinner(size: 18); Text("Gerando…").font(Theme.font(14, .medium)).foregroundStyle(Theme.secondary) }
+          HStack(spacing: 8) { PrismSpinner(size: 18); Text(L("Gerando…")).font(Theme.font(14, .medium)).foregroundStyle(Theme.secondary) }
             .frame(minHeight: 50)
         } else {
-          PrismButton(title: "Gerar código de transferência", systemImage: "key.radiowaves.forward.fill", height: 52) { Task { await generate() } }
+          PrismButton(title: L("Gerar código de transferência"), systemImage: "key.radiowaves.forward.fill", height: 52) { Task { await generate() } }
         }
       }
       if let errorText {
-        Label(errorText, systemImage: "exclamationmark.circle.fill")
+        Label(L(errorText), systemImage: "exclamationmark.circle.fill")
           .font(Theme.font(14, .medium)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
       }
     }
@@ -275,7 +456,7 @@ struct TransferDemoCard: View {
   var body: some View {
     GlassPopup {
       TransferCodeView(autoStart: true)
-      GlassButton(title: "Fechar", height: 46) { popups.dismiss() }
+      GlassButton(title: L("Fechar"), height: 46) { popups.dismiss() }
     }
   }
 }
@@ -349,6 +530,7 @@ struct ClaimLifetimeSheet: View {
   @State private var loading = false
   @State private var errorText: String?
   @State private var done: AccessInfo?
+  @State private var recovering = false
 
   private var orderReady: Bool { (orderText.count == 8 && orderText.hasPrefix("LM")) || orderText.count == 6 }
   private var ready: Bool {
@@ -365,8 +547,12 @@ struct ClaimLifetimeSheet: View {
       ScrollView {
         VStack(spacing: 20) {
           if let done {
-            AccessSuccessView(info: done, buttonTitle: "Pronto", showsWelcome: false) { onFinished(); dismiss() }
+            AccessSuccessView(info: done, buttonTitle: L("Pronto"), showsWelcome: false) { onFinished(); dismiss() }
               .padding(.top, 40)
+          } else if recovering {
+            RemotePinRecoveryView(initialOrder: mode == .forgot ? orderText : "", initialCode: mode == .codePin ? code : "") { info in
+              withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { done = info }
+            } onCancel: { recovering = false }
           } else { form }
         }
         .padding(.horizontal, 24).padding(.vertical, 30)
@@ -382,37 +568,47 @@ struct ClaimLifetimeSheet: View {
   private var form: some View {
     VStack(spacing: 18) {
       VStack(spacing: 8) {
-        Text("Já sou vitalício").font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
-        Text("Traga sua conta para este aparelho. O aparelho antigo deixa de ter o acesso.")
+        Text(L("Já sou vitalício")).font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+        Text(L("Traga sua conta para este aparelho. O aparelho antigo deixa de ter o acesso."))
           .font(Theme.font(14.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
       }
-      option(.transfer, "Tenho um código de transferência", "Gerado no aparelho antigo, em Ajustes", "iphone.and.arrow.forward")
-      option(.codePin, "Código vitalício + PIN", "Se o aparelho antigo se perdeu", "lock.shield")
-      option(.forgot, "Esqueci meu código", "Número do pedido + PIN", "questionmark.key.fill")
+      option(.transfer, L("Tenho um código de transferência"), L("Gerado no aparelho antigo, em Ajustes"), "iphone.and.arrow.forward")
+      option(.codePin, L("Código vitalício + PIN"), L("Se o aparelho antigo se perdeu"), "lock.shield")
+      option(.forgot, L("Esqueci meu código"), L("Número do pedido + PIN"), "questionmark.circle.fill")
 
       Group {
         if mode == .transfer {
-          GlassCodeField(title: "Código de 8 caracteres", text: $transferCode, length: 8)
+          GlassCodeField(title: L("Código de 8 caracteres"), text: $transferCode, length: 8)
         } else if mode == .forgot {
           VStack(spacing: 12) {
             GlassCodeField(title: "LM-______", text: $orderText, length: 8)
-            GlassCodeField(title: "PIN de 6 dígitos", text: $pin, length: 6, secure: true, numeric: true)
-            Text("O número do pedido aparece no comprovante do seu Pix. Isso desconecta a Lume do outro aparelho.")
+            GlassCodeField(title: L("PIN de 6 dígitos"), text: $pin, length: 6, secure: true, numeric: true)
+            Text(L("O número do pedido aparece no comprovante do seu Pix. Isso desconecta a Lume do outro aparelho."))
               .font(Theme.font(12.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
               .fixedSize(horizontal: false, vertical: true)
           }
         } else {
           VStack(spacing: 12) {
-            GlassCodeField(title: "Código vitalício", text: $code, length: 6)
-            GlassCodeField(title: "PIN de 6 dígitos", text: $pin, length: 6, secure: true, numeric: true)
+            GlassCodeField(title: L("Código vitalício"), text: $code, length: 6)
+            GlassCodeField(title: L("PIN de 6 dígitos"), text: $pin, length: 6, secure: true, numeric: true)
           }
         }
       }
 
       if let errorText {
-        Label(errorText, systemImage: "exclamationmark.circle.fill")
+        Label(L(errorText), systemImage: "exclamationmark.circle.fill")
           .font(Theme.font(14, .medium)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
+      }
+
+      if mode == .forgot || mode == .codePin {
+        Button {
+          Haptics.light(); errorText = nil; recovering = true
+        } label: {
+          Text(L("Esqueci meu PIN")).font(Theme.font(14.5, .medium)).foregroundStyle(Theme.accent)
+            .frame(maxWidth: .infinity, minHeight: 40).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
       }
 
       Button {
@@ -420,7 +616,7 @@ struct ClaimLifetimeSheet: View {
       } label: {
         HStack(spacing: 8) {
           if loading { PrismSpinner(size: 18) }
-          Text(loading ? "Conferindo…" : "Trazer minha conta").font(Theme.font(16, .semibold))
+          Text(loading ? L("Conferindo…") : L("Trazer minha conta")).font(Theme.font(16, .semibold))
         }
         .foregroundStyle(Theme.onPrism)
         .frame(maxWidth: .infinity, minHeight: 52)
@@ -501,25 +697,25 @@ struct RestorePurchaseSheet: View {
       ScrollView {
         VStack(spacing: 18) {
           if let done {
-            AccessSuccessView(info: done, buttonTitle: "Pronto", showsWelcome: false) { onFinished(); dismiss() }.padding(.top, 40)
+            AccessSuccessView(info: done, buttonTitle: L("Pronto"), showsWelcome: false) { onFinished(); dismiss() }.padding(.top, 40)
           } else {
-            Text("Restaurar compra").font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
-            Text("Digite o código vitalício (6 caracteres) ou o número do pedido (LM-XXXXXX). Serve para este mesmo aparelho. Para trazer a conta de outro celular, use “Já sou vitalício”.")
+            Text(L("Restaurar compra")).font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+            Text(L("Digite o código vitalício (6 caracteres) ou o número do pedido (LM-XXXXXX). Serve para este mesmo aparelho. Para trazer a conta de outro celular, use “Já sou vitalício”."))
               .font(Theme.font(14.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
               .fixedSize(horizontal: false, vertical: true)
-            TextField("Código ou LM-XXXXXX", text: $input)
+            TextField(L("Código ou LM-XXXXXX"), text: $input)
               .keyboardType(.asciiCapable).textInputAutocapitalization(.characters).autocorrectionDisabled()
               .font(.system(size: 20, weight: .bold, design: .monospaced)).multilineTextAlignment(.center)
               .foregroundStyle(Theme.text).frame(height: 56).glass(18, tint: input.isEmpty ? nil : Theme.lavender.opacity(0.3))
               .submitLabel(.go).onSubmit { Task { await submit() } }
             if let errorText {
-              Label(errorText, systemImage: "exclamationmark.circle.fill")
+              Label(L(errorText), systemImage: "exclamationmark.circle.fill")
                 .font(Theme.font(14, .medium)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
             }
             Button { Task { await submit() } } label: {
               HStack(spacing: 8) {
                 if loading { PrismSpinner(size: 18) }
-                Text(loading ? "Conferindo…" : "Restaurar").font(Theme.font(16, .semibold))
+                Text(loading ? L("Conferindo…") : L("Restaurar")).font(Theme.font(16, .semibold))
               }
               .foregroundStyle(Theme.onPrism).frame(maxWidth: .infinity, minHeight: 52)
               .background(Capsule().fill(Theme.prismDiagonal))
@@ -566,6 +762,9 @@ struct RevealCodeSheet: View {
   @State private var stage: Stage = .pin
   @State private var canVerify = PurchaseService.shared.canVerifyPinLocally
   @State private var creatingPin = false
+  @State private var pinMode: PinSetupMode = .create
+  @State private var forgot = false
+  @State private var showRecoveryCard = false
   @State private var pin = ""
   @State private var errorText: String?
   @State private var shakes: CGFloat = 0
@@ -578,7 +777,9 @@ struct RevealCodeSheet: View {
     ZStack {
       Theme.canvas.ignoresSafeArea()
       if creatingPin {
-        PinSetupView(mandatory: false) { creatingPin = false; canVerify = purchase.canVerifyPinLocally }
+        PinSetupView(mandatory: false, mode: pinMode) { creatingPin = false; canVerify = purchase.canVerifyPinLocally }
+      } else if forgot {
+        ForgotPinView { forgot = false; pin = ""; errorText = nil; canVerify = purchase.canVerifyPinLocally }
       } else {
         ScrollView {
           VStack(spacing: 22) { content }
@@ -590,6 +791,10 @@ struct RevealCodeSheet: View {
     }
     .presentationDetents([.large])
     .presentationDragIndicator(.visible)
+    .onAppear {
+      // Nunca criou PIN: "Ver meu código" leva direto para criar o PIN (a tela explica o motivo).
+      if !canVerify && !purchase.pinSet { pinMode = .create; creatingPin = true }
+    }
   }
 
   @ViewBuilder private var content: some View {
@@ -599,33 +804,37 @@ struct RevealCodeSheet: View {
     }
     switch stage {
     case .pin where !canVerify:
-      Text("Crie um PIN neste aparelho").font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
-      Text("Para proteger o seu código, ele só aparece depois do PIN. Este aparelho ainda não conhece o seu PIN: crie (ou troque) o PIN agora.")
+      Text(L("Crie um PIN neste aparelho")).font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+      Text(L("Para proteger o seu código, ele só aparece depois do PIN. Este aparelho ainda não conhece o seu PIN: crie (ou troque) o PIN agora."))
         .font(Theme.font(14.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
-      PrismButton(title: "Criar PIN", systemImage: "lock.shield.fill", height: 52) { creatingPin = true }
+      PrismButton(title: L("Criar PIN"), systemImage: "lock.shield.fill", height: 52) { pinMode = purchase.pinSet ? .change : .create; creatingPin = true }
+      forgotButton
     case .pin:
-      Text("Digite seu PIN").font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
-      Text("Para ver o código e o número do pedido.").font(Theme.font(14.5)).foregroundStyle(Theme.secondary)
+      Text(L("Digite seu PIN")).font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+      Text(L("Para ver seu código vitalício, digite o PIN de 6 números que você criou."))
+        .font(Theme.font(14.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
       PinBoxes(pin: $pin, shake: shakes, failed: errorText != nil)
         .onChange(of: pin) { _, new in
           if new.count == 6 { Task { await verify() } } else if errorText != nil { errorText = nil }
         }
       Group {
         if let errorText {
-          Label(errorText, systemImage: "exclamationmark.circle.fill")
+          Label(L(errorText), systemImage: "exclamationmark.circle.fill")
             .font(Theme.font(14, .medium)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
         } else { Text(" ").font(Theme.font(14)) }
       }
       .frame(minHeight: 40)
+      forgotButton
     case .loading:
-      HStack(spacing: 8) { PrismSpinner(size: 18); Text("Buscando seu código…").font(Theme.font(14, .medium)).foregroundStyle(Theme.secondary) }
+      HStack(spacing: 8) { PrismSpinner(size: 18); Text(L("Buscando seu código…")).font(Theme.font(14, .medium)).foregroundStyle(Theme.secondary) }
         .frame(minHeight: 60)
     case .shown(let code, let order):
-      Text("Seu acesso vitalício").font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+      Text(L("Seu acesso vitalício")).font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
       CodeBoxesRow(code: code)
       if let order {
-        Text("Pedido \(order)").font(.system(size: 17, weight: .semibold, design: .monospaced)).foregroundStyle(Theme.text)
+        Text(L("Pedido {0}", order)).font(.system(size: 17, weight: .semibold, design: .monospaced)).foregroundStyle(Theme.text)
       }
       VStack(spacing: 10) {
         GlassButton(title: copiedCode ? "Código copiado" : "Copiar código", systemImage: copiedCode ? "checkmark" : "doc.on.doc", height: 48) {
@@ -639,25 +848,50 @@ struct RevealCodeSheet: View {
           }
         }
       }
-      Text("Guarde o número do pedido e o seu PIN: com eles você recupera a conta em outro celular. O número também aparece no comprovante do seu Pix.")
+      Text(L("Guarde o número do pedido e o seu PIN: com eles você recupera a conta em outro celular. O número também aparece no comprovante do seu Pix."))
         .font(Theme.font(12.5)).foregroundStyle(Theme.tertiary).multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
-      PrismButton(title: "Fechar", height: 50) { dismiss() }
+      if showRecoveryCard {
+        VStack(spacing: 10) {
+          Text(L("Cadastre uma pergunta de recuperação para não perder o acesso se esquecer o PIN."))
+            .font(Theme.font(13.5, .medium)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+          HStack(spacing: 10) {
+            GlassButton(title: L("Cadastrar agora"), systemImage: "questionmark.circle.fill", height: 44) {
+              showRecoveryCard = false; pinMode = .addQuestion; creatingPin = true
+            }
+            GlassButton(title: L("Agora não"), height: 44) { showRecoveryCard = false }
+          }
+        }
+        .padding(14).glass(20, tint: Theme.lavender.opacity(0.2))
+      }
+      PrismButton(title: L("Fechar"), height: 50) { dismiss() }
     }
+  }
+
+  private var forgotButton: some View {
+    Button {
+      Haptics.light()
+      forgot = true
+    } label: {
+      Text(L("Esqueci meu PIN")).font(Theme.font(14.5, .medium)).foregroundStyle(Theme.accent)
+        .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
   }
 
   private func verify() async {
     guard pin.count == 6 else { return }
     if lockedUntil > Date() {
       let s = Int(lockedUntil.timeIntervalSinceNow.rounded(.up))
-      withAnimation { errorText = "Muitas tentativas. Tente de novo em \(s) s." }
+      withAnimation { errorText = L("Muitas tentativas. Tente de novo em {0} s.", s) }
       pin = ""; return
     }
     guard purchase.verifyPin(pin) else {
       attempts += 1
       if attempts >= 5 { attempts = 0; lockedUntil = Date().addingTimeInterval(60) }
       withAnimation(.easeOut(duration: 0.5)) { shakes += 1 }
-      withAnimation { errorText = "PIN incorreto." }
+      withAnimation { errorText = L("PIN incorreto.") }
       UINotificationFeedbackGenerator().notificationOccurred(.error)
       pin = ""; return
     }
@@ -665,11 +899,270 @@ struct RevealCodeSheet: View {
     do {
       let r = try await purchase.loadLifetimeCredentials()
       Haptics.success()
+      showRecoveryCard = purchase.recoveryCardPending
+      if showRecoveryCard { purchase.markRecoveryCardShown() }   // aparece uma única vez
       withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { stage = .shown(code: r.code, order: r.order) }
     } catch {
       stage = .pin
       pin = ""
       errorText = (error as? AccessError)?.message ?? error.localizedDescription
+    }
+  }
+}
+
+
+// MARK: - "Esqueci meu PIN" (no mesmo celular, com o acesso ativo)
+
+struct ForgotPinView: View {
+  let onDone: () -> Void
+
+  private enum Phase {
+    case loading
+    case answer(question: String, local: Bool)
+    case noRecovery
+    case newPin(PinSetupMode)
+  }
+
+  @ObservedObject private var purchase = PurchaseService.shared
+  @ObservedObject private var access = AccessService.shared
+  @State private var phase: Phase = .loading
+  @State private var answer = ""
+  @State private var errorText: String?
+  @State private var busy = false
+
+  var body: some View {
+    ZStack {
+      switch phase {
+      case .newPin(let m):
+        PinSetupView(mandatory: false, mode: m, onRejected: { msg in
+          answer = ""; errorText = msg
+          Task { await start(keepError: true) }
+        }) { onDone() }
+      default:
+        ScrollView {
+          VStack(spacing: 20) { content }
+            .padding(.horizontal, 24).padding(.vertical, 36)
+            .frame(maxWidth: 480).frame(maxWidth: .infinity)
+        }
+        .lumeSheetScroll()
+      }
+    }
+    .task { await start(keepError: false) }
+  }
+
+  @ViewBuilder private var content: some View {
+    ZStack {
+      Circle().fill(Color.clear).frame(width: 72, height: 72).glassCircle(tint: Theme.lavender.opacity(0.35))
+      Image(systemName: "questionmark.circle.fill").font(.system(size: 28, weight: .bold)).foregroundStyle(Theme.prismDiagonal)
+    }
+    Text(L("Esqueci meu PIN")).font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+    switch phase {
+    case .loading:
+      HStack(spacing: 8) { PrismSpinner(size: 18); Text(L("Conferindo…")).font(Theme.font(14, .medium)).foregroundStyle(Theme.secondary) }
+        .frame(minHeight: 60)
+      if let errorText { errorLine(errorText) }
+    case .answer(let q, let local):
+      Text(L(q)).font(Theme.font(16, .semibold)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+      TextField(L("Sua resposta"), text: $answer)
+        .textInputAutocapitalization(.never).autocorrectionDisabled()
+        .font(Theme.font(17, .medium)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
+        .frame(height: 52).glass(16, tint: answer.isEmpty ? nil : Theme.lavender.opacity(0.3))
+        .submitLabel(.done).onSubmit { confirm(q, local: local) }
+      Text(L("Não importa se usar maiúsculas, minúsculas ou acentos."))
+        .font(Theme.font(12.5)).foregroundStyle(Theme.tertiary).multilineTextAlignment(.center)
+      if let errorText { errorLine(errorText) }
+      PrismButton(title: L("Confirmar"), systemImage: "checkmark", height: 52) { confirm(q, local: local) }
+        .disabled(answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .opacity(answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
+      cancelButton
+    case .noRecovery:
+      Text(L("Esta conta ainda não tem pergunta de recuperação. Como você está com o acesso ativo neste celular, pode criar um PIN novo agora."))
+        .font(Theme.font(14.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+      if let errorText { errorLine(errorText) }
+      PrismButton(title: L("Criar PIN novo"), systemImage: "lock.shield.fill", height: 52) { phase = .newPin(.create) }
+      cancelButton
+    case .newPin:
+      EmptyView()
+    }
+  }
+
+  private var cancelButton: some View {
+    Button { onDone() } label: {
+      Text(L("Cancelar")).font(Theme.font(14.5, .medium)).foregroundStyle(Theme.secondary)
+        .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+  }
+
+  private func errorLine(_ t: String) -> some View {
+    Label(L(t), systemImage: "exclamationmark.circle.fill")
+      .font(Theme.font(14, .medium)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
+  }
+
+  private func start(keepError: Bool) async {
+    if !keepError { errorText = nil }
+    if purchase.hasLocalRecovery, let q = purchase.recoveryQuestion {
+      phase = .answer(question: q, local: true)
+      return
+    }
+    // Sem pergunta neste aparelho: tenta o painel com o nº do pedido (ou o código) guardado.
+    let order = access.lifetimeOrder, code = access.lifetimeCode
+    guard order != nil || code != nil else { phase = .noRecovery; return }
+    phase = .loading
+    do {
+      let q = try await purchase.fetchRecoveryQuestion(order: order, code: order == nil ? code : nil)
+      phase = .answer(question: q, local: false)
+    } catch {
+      if (error as? AccessError)?.code == "no_recovery" { phase = .noRecovery }
+      else { errorText = (error as? AccessError)?.message ?? error.localizedDescription; phase = .noRecovery }
+    }
+  }
+
+  private func confirm(_ question: String, local: Bool) {
+    let a = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !a.isEmpty else { return }
+    LumeKeyboard.dismiss()
+    if local {
+      if let err = purchase.checkLocalRecovery(a) {
+        errorText = err; answer = ""
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        return
+      }
+      errorText = nil
+      phase = .newPin(.reset)
+    } else {
+      let order = access.lifetimeOrder, code = access.lifetimeCode
+      errorText = nil
+      phase = .newPin(.recoverRemote(question: question, answer: a, order: order, code: order == nil ? code : nil))
+    }
+  }
+}
+
+
+// MARK: - "Esqueci meu PIN" em outro celular (pergunta de recuperação → PIN novo → transferência)
+
+private struct RemotePinRecoveryView: View {
+  let initialOrder: String
+  let initialCode: String
+  let onSuccess: (AccessInfo) -> Void
+  let onCancel: () -> Void
+
+  @ObservedObject private var purchase = PurchaseService.shared
+  @ObservedObject private var access = AccessService.shared
+  @State private var orderText = ""
+  @State private var question: String?
+  @State private var answer = ""
+  @State private var newPin = ""
+  @State private var newPin2 = ""
+  @State private var loading = false
+  @State private var errorText: String?
+
+  private var orderNorm: String? {
+    let raw = orderText.uppercased().filter { $0.isLetter || $0.isNumber }
+    return AccessService.normalizeOrder(raw.count == 6 ? "LM" + raw : raw)
+  }
+  private var usesCode: Bool { orderNorm == nil && initialCode.count == 6 && orderText.isEmpty }
+  private var canAsk: Bool { orderNorm != nil || usesCode }
+  private var canRecover: Bool {
+    !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && newPin.count == 6 && newPin == newPin2
+  }
+
+  var body: some View {
+    VStack(spacing: 18) {
+      ZStack {
+        Circle().fill(Color.clear).frame(width: 72, height: 72).glassCircle(tint: Theme.lavender.opacity(0.35))
+        Image(systemName: "questionmark.circle.fill").font(.system(size: 28, weight: .bold)).foregroundStyle(Theme.prismDiagonal)
+      }
+      Text(L("Esqueci meu PIN")).font(.system(size: 24, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+      if let question {
+        Text(L(question)).font(Theme.font(16, .semibold)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
+        TextField(L("Sua resposta"), text: $answer)
+          .textInputAutocapitalization(.never).autocorrectionDisabled()
+          .font(Theme.font(17, .medium)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
+          .frame(height: 52).glass(16, tint: answer.isEmpty ? nil : Theme.lavender.opacity(0.3))
+        Text(L("Não importa se usar maiúsculas, minúsculas ou acentos."))
+          .font(Theme.font(12.5)).foregroundStyle(Theme.tertiary).multilineTextAlignment(.center)
+        Text(L("Crie um novo PIN")).font(Theme.font(15, .semibold)).foregroundStyle(Theme.text)
+        GlassCodeField(title: L("PIN de 6 dígitos"), text: $newPin, length: 6, secure: true, numeric: true)
+        GlassCodeField(title: L("Digite o PIN de novo para confirmar"), text: $newPin2, length: 6, secure: true, numeric: true)
+        if newPin.count == 6, newPin2.count == 6, newPin != newPin2 {
+          Text(L("Os PINs não são iguais. Tente de novo.")).font(Theme.font(13, .medium)).foregroundStyle(Theme.danger)
+        }
+      } else {
+        Text(L("Digite o número do pedido (LM-XXXXXX) para ver a sua pergunta de recuperação."))
+          .font(Theme.font(14.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
+        GlassCodeField(title: "LM-______", text: $orderText, length: 8)
+      }
+      if let errorText {
+        Label(L(errorText), systemImage: "exclamationmark.circle.fill")
+          .font(Theme.font(14, .medium)).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
+      }
+      Button {
+        LumeKeyboard.dismiss()
+        Task { if question == nil { await ask() } else { await recover() } }
+      } label: {
+        HStack(spacing: 8) {
+          if loading { PrismSpinner(size: 18) }
+          Text(question == nil ? L("Continuar") : L("Trazer minha conta")).font(Theme.font(16, .semibold))
+        }
+        .foregroundStyle(Theme.onPrism).frame(maxWidth: .infinity, minHeight: 52)
+        .background(Capsule().fill(Theme.prismDiagonal))
+        .overlay(Capsule().stroke(Color.white.opacity(0.5), lineWidth: 0.8))
+      }
+      .buttonStyle(PressableStyle())
+      .disabled(loading || (question == nil ? !canAsk : !canRecover))
+      .opacity((question == nil ? canAsk : canRecover) ? 1 : 0.45)
+      Button { onCancel() } label: {
+        Text(L("Voltar")).font(Theme.font(14.5, .medium)).foregroundStyle(Theme.secondary)
+          .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+    }
+    .onAppear { if orderText.isEmpty { orderText = initialOrder } }
+  }
+
+  private func message(_ error: Error) -> String {
+    if let e = error as? AccessError, e.code == "no_recovery" { return PurchaseService.noRecoveryMessage }
+    return (error as? AccessError)?.message ?? error.localizedDescription
+  }
+
+  private func ask() async {
+    loading = true; errorText = nil
+    defer { loading = false }
+    do {
+      let q = try await purchase.fetchRecoveryQuestion(order: orderNorm, code: orderNorm == nil ? initialCode : nil)
+      withAnimation { question = q }
+    } catch {
+      errorText = message(error)
+    }
+  }
+
+  private func recover() async {
+    guard question != nil else { return }
+    loading = true; errorText = nil
+    defer { loading = false }
+    let a = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+    do {
+      try await purchase.recoverPin(order: orderNorm, code: orderNorm == nil ? initialCode : nil, answer: a, newPin: newPin)
+    } catch {
+      errorText = message(error)
+      UINotificationFeedbackGenerator().notificationOccurred(.error)
+      return
+    }
+    // PIN novo gravado no painel: agora a transferência de sempre, com o PIN novo.
+    do {
+      let info: AccessInfo
+      if let o = orderNorm { info = try await access.transfer(order: o, pin: newPin) }
+      else { info = try await access.transfer(code: initialCode, pin: newPin) }
+      SoundFX.shared.play(.success); Haptics.success()
+      onSuccess(info)
+    } catch {
+      errorText = L("PIN novo criado, mas não foi possível trazer a conta agora. Volte e use o número do pedido com o PIN novo.") + " " + message(error)
+      UINotificationFeedbackGenerator().notificationOccurred(.error)
     }
   }
 }

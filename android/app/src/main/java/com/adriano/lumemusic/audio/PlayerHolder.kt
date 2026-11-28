@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.audio
 
+import com.adriano.lumemusic.i18n.L
 import android.content.Context
 import android.net.Uri
 import androidx.media3.common.AudioAttributes
@@ -29,17 +30,19 @@ object StreamResolver {
     const val SCHEME = "lume"
     val tracks = ConcurrentHashMap<String, Track>()
     @Volatile var lastError: String? = null
+    /** Faixa a que [lastError] pertence: o erro de uma resolução antiga (faixa já trocada) não pode aparecer para a faixa nova. */
+    @Volatile var lastErrorFor: String? = null
     var onResolved: ((trackId: String, videoId: String, bitrate: Int, itag: Int, loudnessDb: Double?) -> Unit)? = null
 
     fun uriFor(track: Track): Uri { tracks[track.id] = track; return Uri.parse("$SCHEME://stream/${Uri.encode(track.id)}") }
 
     @Throws(IOException::class)
     fun resolve(trackId: String): String {
-        val t = tracks[trackId] ?: throw IOException("Faixa desconhecida")
-        lastError = null
+        val t = tracks[trackId] ?: throw IOException(L("Faixa desconhecida"))
+        lastError = null; lastErrorFor = trackId
         return runBlocking {
-            val vid = MusicEngine.resolveVideoId(t) ?: run { lastError = "Áudio não encontrado para ${t.title}."; throw IOException(lastError) }
-            val rs = MusicEngine.resolveStream(vid) ?: run { lastError = "Não foi possível conectar ao stream de áudio."; throw IOException(lastError) }
+            val vid = MusicEngine.resolveVideoId(t) ?: run { lastError = L("Áudio não encontrado para {0}.", t.title); lastErrorFor = trackId; throw IOException(lastError) }
+            val rs = MusicEngine.resolveStream(vid) ?: run { lastError = L("Não foi possível conectar ao stream de áudio."); lastErrorFor = trackId; throw IOException(lastError) }
             onResolved?.invoke(trackId, vid, rs.bitrate, rs.itag, rs.loudnessDb)
             rs.url
         }
@@ -50,8 +53,10 @@ object StreamResolver {
 object PlayerHolder {
     lateinit var player: ExoPlayer; private set
     val processor = LumeAudioProcessor()
-    private var ready = false
+    @Volatile private var ready = false
 
+    /** Garante UM único ExoPlayer no processo (Application e PlaybackService chamam; só a primeira chamada constrói). */
+    @Synchronized
     fun init(context: Context) {
         if (ready) return
         val app = context.applicationContext

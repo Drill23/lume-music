@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.i18n.L
 import com.adriano.lumemusic.ui.Chrome
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,7 +65,7 @@ fun PlaceChipsBar(selected: String, places: List<ChartPlace> = ChartPlace.all, o
     val state = rememberLazyListState()
     LaunchedEffect(selected) {
         val i = places.indexOfFirst { it.id == selected }
-        if (i >= 0) state.animateScrollToItem(maxOf(0, i - 1))
+        if (i >= 0) runCatching { state.animateScrollToItem(maxOf(0, i - 1)) }
     }
     LazyRow(state = state, contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(places, key = { it.id }) { p -> PrismChip("${p.flag} ${p.short}", p.id == selected) { onSelect(p) } }
@@ -84,8 +85,8 @@ fun ChartTrackList(list: ChartList?, loading: Boolean, limit: Int = 10, retry: (
     } else {
         Column(Modifier.fillMaxWidth().padding(vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(sf("wifi.exclamationmark"), null, tint = Theme.tertiary, modifier = Modifier.size(26.dp))
-            Text("Parada indisponível agora", style = Theme.font(15f, FontWeight.SemiBold, Theme.text))
-            Text("Tentar de novo", style = Theme.font(14f, FontWeight.SemiBold, Theme.text),
+            Text(L("Parada indisponível agora"), style = Theme.font(15f, FontWeight.SemiBold, Theme.text))
+            Text(L("Tentar de novo"), style = Theme.font(14f, FontWeight.SemiBold, Theme.text),
                 modifier = Modifier.height(Chrome.minTouch).pressable(0.95f) { Haptics.light(); retry() }
                     .clip(RoundedCornerShape(50)).background(Theme.fillStrong).padding(horizontal = 18.dp, vertical = 12.dp))
         }
@@ -107,14 +108,14 @@ fun PersonalizedMixCard(mix: PersonalizedMix) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(0.55f)))))
         Column(Modifier.fillMaxSize().padding(14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(mix.tag, style = Theme.font(10.5f, FontWeight.Bold, Color.White, letterSpacing = androidx.compose.ui.unit.TextUnit(0.8f, androidx.compose.ui.unit.TextUnitType.Sp)),
+                Text(L(mix.tag), style = Theme.font(10.5f, FontWeight.Bold, Color.White, letterSpacing = androidx.compose.ui.unit.TextUnit(0.8f, androidx.compose.ui.unit.TextUnitType.Sp)),
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(0.2f)).padding(horizontal = 9.dp, vertical = 3.dp))
                 Spacer(Modifier.weight(1f))
                 Icon(sf(mix.icon), null, tint = Color.White.copy(0.9f), modifier = Modifier.size(16.dp))
             }
             Spacer(Modifier.weight(1f))
-            Text(mix.title, style = Theme.rounded(20f, FontWeight.ExtraBold, Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(mix.subtitle, style = Theme.font(12f, FontWeight.Medium, Color.White.copy(0.84f)), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(L(mix.title), style = Theme.rounded(20f, FontWeight.ExtraBold, Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(L(mix.subtitle), style = Theme.font(12f, FontWeight.Medium, Color.White.copy(0.84f)), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -148,7 +149,7 @@ fun ReleaseHeroCarousel(albums: List<AlbumShowcase>, kicker: ((Int, AlbumShowcas
 private fun ReleaseHeroCard(album: AlbumShowcase, strip: List<AlbumShowcase>, kickerOverride: String?) {
     val shape = RoundedCornerShape(30.dp)
     val kicker = kickerOverride ?: buildList {
-        add((album.kind ?: "Lançamento").uppercase())
+        add((album.kind?.let { L(it) } ?: L("Lançamento")).uppercase())
         Theme.shortDate(album.releaseDate).takeIf { it.isNotEmpty() }?.let { add(it.uppercase()) }
     }.joinToString(" · ")
     Box(

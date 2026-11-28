@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui
 
+import com.adriano.lumemusic.i18n.L
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +66,7 @@ fun SheetsHost() {
     AppModel.menuTrack?.let { t -> TrackMenuSheet(t, AppModel.menuQueue) { AppModel.menuTrack = null } }
     AppModel.playlistPickerTrack?.let { t -> AddToPlaylistSheet(t) { AppModel.playlistPickerTrack = null } }
     if (AppModel.showQueue) QueueSheet { AppModel.showQueue = false }
+    if (AppModel.showSuggestions) SuggestionsSheet { AppModel.showSuggestions = false }
     if (AppModel.tabletSheet == "sleep") SleepTimerSheet { AppModel.tabletSheet = null }
     if (AppModel.tabletSheet == "styles") StylesSheet { AppModel.tabletSheet = null }
 }
@@ -79,7 +84,7 @@ private fun LumeSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.()
 }
 
 @Composable
-private fun SheetHeader(title: String, subtitle: String? = null, trailingLabel: String = "OK", onTrailing: () -> Unit) {
+private fun SheetHeader(title: String, subtitle: String? = null, trailingLabel: String = L("OK"), onTrailing: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -132,7 +137,7 @@ fun TrackMenuSheet(track: Track, queue: List<Track>?, onDismiss: () -> Unit) {
     val fav = track.id in LibraryStore.favoriteIds
     val downloaded = track.id in LibraryStore.downloadedIds
     LumeSheet(onDismiss) {
-        SheetHeader("Opções", onTrailing = onDismiss)
+        SheetHeader(L("Opções"), onTrailing = onDismiss)
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -150,42 +155,42 @@ fun TrackMenuSheet(track: Track, queue: List<Track>?, onDismiss: () -> Unit) {
                     }
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = Theme.hairline)
-                MenuRow("text.badge.plus", "Adicionar a uma playlist") { onDismiss(); AppModel.playlistPickerTrack = track }
+                MenuRow("text.badge.plus", L("Adicionar a uma playlist")) { onDismiss(); AppModel.playlistPickerTrack = track }
                 SheetDivider()
-                MenuRow("music.mic", "Ver artista") { onDismiss(); AppModel.showPlayer = false; AppModel.openArtist(track.artist) }
+                MenuRow("music.mic", L("Ver artista")) { onDismiss(); AppModel.showPlayer = false; AppModel.openArtist(track.artist) }
                 SheetDivider()
-                MenuRow("dot.radiowaves.left.and.right", "Iniciar rádio desta música") { AudioPlayer.startRadio(track); onDismiss() }
+                MenuRow("dot.radiowaves.left.and.right", L("Iniciar rádio desta música")) { AudioPlayer.startRadio(track); onDismiss() }
                 SheetDivider()
-                MenuRow(if (fav) "heart.slash" else "heart", if (fav) "Remover das curtidas" else "Curtir") { LibraryStore.toggleFavorite(track); onDismiss() }
+                MenuRow(if (fav) "heart.slash" else "heart", if (fav) L("Remover das curtidas") else L("Curtir")) { LibraryStore.toggleFavorite(track); onDismiss() }
                 SheetDivider()
-                MenuRow("square.and.arrow.up", "Compartilhar música") {
+                MenuRow("square.and.arrow.up", L("Compartilhar música")) {
                     val share = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, "Ouvindo ${track.title} — ${track.artist} no Lume Music\nhttps://lume-music-enq.pages.dev/")
+                        putExtra(Intent.EXTRA_TEXT, L("Ouvindo {0} — {1} no Lume Music\nhttps://lume-music-enq.pages.dev/", track.title, track.artist))
                     }
-                    runCatching { ctx.startActivity(Intent.createChooser(share, "Compartilhar música")) }
+                    runCatching { ctx.startActivity(Intent.createChooser(share, L("Compartilhar música"))) }
                     onDismiss()
                 }
             }
 
             // Fila e download
             SheetCard {
-                MenuRow("play.fill", "Tocar agora") { AudioPlayer.play(track, queue); onDismiss() }
+                MenuRow("play.fill", L("Tocar agora")) { AudioPlayer.play(track, queue); onDismiss() }
                 SheetDivider()
-                MenuRow("text.line.first.and.arrowtriangle.forward", "Tocar a seguir") { AudioPlayer.playNextInQueue(track); AppModel.showToast("Toca a seguir: ${track.title}"); onDismiss() }
+                MenuRow("text.line.first.and.arrowtriangle.forward", L("Tocar a seguir")) { AudioPlayer.playNextInQueue(track); AppModel.showToast(L("Toca a seguir: {0}", track.title)); onDismiss() }
                 SheetDivider()
-                MenuRow("text.line.last.and.arrowtriangle.forward", "Adicionar à fila") { AudioPlayer.addToQueue(track); AppModel.showToast("Adicionada à fila"); onDismiss() }
+                MenuRow("text.line.last.and.arrowtriangle.forward", L("Adicionar à fila")) { AudioPlayer.addToQueue(track); AppModel.showToast(L("Adicionada à fila")); onDismiss() }
                 SheetDivider()
                 when {
-                    downloaded -> MenuRow("trash", "Remover download", danger = true) { LibraryStore.removeDownload(track.id); onDismiss() }
-                    DownloadManager.isDownloading(track.id) -> MenuRow("xmark.circle", "Cancelar download") { DownloadManager.cancel(track.id); onDismiss() }
-                    else -> MenuRow("arrow.down.circle", "Baixar para ouvir offline") { DownloadManager.download(track); onDismiss() }
+                    downloaded -> MenuRow("trash", L("Remover download"), danger = true) { LibraryStore.removeDownload(track.id); onDismiss() }
+                    DownloadManager.isDownloading(track.id) -> MenuRow("xmark.circle", L("Cancelar download")) { DownloadManager.cancel(track.id); onDismiss() }
+                    else -> MenuRow("arrow.down.circle", L("Baixar para ouvir offline")) { DownloadManager.download(track); onDismiss() }
                 }
             }
 
             // Atalho de estilo do Tocando agora (igual ao iOS)
             SheetCard {
-                MenuRow("paintpalette.fill", "Estilo do Tocando agora") { onDismiss(); AppModel.tabletSheet = "styles" }
+                MenuRow("paintpalette.fill", L("Estilo do Tocando agora")) { onDismiss(); AppModel.tabletSheet = "styles" }
             }
         }
     }
@@ -197,7 +202,7 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf("") }
     LumeSheet(onDismiss) {
         val closeKeyboard = rememberKeyboardCloser()
-        SheetHeader("Adicionar à playlist", "${track.title} · ${track.artist}", onTrailing = onDismiss)
+        SheetHeader(L("Adicionar à playlist"), "${track.title} · ${track.artist}", onTrailing = onDismiss)
         SheetCard(Modifier.padding(bottom = 12.dp)) {
             if (creating) {
                 fun submitNew() {
@@ -205,7 +210,7 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
                     if (trimmed.isEmpty()) return
                     closeKeyboard()
                     val pl = LibraryStore.createPlaylist(trimmed, tracks = listOf(track))
-                    AppModel.showToast("Adicionada a “${pl.name}”")
+                    AppModel.showToast(L("Adicionada a “{0}”", pl.name))
                     onDismiss()
                 }
                 Row(
@@ -213,21 +218,21 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.weight(1f).height(46.dp).glass(RoundedCornerShape(23.dp)).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-                        if (name.isEmpty()) Text("Nome da playlist", style = Theme.font(15f, color = Theme.tertiary))
+                        if (name.isEmpty()) Text(L("Nome da playlist"), style = Theme.font(15f, color = Theme.tertiary))
                         BasicTextField(name, { name = it }, singleLine = true, textStyle = Theme.font(15.5f, color = Theme.text), cursorBrush = SolidColor(Theme.rose),
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { if (name.isNotBlank()) submitNew() else closeKeyboard() }),
                             modifier = Modifier.fillMaxWidth())
                     }
-                    PrismButton("Criar", modifier = Modifier.width(92.dp).alpha(if (name.isBlank()) 0.45f else 1f), height = 46.dp, fontSize = 14.5f) {
+                    PrismButton(L("Criar"), modifier = Modifier.width(92.dp).alpha(if (name.isBlank()) 0.45f else 1f), height = 46.dp, fontSize = 14.5f) {
                         submitNew()
                     }
                 }
             } else {
-                MenuRow("plus", "Nova playlist") { creating = true }
+                MenuRow("plus", L("Nova playlist")) { creating = true }
             }
         }
         if (LibraryStore.playlists.isEmpty()) {
-            EmptyState("music.note.list", "Nenhuma playlist ainda", "Toque em Nova playlist acima para criar a primeira.")
+            EmptyState("music.note.list", L("Nenhuma playlist ainda"), L("Toque em Nova playlist acima para criar a primeira."))
         } else {
             SheetCard(Modifier.padding(bottom = 16.dp)) {
                 LazyColumn(Modifier.heightIn(max = 320.dp)) {
@@ -236,10 +241,10 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 62.dp).pressable(0.985f) {
                                 if (track.id in pl.trackIds) {
-                                    AppModel.showToast("Já está em “${pl.name}”")
+                                    AppModel.showToast(L("Já está em “{0}”", pl.name))
                                 } else {
                                     LibraryStore.addTrack(track, pl.id)
-                                    AppModel.showToast("Adicionada a “${pl.name}”")
+                                    AppModel.showToast(L("Adicionada a “{0}”", pl.name))
                                 }
                                 onDismiss()
                             }.padding(horizontal = 16.dp),
@@ -248,7 +253,7 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
                             ArtworkImage(pl.artworkURL, Modifier.size(44.dp).border(0.5.dp, Theme.hairline, RoundedCornerShape(10.dp)), 10.dp, icon = "music.note.list")
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Text(pl.name, style = Theme.font(15.5f, FontWeight.Medium, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${pl.trackIds.size} músicas", style = Theme.font(12.5f, color = Theme.secondary))
+                                Text(L("{0} músicas", pl.trackIds.size), style = Theme.font(12.5f, color = Theme.secondary))
                             }
                             if (track.id in pl.trackIds) Icon(sf("checkmark.circle.fill"), null, tint = Theme.ok, modifier = Modifier.size(21.dp))
                         }
@@ -265,28 +270,28 @@ fun QueueSheet(onDismiss: () -> Unit) {
     val cur = AudioPlayer.currentIndex
     LumeSheet(onDismiss) {
         SheetHeader(
-            "Fila",
-            if (AudioPlayer.contextTitle.isNotEmpty()) AudioPlayer.contextTitle else "${q.size} músicas",
-            trailingLabel = if (q.size > cur + 1) "Limpar" else "OK",
+            L("Fila"),
+            if (AudioPlayer.contextTitle.isNotEmpty()) AudioPlayer.contextTitle else L("{0} músicas", q.size),
+            trailingLabel = if (q.size > cur + 1) L("Limpar") else L("OK"),
             onTrailing = {
                 if (q.size > cur + 1) AudioPlayer.clearUpcoming() else onDismiss()
             },
         )
         HRow(contentPadding = PaddingValues(horizontal = 16.dp), spacing = 8.dp) {
-            item { PrismChip("Aleatório", AudioPlayer.shuffleEnabled, "shuffle") { AudioPlayer.shuffleEnabled = !AudioPlayer.shuffleEnabled } }
+            item { PrismChip(L("Aleatório"), AudioPlayer.shuffleEnabled, "shuffle") { AudioPlayer.shuffleEnabled = !AudioPlayer.shuffleEnabled } }
             item {
                 PrismChip(
-                    when (AudioPlayer.repeatMode.raw) { "one" -> "Repetir 1" else -> "Repetir" },
+                    when (AudioPlayer.repeatMode.raw) { "one" -> L("Repetir 1") else -> L("Repetir") },
                     AudioPlayer.repeatMode.raw != "off",
                     AudioPlayer.repeatMode.let { if (it.raw == "one") "repeat.1" else "repeat" },
                 ) { AudioPlayer.repeatMode = AudioPlayer.repeatMode.next }
             }
-            item { PrismChip("Rádio", AudioPlayer.autoplayRadio, "infinity") { AudioPlayer.autoplayRadio = !AudioPlayer.autoplayRadio } }
+            item { PrismChip(L("Rádio"), AudioPlayer.autoplayRadio, "infinity") { AudioPlayer.autoplayRadio = !AudioPlayer.autoplayRadio } }
         }
         Spacer(Modifier.height(8.dp))
         SheetCard(Modifier.padding(bottom = 16.dp)) {
             if (q.isEmpty()) {
-                EmptyState("list.bullet", "Fila vazia", "Escolha uma música para começar.")
+                EmptyState("list.bullet", L("Fila vazia"), L("Escolha uma música para começar."))
             } else {
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     itemsIndexed(q, key = { i, t -> "${t.id}#$i" }) { i, t ->
@@ -305,13 +310,13 @@ fun QueueSheet(onDismiss: () -> Unit) {
                             if (!active) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.size(width = 34.dp, height = 44.dp).alpha(if (i > 0) 1f else 0.3f).pressable(0.85f, enabled = i > 0) { AudioPlayer.moveQueue(i, i - 1) }, contentAlignment = Alignment.Center) {
-                                        Icon(sf("chevron.up"), "Subir", tint = Theme.secondary, modifier = Modifier.size(19.dp))
+                                        Icon(sf("chevron.up"), L("Subir"), tint = Theme.secondary, modifier = Modifier.size(19.dp))
                                     }
                                     Box(Modifier.size(width = 34.dp, height = 44.dp).alpha(if (i < q.lastIndex) 1f else 0.3f).pressable(0.85f, enabled = i < q.lastIndex) { AudioPlayer.moveQueue(i, i + 1) }, contentAlignment = Alignment.Center) {
-                                        Icon(sf("chevron.down"), "Descer", tint = Theme.secondary, modifier = Modifier.size(19.dp))
+                                        Icon(sf("chevron.down"), L("Descer"), tint = Theme.secondary, modifier = Modifier.size(19.dp))
                                     }
                                     Box(Modifier.size(width = 34.dp, height = 44.dp).pressable(0.85f) { AudioPlayer.removeFromQueue(i) }, contentAlignment = Alignment.Center) {
-                                        Icon(sf("xmark"), "Remover", tint = Theme.secondary, modifier = Modifier.size(17.dp))
+                                        Icon(sf("xmark"), L("Remover"), tint = Theme.secondary, modifier = Modifier.size(17.dp))
                                     }
                                 }
                             } else {
@@ -328,7 +333,7 @@ fun QueueSheet(onDismiss: () -> Unit) {
 @Composable
 fun SleepTimerSheet(onDismiss: () -> Unit) {
     LumeSheet(onDismiss) {
-        SheetHeader("Timer de dormir", "Pausa a música automaticamente", onTrailing = onDismiss)
+        SheetHeader(L("Timer de dormir"), L("Pausa a música automaticamente"), onTrailing = onDismiss)
         SheetCard(Modifier.padding(bottom = 16.dp)) {
             SleepTimerOption.entries.forEachIndexed { idx, o ->
                 if (idx > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = Theme.hairline)
@@ -337,7 +342,7 @@ fun SleepTimerSheet(onDismiss: () -> Unit) {
                     Modifier.fillMaxWidth().heightIn(min = 52.dp).pressable(0.985f) { Haptics.selection(); AudioPlayer.setSleepTimer(o); onDismiss() }.padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(o.label, style = Theme.font(15.5f, if (sel) FontWeight.SemiBold else FontWeight.Medium, if (sel) Theme.accent else Theme.text), modifier = Modifier.weight(1f))
+                    Text(L(o.label), style = Theme.font(15.5f, if (sel) FontWeight.SemiBold else FontWeight.Medium, if (sel) Theme.accent else Theme.text), modifier = Modifier.weight(1f))
                     if (sel) Icon(sf("checkmark"), null, tint = Theme.accent, modifier = Modifier.size(20.dp))
                 }
             }
@@ -353,21 +358,83 @@ fun StylesSheet(onDismiss: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title.uppercase(), style = Theme.font(11.5f, FontWeight.SemiBold, Theme.secondary), modifier = Modifier.padding(start = 20.dp, top = 6.dp))
             androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(items) { _, (label, v) -> PrismChip(label, v == selected) { onSelect(v) } }
+                itemsIndexed(items) { _, (label, v) -> PrismChip(L(label), v == selected) { onSelect(v) } }
             }
         }
     }
     LumeSheet(onDismiss) {
-        SheetHeader("Estilos do Tocando agora", "Personalize capa, vinil, K7 e ondas", onTrailing = onDismiss)
+        SheetHeader(L("Estilos do Tocando agora"), L("Personalize capa, vinil, K7 e ondas"), onTrailing = onDismiss)
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            StyleRow("Palco", listOf(com.adriano.lumemusic.data.PlayerSurfaceTab.ARTWORK, com.adriano.lumemusic.data.PlayerSurfaceTab.VINYL, com.adriano.lumemusic.data.PlayerSurfaceTab.CASSETTE, com.adriano.lumemusic.data.PlayerSurfaceTab.WAVES).map { it.raw to it }, AppModel.playerStyle) { AppModel.playerStyle = it; AppModel.playerTab = it }
-            StyleRow("Estilo das ondas", com.adriano.lumemusic.data.VisualizerStyle.entries.map { it.title to it }, s.visualizerStyle) { s.visualizerStyle = it }
-            StyleRow("Acabamento do toca-discos", com.adriano.lumemusic.data.TurntableFinish.entries.map { it.raw to it }, s.turntableFinish) { s.turntableFinish = it }
-            StyleRow("Edição do disco", com.adriano.lumemusic.data.VinylEdition.entries.map { it.raw to it }, s.vinylEdition) { s.vinylEdition = it }
-            StyleRow("Estilo da fita K7", com.adriano.lumemusic.data.CassetteStyle.entries.map { it.raw to it }, s.cassetteStyle) { s.cassetteStyle = it }
+            StyleRow(L("Palco"), listOf(com.adriano.lumemusic.data.PlayerSurfaceTab.ARTWORK, com.adriano.lumemusic.data.PlayerSurfaceTab.VINYL, com.adriano.lumemusic.data.PlayerSurfaceTab.CASSETTE, com.adriano.lumemusic.data.PlayerSurfaceTab.WAVES).map { it.raw to it }, AppModel.playerStyle) { AppModel.playerStyle = it; AppModel.playerTab = it }
+            StyleRow(L("Estilo das ondas"), com.adriano.lumemusic.data.VisualizerStyle.entries.map { it.title to it }, s.visualizerStyle) { s.visualizerStyle = it }
+            StyleRow(L("Acabamento do toca-discos"), com.adriano.lumemusic.data.TurntableFinish.entries.map { it.raw to it }, s.turntableFinish) { s.turntableFinish = it }
+            StyleRow(L("Edição do disco"), com.adriano.lumemusic.data.VinylEdition.entries.map { it.raw to it }, s.vinylEdition) { s.vinylEdition = it }
+            StyleRow(L("Estilo da fita K7"), com.adriano.lumemusic.data.CassetteStyle.entries.map { it.raw to it }, s.cassetteStyle) { s.cassetteStyle = it }
+        }
+    }
+}
+
+// ============================================================ Sugestões (Tocando agora)
+
+/** Duas fileiras: mais do mesmo artista e músicas parecidas (mesmo estilo). Toque toca a fileira como fila; toque longo abre o menu (adicionar à fila etc.). */
+@Composable
+fun SuggestionsSheet(onDismiss: () -> Unit) {
+    val track = AudioPlayer.currentTrack
+    androidx.compose.runtime.LaunchedEffect(track?.id) { if (track != null) SuggestionsModel.ensure(track) }
+    val data = SuggestionsModel.dataFor(track)
+    LumeSheet(onDismiss) {
+        SheetHeader(L("Sugestões"), track?.title, onTrailing = onDismiss)
+        when {
+            data != null -> Column(
+                Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(bottom = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                if (data.moreFromArtist.isNotEmpty()) SuggestionRow(L("Mais de {0}", data.artistName), data.moreFromArtist, L("Mais de {0}", data.artistName), onDismiss)
+                if (data.similar.isNotEmpty()) SuggestionRow(L("Parecidas com {0}", track?.title ?: L("esta música")), data.similar, L("Parecidas com {0}", track?.title ?: data.artistName), onDismiss)
+            }
+            SuggestionsModel.unavailable(track) -> EmptyState("sparkles", L("Sem sugestões agora"), L("Não encontramos músicas parecidas para esta faixa."))
+            else -> Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.size(26.dp), color = Theme.rose, strokeWidth = 2.5.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SuggestionRow(title: String, tracks: List<Track>, context: String, onPlayed: () -> Unit) {
+    val list = tracks.distinctBy { it.id }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionHeader(title)
+        HRow(spacing = 12.dp) { items(list, key = { it.id }) { t -> SuggestionCard(t, list, context, onPlayed) } }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SuggestionCard(track: Track, queue: List<Track>, context: String, onPlayed: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    val width = 128.dp
+    Column(
+        Modifier.width(width).clip(shape).combinedClickable(
+            onClick = { Haptics.light(); AudioPlayer.play(track, queue, context); onPlayed() },
+            onLongClick = { Haptics.medium(); AppModel.showTrackMenu(track, queue) },
+        ),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Box {
+            TrackArtwork(track, Modifier.size(width).border(0.6.dp, Theme.hairline, shape), 16.dp)
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(6.dp).size(30.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.Black.copy(0.52f))
+                    .pressable(0.88f) { AudioPlayer.addToQueue(track); AppModel.showToast(L("Adicionada à fila")) },
+                contentAlignment = Alignment.Center,
+            ) { Icon(sf("plus"), L("Adicionar à fila"), tint = Color.White, modifier = Modifier.size(16.dp)) }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(track.title, style = Theme.font(14f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track.artist, style = Theme.font(12.5f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

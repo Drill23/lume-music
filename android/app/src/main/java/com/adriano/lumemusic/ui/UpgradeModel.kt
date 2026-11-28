@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui
 
+import com.adriano.lumemusic.i18n.L
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -23,7 +24,7 @@ import kotlinx.coroutines.launch
 
 /** Estado global do upgrade: pop-ups de boas-vindas, tela de compra, pagamento confirmado, PIN, transferência, recuperação. */
 object UpgradeModel {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + com.adriano.lumemusic.engine.LumeCoroutineHandler)
     private val svc get() = Purchase.service
 
     // ---- pop-ups / telas ----
@@ -35,10 +36,12 @@ object UpgradeModel {
     /** "Ver meu código": depois do PIN, (código, pedido) ficam visíveis no cartão enquanto os Ajustes estão abertos. */
     var revealed by mutableStateOf<Pair<String, String?>?>(null)
     var showReveal by mutableStateOf(false)
+    /** "Esqueci meu PIN" (mesmo celular, acesso ativo). */
+    var showForgotPin by mutableStateOf(false)
     /** "activating" | "done" | "error" (erro de rede: tenta de novo) | "denied" (recusa do servidor). */
     var paidPhase by mutableStateOf("activating"); private set
     var paidError by mutableStateOf<String?>(null); private set
-    /** null | "create" (obrigatório, depois do pagamento) | "change" (Ajustes › Trocar PIN). */
+    /** null | "create" (obrigatório, depois do pagamento) | "change" (Ajustes › Trocar PIN) | "reset" (PIN novo depois de acertar a pergunta) | "question" (só cadastrar a pergunta). */
     var pinMode by mutableStateOf<String?>(null)
     var showTransfer by mutableStateOf(false)
     var showRecover by mutableStateOf(false)
@@ -149,11 +152,11 @@ object UpgradeModel {
     fun claim() {
         val o = order ?: return
         if (claimState != "none") return
-        if (debugFake) { claimState = "review"; statusMessage = "Recebemos seu aviso. Assim que o pagamento for confirmado, seu código aparece aqui."; return }
+        if (debugFake) { claimState = "review"; statusMessage = L("Recebemos seu aviso. Assim que o pagamento for confirmado, seu código aparece aqui."); return }
         claimState = "sending"; loadError = null
         scope.launch {
             when (val r = svc.claim(o.orderId)) {
-                is PurchaseResult.Ok -> { claimState = "review"; statusMessage = "Recebemos seu aviso. Assim que o pagamento for confirmado, seu código aparece aqui." }
+                is PurchaseResult.Ok -> { claimState = "review"; statusMessage = L("Recebemos seu aviso. Assim que o pagamento for confirmado, seu código aparece aqui.") }
                 is PurchaseResult.Err -> { claimState = "none"; loadError = r.message }
             }
         }
@@ -174,7 +177,7 @@ object UpgradeModel {
             is PurchaseResult.Ok -> when (r.value.status) {
                 "paid" -> r.value.code?.let { startPaid(it, id) }
                 "review" -> { claimState = "review"; statusMessage = r.value.message.ifBlank { null } }
-                "canceled" -> { order = null; statusMessage = r.value.message.ifBlank { "Pedido cancelado." } }
+                "canceled" -> { order = null; statusMessage = r.value.message.ifBlank { L("Pedido cancelado.") } }
             }
             is PurchaseResult.Err -> {}
         }

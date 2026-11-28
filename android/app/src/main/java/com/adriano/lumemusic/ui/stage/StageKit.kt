@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui.stage
 
+import com.adriano.lumemusic.i18n.L
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -92,7 +93,7 @@ fun StageSwitcher(selection: PlayerSurfaceTab, onSelect: (PlayerSurfaceTab) -> U
                     ) {
                         val c = if (active) Theme.onPrism else StageSecondary
                         Icon(sf(t.icon), null, tint = c, modifier = Modifier.size(if (compact) 13.dp else 14.5.dp))
-                        Text(t.raw, style = Theme.font(if (compact) 10.5f else 11.5f, FontWeight.SemiBold, c), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = if (compact) 2.5.dp else 3.5.dp))
+                        Text(L(t.raw), style = Theme.font(if (compact) 10.5f else 11.5f, FontWeight.SemiBold, c), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = if (compact) 2.5.dp else 3.5.dp))
                     }
                 }
             }
@@ -186,7 +187,7 @@ fun StageDockButton(icon: String, title: String?, tint: Color?, minWidth: Int = 
 @Composable
 fun BoxScope.StageStyleOrb(
     icon: String = "paintpalette.fill",
-    desc: String = "Estilos visuais",
+    desc: String = L("Estilos visuais"),
     title: String? = null,
     top: Boolean = false,
     content: @Composable (dismiss: () -> Unit) -> Unit,
@@ -222,9 +223,9 @@ fun BoxScope.StageStyleOrb(
                 Column(Modifier.widthIn(max = 304.dp).fillMaxWidth(0.92f).shadow(16.dp, shape, ambientColor = Color.Black.copy(0.28f), spotColor = Color.Black.copy(0.28f)).glass(shape, blur = true).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(sf(icon), null, tint = StageText, modifier = Modifier.size(16.dp))
-                        Text(title ?: "Estilos", style = Theme.font(14f, FontWeight.Bold, StageText), modifier = Modifier.padding(start = 6.dp).weight(1f))
+                        Text(title ?: L("Estilos"), style = Theme.font(14f, FontWeight.Bold, StageText), modifier = Modifier.padding(start = 6.dp).weight(1f))
                         Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(0.10f)).pressable(0.94f) { expanded = false }.semanticsClose(), contentAlignment = Alignment.Center) {
-                            Icon(sf("xmark"), "Fechar", tint = StageText, modifier = Modifier.size(15.dp))
+                            Icon(sf("xmark"), L("Fechar"), tint = StageText, modifier = Modifier.size(15.dp))
                         }
                     }
                     Column(Modifier.fillMaxWidth().heightIn(max = (maxH - 70.dp).coerceAtLeast(120.dp)).verticalScroll(rememberScrollState())) {

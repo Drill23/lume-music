@@ -171,6 +171,13 @@ struct CoverFlowScreen: View {
     case trending = "Em alta"
     case library = "Sua biblioteca"
     var id: String { rawValue }
+    var label: String {
+      switch self {
+      case .releases: return L("Lançamentos")
+      case .trending: return L("Em alta")
+      case .library: return L("Sua biblioteca")
+      }
+    }
   }
 
   var body: some View {
@@ -482,12 +489,12 @@ struct CoverFlowLandscapeLayout: View {
 
       HStack(spacing: 12) {
         GlassIconButton(systemName: "xmark", size: 44, iconSize: 17, foreground: .white, action: onClose)
-          .accessibilityLabel("Fechar")
+          .accessibilityLabel(L("Fechar"))
         Spacer(minLength: 0)
         CoverFlowSourcePicker(source: $source)
         Spacer(minLength: 0)
         GlassIconButton(systemName: "play.fill", size: 44, iconSize: 17, foreground: .white, action: onPlay)
-          .accessibilityLabel("Tocar")
+          .accessibilityLabel(L("Tocar"))
       }
       .padding(.horizontal, 16)
       .padding(.top, 8)
@@ -554,14 +561,14 @@ struct CoverFlowPortraitLayout: View {
       VStack(spacing: 8) {
         HStack {
           GlassIconButton(systemName: "xmark", size: 44, iconSize: 17, foreground: .white, action: onClose)
-            .accessibilityLabel("Fechar")
+            .accessibilityLabel(L("Fechar"))
           Spacer()
-          Text("Cover Flow")
+          Text(L("Cover Flow"))
             .font(Theme.rounded(17, .semibold))
             .foregroundStyle(.white)
           Spacer()
           GlassIconButton(systemName: "play.fill", size: 44, iconSize: 17, foreground: .white, action: onPlay)
-            .accessibilityLabel("Tocar")
+            .accessibilityLabel(L("Tocar"))
         }
         .padding(.horizontal, 16)
         CoverFlowSourcePicker(source: $source)
@@ -587,7 +594,7 @@ struct CoverFlowSourcePicker: View {
           Haptics.selection()
           withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { source = s }
         } label: {
-          Text(s.rawValue)
+          Text(s.label)
             .font(Theme.font(13, .semibold))
             .foregroundStyle(active ? Theme.onPrism : .white.opacity(0.85))
             .padding(.horizontal, 14)
@@ -621,7 +628,7 @@ struct CoverFlowCaption: View {
         .font(Theme.rounded(17, .bold))
         .foregroundStyle(.white)
         .lineLimit(1)
-      Text("\(cur.subtitle)  ·  \(i + 1) de \(items.count)")
+      Text(L("{0}  ·  {1} de {2}", cur.subtitle, i + 1, items.count))
         .font(Theme.font(13, .medium))
         .foregroundStyle(.white.opacity(0.62))
         .lineLimit(1)
@@ -1098,7 +1105,7 @@ struct CoverFlowBack: View {
   private var trackList: some View {
     if let tracks {
       if tracks.isEmpty {
-        Text("Sem faixas disponíveis")
+        Text(L("Sem faixas disponíveis"))
           .font(Theme.font(12))
           .foregroundStyle(.white.opacity(0.6))
           .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1106,13 +1113,13 @@ struct CoverFlowBack: View {
         if tracks.count <= 4 {
           // Single/EP: lista do tamanho do conteúdo + resumo embaixo (sem painel vazio enorme)
           VStack(spacing: 0) {
-            ForEach(Array(tracks.enumerated()), id: \.element.id) { i, t in backRow(i, t, tracks) }
+            ForEach(Array(tracks.uniqueById().enumerated()), id: \.element.id) { i, t in backRow(i, t, tracks) }
             Spacer(minLength: 8)
             VStack(spacing: 4) {
               Image(systemName: tracks.count == 1 ? "music.note" : "square.stack")
                 .font(.system(size: 22, weight: .light))
                 .foregroundStyle(Theme.prismDiagonal)
-              Text(tracks.count == 1 ? "Single" : "EP · \(tracks.count) faixas")
+              Text(tracks.count == 1 ? L("Single") : L("EP · {0} faixas", tracks.count))
                 .font(Theme.font(12, .semibold))
               Text(Self.totalDuration(tracks))
                 .font(Theme.font(11)).foregroundStyle(.white.opacity(0.55)).monospacedDigit()
@@ -1124,7 +1131,7 @@ struct CoverFlowBack: View {
         } else {
           ScrollView(showsIndicators: false) {
             LazyVStack(spacing: 0) {
-              ForEach(Array(tracks.enumerated()), id: \.element.id) { i, t in backRow(i, t, tracks) }
+              ForEach(Array(tracks.uniqueById().enumerated()), id: \.element.id) { i, t in backRow(i, t, tracks) }
             }
             .padding(.vertical, 4)
           }
@@ -1166,7 +1173,7 @@ extension CoverFlowBack {
 
   static func totalDuration(_ tracks: [Track]) -> String {
     let secs = Int(tracks.reduce(0) { $0 + $1.duration })
-    return secs >= 3600 ? "\(secs / 3600) h \((secs % 3600) / 60) min" : "\(max(1, secs / 60)) min"
+    return secs >= 3600 ? L("{0} h {1} min", secs / 3600, (secs % 3600) / 60) : L("{0} min", max(1, secs / 60))
   }
 }
 
@@ -1185,9 +1192,9 @@ struct CoverFlowTrackPanel: View {
     VStack(spacing: 0) {
       HStack(spacing: 10) {
         VStack(alignment: .leading, spacing: 1) {
-          Text(isChart ? "Em alta agora" : "Faixas")
+          Text(isChart ? L("Em alta agora") : L("Faixas"))
             .font(Theme.rounded(16, .bold)).foregroundStyle(.white)
-          Text(isChart ? "\(items.count) músicas" : item.title)
+          Text(isChart ? L("{0} músicas", items.count) : item.title)
             .font(Theme.font(12.5)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
         }
         Spacer(minLength: 0)
@@ -1211,13 +1218,13 @@ struct CoverFlowTrackPanel: View {
   private func albumList(_ item: CoverFlowItem) -> some View {
     if let tracks = store.cache[item.id] {
       if tracks.isEmpty {
-        Text("Sem faixas disponíveis")
+        Text(L("Sem faixas disponíveis"))
           .font(Theme.font(14)).foregroundStyle(.white.opacity(0.6))
           .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
         ScrollView(showsIndicators: false) {
           LazyVStack(spacing: 0) {
-            ForEach(Array(tracks.enumerated()), id: \.element.id) { i, t in
+            ForEach(Array(tracks.uniqueById().enumerated()), id: \.element.id) { i, t in
               row(number: i + 1, title: t.title, subtitle: nil, duration: t.formattedDuration, active: player.currentTrack?.id == t.id) {
                 player.play(t, in: tracks)
               }
@@ -1296,10 +1303,10 @@ struct CoverFlowRotatePrompt: View {
         Spacer(minLength: 0)
         CoverFlowPhoneIllustration()
         VStack(spacing: 10) {
-          Text("Vire o celular")
+          Text(L("Vire o celular"))
             .font(Theme.rounded(30, .bold))
             .foregroundStyle(.white)
-          Text("O Cover Flow fica ainda mais bonito\ncom o celular na horizontal.")
+          Text(L("O Cover Flow fica ainda mais bonito\ncom o celular na horizontal."))
             .font(Theme.font(16))
             .foregroundStyle(.white.opacity(0.62))
             .multilineTextAlignment(.center)
@@ -1307,7 +1314,7 @@ struct CoverFlowRotatePrompt: View {
         }
         Spacer(minLength: 0)
         Button(action: onContinue) {
-          Text("Continuar na vertical")
+          Text(L("Continuar na vertical"))
             .font(Theme.font(16, .semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 26)
@@ -1321,7 +1328,7 @@ struct CoverFlowRotatePrompt: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity)
 
       GlassIconButton(systemName: "xmark", size: 44, iconSize: 17, foreground: .white, action: onClose)
-        .accessibilityLabel("Fechar")
+        .accessibilityLabel(L("Fechar"))
         .padding(.leading, 16)
         .padding(.top, 4)
         .zIndex(20)
@@ -1397,12 +1404,12 @@ struct CoverFlowEmpty: View {
     if source != .library && AppModel.shared.feed == nil {
       VStack(spacing: 12) {
         ProgressView().tint(.white)
-        Text("Carregando capas…").font(Theme.font(14)).foregroundStyle(.white.opacity(0.6))
+        Text(L("Carregando capas…")).font(Theme.font(14)).foregroundStyle(.white.opacity(0.6))
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     } else {
-      EmptyStateView(icon: "square.stack.3d.forward.dottedline", title: "Nada por aqui ainda",
-                     message: "Curta músicas ou abra os lançamentos para preencher o Cover Flow.")
+      EmptyStateView(icon: "square.stack.3d.forward.dottedline", title: L("Nada por aqui ainda"),
+                     message: L("Curta músicas ou abra os lançamentos para preencher o Cover Flow."))
         .frame(maxHeight: .infinity)
     }
   }

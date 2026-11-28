@@ -8,21 +8,21 @@ enum DetailFormat {
     let total = tracks.reduce(0) { $0 + $1.duration }
     guard total > 0 else { return nil }
     let minutes = Int((total / 60).rounded())
-    if minutes >= 60 { return minutes % 60 == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(minutes % 60) min" }
-    return "\(max(1, minutes)) min"
+    if minutes >= 60 { return minutes % 60 == 0 ? L("{0} h", minutes / 60) : L("{0} h {1} min", minutes / 60, minutes % 60) }
+    return L("{0} min", max(1, minutes))
   }
 
-  static func songCount(_ n: Int) -> String { "\(n) \(n == 1 ? "música" : "músicas")" }
+  static func songCount(_ n: Int) -> String { n == 1 ? L("1 música") : L("{0} músicas", n) }
 
   /// "2,1 mi de fãs", "850 mil fãs".
   static func fans(_ n: Int) -> String {
     if n >= 1_000_000 {
       var s = String(format: "%.1f", Double(n) / 1_000_000).replacingOccurrences(of: ".", with: ",")
       if s.hasSuffix(",0") { s.removeLast(2) }
-      return "\(s) mi de fãs"
+      return L("{0} mi de fãs", s)
     }
-    if n >= 1000 { return "\(n / 1000) mil fãs" }
-    return "\(n) \(n == 1 ? "fã" : "fãs")"
+    if n >= 1000 { return L("{0} mil fãs", n / 1000) }
+    return n == 1 ? L("1 fã") : L("{0} fãs", n)
   }
 
   /// "21 de novembro de 2026" a partir de "2026-11-21".
@@ -33,12 +33,8 @@ enum DetailFormat {
     return f
   }()
 
-  private static let brLongFormatter: DateFormatter = {
-    let f = DateFormatter()
-    f.locale = Locale(identifier: "pt_BR")
-    f.dateFormat = "d 'de' MMMM 'de' yyyy"
-    return f
-  }()
+  /// Data longa no idioma do app (pt-BR: "21 de novembro de 2026").
+  private static var brLongFormatter: DateFormatter { LumeI18n.dateFormatter(template: "dMMMMyyyy") }
 
   static func longDate(_ iso: String?) -> String? {
     guard let iso, iso.count >= 10,
@@ -54,12 +50,12 @@ struct PlayShuffleBar: View {
 
   var body: some View {
     HStack(spacing: 12) {
-      PrismButton(title: "Tocar", systemImage: "play.fill") {
+      PrismButton(title: L("Tocar"), systemImage: "play.fill") {
         guard let first = tracks.first else { return }
         AudioPlayer.shared.shuffleEnabled = false
         AudioPlayer.shared.play(first, in: tracks, context: context)
       }
-      GlassButton(title: "Aleatório", systemImage: "shuffle") {
+      GlassButton(title: L("Aleatório"), systemImage: "shuffle") {
         guard let pick = tracks.randomElement() else { return }
         AudioPlayer.shared.shuffleEnabled = true
         AudioPlayer.shared.play(pick, in: tracks, context: context)
@@ -176,7 +172,7 @@ struct AlbumView: View {
   }
 
   private var metaLine: String {
-    var parts: [String] = [album.kind ?? "Álbum"]
+    var parts: [String] = [L(album.kind ?? "Álbum")]
     let year = album.year.isEmpty ? String((album.releaseDate ?? "").prefix(4)) : album.year
     if !year.isEmpty { parts.append(year) }
     if !tracks.isEmpty { parts.append(DetailFormat.songCount(tracks.count)) }
@@ -194,17 +190,17 @@ struct AlbumView: View {
         GlassIconButton(systemName: allDownloaded ? "checkmark.circle.fill" : "arrow.down.circle", size: 46, foreground: allDownloaded ? Theme.ok : Theme.text) {
           downloadAll()
         }
-        .accessibilityLabel("Baixar todas")
+        .accessibilityLabel(L("Baixar todas"))
         GlassIconButton(systemName: saved ? "heart.fill" : "plus.circle", size: 46, foreground: saved ? Theme.rose : Theme.text) {
           saveToLibrary()
         }
-        .accessibilityLabel(saved ? "Remover álbum salvo" : "Salvar álbum na biblioteca")
+        .accessibilityLabel(saved ? L("Remover álbum salvo") : L("Salvar álbum na biblioteca"))
       }
       .glassGroup()
       .disabled(tracks.isEmpty)
       .opacity(tracks.isEmpty ? 0.5 : 1)
       if downloadedCount > 0 && !allDownloaded {
-        Text("\(downloadedCount) de \(tracks.count) baixadas")
+        Text(L("{0} de {1} baixadas", downloadedCount, tracks.count))
           .font(Theme.font(12))
           .foregroundStyle(Theme.secondary)
       }
@@ -219,9 +215,9 @@ struct AlbumView: View {
       if loading {
         TrackSkeletonRows()
       } else if tracks.isEmpty {
-        EmptyStateView(icon: "music.note.list", title: "Faixas indisponíveis", message: "Não foi possível carregar as músicas deste lançamento agora. Tente de novo mais tarde.")
+        EmptyStateView(icon: "music.note.list", title: L("Faixas indisponíveis"), message: L("Não foi possível carregar as músicas deste lançamento agora. Tente de novo mais tarde."))
       } else {
-        ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, tr in
+        ForEach(Array(tracks.uniqueById().enumerated()), id: \.element.id) { idx, tr in
           TrackRow(track: tr, rank: idx + 1, queue: tracks, showArtwork: false)
           if idx < tracks.count - 1 {
             Divider().overlay(Theme.hairline).padding(.leading, 36)
@@ -236,7 +232,7 @@ struct AlbumView: View {
   @ViewBuilder
   private var footer: some View {
     if let date = DetailFormat.longDate(album.releaseDate) {
-      Text("Lançado em \(date)")
+      Text(L("Lançado em {0}", date))
         .font(Theme.font(12.5))
         .foregroundStyle(Theme.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -247,15 +243,15 @@ struct AlbumView: View {
 
   private func downloadAll() {
     let pending = tracks.filter { !store.isDownloaded($0.id) }
-    guard !pending.isEmpty else { app.showToast("Todas as músicas já estão baixadas"); return }
+    guard !pending.isEmpty else { app.showToast(L("Todas as músicas já estão baixadas")); return }
     DownloadManager.shared.downloadBatch(pending)
-    app.showToast("Baixando \(DetailFormat.songCount(pending.count))")
+    app.showToast(L("Baixando {0}", DetailFormat.songCount(pending.count)))
   }
 
   private func saveToLibrary() {
     let wasSaved = store.isAlbumSaved(album.id)
     store.toggleSaveAlbum(album, tracks: tracks)
-    app.showToast(wasSaved ? "Álbum removido dos salvos" : "Álbum salvo na biblioteca")
+    app.showToast(wasSaved ? L("Álbum removido dos salvos") : L("Álbum salvo na biblioteca"))
   }
 }
 
@@ -277,6 +273,13 @@ struct ArtistView: View {
     case albums = "Álbuns"
     case singles = "Singles e EPs"
     var id: String { rawValue }
+    var label: String {
+      switch self {
+      case .all: return L("Todos")
+      case .albums: return L("Álbuns")
+      case .singles: return L("Singles e EPs")
+      }
+    }
   }
 
   var body: some View {
@@ -305,6 +308,7 @@ struct ArtistView: View {
   private func load() async {
     loading = true
     let d = await DiscoveryService.shared.artistDetail(name: name, deezerId: deezerId)
+    if Task.isCancelled { return }   // resultado velho não sobrescreve o novo
     if let d { ArtworkStore.shared.register([d.artist] + d.related) }
     detail = d
     loading = false
@@ -396,8 +400,8 @@ struct ArtistView: View {
   private var failed: some View {
     VStack(spacing: 18) {
       Spacer().frame(height: 140)
-      EmptyStateView(icon: "wifi.exclamationmark", title: "Não foi possível carregar", message: "Não encontramos as informações de \(name) agora. Confira sua conexão e tente de novo.")
-      GlassButton(title: "Tentar de novo", systemImage: "arrow.clockwise", height: 48) {
+      EmptyStateView(icon: "wifi.exclamationmark", title: L("Não foi possível carregar"), message: L("Não encontramos as informações de {0} agora. Confira sua conexão e tente de novo.", name))
+      GlassButton(title: L("Tentar de novo"), systemImage: "arrow.clockwise", height: 48) {
         Task { await load() }
       }
       .frame(maxWidth: 220)
@@ -410,25 +414,25 @@ struct ArtistView: View {
   private func actions(_ d: ArtistDetail) -> some View {
     let following = store.isFollowing(d.artist.name)
     return HStack(spacing: 10) {
-      PrismButton(title: "Tocar", systemImage: "play.fill", height: 48) {
+      PrismButton(title: L("Tocar"), systemImage: "play.fill", height: 48) {
         guard let first = d.topTracks.first else { return }
         player.shuffleEnabled = false
         player.play(first, in: d.topTracks, context: d.artist.name)
       }
-      GlassButton(title: "Rádio", systemImage: "dot.radiowaves.left.and.right", height: 48) {
-        guard let first = d.topTracks.first else { app.showToast("Sem músicas para iniciar a rádio"); return }
+      GlassButton(title: L("Rádio"), systemImage: "dot.radiowaves.left.and.right", height: 48) {
+        guard let first = d.topTracks.first else { app.showToast(L("Sem músicas para iniciar a rádio")); return }
         player.startRadio(from: first)
       }
       Button {
         store.toggleFollow(d.artist.name)
         Haptics.light()
-        app.showToast(store.isFollowing(d.artist.name) ? "Você segue \(d.artist.name)" : "Você deixou de seguir \(d.artist.name)")
+        app.showToast(store.isFollowing(d.artist.name) ? L("Você segue {0}", d.artist.name) : L("Você deixou de seguir {0}", d.artist.name))
       } label: {
         HStack(spacing: 6) {
           Image(systemName: following ? "checkmark" : "plus")
             .font(.system(size: 13, weight: .bold))
             .contentTransition(.symbolEffect(.replace))
-          Text(following ? "Seguindo" : "Seguir")
+          Text(following ? L("Seguindo") : L("Seguir"))
             .font(Theme.font(15, .semibold))
         }
         .foregroundStyle(following ? Theme.text : Theme.accent)
@@ -450,7 +454,7 @@ struct ArtistView: View {
   private func sections(_ d: ArtistDetail) -> some View {
     if let latest = d.albums.first {
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: "Lançamento mais recente")
+        SectionHeader(title: L("Lançamento mais recente"))
         latestCard(latest)
       }
     }
@@ -458,11 +462,11 @@ struct ArtistView: View {
     if !d.topTracks.isEmpty {
       let limit = expandTop ? 20 : 5
       VStack(alignment: .leading, spacing: 8) {
-        SectionHeader(title: "Mais tocadas", actionLabel: d.topTracks.count > 5 ? (expandTop ? "Ver menos" : "Ver tudo") : nil, action: d.topTracks.count > 5 ? {
+        SectionHeader(title: L("Mais tocadas"), actionLabel: d.topTracks.count > 5 ? (expandTop ? L("Ver menos") : L("Ver tudo")) : nil, action: d.topTracks.count > 5 ? {
           withAnimation(.snappy) { expandTop.toggle() }
         } : nil)
         VStack(spacing: 0) {
-          ForEach(Array(d.topTracks.prefix(limit).enumerated()), id: \.element.id) { idx, tr in
+          ForEach(Array(d.topTracks.prefix(limit).uniqueById().enumerated()), id: \.element.id) { idx, tr in
             TrackRow(track: tr, rank: idx + 1, queue: d.topTracks)
           }
         }
@@ -479,29 +483,29 @@ struct ArtistView: View {
         }
       }
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: "Discografia", actionLabel: "Ver tudo") {
-          app.push(.albums("Discografia · \(d.artist.name)", filtered.isEmpty ? d.albums : filtered))
+        SectionHeader(title: L("Discografia"), actionLabel: L("Ver tudo")) {
+          app.push(.albums(L("Discografia · {0}", d.artist.name), filtered.isEmpty ? d.albums : filtered))
         }
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: 8) {
             ForEach(DiscogFilter.allCases) { f in
-              PrismChip(title: f.rawValue, active: discogFilter == f) { discogFilter = f }
+              PrismChip(title: f.label, active: discogFilter == f) { discogFilter = f }
             }
           }
           .padding(.horizontal, 20)
         }
         .scrollClipDisabled()
         HRow {
-          ForEach((filtered.isEmpty ? d.albums : filtered).prefix(20)) { a in AlbumTile(album: a, width: 150, showDate: true) }
+          ForEach((filtered.isEmpty ? d.albums : filtered).prefix(20).uniqueById()) { a in AlbumTile(album: a, width: 150, showDate: true) }
         }
       }
     }
 
     if !d.related.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: "Artistas parecidos")
+        SectionHeader(title: L("Artistas parecidos"))
         HRow(spacing: 16) {
-          ForEach(d.related) { a in ArtistBubble(name: a.name, pictureURL: a.pictureURL, deezerId: a.deezerId) }
+          ForEach(d.related.uniqueById()) { a in ArtistBubble(name: a.name, pictureURL: a.pictureURL, deezerId: a.deezerId) }
         }
       }
     }
@@ -515,7 +519,7 @@ struct ArtistView: View {
         .lumeShadow(8, y: 5, opacity: 0.5)
       VStack(alignment: .leading, spacing: 3) {
         let when = Theme.shortDate(a.releaseDate)
-        Text(when.isEmpty ? (a.kind ?? "Álbum") : "\(a.kind ?? "Álbum") · \(when)")
+        Text(when.isEmpty ? L(a.kind ?? "Álbum") : "\(L(a.kind ?? "Álbum")) · \(when)")
           .font(Theme.font(12.5, .medium))
           .foregroundStyle(Theme.secondary)
           .lineLimit(1)
@@ -532,13 +536,13 @@ struct ArtistView: View {
               player.shuffleEnabled = false
               player.play(first, in: list, context: a.title)
             } else {
-              app.showToast("Não foi possível carregar as faixas")
+              app.showToast(L("Não foi possível carregar as faixas"))
             }
           }
         } label: {
           HStack(spacing: 5) {
             Image(systemName: "play.fill").font(.system(size: 11, weight: .bold))
-            Text("Ouvir").font(Theme.font(14, .semibold))
+            Text(L("Ouvir")).font(Theme.font(14, .semibold))
           }
           .foregroundStyle(Theme.onPrism)
           .padding(.horizontal, 18)
@@ -581,7 +585,7 @@ struct PlaylistView: View {
       if let pl = playlist {
         content(pl)
       } else {
-        EmptyStateView(icon: "music.note.list", title: "Playlist não encontrada", message: "Esta playlist não existe mais.")
+        EmptyStateView(icon: "music.note.list", title: L("Playlist não encontrada"), message: L("Esta playlist não existe mais."))
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -592,12 +596,12 @@ struct PlaylistView: View {
           Button {
             renameText = playlist?.name ?? ""
             showRename = true
-          } label: { Label("Renomear", systemImage: "pencil") }
+          } label: { Label(L("Renomear"), systemImage: "pencil") }
           Button {
             withAnimation(.snappy) { editing.toggle() }
           } label: { Label(editing ? "Concluir edição" : "Editar ordem e faixas", systemImage: editing ? "checkmark" : "arrow.up.arrow.down") }
           Divider()
-          Button(role: .destructive) { confirmDelete = true } label: { Label("Excluir playlist", systemImage: "trash") }
+          Button(role: .destructive) { confirmDelete = true } label: { Label(L("Excluir playlist"), systemImage: "trash") }
         } label: {
           Image(systemName: "ellipsis")
             .font(.system(size: 17, weight: .semibold))
@@ -606,29 +610,29 @@ struct PlaylistView: View {
             .glassCircle(interactive: true)
             .contentShape(Circle())
         }
-        .accessibilityLabel("Mais opções da playlist")
+        .accessibilityLabel(L("Mais opções da playlist"))
       }
     }
-    .alert("Renomear playlist", isPresented: $showRename) {
-      TextField("Nome da playlist", text: $renameText)
-      Button("Salvar") {
+    .alert(L("Renomear playlist"), isPresented: $showRename) {
+      TextField(L("Nome da playlist"), text: $renameText)
+      Button(L("Salvar")) {
         let new = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !new.isEmpty, let idx = store.playlists.firstIndex(where: { $0.id == playlistId }) {
           store.playlists[idx].name = new
           store.save()
         }
       }
-      Button("Cancelar", role: .cancel) {}
+      Button(L("Cancelar"), role: .cancel) {}
     }
-    .confirmationDialog("Excluir esta playlist?", isPresented: $confirmDelete, titleVisibility: .visible) {
-      Button("Excluir playlist", role: .destructive) {
+    .confirmationDialog(L("Excluir esta playlist?"), isPresented: $confirmDelete, titleVisibility: .visible) {
+      Button(L("Excluir playlist"), role: .destructive) {
         store.deletePlaylist(playlistId)
         Haptics.success()
         dismiss()
       }
-      Button("Cancelar", role: .cancel) {}
+      Button(L("Cancelar"), role: .cancel) {}
     } message: {
-      Text("As músicas continuam disponíveis no app. Só a playlist será removida.")
+      Text(L("As músicas continuam disponíveis no app. Só a playlist será removida."))
     }
   }
 
@@ -672,13 +676,13 @@ struct PlaylistView: View {
           GlassIconButton(systemName: "arrow.down.circle", size: 46) {
             let pending = tracks.filter { !store.isDownloaded($0.id) }
             if pending.isEmpty {
-              app.showToast("Todas as músicas já estão baixadas")
+              app.showToast(L("Todas as músicas já estão baixadas"))
             } else {
               DownloadManager.shared.downloadBatch(pending)
-              app.showToast("Baixando \(pending.count) músicas da playlist")
+              app.showToast(L("Baixando {0} músicas da playlist", pending.count))
             }
           }
-          .accessibilityLabel("Baixar todas")
+          .accessibilityLabel(L("Baixar todas"))
           .disabled(tracks.isEmpty)
           .opacity(tracks.isEmpty ? 0.5 : 1)
         }
@@ -686,11 +690,11 @@ struct PlaylistView: View {
         .padding(.top, 20)
 
         if tracks.isEmpty {
-          EmptyStateView(icon: "music.note", title: "Playlist vazia", message: "Adicione músicas pelo menu de três pontos de qualquer faixa.")
+          EmptyStateView(icon: "music.note", title: L("Playlist vazia"), message: L("Adicione músicas pelo menu de três pontos de qualquer faixa."))
             .padding(.top, 20)
         } else {
           VStack(spacing: 0) {
-            ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, tr in
+            ForEach(Array(tracks.uniqueById().enumerated()), id: \.element.id) { idx, tr in
               HStack(spacing: 4) {
                 if editing {
                   Button {
@@ -703,7 +707,7 @@ struct PlaylistView: View {
                       .frame(width: 44, height: 44)
                       .contentShape(Rectangle())
                   }
-                  .accessibilityLabel("Remover da playlist")
+                  .accessibilityLabel(L("Remover da playlist"))
                   .transition(.move(edge: .leading).combined(with: .opacity))
 
                   VStack(spacing: 2) {
@@ -718,7 +722,7 @@ struct PlaylistView: View {
                         .frame(width: 44, height: 26)
                         .contentShape(Rectangle())
                     }
-                    .accessibilityLabel("Subir na playlist")
+                    .accessibilityLabel(L("Subir na playlist"))
                     .disabled(idx == 0)
                     Button {
                       guard idx + 1 < tracks.count else { return }
@@ -731,7 +735,7 @@ struct PlaylistView: View {
                         .frame(width: 44, height: 26)
                         .contentShape(Rectangle())
                     }
-                    .accessibilityLabel("Descer na playlist")
+                    .accessibilityLabel(L("Descer na playlist"))
                     .disabled(idx + 1 >= tracks.count)
                   }
                 }
@@ -771,7 +775,7 @@ struct TrackListView: View {
     ScrollView(showsIndicators: false) {
       LumeLargeTitle(title)
       if tracks.isEmpty {
-        EmptyStateView(icon: "music.note.list", title: "Nada por aqui ainda", message: "Quando houver músicas nesta lista, elas aparecem aqui.")
+        EmptyStateView(icon: "music.note.list", title: L("Nada por aqui ainda"), message: L("Quando houver músicas nesta lista, elas aparecem aqui."))
           .padding(.top, 60)
       } else {
         LazyVStack(alignment: .leading, spacing: 18) {
@@ -783,7 +787,7 @@ struct TrackListView: View {
           }
           .padding(.horizontal, 20)
           LazyVStack(spacing: 0) {
-            ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, tr in
+            ForEach(Array(tracks.uniqueById().enumerated()), id: \.element.id) { idx, tr in
               TrackRow(track: tr, rank: showRank ? idx + 1 : nil, queue: tracks)
             }
           }
@@ -809,11 +813,11 @@ struct AlbumGridView: View {
     ScrollView(showsIndicators: false) {
       LumeLargeTitle(title)
       if albums.isEmpty {
-        EmptyStateView(icon: "square.stack", title: "Nenhum lançamento", message: "Não encontramos álbuns para mostrar agora.")
+        EmptyStateView(icon: "square.stack", title: L("Nenhum lançamento"), message: L("Não encontramos álbuns para mostrar agora."))
           .padding(.top, 60)
       } else {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 20) {
-          ForEach(albums) { a in
+          ForEach(albums.uniqueById()) { a in
             GeometryReader { g in
               AlbumTile(album: a, width: g.size.width, showDate: true)
             }
@@ -841,11 +845,11 @@ struct ArtistGridView: View {
     ScrollView(showsIndicators: false) {
       LumeLargeTitle(title)
       if artists.isEmpty {
-        EmptyStateView(icon: "music.mic", title: "Nenhum artista ainda", message: "Ouça algumas músicas ou siga artistas para vê-los aqui.")
+        EmptyStateView(icon: "music.mic", title: L("Nenhum artista ainda"), message: L("Ouça algumas músicas ou siga artistas para vê-los aqui."))
           .padding(.top, 60)
       } else {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 22) {
-          ForEach(artists) { a in
+          ForEach(artists.uniqueById()) { a in
             ArtistBubble(name: a.name, pictureURL: a.pictureURL, deezerId: a.deezerId, size: 96)
           }
         }
@@ -875,16 +879,16 @@ struct MoodView: View {
         if loading {
           TrackSkeletonRows(count: 8).padding(.horizontal, 20)
         } else if tracks.isEmpty {
-          EmptyStateView(icon: "wifi.exclamationmark", title: "Sem resultados", message: "Não foi possível carregar este estilo agora. Tente de novo em instantes.")
+          EmptyStateView(icon: "wifi.exclamationmark", title: L("Sem resultados"), message: L("Não foi possível carregar este estilo agora. Tente de novo em instantes."))
         } else {
-          PrismButton(title: "Tocar mix", systemImage: "play.fill") {
+          PrismButton(title: L("Tocar mix"), systemImage: "play.fill") {
             guard let first = tracks.first else { return }
             AudioPlayer.shared.shuffleEnabled = false
-            AudioPlayer.shared.play(first, in: tracks, context: mood.title)
+            AudioPlayer.shared.play(first, in: tracks, context: L(mood.title))
           }
           .padding(.horizontal, 20)
           LazyVStack(spacing: 0) {
-            ForEach(Array(tracks.enumerated()), id: \.element.id) { idx, tr in
+            ForEach(Array(tracks.uniqueById().enumerated()), id: \.element.id) { idx, tr in
               TrackRow(track: tr, rank: idx + 1, queue: tracks)
             }
           }
@@ -896,7 +900,7 @@ struct MoodView: View {
     .ignoresSafeArea(edges: .top)
     .lumeTabScroll()
     .background(Theme.canvas.ignoresSafeArea())
-    .lumeDetailChrome(title: mood.title, threshold: 150, veilAfter: 90)
+    .lumeDetailChrome(title: L(mood.title), threshold: 150, veilAfter: 90)
     .task {
       let found = await MusicEngine.shared.searchSongs(query: mood.query, limit: 30)
       tracks = found
@@ -914,7 +918,7 @@ struct MoodView: View {
         .rotationEffect(.degrees(15))
         .offset(x: 36, y: -6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-      Text(mood.title)
+      Text(L(mood.title))
         .font(Theme.font(34, .bold))
         .foregroundStyle(.white)
         .lineLimit(2)
@@ -936,30 +940,30 @@ struct ReleasesView: View {
   var body: some View {
     ScrollView(showsIndicators: false) {
       LazyVStack(alignment: .leading, spacing: 24) {
-        LumeLargeTitle("Novidades dos seus artistas")
+        LumeLargeTitle(L("Novidades dos seus artistas"))
         if app.artistReleases.isEmpty {
           EmptyStateView(
             icon: "bell.slash",
-            title: "Sem novidades por enquanto",
-            message: "Quando os artistas que você segue e mais ouve lançarem algo novo, aparece aqui."
+            title: L("Sem novidades por enquanto"),
+            message: L("Quando os artistas que você segue e mais ouve lançarem algo novo, aparece aqui.")
           )
         } else {
           VStack(spacing: 10) {
-            ForEach(app.artistReleases) { a in ReleaseRow(album: a) }
+            ForEach(app.artistReleases.uniqueById()) { a in ReleaseRow(album: a) }
           }
           .padding(.horizontal, 20)
         }
 
-        Text("Mostramos o que saiu nos últimos 45 dias dos artistas que você segue e mais ouve. Para seguir, abra a página do artista.")
+        Text(L("Mostramos o que saiu nos últimos 45 dias dos artistas que você segue e mais ouve. Para seguir, abra a página do artista."))
           .font(Theme.font(12.5))
           .foregroundStyle(Theme.secondary)
           .padding(.horizontal, 24)
 
         if let week = app.feed?.newReleases, !week.isEmpty {
           VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Lançamentos da semana")
+            SectionHeader(title: L("Lançamentos da semana"))
             VStack(spacing: 10) {
-              ForEach(week.prefix(20)) { a in ReleaseRow(album: a) }
+              ForEach(week.prefix(20).uniqueById()) { a in ReleaseRow(album: a) }
             }
             .padding(.horizontal, 20)
           }
@@ -970,7 +974,7 @@ struct ReleasesView: View {
     }
     .lumeTabScroll()
     .background(Theme.canvas.ignoresSafeArea())
-    .lumeDetailChrome(title: "Novidades dos seus artistas") {
+    .lumeDetailChrome(title: L("Novidades dos seus artistas")) {
       Button {
         Haptics.light()
         Task {
@@ -992,7 +996,7 @@ struct ReleasesView: View {
         .contentShape(Circle())
       }
       .disabled(refreshing)
-      .accessibilityLabel("Atualizar")
+      .accessibilityLabel(L("Atualizar"))
     }
     .onAppear { app.markReleasesSeen() }
   }
