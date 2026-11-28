@@ -1,20 +1,20 @@
 {
-  "versionName": "5.2.4",
-  "build": 20,
+  "versionName": "5.3.0",
+  "build": 21,
   "mandatory": false,
-  "notes": "• Correção do botão X no Cover Flow do iPhone, melhorias de toque e estabilidade geral",
+  "notes": "• 24 idiomas: escolha em Ajustes › Idioma\n• Sugestões: mais do mesmo artista e músicas parecidas no Tocando agora\n• PIN explicado e recuperação por pergunta secreta\n• Correção de fechamento em alguns celulares Android (tela de gêneros e busca)\n• Uma música não toca mais por cima da outra\n• Termos de Uso em Ajustes",
   "android": {
-    "build": 20,
-    "versionName": "5.2.4",
+    "build": 21,
+    "versionName": "5.3.0",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
-    "notes": "• Início e downloads mais leves com bibliotecas grandes (mixes em cache e regex pré-compilada)\n• Downloads offline rápidos, sem travar em 95–99% e sem reiniciar a faixa tocando\n• Busca progressiva, avisos visíveis por cima do player e correções gerais",
+    "notes": "• 24 idiomas: escolha em Ajustes › Idioma\n• Sugestões: mais do mesmo artista e músicas parecidas no Tocando agora\n• PIN explicado e recuperação por pergunta secreta\n• Correção de fechamento em alguns celulares Android (tela de gêneros e busca)\n• Uma música não toca mais por cima da outra\n• Termos de Uso em Ajustes",
     "mandatory": false
   },
   "ios": {
-    "build": 20,
-    "versionName": "5.2.4",
+    "build": 21,
+    "versionName": "5.3.0",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
-    "notes": "• Corrigido o botão X para sair do Cover Flow no modo vertical (estágio 3D não rouba mais o toque da barra superior nem trava o fechamento)\n• Corrigida a separação de modais em tela cheia e fechamento imediato do Cover Flow e do player\n• Correção definitiva do travamento ao finalizar downloads e áudio offline .m4a puro via passthrough",
+    "notes": "• 24 idiomas: escolha em Ajustes › Idioma\n• Sugestões: mais do mesmo artista e músicas parecidas no Tocando agora\n• PIN explicado e recuperação por pergunta secreta\n• Correção de fechamento em alguns celulares Android (tela de gêneros e busca)\n• Uma música não toca mais por cima da outra\n• Termos de Uso em Ajustes",
     "mandatory": false
   }
 }
