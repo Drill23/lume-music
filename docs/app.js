@@ -207,10 +207,8 @@
     const KEY_DEV = 'lume.web.device', KEY_ORD = 'lume.web.order', KEY_API = 'lume.web.api';
     const $ = (id) => d.getElementById(id);
     const msgBuy = $('vit-msg'), msgPix = $('pix-msg'), done = $('vit-done');
-    const qrImg = $('pix-qr-img'), qrDyn = $('pix-qr-dyn'), note = $('pix-note');
-    const btnCopy = $('pix-copy'), btnKey = $('pix-key'), btnPaid = $('pix-paid');
-    const staticPayload = btnCopy.dataset.payload;
-    const pixKey = btnKey.dataset.key;
+    const pixBox = $('pixbox'), qrDyn = $('pix-qr-dyn'), note = $('pix-note');
+    const btnCopy = $('pix-copy'), btnPaid = $('pix-paid');
 
     const store = {
       get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
@@ -269,7 +267,8 @@
       switch (e && e.kind) {
         case 'soon': return 'Compra pelo site disponível em breve.';
         case 'rate_limited': return 'Muitas tentativas seguidas. Espere um pouco e tente de novo.';
-        case 'purchase_disabled': return 'A compra pelo site está indisponível no momento. Tente mais tarde.';
+        case 'purchase_disabled': return 'Não foi possível gerar o Pix agora. Tente novamente em instantes.';
+        case 'manual_review': return 'Seu Pix anterior está em conferência. Se já pagou, aguarde ou fale com o suporte.';
         case 'network': return 'Não consegui falar com o servidor. Confira sua internet e tente de novo.';
         default: return 'Algo deu errado por aqui. Tente de novo em instantes.';
       }
@@ -301,16 +300,18 @@
     const saveOrder = () => { if (order) store.set(KEY_ORD, JSON.stringify(order)); else store.del(KEY_ORD); };
 
     /* QR do Pix */
-    const showQr = (payload, orderId) => {
-      if (!payload) return;
+    const showQr = () => {
+      if (!order?.automatic || !order.copia) { pixBox.hidden = true; return; }
+      pixBox.hidden = false;
+      qrDyn.hidden = true;
       try {
-        qrDyn.innerHTML = qrSvg(payload);
+        qrDyn.innerHTML = qrSvg(order.copia);
         qrDyn.firstChild.setAttribute('role', 'img');
-        qrDyn.firstChild.setAttribute('aria-label', 'QR Code do Pix copia e cola do pedido ' + orderId);
-        qrDyn.hidden = false; qrImg.hidden = true;
-        btnCopy.dataset.payload = payload;
-        note.textContent = 'Pedido ' + orderId + ' · ' + ((order && order.amountText) || 'R$ 5,00') + '. Abra o app do seu banco, escolha Pix e leia o QR Code ou use o copia e cola. Depois de pagar, toque em “Já paguei”.';
-      } catch (_) { /* mantém o QR estático */ }
+        qrDyn.firstChild.setAttribute('aria-label', 'QR Code Pix do pedido ' + order.orderId);
+        qrDyn.hidden = false;
+      } catch (_) { /* o Pix copia e cola continua disponível */ }
+      btnCopy.dataset.payload = order.copia;
+      note.textContent = 'Pedido ' + order.orderId + ' · ' + (order.amountText || 'R$ 5,00') + '. Pague pelo QR Code ou pelo Pix copia e cola. Seu código aparecerá nesta página depois da confirmação.';
     };
 
     /* copiar */
@@ -331,7 +332,6 @@
       btn._t = setTimeout(() => { btn.textContent = label; }, 1800);
     });
     copyBtn(btnCopy, () => btnCopy.dataset.payload, 'Copiado!');
-    copyBtn(btnKey, () => pixKey, 'Chave copiada!');
     copyBtn($('vit-copycode'), () => $('vit-code').textContent, 'Código copiado!');
 
     /* acompanhar o pagamento (a cada 5 s, só com a aba visível) */
@@ -340,6 +340,8 @@
     const showPaid = (code) => {
       stopPoll();
       $('vit-code').textContent = code;
+      pixBox.hidden = true;
+      btnPaid.hidden = true;
       done.hidden = false;
       say(msgBuy, ''); say(msgPix, '');
       vitBuy.disabled = false;
@@ -347,20 +349,28 @@
     };
     const check = async () => {
       if (!order) return;
+      const checked = order;
       try {
-        const r = await getStatus(order);
+        const r = await getStatus(checked);
+        if (order !== checked) return;
         if (r.status === 'paid' && r.code) { order.code = r.code; order.status = 'paid'; saveOrder(); showPaid(r.code); return; }
         if (r.status === 'canceled') {
           stopPoll(); order = null; saveOrder();
-          qrDyn.hidden = true; qrImg.hidden = false; btnCopy.dataset.payload = staticPayload;
+          pixBox.hidden = true; btnPaid.hidden = true;
           say(msgPix, 'Pedido cancelado. Se quiser, é só comprar de novo.', true);
           return;
         }
         if (r.status === 'review' && order.status !== 'review') { order.status = 'review'; saveOrder(); }
-        if (order.status === 'review') say(msgPix, 'Recebemos seu aviso. Seu código vitalício aparece aqui assim que o pagamento for confirmado.');
-        if (r.status === 'underpaid') say(msgPix, (r && r.message) || 'O valor recebido é menor que o preço do Vitalício. Fale com o suporte.', true);
-      } catch (_) { /* tenta de novo no próximo ciclo; nada trava */ }
-      schedulePoll();
+        if (r.status === 'review') {
+          btnPaid.hidden = true;
+          say(msgPix, r.message);
+        }
+        if (r.status === 'underpaid') {
+          pixBox.hidden = true; btnPaid.hidden = true;
+          say(msgPix, r.message || 'O valor recebido é menor que o preço do Vitalício. Fale com o suporte.', true);
+        }
+      } catch (_) { /* tenta de novo no próximo ciclo */ }
+      if (order === checked) schedulePoll();
     };
     const schedulePoll = () => {
       clearTimeout(pollTimer);
@@ -370,19 +380,19 @@
     };
     d.addEventListener('visibilitychange', () => { if (!d.hidden && order && order.status !== 'paid' && !polling) check(); });
 
-    /* modo manual (chave Pix + Já paguei) x automático (Pix com confirmação automática) */
-    const setManual = (manual) => {
-      if (btnPaid) btnPaid.hidden = !manual;
-      const k = $('pix-key'); if (k) k.hidden = !manual;
-    };
-
-    /* criar pedido */
-    const createOrder = async (method) => {
-      const r = await post('/api/purchase/create', { device: deviceId(), platform: 'web', app: 'site', method });
-      order = { orderId: r.orderId, device: deviceId(), status: r.status || 'pending', poll: r.pollSeconds || 5, copia: r.pix && r.pix.copiaECola || '', checkoutUrl: r.checkoutUrl || null, automatic: !!(r.pix && r.pix.automatic), amountText: r.amountText || '' };
-      setManual(!order.automatic);
+    const createOrder = async () => {
+      const device = deviceId();
+      const r = await post('/api/purchase/create', { device, platform: 'web', app: 'site', method: 'pix' });
+      if (!r.pix?.automatic || !r.pix.copiaECola) throw new NetErr('purchase_disabled');
+      order = {
+        orderId: r.orderId, device, status: r.status || 'pending', poll: r.pollSeconds || 5,
+        copia: r.pix.copiaECola, automatic: true, amountText: r.amountText || ''
+      };
+      done.hidden = true;
+      btnPaid.hidden = true;
+      say(msgPix, '');
       saveOrder();
-      showQr(order.copia, order.orderId);
+      showQr();
       return r;
     };
 
@@ -391,41 +401,35 @@
       vitBuy.disabled = true; vitBuy.textContent = 'Preparando…';
       say(msgBuy, '');
       try {
-        const r = await createOrder('pix');
-        if (r.checkoutUrl && /^https:\/\//.test(r.checkoutUrl)) {
-          say(msgBuy, 'Abrindo o pagamento seguro…');
-          window.location.href = r.checkoutUrl;
-          setTimeout(() => { vitBuy.disabled = false; vitBuy.textContent = label; }, 4000);
-          return;
-        }
-        say(msgBuy, order.automatic
-          ? 'Pix de ' + (r.amountText || 'R$ 5,00') + ' gerado (pedido ' + r.orderId + '). Pague pelo QR ou pelo copia e cola abaixo: assim que o Pix cair, seu código vitalício aparece aqui sozinho.'
-          : 'Pedido ' + r.orderId + ' criado. Pague pela chave Pix logo abaixo e toque em “Já paguei”.');
+        await createOrder();
         schedulePoll();
-        $('pixbox').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+        pixBox.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
       } catch (e) { say(msgBuy, friendly(e), true); }
       vitBuy.disabled = false; vitBuy.textContent = label;
     });
 
     btnPaid.addEventListener('click', async () => {
+      if (!order || order.automatic) return;
       btnPaid.disabled = true;
       say(msgPix, '');
       try {
-        if (!order) await createOrder('pix');
-        await post('/api/purchase/claim', { order: order.orderId, device: order.device });
-        order.status = 'review'; saveOrder();
-        say(msgPix, 'Recebemos seu aviso. Seu código vitalício aparece aqui assim que o pagamento for confirmado.');
+        const claimed = order;
+        const r = await post('/api/purchase/claim', { order: claimed.orderId, device: claimed.device });
+        if (order !== claimed) return;
+        order.status = r.status === 'paid' ? order.status : r.status;
+        saveOrder();
         stopPoll(); check();
       } catch (e) { say(msgPix, e && e.kind === 'soon' ? 'Aviso de pagamento pelo site disponível em breve. Se já pagou, fale com o suporte.' : friendly(e), true); }
-      btnPaid.disabled = false;
+      finally { btnPaid.disabled = false; }
     });
 
     /* retomar pedido após recarregar ou voltar do checkout */
     if (order) {
       if (order.code) showPaid(order.code);
       else {
-        showQr(order.copia, order.orderId);
-        if (order.status === 'review') say(msgPix, 'Recebemos seu aviso. Seu código vitalício aparece aqui assim que o pagamento for confirmado.');
+        showQr();
+        btnPaid.hidden = order.automatic || order.status !== 'pending';
+        if (!order.automatic && order.status === 'review') say(msgPix, 'Seu Pix anterior está em conferência.');
         check();
       }
     }

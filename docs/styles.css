@@ -372,7 +372,7 @@ h3 { font-size: 22px; line-height: 1.2; letter-spacing: -.015em; font-weight: 65
 .vit__buy:active { transform: scale(.97); }
 .vit__buy[disabled], .vit__btn[disabled] { opacity: .6; pointer-events: none; }
 .vit__msg { margin-top: 16px; font-size: 16px; font-weight: 550; color: var(--ink); padding: 12px 20px; border-radius: 20px; background: color-mix(in srgb, var(--lav) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lav) 70%, transparent); max-width: 34em; text-wrap: pretty; }
-.vit__msg[hidden], .vit__code[hidden], #pix-qr-dyn[hidden], .pixbox[hidden] { display: none; }
+.vit__msg[hidden], .vit__code[hidden], #pix-qr-dyn[hidden], #pix-paid[hidden], .pixbox[hidden] { display: none; }
 .vit__msg.is-err { background: color-mix(in srgb, #FF6B6B 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, #FF6B6B 60%, transparent); }
 .vit__code { margin-top: 32px; width: 100%; max-width: 520px; padding: 32px 24px; border-radius: 32px; background: color-mix(in srgb, var(--lav) 22%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--lav) 80%, transparent); display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .vit__code p { color: var(--ink2); }
