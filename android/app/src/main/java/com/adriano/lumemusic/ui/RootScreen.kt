@@ -272,7 +272,7 @@ fun BottomBar() {
                     Column(
                         Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(50))
                             .background(if (active) Theme.fillStrong else androidx.compose.ui.graphics.Color.Transparent)
-                            .pressable(0.92f) { if (t == AppTab.HOME && scrollRegistry != null) AppModel.homeTap(scrollRegistry, tabScope) else AppModel.select(t) },
+                            .pressable(0.92f) { if (t == AppTab.HOME && scrollRegistry != null) AppModel.homeTap(scrollRegistry, tabScope) else if (scrollRegistry != null) AppModel.tabTap(t, scrollRegistry, tabScope) else AppModel.select(t) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                     ) {
                         Icon(sf(t.icon), L(t.title), tint = iconColor, modifier = Modifier.size(22.dp))

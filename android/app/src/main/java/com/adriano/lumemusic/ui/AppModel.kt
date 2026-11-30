@@ -112,6 +112,23 @@ object AppModel {
         return false
     }
 
+    /**
+     * Toque em Explorar/Biblioteca já estando nela: se a tela visível não está no topo, sobe (animado) e fica na aba;
+     * se já está no topo, mantém o comportamento antigo (volta para a raiz da aba).
+     */
+    fun tabTap(t: AppTab, registry: ScrollTopRegistry, uiScope: CoroutineScope) {
+        if (tab == t && (t == AppTab.EXPLORE || t == AppTab.LIBRARY)) {
+            val slot = ScrollSlot(t, currentStack.size)
+            val target = registry.target(slot)
+            if (target != null && !registry.isAtTop(slot)) {
+                Haptics.selection()
+                uiScope.launch { runCatching { target.scrollToTop(true) } }
+                return
+            }
+        }
+        select(t)
+    }
+
     fun select(t: AppTab) {
         Haptics.selection()
         if (tab == t) {
