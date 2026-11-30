@@ -265,13 +265,14 @@ fun BottomBar() {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).height(Chrome.tabBarHeight).glass(RoundedCornerShape(50), blur = true, elevation = 10.dp).padding(4.dp)) {
                 val scrollRegistry = LocalScrollTopRegistry.current
+                val tabScope = androidx.compose.runtime.rememberCoroutineScope()
                 for (t in AppTab.bar) {
                     val active = AppModel.tab == t
                     val iconColor = if (active) Theme.accent else Theme.text.copy(0.92f)
                     Column(
                         Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(50))
                             .background(if (active) Theme.fillStrong else androidx.compose.ui.graphics.Color.Transparent)
-                            .pressable(0.92f) { if (t == AppTab.HOME && scrollRegistry != null) AppModel.homeTap(scrollRegistry) else AppModel.select(t) },
+                            .pressable(0.92f) { if (t == AppTab.HOME && scrollRegistry != null) AppModel.homeTap(scrollRegistry, tabScope) else AppModel.select(t) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                     ) {
                         Icon(sf(t.icon), L(t.title), tint = iconColor, modifier = Modifier.size(22.dp))
