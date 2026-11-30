@@ -257,6 +257,13 @@ final class AppModel: ObservableObject {
   func select(_ t: AppTab) {
     if t == .home { homeTapped(); return }
     Haptics.selection()
+    // 5.4.2: tocar de novo em Explorar/Biblioteca com a tela rolada sobe a tela visível e fica na aba;
+    // se já está no topo, mantém o comportamento antigo (volta para a raiz da aba).
+    if tab == t, t == .explore || t == .library,
+       let visible = ScrollTopRegistry.shared.visibleItem(tab: t), !visible.atTop {
+      visible.scroll()
+      return
+    }
     if tab == t {
       withAnimation(.snappy) {
         switch t {

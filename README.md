@@ -6,9 +6,9 @@
 
 Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass) e **Android** (Kotlin + Jetpack Compose + Media3, pasta `android/`), com os mesmos palcos analógicos, visualizadores em tempo real e experiência unificada nas duas plataformas.
 
-## Novidades da versão 5.4.2 (Android)
+## Novidades da versão 5.4.2
 
-- **Casinha, Explorar e Biblioteca:** um toque sobe a tela, agora liso. Na casinha, dois toques voltam ao Início.
+- **Casinha, Explorar e Biblioteca:** um toque sobe a tela, agora liso (Android e iPhone). Na casinha, dois toques voltam ao Início.
 
 ## Novidades da versão 5.3.x
 
