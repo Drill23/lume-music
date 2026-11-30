@@ -112,6 +112,23 @@ object AppModel {
         return false
     }
 
+    /**
+     * Toque em Explorar/Biblioteca já estando nela: se a tela visível não está no topo, sobe (animado) e fica na aba;
+     * se já está no topo, mantém o comportamento antigo (volta para a raiz da aba).
+     */
+    fun tabTap(t: AppTab, registry: ScrollTopRegistry, uiScope: CoroutineScope) {
+        if (tab == t && (t == AppTab.EXPLORE || t == AppTab.LIBRARY)) {
+            val slot = ScrollSlot(t, currentStack.size)
+            val target = registry.target(slot)
+            if (target != null && !registry.isAtTop(slot)) {
+                Haptics.selection()
+                uiScope.launch { runCatching { target.scrollToTop(true) } }
+                return
+            }
+        }
+        select(t)
+    }
+
     fun select(t: AppTab) {
         Haptics.selection()
         if (tab == t) {
@@ -129,7 +146,7 @@ object AppModel {
      * Toque na casinha. 1 toque: se a tela visível NÃO está no topo, rola até o topo (animado); se já está, vai para a raiz do Início
      * (troca de aba, zera a pilha do Início) e rola o Início ao topo. 2 toques em até 0,4 s: sempre raiz do Início, no topo.
      */
-    fun homeTap(registry: ScrollTopRegistry) {
+    fun homeTap(registry: ScrollTopRegistry, uiScope: CoroutineScope) {
         Haptics.selection()
         val now = android.os.SystemClock.elapsedRealtime()
         val double = lastHomeTapAt != 0L && now - lastHomeTapAt <= 400L
@@ -137,11 +154,13 @@ object AppModel {
         val slot = ScrollSlot(tab, currentStack.size)
         if (!double && !registry.isAtTop(slot)) {
             val target = registry.target(slot)
-            if (target != null) { scope.launch { target.scrollToTop(true) }; return }
+            if (target != null) { uiScope.launch { runCatching { target.scrollToTop(true) } }; return }
         }
         tab = AppTab.HOME
         stacks.getValue(AppTab.HOME).clear()
-        scope.launch { registry.target(ScrollSlot(AppTab.HOME, 0))?.scrollToTop(true) }
+        // Rolagem animada precisa do relógio de quadros do Compose: por isso roda no escopo da UI (rememberCoroutineScope),
+        // não no escopo global do AppModel (lá a animação falhava em silêncio e a casinha não subia a tela).
+        uiScope.launch { runCatching { registry.target(ScrollSlot(AppTab.HOME, 0))?.scrollToTop(true) } }
     }
 
     fun openLyricsSearch() { tab = AppTab.SEARCH; stacks.getValue(AppTab.SEARCH).clear(); searchLyricsToken++; searchFocusToken++ }

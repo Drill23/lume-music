@@ -49,7 +49,7 @@ fun RegisterScrollTop(state: LazyListState) {
     val target = androidx.compose.runtime.remember(state) {
         ScrollTopTarget(
             { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 },
-            { animated -> if (animated) state.animateScrollToItem(0) else state.scrollToItem(0) },
+            { animated -> if (animated) smoothTop(state.firstVisibleItemIndex, { state.scrollToItem(it) }, { state.animateScrollToItem(0) }) else state.scrollToItem(0) },
         )
     }
     RegisterTarget(state, target)
@@ -60,7 +60,7 @@ fun RegisterScrollTop(state: LazyGridState) {
     val target = androidx.compose.runtime.remember(state) {
         ScrollTopTarget(
             { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 },
-            { animated -> if (animated) state.animateScrollToItem(0) else state.scrollToItem(0) },
+            { animated -> if (animated) smoothTop(state.firstVisibleItemIndex, { state.scrollToItem(it) }, { state.animateScrollToItem(0) }) else state.scrollToItem(0) },
         )
     }
     RegisterTarget(state, target)
@@ -71,7 +71,14 @@ fun RegisterScrollTop(state: ScrollState) {
     val target = androidx.compose.runtime.remember(state) {
         ScrollTopTarget(
             { state.value == 0 },
-            { animated -> if (animated) state.animateScrollTo(0) else state.scrollTo(0) },
+            { animated ->
+                if (animated) {
+                    // Tela longa: pula para perto do topo e termina com uma animação curta e suave.
+                    val near = 1600
+                    if (state.value > near) state.scrollTo(near)
+                    state.animateScrollTo(0, androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                } else state.scrollTo(0)
+            },
         )
     }
     RegisterTarget(state, target)
@@ -86,3 +93,12 @@ fun rememberTopLazyGridState(): LazyGridState = rememberLazyGridState().also { R
 
 @Composable
 fun rememberTopScrollState(): ScrollState = rememberScrollState().also { RegisterScrollTop(it) }
+
+/**
+ * Subida "estilo Instagram": se a lista está longe do topo, pula na hora para perto (sem animar dezenas de itens,
+ * que era o que deixava a subida travando) e anima só o último trecho até o topo.
+ */
+private suspend fun smoothTop(index: Int, jump: suspend (Int) -> Unit, animateToTop: suspend () -> Unit) {
+    if (index > 4) jump(3)
+    animateToTop()
+}
