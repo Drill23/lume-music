@@ -321,7 +321,7 @@ fun UpgradeSheet() {
         CloseRow(close)
         HeaderIcon("sparkles")
         Title(L("Lume Vitalício"))
-        Text(order?.amountText?.ifBlank { null } ?: UpgradeModel.priceText, style = Theme.rounded(40f, FontWeight.Bold, Theme.text))
+        Text(com.adriano.lumemusic.access.PurchaseService.localizedPrice(order?.amountText?.ifBlank { null } ?: UpgradeModel.priceText), style = Theme.rounded(40f, FontWeight.Bold, Theme.text))
         Body(L("pagamento único"), Theme.tertiary, 13f)
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (b in listOf(L("Para sempre no seu aparelho"), L("Todas as atualizações"), L("Sem mensalidade"))) {

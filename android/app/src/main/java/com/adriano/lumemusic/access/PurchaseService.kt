@@ -126,6 +126,21 @@ class PurchaseService(
 
         /** "R$ 5,00" -> "R$ 5" (rótulos curtos dos botões). */
         fun shortPrice(text: String): String = text.replace(Regex(",00$"), "").ifBlank { "R$ 5" }
+
+        private val brl = Regex("""R\$\s*([0-9]+)[,.]([0-9]{2})""")
+
+        /** O preço continua em reais (é o preço real), mas escrito com o formato de moeda do idioma do app ("R$ 5,00" → "R$ 5,00" / "BRL 5.00"…). */
+        fun localizedPrice(text: String, short: Boolean = false, locale: java.util.Locale = com.adriano.lumemusic.i18n.Lang.locale()): String {
+            val m = brl.find(text) ?: return if (short) shortPrice(text) else text
+            val cents = m.groupValues[2].toInt()
+            val value = m.groupValues[1].toLong() + cents / 100.0
+            return try {
+                val f = java.text.NumberFormat.getCurrencyInstance(locale)
+                f.currency = java.util.Currency.getInstance("BRL")
+                if (short && cents == 0) f.maximumFractionDigits = 0
+                f.format(value)
+            } catch (_: Throwable) { if (short) shortPrice(text) else text }
+        }
     }
 
     private fun err(code: Int, body: String?, fallback: String): PurchaseResult.Err {

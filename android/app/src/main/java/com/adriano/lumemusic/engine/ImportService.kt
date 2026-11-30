@@ -395,7 +395,7 @@ object ImportService {
     private suspend fun importAppleMusicURL(uri: URI): ImportResult {
         val last = uri.path.split("/").lastOrNull { it.isNotEmpty() }
         if (last != null && last.toLongOrNull() != null && uri.path.contains("/album/")) {
-            val obj = DiscNet.json("https://itunes.apple.com/lookup?id=$last&entity=song&country=br")
+            val obj = Itunes.query { c -> "https://itunes.apple.com/lookup?id=$last&entity=song&country=$c" }.second
             val items = obj["results"].objs()
             if (items.isNotEmpty()) {
                 val albTitle = items.first()["collectionName"].str() ?: L("Álbum Apple Music")

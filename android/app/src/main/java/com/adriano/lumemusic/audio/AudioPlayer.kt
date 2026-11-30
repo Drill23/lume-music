@@ -17,6 +17,8 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.core.net.toUri
+import android.os.SystemClock
+import android.util.Log
 import com.adriano.lumemusic.data.ArtworkStore
 import com.adriano.lumemusic.data.LibraryStore
 import com.adriano.lumemusic.data.LyricsBundle
@@ -26,6 +28,7 @@ import com.adriano.lumemusic.data.SoundProfile
 import com.adriano.lumemusic.data.Track
 import com.adriano.lumemusic.engine.LyricsService
 import com.adriano.lumemusic.engine.MusicEngine
+import com.adriano.lumemusic.engine.SmartRadio
 import com.adriano.lumemusic.platform.Haptics
 import com.adriano.lumemusic.ui.AppModel
 import com.adriano.lumemusic.ui.theme.ArtworkColors
@@ -39,7 +42,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.abs
-import kotlin.random.Random
 
 /** Relógio isolado de reprodução: só as telas que mostram o tempo recompõem. */
 object PlaybackClock {
@@ -53,6 +55,8 @@ object PlaybackClock {
  * A fila é do Lume; o ExoPlayer toca um item por vez.
  */
 object AudioPlayer {
+    private const val LONG_PAUSE_MS = 5 * 60_000L
+    private const val SAVE_EVERY_MS = 15_000L
     private lateinit var app: Application
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + com.adriano.lumemusic.engine.LumeCoroutineHandler)
     private val player get() = PlayerHolder.player
@@ -62,7 +66,11 @@ object AudioPlayer {
     var currentIndex by mutableIntStateOf(0); private set
     var isPlaying by mutableStateOf(false); private set
     var isLoading by mutableStateOf(false); private set
-    var shuffleEnabled by mutableStateOf(false)
+    private var shuffleState by mutableStateOf(false)
+    /** Aleatório de verdade: ligar reordena a fila (já tocadas + resto embaralhado); desligar restaura a ordem original. */
+    var shuffleEnabled: Boolean
+        get() = shuffleState
+        set(v) { setShuffle(v) }
     var repeatMode by mutableStateOf(RepeatMode.OFF)
     var autoplayRadio by mutableStateOf(true)
     var playbackRate by mutableFloatStateOf(1f); private set
@@ -98,8 +106,28 @@ object AudioPlayer {
     private var playGeneration = 0
     private var crossfadeTriggered = false
     private var shouldFadeInNext = false
-    private var retriedTrackIds = HashSet<String>()
     private var started = false
+
+    // P1/P2/P4: histórico real do "voltar", fila original do aleatório, crédito de "ouvida de verdade", sessão restaurada
+    private val history = QueueLogic.PlayHistory()
+    private var originalQueue: List<Track> = emptyList()
+    private val playedKeys = LinkedHashSet<String>()
+    private var playOrigin = QueueLogic.Origin.EXPLICIT
+    private var listenedSec = 0.0
+    private var playRecorded = false
+    private var lastTickAtMs = 0L
+    private var restoredPositionMs = 0L
+    private var pausedAtMs = 0L
+    private var lastSaveAtMs = 0L
+    private val earlyEndRetries = HashMap<String, Int>()
+    private val errorRetries = HashMap<String, Int>()
+    private var artBytesJob: Job? = null
+    private var baseArtBytes: ByteArray? = null
+    private var baseArtTrackId: String? = null
+    private var baseArtUrl: String = ""
+
+    /** Faixas que realmente começaram a tocar (a mais recente por último). */
+    val playHistory: List<Track> get() = history.snapshot()
 
     fun init(application: Application) {
         if (started) return
@@ -131,6 +159,7 @@ object AudioPlayer {
         })
         applyVolume()
         applyAudioPrefs()
+        restoreLastSession()
     }
 
     /** Conecta a sessão de mídia sob demanda no primeiro play (em vez de disparar no Application.onCreate). */
@@ -214,7 +243,7 @@ object AudioPlayer {
             else -> {
                 val hasNext = currentIndex + 1 < queue.size || repeatMode == RepeatMode.ALL || autoplayRadio
                 if (LibraryStore.crossfadeSeconds > 0 && hasNext) shouldFadeInNext = true
-                nextTrack()
+                advance(QueueLogic.Origin.AUTO)
             }
         }
     }
@@ -226,7 +255,12 @@ object AudioPlayer {
         val playing = p.playWhenReady &&
             p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
             (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_BUFFERING)
+        val wasPlaying = isPlaying
         if (isPlaying != playing) isPlaying = playing
+        if (wasPlaying && !playing && currentTrack != null && p.mediaItemCount > 0) {
+            if (!p.playWhenReady) pausedAtMs = SystemClock.elapsedRealtime()
+            saveSession()
+        }
         val loading = p.playbackState == Player.STATE_BUFFERING && p.playWhenReady
         if (isLoading != loading && currentTrack != null) isLoading = loading
         if (p.isPlaying) startPolling() else if (!playing) stopPolling()
@@ -246,7 +280,7 @@ object AudioPlayer {
         }
     }
 
-    private fun stopPolling() { pollJob?.cancel(); pollJob = null; tick() }
+    private fun stopPolling() { pollJob?.cancel(); pollJob = null; tick(); lastTickAtMs = 0L }
 
     private fun baseVolume(): Float = if (LibraryStore.soundProfile == SoundProfile.NIGHT) 0.72f else 1f
     private fun applyVolume() { try { player.volume = baseVolume() } catch (_: Exception) {} }
@@ -258,6 +292,7 @@ object AudioPlayer {
         if (sec.isFinite() && sec >= 0) PlaybackClock.currentTime = sec
         val d = p.duration
         if (d > 1000) PlaybackClock.duration = d / 1000.0
+        creditListening(p)
         if (sleepTimerOption == SleepTimerOption.END_OF_TRACK) {
             sleepRemainingSeconds = maxOf(0, (PlaybackClock.duration - PlaybackClock.currentTime).toInt())
         }
@@ -271,7 +306,7 @@ object AudioPlayer {
                 if (rem <= 0.65 && !crossfadeTriggered && (currentIndex + 1 < queue.size || repeatMode == RepeatMode.ALL || autoplayRadio)) {
                     crossfadeTriggered = true
                     shouldFadeInNext = true
-                    nextTrack()
+                    advance(QueueLogic.Origin.AUTO)
                 }
             } else if (!crossfadeTriggered && sleepRemainingSeconds == 0 && fadeJob?.isActive != true) p.volume = base
         }
@@ -281,18 +316,27 @@ object AudioPlayer {
 
     fun displayArtwork(t: Track): String = ArtworkStore.url(t)
 
+    /** Escolha explícita da pessoa (toque, carro, widget): conta como ouvida na hora. Não apaga o histórico do "voltar". */
     fun play(track: Track, list: List<Track>? = null, context: String? = null) {
         if (context != null) contextTitle = context else if (list == null || list.size == 1) contextTitle = ""
         LibraryStore.register(track)
         if (!list.isNullOrEmpty()) {
             LibraryStore.registerAll(list)
-            queue = list
-            currentIndex = list.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+            // sem repetidas (por id e por título|artista); a faixa escolhida sempre fica
+            val clean = QueueLogic.dedupe(if (list.any { it.id == track.id }) list else listOf(track) + list, track)
+            originalQueue = clean
+            if (shuffleState) {
+                queue = QueueLogic.shuffledFresh(clean, track)
+                currentIndex = 0
+            } else {
+                queue = clean
+                currentIndex = clean.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+            }
         } else {
             val idx = queue.indexOfFirst { it.id == track.id }
-            if (idx >= 0) currentIndex = idx else { queue = listOf(track); currentIndex = 0 }
+            if (idx >= 0) currentIndex = idx else { queue = listOf(track); currentIndex = 0; originalQueue = queue }
         }
-        startCurrentTrack()
+        startCurrentTrack(QueueLogic.Origin.EXPLICIT)
     }
 
     fun playNextInQueue(track: Track) {
@@ -305,55 +349,88 @@ object AudioPlayer {
         q.add(minOf(q.size, ci + 1), track)
         queue = q
         currentIndex = q.indexOfFirst { it.id == cur }.coerceAtLeast(0)
+        scheduleNextTrackPrefetch()
         Haptics.light()
     }
 
     fun addToQueue(track: Track) {
         LibraryStore.register(track)
         if (queue.isEmpty()) { play(track); return }
-        if (queue.none { it.id == track.id }) queue = queue + track
+        if (QueueLogic.freshOnly(queue, listOf(track)).isNotEmpty()) queue = queue + track
         Haptics.light()
     }
 
     fun togglePlayPause() {
         val cur = currentTrack
         if (player.mediaItemCount == 0) {
-            if (cur != null) play(cur, queue)
-            else LibraryStore.recentTracks.takeIf { it.isNotEmpty() }?.let { play(it.first(), it, L("Recentes")) }
+            if (cur != null) {
+                // Sessão restaurada (ou player vazio): resolve o stream de novo e continua da posição salva.
+                val resume = restoredPositionMs
+                restoredPositionMs = 0L
+                if (queue.getOrNull(currentIndex)?.id != cur.id) {
+                    val i = queue.indexOfFirst { it.id == cur.id }
+                    if (i >= 0) currentIndex = i else { queue = listOf(cur); currentIndex = 0; originalQueue = queue }
+                }
+                startCurrentTrack(QueueLogic.Origin.EXPLICIT, resumeMs = resume)
+            } else LibraryStore.recentTracks.takeIf { it.isNotEmpty() }?.let { play(it.first(), it, L("Recentes")) }
             return
         }
         Haptics.light()
         if (player.playWhenReady && player.playbackState != Player.STATE_ENDED && player.playbackState != Player.STATE_IDLE) {
             player.pause()
+            pausedAtMs = SystemClock.elapsedRealtime()
         } else {
+            val posMs = (PlaybackClock.currentTime * 1000).toLong().coerceAtLeast(0L)
             if (player.playbackState == Player.STATE_IDLE && cur != null) {
-                retriedTrackIds.remove(cur.id)
-                startCurrentTrack()
+                // O item falhou/expirou: resolve o stream de novo e continua da posição (nunca outra música).
+                errorRetries.remove(cur.id); earlyEndRetries.remove(cur.id)
+                cur.videoId?.let { MusicEngine.invalidateStream(it) }
+                startCurrentTrack(QueueLogic.Origin.EXPLICIT, resumeMs = posMs)
                 return
             }
+            val longPause = pausedAtMs > 0 && SystemClock.elapsedRealtime() - pausedAtMs > LONG_PAUSE_MS
+            if (longPause && cur != null && player.playbackState != Player.STATE_ENDED && !LibraryStore.isDownloaded(cur.id)) {
+                // Pausada há mais de 5 min: o endereço do áudio pode ter expirado; reabre no mesmo ponto (usa o cache se ainda vale).
+                beginPlayback(cur, posMs)
+                pausedAtMs = 0L
+                return
+            }
+            pausedAtMs = 0L
             if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
             player.play()
         }
         syncState()
     }
 
+    /** "Continuar ouvindo": o cartão da última sessão. Pausada/restaurada → toca da posição salva; já tocando → abre o Tocando agora. */
+    fun continueSession() {
+        if (currentTrack == null) return
+        if (player.mediaItemCount == 0 || !isPlaying) togglePlayPause() else AppModel.openPlayer()
+    }
+
     fun seek(seconds: Double) {
         val max = if (PlaybackClock.duration > 0) PlaybackClock.duration else seconds
         val c = seconds.coerceIn(0.0, max)
         PlaybackClock.currentTime = c
+        if (player.mediaItemCount == 0 && currentTrack != null) { restoredPositionMs = (c * 1000).toLong(); return }   // sessão restaurada, ainda pausada
         player.seekTo((c * 1000).toLong())
     }
 
-    fun nextTrack() {
+    /** Botão "próxima" (e controles externos): conta como ouvida só depois de 30 s ou metade da faixa. */
+    fun nextTrack() = advance(QueueLogic.Origin.MANUAL_SKIP)
+
+    /** Próxima faixa. A ordem já está na fila (aleatório = fila reordenada): nunca sorteia índice da fila inteira. */
+    private fun advance(origin: QueueLogic.Origin) {
         if (queue.isEmpty()) return
-        Haptics.light()
-        if (shuffleEnabled && queue.size > 1) {
-            var n = Random.nextInt(queue.size)
-            if (n == currentIndex) n = (currentIndex + 1) % queue.size
-            currentIndex = n; startCurrentTrack(); return
+        if (origin != QueueLogic.Origin.AUTO) Haptics.light()
+        if (currentIndex + 1 < queue.size) { currentIndex += 1; startCurrentTrack(origin) }
+        else if (repeatMode == RepeatMode.ALL) {
+            if (shuffleState && queue.size > 1) {
+                val r = QueueLogic.reshuffleForRepeat(queue, currentTrack?.id)
+                queue = r.queue; currentIndex = r.index
+            } else currentIndex = 0
+            startCurrentTrack(origin)
         }
-        if (currentIndex + 1 < queue.size) { currentIndex += 1; startCurrentTrack() }
-        else if (repeatMode == RepeatMode.ALL) { currentIndex = 0; startCurrentTrack() }
         else if (autoplayRadio) {
             val cur = currentTrack
             if (cur != null) {
@@ -368,25 +445,64 @@ object AudioPlayer {
                     if (gen != playGeneration) return@launch
                     if (currentIndex + 1 >= queue.size) appendRadio(cur, gen)
                     if (gen != playGeneration) return@launch
-                    if (currentIndex + 1 < queue.size) { currentIndex += 1; startCurrentTrack() }
+                    if (currentIndex + 1 < queue.size) { currentIndex += 1; startCurrentTrack(origin) }
                     else { player.pause(); syncState() }
                 }
             } else { player.pause(); syncState() }
         } else { player.pause(); syncState() }
     }
 
+    /** "Voltar": reinicia a faixa se já passou de 3,5 s; senão volta para a música que REALMENTE tocou antes (pilha de até 100). */
     fun previousTrack() {
         Haptics.light()
-        if (PlaybackClock.currentTime > 3.5) { seek(0.0); return }
+        if (PlaybackClock.currentTime > QueueLogic.PREVIOUS_RESTART_SEC) { seek(0.0); return }
         if (queue.isEmpty()) return
-        if (currentIndex > 0) { currentIndex -= 1; startCurrentTrack() }
-        else if (repeatMode == RepeatMode.ALL) { currentIndex = queue.size - 1; startCurrentTrack() }
+        val prev = history.pop(currentTrack)
+        if (prev != null) {
+            val r = QueueLogic.jumpBack(queue, currentIndex, prev)
+            queue = r.queue
+            currentIndex = r.index
+            startCurrentTrack(QueueLogic.Origin.MANUAL_SKIP, fromBack = true)
+            return
+        }
+        // pilha vazia: comportamento antigo
+        if (currentIndex > 0) { currentIndex -= 1; startCurrentTrack(QueueLogic.Origin.MANUAL_SKIP, fromBack = true) }
+        else if (repeatMode == RepeatMode.ALL) { currentIndex = queue.size - 1; startCurrentTrack(QueueLogic.Origin.MANUAL_SKIP, fromBack = true) }
         else seek(0.0)
+    }
+
+    // ---------------- Aleatório ----------------
+
+    private fun setShuffle(on: Boolean) {
+        if (on == shuffleState) return
+        shuffleState = on
+        if (queue.isEmpty()) { originalQueue = emptyList(); return }
+        val curId = currentTrack?.id
+        if (on) {
+            originalQueue = queue
+            val ci = queue.indexOfFirst { it.id == curId }.takeIf { it >= 0 } ?: currentIndex
+            queue = QueueLogic.shuffleAfter(queue, ci)
+            currentIndex = ci.coerceIn(0, queue.lastIndex)
+        } else {
+            val r = QueueLogic.unshuffle(originalQueue, queue, curId)
+            queue = r.queue; currentIndex = r.index
+            originalQueue = emptyList()
+        }
+        if (currentTrack != null) scheduleNextTrackPrefetch()
+    }
+
+    /** Título do contexto no idioma atual (o que fica guardado/restaurado é a chave em português). */
+    fun contextLabel(): String {
+        val c = contextTitle
+        if (c.isEmpty()) return ""
+        if (c.startsWith("Rádio · ")) return L("Rádio · {0}", c.removePrefix("Rádio · "))
+        if (c.startsWith("Busca: ")) return L("Busca: {0}", c.removePrefix("Busca: "))
+        return L(c)
     }
 
     fun startRadio(track: Track) {
         autoplayRadio = true
-        play(track, listOf(track), L("Rádio · {0}", LibraryStore.mainArtist(track.artist)))
+        play(track, listOf(track), "Rádio · " + LibraryStore.mainArtist(track.artist))   // guardado em português; traduzido na tela (contextLabel)
         AppModel.showToast(L("Rádio de {0} ligada", track.title))
     }
 
@@ -442,7 +558,7 @@ object AudioPlayer {
         }
     }
 
-    fun jumpToQueueIndex(i: Int) { if (i in queue.indices) { currentIndex = i; startCurrentTrack() } }
+    fun jumpToQueueIndex(i: Int) { if (i in queue.indices) { currentIndex = i; startCurrentTrack(QueueLogic.Origin.EXPLICIT) } }
 
     fun applySoundProfile(profile: SoundProfile) {
         LibraryStore.soundProfile = profile
@@ -493,28 +609,44 @@ object AudioPlayer {
     private var lockArtBytes: ByteArray? = null
     private var lockArtTrackId: String? = null
 
-    private fun buildMetadata(track: Track, art: String): MediaMetadata {
+    /** Sempre com a IMAGEM (JPEG ≤ 512 px), nunca só a URL: arte composta → capa já carregada → arte padrão do Lume. */
+    private fun buildMetadata(track: Track): MediaMetadata {
         val md = MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album.ifEmpty { null })
-        val composite = lockArtBytes?.takeIf { lockArtTrackId == track.id }
-        if (composite != null) md.setArtworkData(composite, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
-        else md.setArtworkUri(if (art.isNotEmpty()) art.toUri() else null)
+        val bytes = lockArtBytes?.takeIf { lockArtTrackId == track.id }
+            ?: baseArtBytes?.takeIf { baseArtTrackId == track.id }
+            ?: PlayerArtwork.cachedBytes(track, currentArtwork)
+            ?: PlayerArtwork.defaultBytes(track)
+        md.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
         return md.build()
     }
 
-    private fun buildItem(track: Track, art: String): MediaItem {
+    private fun buildItem(track: Track): MediaItem {
         val local = LibraryStore.isDownloaded(track.id) && LibraryStore.localAudioFile(track.id).exists()
         val uri = if (local) File(LibraryStore.localAudioFile(track.id).path).toUri() else StreamResolver.uriFor(track)
-        return MediaItem.Builder().setMediaId(track.id).setUri(uri).setMediaMetadata(buildMetadata(track, art)).build()
+        return MediaItem.Builder().setMediaId(track.id).setUri(uri).setMediaMetadata(buildMetadata(track)).build()
     }
 
     /** Atualiza apenas metadados/capa mantendo a URI atual do ExoPlayer (nunca reinicia a música se ela acabou de ser baixada). */
-    private fun updateCurrentMetadata(track: Track, art: String) {
+    private fun updateCurrentMetadata(track: Track) {
         try {
             val curItem = player.currentMediaItem ?: return
             if (player.mediaItemCount > 0 && curItem.mediaId == track.id) {
-                player.replaceMediaItem(0, curItem.buildUpon().setMediaMetadata(buildMetadata(track, art)).build())
+                player.replaceMediaItem(0, curItem.buildUpon().setMediaMetadata(buildMetadata(track)).build())
             }
         } catch (_: Exception) {}
+    }
+
+    /** Carrega a capa como imagem (resolvida → capa da faixa → miniatura do vídeo → padrão) e troca no sistema quando chegar. */
+    private fun loadBaseArtwork(track: Track) {
+        val url = currentArtwork
+        if (baseArtTrackId == track.id && baseArtUrl == url && baseArtBytes != null) return
+        artBytesJob?.cancel()
+        artBytesJob = scope.launch {
+            val bytes = PlayerArtwork.load(app, track, url)
+            if (currentTrack?.id != track.id) return@launch
+            baseArtBytes = bytes; baseArtTrackId = track.id; baseArtUrl = url
+            updateCurrentMetadata(track)
+        }
     }
 
     /** Redesenha a arte da tela de bloqueio (ex.: o estilo mudou nos Ajustes). */
@@ -524,19 +656,35 @@ object AudioPlayer {
     private fun scheduleLockArtwork(track: Track) {
         lockArtJob?.cancel()
         val style = LibraryStore.resolvedLockArtStyle
-        val cover = currentArtwork.ifEmpty { ArtworkStore.url(track) }
+        // sem capa resolvida, a composição usa a capa da faixa ou a miniatura do vídeo (a padrão fica como base)
+        val cover = currentArtwork.ifEmpty { ArtworkStore.url(track) }.ifEmpty { track.artworkURL }
+            .ifEmpty { track.videoId?.takeIf { it.length == 11 }?.let { PlayerArtwork.videoThumb(it) } ?: "" }
         lockArtJob = scope.launch {
             val bytes = if (style == com.adriano.lumemusic.data.LockArtStyle.COVER) null else LockScreenArtwork.image(app, track, cover, style)
             if (currentTrack?.id != track.id) return@launch
             if (bytes == null && lockArtBytes == null) return@launch
             lockArtBytes = bytes; lockArtTrackId = if (bytes != null) track.id else null
-            updateCurrentMetadata(track, currentArtwork)
+            updateCurrentMetadata(track)
         }
     }
 
-    private fun startCurrentTrack() {
+    /**
+     * Começa a faixa do índice atual. [origin] decide quando ela vira "ouvida"; [fromBack] = a troca veio do "voltar"
+     * (a faixa de antes NÃO é empilhada de novo); [resumeMs] > 0 = continuar de um ponto (sessão restaurada / stream expirado).
+     */
+    private fun startCurrentTrack(origin: QueueLogic.Origin = QueueLogic.Origin.EXPLICIT, fromBack: Boolean = false, resumeMs: Long = 0L) {
         if (currentIndex !in queue.indices) return
         val track = queue[currentIndex]
+        val previous = currentTrack
+        if (!fromBack && previous != null && previous.id != track.id) history.push(previous)
+        playedKeys.add(QueueLogic.key(track))
+        if (playedKeys.size > 600) playedKeys.iterator().let { it.next(); it.remove() }
+        playOrigin = origin
+        listenedSec = 0.0
+        playRecorded = resumeMs > 0     // continuar de onde parou não conta de novo
+        lastTickAtMs = 0L
+        pausedAtMs = 0L
+        restoredPositionMs = 0L
         playGeneration++
         advanceJob?.cancel(); advanceJob = null
         fadeJob?.cancel(); fadeJob = null
@@ -544,19 +692,24 @@ object AudioPlayer {
         currentTrack = track
         isLoading = true
         isPlaying = false
-        PlaybackClock.currentTime = 0.0
+        PlaybackClock.currentTime = resumeMs / 1000.0
         PlaybackClock.duration = track.duration
         errorToast = null
         lyrics = null
         showTranslation = LibraryStore.autoTranslateLyrics
         currentAnimatedArtURL = track.animatedArtworkURL
         crossfadeTriggered = false
-        LibraryStore.recordPlay(track)
+        if (QueueLogic.shouldRecord(origin, 0.0, track.duration, playRecorded)) recordListened(track)
         sessionHistory = (listOf(track) + sessionHistory.filter { it.id != track.id }).take(40)
         lyricsJob?.cancel(); artJob?.cancel(); prefetchJob?.cancel(); lockArtJob?.cancel()
+        artBytesJob?.cancel()
         lockArtBytes = null; lockArtTrackId = null
-        retriedTrackIds.remove(track.id)
+        errorRetries.remove(track.id); earlyEndRetries.remove(track.id)
         currentArtwork = ArtworkStore.url(track)
+        // Ao trocar de faixa já coloca a capa em memória da nova (ou a padrão); nunca fica a da faixa antiga nem vazia.
+        baseArtBytes = PlayerArtwork.cachedBytes(track, currentArtwork) ?: PlayerArtwork.defaultBytes(track)
+        baseArtTrackId = track.id; baseArtUrl = "\u0000"   // sentinela: força carregar a imagem real (mesmo sem URL, usa a miniatura do vídeo)
+        loadBaseArtwork(track)
         currentLoudnessDb = LoudnessStore.get(track.id)   // do cache/download; o stream atualiza ao resolver
         updateGain()
         silenceEpoch = -1; silencePendingEpoch = -1
@@ -584,15 +737,14 @@ object AudioPlayer {
             ArtworkStore.ensure(track)
             if (currentTrack?.id != track.id) return@launch
             val art = ArtworkStore.url(track)
-            if (art != currentArtwork) currentArtwork = art
+            if (art != currentArtwork) { currentArtwork = art; loadBaseArtwork(track) }
             if (art.isNotEmpty()) {
                 val pal = ArtworkColors.palette(app, art)
                 if (currentTrack?.id != track.id) return@launch
                 palette = pal
-                // atualiza capa na tela de bloqueio (troca só de metadados; não reinicia o áudio)
-                updateCurrentMetadata(track, art)
-                scheduleLockArtwork(track)
             }
+            // arte composta (vinil/K7) também quando a capa só existe como miniatura do vídeo
+            scheduleLockArtwork(track)
             if (LibraryStore.animatedArtEnabled && track.animatedArtworkURL == null) {
                 val anim = MusicEngine.fetchAnimatedArtwork(track.title, track.artist, track.album)
                 if (anim != null) {
@@ -627,7 +779,8 @@ object AudioPlayer {
 
         // 3. Áudio: arquivo offline ou stream (resolvido pela fonte de dados do ExoPlayer)
         ensureMediaSession()
-        beginPlayback(track, 0L)
+        beginPlayback(track, resumeMs)
+        saveSession()
         if (autoplayRadio && queue.size - currentIndex <= 2) {
             val gen = playGeneration
             radioJobGen = gen
@@ -637,7 +790,7 @@ object AudioPlayer {
     }
 
     private fun beginPlayback(track: Track, positionMs: Long) {
-        player.setMediaItem(buildItem(track, currentArtwork), positionMs)
+        player.setMediaItem(buildItem(track), positionMs)
         player.playbackParameters = PlaybackParameters(playbackRate, if (abs(varispeed - 1f) < 0.001f) 1f else varispeed)
         val base = baseVolume()
         fadeJob?.cancel(); fadeJob = null
@@ -660,24 +813,122 @@ object AudioPlayer {
 
     private fun handleError(error: PlaybackException) {
         val track = currentTrack ?: return
-        if (!LibraryStore.isDownloaded(track.id) && track.id !in retriedTrackIds) {
-            retriedTrackIds.add(track.id)
+        Log.w("LumeAudio", "Erro de reprodução (${error.errorCodeName}): ${StreamResolver.lastError ?: error.cause?.message ?: error.message}")
+        val tries = errorRetries[track.id] ?: 0
+        if (!LibraryStore.isDownloaded(track.id) && tries < QueueLogic.MAX_EARLY_END_RETRIES) {
+            // Continua da POSIÇÃO atual com o stream resolvido de novo; nunca pula para a próxima por erro.
+            errorRetries[track.id] = tries + 1
             track.videoId?.let { MusicEngine.invalidateStream(it) }
-            val pos = player.currentPosition
+            val pos = maxOf(player.currentPosition, (PlaybackClock.currentTime * 1000).toLong()).coerceAtLeast(0L)
             beginPlayback(track, pos)
             return
         }
+        failPlayback()
+    }
+
+    /** Pausa e avisa com uma mensagem amigável (o detalhe técnico só vai para o log). */
+    private fun failPlayback() {
         player.playWhenReady = false
         isLoading = false; isPlaying = false
-        val msg = StreamResolver.lastError?.takeIf { StreamResolver.lastErrorFor == track.id } ?: (error.cause?.message ?: error.message ?: L("Falha ao reproduzir esta faixa."))
-        errorToast = L("Erro no áudio: {0}", msg)
+        errorToast = L("Não foi possível tocar esta música agora.")
+        saveSession()
     }
 
     private fun onEnded() {
         if (sleepTimerOption == SleepTimerOption.END_OF_TRACK) {
             sleepTimerOption = SleepTimerOption.OFF; sleepRemainingSeconds = 0; isPlaying = false; return
         }
-        if (repeatMode == RepeatMode.ONE) { player.seekTo(0); player.play() } else nextTrack()
+        val track = currentTrack
+        if (track != null) {
+            // "Fim da faixa" antes da hora (stream que expirou/caiu): não avança; resolve de novo e continua do ponto (até 2 vezes).
+            val posSec = player.currentPosition / 1000.0
+            val durMs = player.duration
+            val durSec = if (durMs > 0 && durMs != androidx.media3.common.C.TIME_UNSET) durMs / 1000.0
+                else if (PlaybackClock.duration > 0) PlaybackClock.duration else track.duration
+            if (QueueLogic.endedTooEarly(posSec, durSec)) {
+                val n = earlyEndRetries[track.id] ?: 0
+                if (n < QueueLogic.MAX_EARLY_END_RETRIES && !LibraryStore.isDownloaded(track.id)) {
+                    earlyEndRetries[track.id] = n + 1
+                    track.videoId?.let { MusicEngine.invalidateStream(it) }
+                    beginPlayback(track, (posSec * 1000).toLong())
+                } else failPlayback()
+                return
+            }
+        }
+        if (repeatMode == RepeatMode.ONE) { player.seekTo(0); player.play() } else advance(QueueLogic.Origin.AUTO)
+    }
+
+    // ---------------- "Ouvida de verdade" e sessão ----------------
+
+    private fun recordListened(track: Track) {
+        playRecorded = true
+        LibraryStore.recordPlay(track)
+    }
+
+    /** Soma o tempo REAL de reprodução (relógio, não a barra) e grava em recentes ao completar o crédito; salva a sessão a cada 15 s. */
+    private fun creditListening(p: androidx.media3.exoplayer.ExoPlayer) {
+        val now = SystemClock.elapsedRealtime()
+        val track = currentTrack
+        if (track == null || !p.isPlaying) { lastTickAtMs = 0L; return }
+        if (lastTickAtMs != 0L) listenedSec += minOf(now - lastTickAtMs, 1000L) / 1000.0
+        lastTickAtMs = now
+        if (!playRecorded && QueueLogic.shouldRecord(playOrigin, listenedSec, if (PlaybackClock.duration > 0) PlaybackClock.duration else track.duration, false)) recordListened(track)
+        if (now - lastSaveAtMs >= SAVE_EVERY_MS) saveSession()
+    }
+
+    /** Grava a última sessão (faixa, fila ≤ 150, índice, posição, contexto, aleatório). Chamado ao pausar, trocar de faixa, ir para o fundo e a cada 15 s. */
+    fun saveSession() {
+        if (!started) return
+        val t = currentTrack ?: return
+        lastSaveAtMs = SystemClock.elapsedRealtime()
+        val win = QueueLogic.windowForSession(queue, currentIndex)
+        val snap = SavedSession(
+            track = t, queue = win.queue, index = win.index, positionSec = PlaybackClock.currentTime.coerceAtLeast(0.0),
+            context = contextTitle, shuffle = shuffleState,
+            originalQueue = if (shuffleState) originalQueue.take(QueueLogic.SESSION_QUEUE_MAX) else emptyList(),
+            savedAt = System.currentTimeMillis(),
+        )
+        val order = SessionStore.nextSeq()
+        scope.launch(Dispatchers.Default) { SessionStore.save(app, snap, order) }
+    }
+
+    /** Restaura a última sessão PAUSADA: mini player com a música e a posição; nada toca sozinho (sem prepare nem play). */
+    private fun restoreLastSession() {
+        val s = SessionStore.load(app) ?: return
+        val track = s.track
+        if (track.title.isEmpty()) return
+        var q = QueueLogic.dedupe(s.queue.ifEmpty { listOf(track) }, track)
+        if (q.none { it.id == track.id }) q = listOf(track) + q
+        val idx = q.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        LibraryStore.register(track)
+        queue = q
+        currentIndex = idx
+        currentTrack = track
+        contextTitle = s.context
+        shuffleState = s.shuffle
+        originalQueue = if (s.shuffle) s.originalQueue else emptyList()
+        val dur = track.duration
+        var pos = s.positionSec.coerceAtLeast(0.0)
+        if (dur > 0 && pos >= dur - 3.0) pos = 0.0
+        restoredPositionMs = (pos * 1000).toLong()
+        PlaybackClock.currentTime = pos
+        PlaybackClock.duration = dur
+        currentArtwork = ArtworkStore.url(track)
+        currentAnimatedArtURL = track.animatedArtworkURL
+        isPlaying = false; isLoading = false
+        baseArtBytes = PlayerArtwork.cachedBytes(track, currentArtwork) ?: PlayerArtwork.defaultBytes(track)
+        baseArtTrackId = track.id; baseArtUrl = ""
+        scope.launch {
+            ArtworkStore.ensure(track)
+            if (currentTrack?.id != track.id) return@launch
+            val art = ArtworkStore.url(track)
+            if (art != currentArtwork) currentArtwork = art
+            if (art.isNotEmpty()) {
+                val pal = ArtworkColors.palette(app, art)
+                if (currentTrack?.id == track.id && player.mediaItemCount == 0) palette = pal
+            }
+        }
+        try { com.adriano.lumemusic.widget.LumeWidget.requestUpdate(app) } catch (_: Throwable) {}
     }
 
     private fun scheduleNextTrackPrefetch() {
@@ -722,18 +973,32 @@ object AudioPlayer {
 
     // ---------------- Rádio ----------------
 
+    /** Mix do YouTube a partir da faixa (só a reserva e o complemento da rádio coerente). */
+    private suspend fun youtubeMix(track: Track): List<Track> {
+        val vid = track.videoId ?: MusicEngine.resolveVideoId(track) ?: return emptyList()
+        return MusicEngine.fetchRadioQueue(vid, 18)
+    }
+
     private suspend fun appendRadio(track: Track, gen: Int = playGeneration) {
-        val vid = track.videoId ?: MusicEngine.resolveVideoId(track) ?: return
         if (gen != playGeneration) return
         if (radioFetching) return
         radioFetching = true
         try {
-            val more = MusicEngine.fetchRadioQueue(vid, 18)
+            // Nada que já tocou nesta sessão, nas últimas 200 dos recentes ou que já está na fila.
+            val exclude = HashSet<String>(playedKeys)
+            for (t in LibraryStore.recentTracks.take(200)) exclude.add(QueueLogic.key(t))
+            for (t in queue) exclude.add(QueueLogic.key(t))
+            val recent = history.recent(8).filter { it.id != track.id }
+            val tail = queue.takeLast(3).map { QueueLogic.primaryArtistKey(it.artist) }
+            // artistas da parada do país da pessoa: desempate a favor deles
+            val chartKeys = HashSet<String>()
+            com.adriano.lumemusic.ui.AppModel.feed?.topArtists?.forEach { chartKeys.add(QueueLogic.primaryArtistKey(it.name)) }
+            com.adriano.lumemusic.ui.HomeStore.homeList?.songs?.forEach { chartKeys.add(QueueLogic.primaryArtistKey(it.artist)) }
+            val more = SmartRadio.nextBatch(track, recent, exclude, tail, { youtubeMix(track) }, chartKeys)
             // Se o usuário já trocou de música/fila enquanto a rádio buscava, as sugestões desta faixa não entram na fila nova.
             if (gen != playGeneration) return
-            val existing = queue.map { it.id }.toSet()
-            val fresh = more.filter { it.id !in existing }
-            if (fresh.isNotEmpty()) { LibraryStore.registerAll(fresh); queue = queue + fresh }
+            val fresh = QueueLogic.freshOnly(queue, more)
+            if (fresh.isNotEmpty()) { LibraryStore.registerAll(fresh); queue = queue + fresh }   // entram no fim, na ordem coerente (sem embaralhar)
         } finally { radioFetching = false }
     }
 }

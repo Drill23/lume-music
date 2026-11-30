@@ -45,7 +45,7 @@ enum OnboardingGenres {
   static func match(_ name: String) -> MusicGenre? {
     let key = DiscText.normalize(name)
     guard !key.isEmpty else { return nil }
-    if let id = aliases[key], let g = MusicGenre.all.first(where: { $0.id == id }) { return g }
+    if let id = aliases[key], let g = MusicGenre.find(id: id) { return g }
     if let g = MusicGenre.all.first(where: { $0.id == key || DiscText.normalize($0.title) == key }) { return g }
     return MusicGenre.all.first { g in
       let t = DiscText.normalize(g.title)
@@ -69,8 +69,8 @@ final class HomeStore: ObservableObject {
   @Published private(set) var settled = false          // primeira rodada de carga terminou (com ou sem dados)
   @Published var place: ChartPlace
 
-  /// País do usuário (Locale) — usado na vitrine e como padrão do Top 10.
-  let homePlace: ChartPlace
+  /// País da pessoa (RegionService) — usado na vitrine e como padrão do Top 10.
+  @Published private(set) var homePlace: ChartPlace
   private static let placeKey = "lume.home.chartPlace"
   private var started = false
   private var observer: NSObjectProtocol?
@@ -86,6 +86,25 @@ final class HomeStore: ObservableObject {
         AppModel.shared.feed = f
       }
     }
+    NotificationCenter.default.addObserver(forName: RegionService.changed, object: nil, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { self?.regionChanged() }
+    }
+  }
+
+  /// A pessoa trocou o país da música (Ajustes): zera o que era do país antigo e recarrega feed, paradas e mixes.
+  func regionChanged() {
+    let home = ChartPlace.userPlace
+    homePlace = home
+    place = home
+    UserDefaults.standard.set(home.id, forKey: Self.placeKey)
+    feed = nil
+    lists = [:]
+    genreMixes = []
+    loadingPlaces = []
+    settled = false
+    AppModel.shared.regionChanged()
+    guard started else { return }
+    Task { await bootstrap() }
   }
 
   var current: ChartList? { lists[place.id] }
@@ -120,7 +139,7 @@ final class HomeStore: ObservableObject {
     settled = true
 
     // 3) Pré-carrega as paradas mais prováveis do seletor, sem pressa.
-    let next = ChartPlace.all.filter { $0.id != place.id && $0.id != homePlace.id }.prefix(5)
+    let next = ChartPlace.ordered(for: homePlace).filter { $0.id != place.id && $0.id != homePlace.id }.prefix(5)
     await ChartsService.shared.prefetch(Array(next))
   }
 
@@ -144,8 +163,9 @@ final class HomeStore: ObservableObject {
       if lists[p.id] == nil, let c = await ChartsService.shared.cached(p) { lists[p.id] = c }
       await revalidate(p)
       // Vizinhos no seletor ficam prontos para a próxima troca.
-      if let i = ChartPlace.all.firstIndex(of: p) {
-        let near = [i - 1, i + 1, i + 2].filter { ChartPlace.all.indices.contains($0) }.map { ChartPlace.all[$0] }
+      let order = ChartPlace.ordered(for: homePlace)
+      if let i = order.firstIndex(of: p) {
+        let near = [i - 1, i + 1, i + 2].filter { order.indices.contains($0) }.map { order[$0] }
         await ChartsService.shared.prefetch(near)
         for n in near { if lists[n.id] == nil, let c = await ChartsService.shared.cached(n) { lists[n.id] = c } }
       }
@@ -178,8 +198,13 @@ final class HomeStore: ObservableObject {
     if !chosen.isEmpty { return Array(chosen.prefix(4)) }
     // Sem escolha e sem histórico: sugere estilos populares da região para a Home nunca ficar vazia.
     guard LibraryStore.shared.recentTracks.isEmpty else { return [] }
-    let ids = homePlace.id == "br" ? ["sertanejo", "pop", "funk_br"] : ["pop", "hiphop", "rock"]
-    return ids.compactMap { id in MusicGenre.all.first { $0.id == id } }
+    if homePlace.id == "br" {
+      return ["sertanejo", "pop", "funk_br"].compactMap { id in MusicGenre.all.first { $0.id == id } }
+    }
+    // Os 3 primeiros gêneros locais do país da pessoa; sem tabela, pop/hip-hop/rock internacionais (paradas do país).
+    let local = Array(LocalGenres.list(for: homePlace.id).prefix(3))
+    if !local.isEmpty { return local }
+    return ["pop", "hiphop", "rock"].compactMap { id in MusicGenre.all.first { $0.id == id } }
   }
 
   private func reloadGenreMixesFromCache() {

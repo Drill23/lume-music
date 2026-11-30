@@ -7,4 +7,8 @@
     <string name="widget_play_pause">Грати або пауза</string>
     <string name="widget_next">Наступна</string>
     <string name="widget_idle_subtitle">Натисніть, щоб відкрити</string>
+    <string name="widget_label_vinyl">Lume · Вініл</string>
+    <string name="widget_label_tape">Lume · Касета</string>
+    <string name="widget_description_vinyl">Вінілова платівка з обкладинкою на етикетці, поточний трек і кнопки керування.</string>
+    <string name="widget_description_tape">Касета з обкладинкою на етикетці, поточний трек і кнопки керування.</string>
 </resources>

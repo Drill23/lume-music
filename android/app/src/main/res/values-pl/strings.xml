@@ -7,4 +7,8 @@
     <string name="widget_play_pause">Odtwórz lub wstrzymaj</string>
     <string name="widget_next">Następna</string>
     <string name="widget_idle_subtitle">Dotknij, aby otworzyć</string>
+    <string name="widget_label_vinyl">Lume · Winyl</string>
+    <string name="widget_label_tape">Lume · Kaseta</string>
+    <string name="widget_description_vinyl">Płyta winylowa z okładką na etykiecie, aktualny utwór i przyciski odtwarzania.</string>
+    <string name="widget_description_tape">Kaseta magnetofonowa z okładką na etykiecie, aktualny utwór i przyciski odtwarzania.</string>
 </resources>

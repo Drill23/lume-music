@@ -1,6 +1,10 @@
 package com.adriano.lumemusic.i18n
 
 import android.content.Context
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.os.Build
+import android.os.LocaleList
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -55,6 +59,47 @@ object Lang {
         preference = try { app.getSharedPreferences("lume_prefs", Context.MODE_PRIVATE).getString(PREF_KEY, AUTO) ?: AUTO } catch (_: Exception) { AUTO }
         if (preference != AUTO && languages.none { it.code == preference }) preference = AUTO
         apply()
+        applySystemLocale(onlyIfDifferent = true)
+    }
+
+    /** Locale do SISTEMA (nunca o do app): base do modo "Automático". */
+    private fun systemLocale(): Locale = try { Resources.getSystem().configuration.locales.get(0) } catch (_: Throwable) { Locale.getDefault() }
+
+    /** Tag BCP-47 do código do app (pt-BR, zh-Hans, id…). */
+    fun tagFor(code: String): String = code
+
+    /**
+     * Idioma por app no Android 13+ (LocaleManager): os recursos do sistema (nome do widget, rótulos da notificação de mídia,
+     * canais) passam a seguir o idioma ESCOLHIDO no app, não só o do sistema. Em "Automático" devolve o controle ao sistema.
+     * (Antes do Android 13 o mesmo efeito vem de [localized], usado nos serviços; androidx.appcompat não é dependência do app.)
+     */
+    private fun applySystemLocale(onlyIfDifferent: Boolean = false) {
+        val ctx = appContext ?: return
+        if (Build.VERSION.SDK_INT < 33) return
+        try {
+            val lm = ctx.getSystemService(android.app.LocaleManager::class.java) ?: return
+            val wanted = if (preference == AUTO) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(tagFor(preference))
+            if (onlyIfDifferent && lm.applicationLocales.toLanguageTags() == wanted.toLanguageTags()) return
+            lm.applicationLocales = wanted
+        } catch (_: Throwable) {}
+    }
+
+    /** Contexto com o idioma do app (para ler res/values-* no idioma escolhido, também antes do Android 13). */
+    fun localized(base: Context): Context = try {
+        val cfg = Configuration(base.resources.configuration)
+        val loc = locale()
+        cfg.setLocale(loc)
+        base.createConfigurationContext(cfg)
+    } catch (_: Throwable) { base }
+
+    /**
+     * Texto que veio do servidor (painel) em português: se existir no dicionário, traduz; se não, mostra a mensagem
+     * genérica já traduzida (nunca português solto em outro idioma).
+     */
+    fun serverText(msg: String?): String? {
+        if (msg.isNullOrBlank()) return null
+        if (resolved == SOURCE) return msg
+        return dict[msg] ?: tr("Não foi possível concluir agora. Tente de novo.", emptyArray())
     }
 
     /** Troca o idioma ("auto" ou código) e redesenha a interface na hora. */
@@ -63,12 +108,14 @@ object Lang {
         preference = c
         try { appContext?.getSharedPreferences("lume_prefs", Context.MODE_PRIVATE)?.edit()?.putString(PREF_KEY, c)?.apply() } catch (_: Exception) {}
         apply()
+        applySystemLocale()
+        try { com.adriano.lumemusic.engine.RegionService.refresh() } catch (_: Throwable) {}
         try { appContext?.let { com.adriano.lumemusic.widget.LumeWidget.requestUpdate(it) } } catch (_: Throwable) {}
         try { com.adriano.lumemusic.audio.PlaybackService.notifyLanguageChanged() } catch (_: Throwable) {}
     }
 
     private fun apply() {
-        val code = if (preference == AUTO) resolveAuto(Locale.getDefault(), languages.map { it.code }.toSet()) else preference
+        val code = if (preference == AUTO) resolveAuto(systemLocale(), languages.map { it.code }.toSet()) else preference
         dict = if (code == SOURCE) emptyMap() else loadDict(code)
         resolved = code
     }

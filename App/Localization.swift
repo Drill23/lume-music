@@ -32,6 +32,12 @@ private final class LumeI18nStore: @unchecked Sendable {
     return v ?? key
   }
 
+  /// A frase tem tradução no idioma atual? (pt-BR não tem dicionário.)
+  func has(_ key: String) -> Bool {
+    lock.lock(); defer { lock.unlock() }
+    return dict[key] != nil
+  }
+
   func install(code: String, dict: [String: String]) {
     lock.lock()
     self.code = code
@@ -100,6 +106,15 @@ enum LumeI18n {
   }
 
   static func translate(_ key: String) -> String { store.lookup(key) }
+
+  /// Mensagem vinda do servidor/sistema (quase sempre em português) para mostrar na tela: traduz se a frase existe no
+  /// dicionário; em português mostra como veio; nos outros idiomas, sem tradução, mostra a mensagem genérica traduzida.
+  static func friendly(_ message: String) -> String {
+    let code = currentCode
+    if code == "pt-BR" { return message }
+    if store.has(message) { return store.lookup(message) }
+    return L("Não foi possível concluir agora. Tente de novo.")
+  }
   static var currentCode: String { _ = store.lookup(""); return store.currentCode }
   static func isRTL(_ code: String) -> Bool { languages.first { $0.code == code }?.rtl ?? false }
   /// Locale do idioma do app (datas, números) — seguro em qualquer thread.
@@ -153,6 +168,14 @@ final class LanguageManager: ObservableObject {
     UserDefaults.standard.set(pref, forKey: LumeI18n.preferenceKey)
     preference = pref
     resolvedCode = LumeI18n.reload()
+    // Controles do SISTEMA (Cancelar da busca, folha de compartilhar, menus, Copiar/Colar, seletores) seguem o idioma do
+    // bundle, que o iOS lê na abertura: grava AppleLanguages (e tira no "Automático") para valer na próxima vez.
+    if pref == "auto" {
+      UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+    } else {
+      UserDefaults.standard.set([pref], forKey: "AppleLanguages")
+    }
+    AppModel.shared.showToast(L("Alguns textos do sistema mudam na próxima vez que você abrir o app."))
   }
 }
 
@@ -165,6 +188,7 @@ struct LanguageSettingsScreen: View {
     List {
       Section {
         row(title: L("Automático (idioma do aparelho)"), selected: lang.preference == "auto") { lang.set("auto") }
+          .id(LumeScrollTop.anchorId)
       }
       .listRowBackground(Theme.canvasRaised)
       Section {

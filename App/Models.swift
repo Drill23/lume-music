@@ -504,11 +504,14 @@ struct MusicGenre: Identifiable, Hashable, Codable {
   enum Group: String, Codable, Hashable, CaseIterable {
     case brasil = "Brasil"
     case internacional = "Internacional"
+    /// 5.4.0: gêneros do país da pessoa (ver `LocalGenres`).
+    case local = "Local"
 
     var label: String {
       switch self {
       case .brasil: return L("Brasil")
       case .internacional: return L("Internacional")
+      case .local: return L("Do seu país · {0}", RegionService.localizedName(RegionService.current))
       }
     }
   }
@@ -594,5 +597,88 @@ extension Sequence where Element: Hashable {
   func uniqued() -> [Element] {
     var seen = Set<Element>()
     return filter { seen.insert($0).inserted }
+  }
+}
+
+
+// MARK: - Gêneros do país da pessoa (5.4.0)
+
+/// Tabela curada de gêneros locais por país (só consultas de busca/playlist, sem id da Apple). Os nomes dos gêneros ficam no
+/// idioma local (são nomes próprios). País sem tabela: "Pop · país", "Hip-Hop · país" e "Mais tocadas · país" por busca.
+enum LocalGenres {
+  /// (nome local, consulta de busca) por país.
+  private static let table: [String: [(String, String)]] = [
+    "tr": [("Türkçe Pop", "türkçe pop hits"), ("Arabesk", "arabesk şarkılar"), ("Türkçe Rap", "türkçe rap hits"),
+           ("Anadolu Rock", "anadolu rock"), ("Türk Halk Müziği", "türk halk müziği")],
+    "mx": [("Regional Mexicano", "regional mexicano éxitos"), ("Corridos Tumbados", "corridos tumbados"), ("Cumbia", "cumbia mexicana éxitos")],
+    "ar": [("Cumbia", "cumbia argentina éxitos"), ("Cuarteto", "cuarteto cordobés"), ("Trap Argentino", "trap argentino"), ("Rock Nacional", "rock nacional argentino")],
+    "co": [("Vallenato", "vallenato éxitos"), ("Reggaeton Colombiano", "reggaeton colombiano")],
+    "es": [("Flamenco", "flamenco"), ("Pop Español", "pop español éxitos")],
+    "pt": [("Fado", "fado"), ("Kizomba", "kizomba"), ("Pimba", "música pimba")],
+    "us": [("Country", "country hits"), ("Hip-Hop", "hip hop hits")],
+    "gb": [("UK Rap", "uk rap grime"), ("Britpop", "britpop classics")],
+    "fr": [("Rap Français", "rap français hits"), ("Variété", "variété française")],
+    "de": [("Deutschrap", "deutschrap hits"), ("Schlager", "schlager hits")],
+    "it": [("Pop Italiano", "pop italiano hits"), ("Rap Italiano", "rap italiano hits")],
+    "jp": [("J-Pop", "j-pop hits"), ("Anime", "anime songs"), ("City Pop", "city pop")],
+    "kr": [("K-Pop", "k-pop hits"), ("K-R&B", "k-r&b"), ("Trot", "트로트 hits")],
+    "in": [("Bollywood", "bollywood hits"), ("Punjabi", "punjabi hits"), ("Tamil", "tamil hits")],
+    "id": [("Dangdut", "dangdut hits"), ("Indo Pop", "indo pop hits")],
+    "ph": [("OPM", "opm hits")],
+    "th": [("T-Pop", "t-pop hits"), ("Luk Thung", "luk thung")],
+    "vn": [("V-Pop", "v-pop hits")],
+    "ru": [("Русский поп", "русский поп хиты"), ("Русский рэп", "русский рэп хиты")],
+    "ua": [("Український поп", "український поп хіти")],
+    "pl": [("Disco Polo", "disco polo hity"), ("Polski Rap", "polski rap hity")],
+    "gr": [("Λαϊκά", "λαϊκά τραγούδια"), ("Έντεχνο", "έντεχνο τραγούδια")],
+    "ro": [("Manele", "manele hits"), ("Pop Românesc", "pop românesc hituri")],
+    "ng": [("Afrobeats", "afrobeats hits"), ("Amapiano", "amapiano hits")],
+    "gh": [("Afrobeats", "afrobeats hits"), ("Amapiano", "amapiano hits")],
+    "za": [("Amapiano", "amapiano hits")],
+    "eg": [("Arabic Pop", "arabic pop hits"), ("Mahraganat", "mahraganat")],
+    "sa": [("Arabic Pop", "arabic pop hits"), ("Khaleeji", "khaleeji songs")],
+    "ae": [("Arabic Pop", "arabic pop hits"), ("Khaleeji", "khaleeji songs")],
+    "ma": [("Arabic Pop", "arabic pop hits"), ("Raï", "raï hits")],
+    "se": [("Svensk Pop", "svensk pop hits")],
+    "nl": [("Nederpop", "nederpop hits")],
+  ]
+
+  private static let colors: [(UInt32, UInt32)] = [
+    (0xFF6B8B, 0x7C3AED), (0xF59E0B, 0xB45309), (0x06B6D4, 0x1D4ED8), (0x10B981, 0x047857),
+    (0xEC4899, 0x4F46E5), (0xF97316, 0x991B1B), (0x8B5CF6, 0x1E3A8A),
+  ]
+
+  /// Gêneros locais do país (sem o Brasil: o Brasil usa os gêneros brasileiros do grupo `.brasil`).
+  static func list(for cc: String) -> [MusicGenre] {
+    let code = cc.lowercased()
+    guard code != "br" else { return [] }
+    let name = RegionService.localizedName(code)
+    var items: [(String, String, Bool)] = (table[code] ?? []).map { ($0.0, $0.1, false) }
+    if items.isEmpty {
+      // Sem tabela: busca genérica pelo país (o nome do país entra na consulta).
+      items = [("\(L("Pop")) · \(name)", "pop hits \(name)", true), ("\(L("Hip-Hop & Rap")) · \(name)", "hip hop rap hits \(name)", true),
+               ("\(L("Mais tocadas")) · \(name)", "top hits \(name) 2026", true)]
+    }
+    return items.enumerated().map { i, it in
+      let c = colors[i % colors.count]
+      return MusicGenre(id: "local_\(code)_\(i)", title: it.0, subtitle: N("Do seu país"), group: .local,
+                        appleGenreId: nil, appleCountry: code, searchQuery: it.1, playlistQuery: it.1,
+                        icon: ["music.note", "mic.fill", "guitars.fill", "sparkles", "waveform", "headphones"][i % 6], hexA: c.0, hexB: c.1)
+    }
+  }
+}
+
+extension MusicGenre {
+  /// Gêneros do país da pessoa (grupo "Do seu país").
+  static var local: [MusicGenre] { LocalGenres.list(for: RegionService.current) }
+
+  /// Acha um gênero pelo id (lista fixa ou local do país atual).
+  static func find(id: String) -> MusicGenre? {
+    all.first { $0.id == id } ?? local.first { $0.id == id }
+  }
+
+  /// Chave de cache: os gêneros internacionais dependem do país da pessoa (parada da Apple do país).
+  var cacheKey: String {
+    group == .internacional ? "\(id)_\(RegionService.storefront)" : id
   }
 }

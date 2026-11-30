@@ -7,4 +7,8 @@
     <string name="widget_play_pause">播放或暫停</string>
     <string name="widget_next">下一首</string>
     <string name="widget_idle_subtitle">點一下開啟</string>
+    <string name="widget_label_vinyl">Lume · 黑膠</string>
+    <string name="widget_label_tape">Lume · 卡帶</string>
+    <string name="widget_description_vinyl">標籤上帶封面的黑膠唱片，顯示目前歌曲和播放控制。</string>
+    <string name="widget_description_tape">標籤上帶封面的卡帶，顯示目前歌曲和播放控制。</string>
 </resources>

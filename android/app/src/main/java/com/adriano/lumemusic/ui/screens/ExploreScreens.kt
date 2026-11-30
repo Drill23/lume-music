@@ -94,7 +94,25 @@ private fun ExploreSkeleton() {
 // ============================================================ Explorar
 
 private enum class ArtistScope(val title: String) { BRAZIL(N("Brasil")), WORLD(N("Mundo")) }
-private val browseGroups = listOf(N("Gêneros BR"), N("Internacional"), N("Climas"), N("Décadas"))
+/** Grupos de "Gêneros, Climas & Décadas": "local" = do país da pessoa; "brasil" só aparece para quem não é do Brasil. */
+private val browseGroups = listOf("local", "brasil", "intl", "climas", "decadas")
+
+@Composable
+private fun browseGroupLabel(g: String): String = when (g) {
+    "local" -> L("Do seu país · {0}", regionLabel())
+    "brasil" -> L("Brasil")
+    "intl" -> L("Internacional")
+    "climas" -> L("Climas")
+    else -> L("Décadas")
+}
+
+/** Nome do país da pessoa no idioma do app ("Mundo" quando não há país). */
+@Composable
+internal fun regionLabel(): String {
+    val cc = com.adriano.lumemusic.engine.RegionService.current
+    com.adriano.lumemusic.i18n.Lang.resolved   // recompõe na troca de idioma
+    return if (cc == com.adriano.lumemusic.engine.RegionService.WORLD) L("Mundo") else com.adriano.lumemusic.engine.RegionService.countryName(cc)
+}
 
 /**
  * Explorar — paradas por país e Global (seletor), cantores mais ouvidos (Brasil/Mundo),
@@ -111,6 +129,12 @@ fun ExploreScreen(bottomInset: Dp) {
     var group by remember { mutableStateOf(browseGroups[0]) }
     var reloadToken by remember { mutableStateOf(0) }
     val feed = AppModel.feed
+    val region = com.adriano.lumemusic.engine.RegionService.current
+    val regionName = regionLabel()
+    // O país mudou (Ajustes › País da música): o seletor volta para o país novo.
+    LaunchedEffect(HomeStore.place.id) { place = HomeStore.place }
+    val groups = browseGroups.filter { it != "brasil" || region != "br" }
+    if (group !in groups) group = groups[0]
 
     // Mostra o cache na hora e atualiza em seguida.
     LaunchedEffect(place.id, reloadToken) {
@@ -128,7 +152,7 @@ fun ExploreScreen(bottomInset: Dp) {
         onRefresh = { scope.launch { refreshing = true; com.adriano.lumemusic.engine.guarded { HomeStore.refresh(); AppModel.refreshArtistReleases() }; reloadToken++; refreshing = false } },
         modifier = Modifier.fillMaxSize(),
     ) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 6.dp, bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(30.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyListState(), contentPadding = PaddingValues(top = 6.dp, bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(30.dp)) {
             // Cabeçalho
             item {
                 Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -168,11 +192,12 @@ fun ExploreScreen(bottomInset: Dp) {
                 }
             } else {
                 // Música brasileira de verdade (playlist "Top Brasil" do Deezer) — a parada da Apple traz muitos hits gringos.
-                val hits = feed.brazilianHits ?: emptyList()
+                val hits = if (region == com.adriano.lumemusic.engine.RegionService.WORLD) emptyList() else feed.brazilianHits ?: emptyList()
                 if (hits.isNotEmpty()) item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionHeader(L("Música brasileira"), L("Só o que é nacional e está tocando agora"), L("Tocar"),
-                            onAction = { AudioPlayer.play(hits.first(), hits, L("Música brasileira")) })
+                        val hitsTitle = if (region == "br") L("Música brasileira") else L("Mais tocadas · {0}", regionName)
+                        SectionHeader(hitsTitle, if (region == "br") L("Só o que é nacional e está tocando agora") else L("O que está tocando agora no seu país"), L("Tocar"),
+                            onAction = { AudioPlayer.play(hits.first(), hits, hitsTitle) })
                         HRow(spacing = 14.dp) { itemsIndexed(hits.take(15), key = { i, t -> "$i|${t.id}" }) { i, t -> TallTrackCard(t, rank = i + 1, queue = hits) } }
                     }
                 }
@@ -185,7 +210,7 @@ fun ExploreScreen(bottomInset: Dp) {
                         Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(L("Cantores mais ouvidos"), style = Theme.font(21f, FontWeight.Bold, Theme.text))
-                                Text(if (artistScope == ArtistScope.BRAZIL) L("Os mais tocados na parada brasileira") else L("Os mais tocados na parada mundial"),
+                                Text(if (artistScope == ArtistScope.BRAZIL) (if (region == "br") L("Os mais tocados na parada brasileira") else L("Os mais tocados na parada de {0}", regionName)) else L("Os mais tocados na parada mundial"),
                                     style = Theme.font(13f, color = Theme.secondary))
                             }
                             Row(
@@ -202,7 +227,7 @@ fun ExploreScreen(bottomInset: Dp) {
                                             .padding(horizontal = 13.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Text(L(sc.title), style = Theme.font(12.5f, FontWeight.SemiBold, if (on) Theme.onPrism else Theme.secondary), maxLines = 1)
+                                        Text(if (sc == ArtistScope.BRAZIL) regionName else L(sc.title), style = Theme.font(12.5f, FontWeight.SemiBold, if (on) Theme.onPrism else Theme.secondary), maxLines = 1)
                                     }
                                 }
                             }
@@ -214,8 +239,8 @@ fun ExploreScreen(bottomInset: Dp) {
                 // Em alta no YouTube Music Brasil
                 if (feed.trending.isNotEmpty()) item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionHeader(L("Vídeos musicais em alta"), L("Vídeos de música em alta no Brasil"), L("Ver tudo"),
-                            onAction = { AppModel.push(LumeRoute.Tracks(L("Vídeos musicais em alta · Brasil"), feed.trending)) })
+                        SectionHeader(L("Vídeos musicais em alta"), if (region == "br") L("Vídeos de música em alta no Brasil") else L("Vídeos de música em alta · {0}", regionName), L("Ver tudo"),
+                            onAction = { AppModel.push(LumeRoute.Tracks(if (region == "br") L("Vídeos musicais em alta · Brasil") else L("Em alta · {0}", regionName), feed.trending)) })
                         HRow(spacing = 12.dp) { items(feed.trending.distinctBy { it.id }.take(12), key = { it.id }) { t -> TallTrackCard(t, queue = feed.trending, width = 128.dp) } }
                     }
                 }
@@ -224,11 +249,12 @@ fun ExploreScreen(bottomInset: Dp) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         SectionHeader(L("Gêneros, Climas & Décadas"))
-                        HRow(spacing = 8.dp) { items(browseGroups) { g -> PrismChip(L(g), group == g) { group = g } } }
+                        HRow(spacing = 8.dp) { items(groups) { g -> PrismChip(browseGroupLabel(g), group == g) { group = g } } }
                         val cards: List<Triple<String, Pair<Long, Long>, () -> Unit>> = when (group) {
-                            "Gêneros BR" -> MusicGenre.all.filter { it.group == MusicGenre.Group.BRASIL }.map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }
-                            "Internacional" -> MusicGenre.all.filter { it.group == MusicGenre.Group.INTERNACIONAL }.map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }
-                            "Climas" -> MoodCategory.activities.map { m -> Triple(L(m.title), m.hexA to m.hexB) { AppModel.push(LumeRoute.Mood(m)) } }
+                            "local" -> com.adriano.lumemusic.data.LocalGenres.forRegion(region, regionName).map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }
+                            "brasil" -> MusicGenre.all.filter { it.group == MusicGenre.Group.BRASIL }.map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }
+                            "intl" -> MusicGenre.all.filter { it.group == MusicGenre.Group.INTERNACIONAL }.map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }
+                            "climas" -> MoodCategory.activities.map { m -> Triple(L(m.title), m.hexA to m.hexB) { AppModel.push(LumeRoute.Mood(m)) } }
                             else -> MoodCategory.decades.map { m -> Triple(L(m.title), m.hexA to m.hexB) { AppModel.push(LumeRoute.Mood(m)) } }
                         }
                         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -306,6 +332,7 @@ fun CountryChartScreen(country: ChartCountry, bottomInset: Dp) {
     }
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    com.adriano.lumemusic.ui.RegisterScrollTop(listState)
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             // Hero full-bleed até o topo (sem recorte branco sob o botão voltar)
@@ -397,6 +424,7 @@ fun GenreHubScreen(genre: MusicGenre, bottomInset: Dp) {
         loading = false
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    com.adriano.lumemusic.ui.RegisterScrollTop(listState)
     Box(Modifier.fillMaxSize()) {
         val h = hub
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(26.dp)) {
@@ -462,6 +490,10 @@ fun GenreHubScreen(genre: MusicGenre, bottomInset: Dp) {
 @Composable
 fun GenresHubScreen(bottomInset: Dp) {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    com.adriano.lumemusic.ui.RegisterScrollTop(listState)
+    val cc = com.adriano.lumemusic.engine.RegionService.current
+    val ccName = regionLabel()
+    val local = com.adriano.lumemusic.data.LocalGenres.forRegion(cc, ccName)
     Column(Modifier.fillMaxSize()) {
         DetailHeader(L("Gêneros"), listState, 48.dp)
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 6.dp, bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(28.dp)) {
@@ -488,7 +520,8 @@ fun GenresHubScreen(bottomInset: Dp) {
             }
             val br = MusicGenre.all.filter { it.group == MusicGenre.Group.BRASIL }
             val intl = MusicGenre.all.filter { it.group == MusicGenre.Group.INTERNACIONAL }
-            group(L("Estilos do Brasil"), br.map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }, br.map { L(it.subtitle) })
+            if (cc != "br") group(L("Do seu país · {0}", ccName), local.map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }, local.map { L(it.subtitle) })
+            group(if (cc == "br") L("Estilos do Brasil") else L("Brasil"), br.map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }, br.map { L(it.subtitle) })
             group(L("Internacionais"), intl.map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }, intl.map { L(it.subtitle) })
             group(L("Climas e momentos"), MoodCategory.activities.map { m -> Triple(L(m.title), m.hexA to m.hexB) { AppModel.push(LumeRoute.Mood(m)) } }, MoodCategory.activities.map { null })
             group(L("Décadas"), MoodCategory.decades.map { m -> Triple(L(m.title), m.hexA to m.hexB) { AppModel.push(LumeRoute.Mood(m)) } }, MoodCategory.decades.map { null })
@@ -500,6 +533,7 @@ fun GenresHubScreen(bottomInset: Dp) {
 fun MoodScreen(mood: MoodCategory, bottomInset: Dp) {
     val tracks by produceState<List<Track>?>(null, mood) { value = com.adriano.lumemusic.engine.safely<List<Track>?>(emptyList()) { MusicEngine.searchSongs(mood.query, 30) } }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    com.adriano.lumemusic.ui.RegisterScrollTop(listState)
     Column(Modifier.fillMaxSize()) {
         DetailHeader(L(mood.title), listState, 90.dp)
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(16.dp)) {

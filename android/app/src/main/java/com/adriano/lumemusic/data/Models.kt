@@ -378,7 +378,7 @@ data class MusicGenre(
     val hexA: Long,
     val hexB: Long,
 ) {
-    enum class Group(val raw: String) { BRASIL(N("Brasil")), INTERNACIONAL(N("Internacional")) }
+    enum class Group(val raw: String) { BRASIL(N("Brasil")), INTERNACIONAL(N("Internacional")), LOCAL(N("Do seu país")) }
 
     companion object {
         val all = listOf(

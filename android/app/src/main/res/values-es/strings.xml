@@ -7,4 +7,8 @@
     <string name="widget_play_pause">Reproducir o pausar</string>
     <string name="widget_next">Siguiente</string>
     <string name="widget_idle_subtitle">Toca para abrir</string>
+    <string name="widget_label_vinyl">Lume · Vinilo</string>
+    <string name="widget_label_tape">Lume · Casete</string>
+    <string name="widget_description_vinyl">Disco de vinilo con la portada en la etiqueta, canción actual y controles de reproducción.</string>
+    <string name="widget_description_tape">Cinta de casete con la portada en la etiqueta, canción actual y controles de reproducción.</string>
 </resources>

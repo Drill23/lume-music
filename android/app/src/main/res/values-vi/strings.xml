@@ -7,4 +7,8 @@
     <string name="widget_play_pause">Phát hoặc tạm dừng</string>
     <string name="widget_next">Tiếp</string>
     <string name="widget_idle_subtitle">Chạm để mở</string>
+    <string name="widget_label_vinyl">Lume · Đĩa than</string>
+    <string name="widget_label_tape">Lume · Băng cassette</string>
+    <string name="widget_description_vinyl">Đĩa than có bìa trên nhãn, bài hát hiện tại và các nút điều khiển phát.</string>
+    <string name="widget_description_tape">Băng cassette có bìa trên nhãn, bài hát hiện tại và các nút điều khiển phát.</string>
 </resources>

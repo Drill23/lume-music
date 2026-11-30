@@ -58,6 +58,7 @@ import com.adriano.lumemusic.ui.TallTrackCard
 import com.adriano.lumemusic.ui.glass
 import com.adriano.lumemusic.ui.pressable
 import com.adriano.lumemusic.ui.theme.Theme
+import com.adriano.lumemusic.audio.AudioPlayer
 import com.adriano.lumemusic.ui.theme.sf
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -81,7 +82,7 @@ fun HomeScreen(bottomInset: Dp) {
         onRefresh = { scope.launch { refreshing = true; com.adriano.lumemusic.engine.guarded { HomeStore.refresh(); AppModel.refreshArtistReleases() }; refreshing = false } },
         modifier = Modifier.fillMaxSize(),
     ) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 6.dp, bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(32.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyListState(), contentPadding = PaddingValues(top = 6.dp, bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(32.dp)) {
             item { Header() }
             item { SearchPill() }
             item { ContinueSection() }
@@ -144,11 +145,19 @@ private fun SearchPill() {
 
 @Composable
 private fun ContinueSection() {
-    val recent = LibraryStore.recentTracks.take(10)
-    if (recent.isEmpty()) return
+    // O 1º cartão é a música da última sessão (tocar nele continua da posição); depois os recentes, sem repetir essa faixa.
+    val session = AudioPlayer.currentTrack
+    val recent = LibraryStore.recentTracks.filter { session == null || it.id != session.id }.take(if (session != null) 9 else 10)
+    if (recent.isEmpty() && session == null) return
+    val cards = (listOfNotNull(session) + recent).distinctBy { it.id }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeader(L("Continuar ouvindo"), actionLabel = L("Histórico"), onAction = { AppModel.push(LumeRoute.Tracks(L("Histórico"), LibraryStore.recentTracks)) })
-        HRow(spacing = 12.dp) { items(recent.distinctBy { it.id }, key = { it.id }) { TallTrackCard(it, queue = recent, width = 128.dp) } }
+        HRow(spacing = 12.dp) {
+            items(cards, key = { it.id }) { t ->
+                if (session != null && t.id == session.id) TallTrackCard(t, queue = cards, width = 128.dp, onPlay = { AudioPlayer.continueSession() })
+                else TallTrackCard(t, queue = recent, width = 128.dp)
+            }
+        }
     }
 }
 
@@ -269,8 +278,9 @@ private fun TopTen() {
 private fun Releases() {
     val items = releaseItems()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val region = com.adriano.lumemusic.engine.RegionService.current
         SectionHeader(
-            L("Lançamentos"),
+            if (region == com.adriano.lumemusic.engine.RegionService.WORLD) L("Lançamentos") else L("Lançamentos · {0}", com.adriano.lumemusic.engine.RegionService.countryName(region)),
             if (AppModel.artistReleases.isEmpty()) L("Álbuns e singles recentes") else L("Novidades dos seus artistas e do que está em alta"),
             if (items.isEmpty()) null else L("Ver tudo"),
             onAction = if (items.isEmpty()) null else { { AppModel.push(LumeRoute.Albums(L("Lançamentos"), items)) } },

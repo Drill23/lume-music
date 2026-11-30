@@ -65,6 +65,21 @@ final class PurchaseService: ObservableObject {
     text.replacingOccurrences(of: ",00", with: "")
   }
 
+  /// O preço real é em reais; só o FORMATO segue o idioma do app ("R$ 5" → "R$5" / "R$ 5,00"…). Sem número no texto, devolve como veio.
+  nonisolated static func localizedPrice(_ text: String) -> String {
+    guard let r = text.range(of: #"[0-9]+(?:[.,][0-9]{1,2})?"#, options: .regularExpression) else { return text }
+    let num = text[r].replacingOccurrences(of: ",", with: ".")
+    guard let value = Double(num) else { return text }
+    let f = NumberFormatter()
+    f.numberStyle = .currency
+    f.currencyCode = "BRL"
+    f.locale = LumeI18n.locale
+    let whole = value.rounded() == value
+    f.minimumFractionDigits = whole ? 0 : 2
+    f.maximumFractionDigits = whole ? 0 : 2
+    return f.string(from: NSNumber(value: value)) ?? text
+  }
+
   /// Compra disponível: painel configurado (ou mock/debug).
   var available: Bool { access.panelAvailable || debugUpgrade }
 
@@ -112,7 +127,7 @@ final class PurchaseService: ObservableObject {
       }
       apply(order: o, statusText: json["status"] as? String)
     } catch {
-      errorText = (error as? AccessError)?.message ?? error.localizedDescription
+      errorText = AccessError.display(error)
     }
   }
 
@@ -187,7 +202,7 @@ final class PurchaseService: ObservableObject {
         errorText = (json["message"] as? String) ?? AccessService.defaultMessage(code)
       }
     } catch {
-      errorText = (error as? AccessError)?.message ?? error.localizedDescription
+      errorText = AccessError.display(error)
     }
   }
 

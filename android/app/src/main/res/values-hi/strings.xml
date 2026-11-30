@@ -7,4 +7,8 @@
     <string name="widget_play_pause">बजाएँ या रोकें</string>
     <string name="widget_next">अगला</string>
     <string name="widget_idle_subtitle">खोलने के लिए टैप करें</string>
+    <string name="widget_label_vinyl">Lume · विनाइल</string>
+    <string name="widget_label_tape">Lume · कैसेट</string>
+    <string name="widget_description_vinyl">लेबल पर कवर के साथ विनाइल रिकॉर्ड, मौजूदा गाना और प्लेबैक नियंत्रण।</string>
+    <string name="widget_description_tape">लेबल पर कवर के साथ कैसेट टेप, मौजूदा गाना और प्लेबैक नियंत्रण।</string>
 </resources>

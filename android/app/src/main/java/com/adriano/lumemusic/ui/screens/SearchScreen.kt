@@ -174,7 +174,7 @@ fun SearchScreen(bottomInset: Dp) {
             }
         }
 
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 6.dp, bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyListState(), contentPadding = PaddingValues(top = 6.dp, bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             if (suggestions.isNotEmpty() && submitted != query.trim()) {
                 items(suggestions.distinct(), key = { it }) { s ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).pressable(0.99f) { submit(s) }.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -200,10 +200,10 @@ fun SearchScreen(bottomInset: Dp) {
                         SectionHeader(L("Navegar por categorias"))
                         HRow(spacing = 8.dp) { items(listOf(N("Gêneros"), N("Climas"), N("Décadas"), N("Países"))) { b -> PrismChip(L(b), browse == b) { browse = b } } }
                         val cards: List<Triple<String, Pair<Long, Long>, () -> Unit>> = when (browse) {
-                            "Gêneros" -> MusicGenre.all.map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }
+                            "Gêneros" -> (com.adriano.lumemusic.data.LocalGenres.forRegion(com.adriano.lumemusic.engine.RegionService.current, regionLabel()).filter { it.group == MusicGenre.Group.LOCAL } + MusicGenre.all).map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }
                             "Climas" -> (MoodCategory.presets + MoodCategory.activities).map { m -> Triple(L(m.title), m.hexA to m.hexB) { AppModel.push(LumeRoute.Mood(m)) } }
                             "Décadas" -> MoodCategory.decades.map { m -> Triple(L(m.title), m.hexA to m.hexB) { AppModel.push(LumeRoute.Mood(m)) } }
-                            else -> ChartCountry.all.map { c -> Triple("${c.flag} ${L(c.name)}", c.hexA to c.hexB) { AppModel.push(LumeRoute.Country(c)) } }
+                            else -> com.adriano.lumemusic.engine.ChartPlace.chips().filter { !it.isGlobal }.map { it.chartCountry }.map { c -> Triple("${c.flag} ${L(c.name)}", c.hexA to c.hexB) { AppModel.push(LumeRoute.Country(c)) } }
                         }
                         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             cards.chunked(2).forEach { pair ->

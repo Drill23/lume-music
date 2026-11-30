@@ -97,6 +97,7 @@ import kotlin.math.roundToInt
 @Composable
 fun RootScreen() {
     val haze = rememberHazeState()
+    val scrollRegistry = remember { ScrollTopRegistry() }
     val visited = remember { mutableSetOf(AppTab.HOME) }
     visited.add(AppModel.tab)
     val hasTrack = AudioPlayer.currentTrack != null
@@ -133,7 +134,7 @@ fun RootScreen() {
         }
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(LocalHaze provides haze) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalHaze provides haze, LocalScrollTopRegistry provides scrollRegistry) {
         Box(Modifier.fillMaxSize().background(Theme.canvas).keyboardDismissing()) {
             Box(Modifier.fillMaxSize().imePadding().hazeSource(haze)) {
                 for (t in AppTab.entries) {
@@ -196,11 +197,13 @@ private fun TabHost(tab: AppTab, bottomInset: androidx.compose.ui.unit.Dp) {
     val stack = AppModel.stacks.getValue(tab)
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().padding(bottom = 0.dp)) {
-            when (tab) {
-                AppTab.HOME -> HomeScreen(bottomInset)
-                AppTab.EXPLORE -> ExploreScreen(bottomInset)
-                AppTab.LIBRARY -> LibraryScreen(bottomInset)
-                AppTab.SEARCH -> SearchScreen(bottomInset)
+            androidx.compose.runtime.CompositionLocalProvider(LocalScrollSlot provides ScrollSlot(tab, 0)) {
+                when (tab) {
+                    AppTab.HOME -> HomeScreen(bottomInset)
+                    AppTab.EXPLORE -> ExploreScreen(bottomInset)
+                    AppTab.LIBRARY -> LibraryScreen(bottomInset)
+                    AppTab.SEARCH -> SearchScreen(bottomInset)
+                }
             }
         }
         stack.forEachIndexed { i, route ->
@@ -211,7 +214,9 @@ private fun TabHost(tab: AppTab, bottomInset: androidx.compose.ui.unit.Dp) {
                     enter = slideInHorizontally(spring(0.92f, 420f)) { (it * 0.28f).toInt() } + fadeIn(tween(200)),
                     exit = fadeOut(tween(120)),
                 ) {
-                    Box(Modifier.fillMaxSize().background(Theme.canvas).keyboardDismissing()) { RouteHost(route, bottomInset) }
+                    Box(Modifier.fillMaxSize().background(Theme.canvas).keyboardDismissing()) {
+                        androidx.compose.runtime.CompositionLocalProvider(LocalScrollSlot provides ScrollSlot(tab, i + 1)) { RouteHost(route, bottomInset) }
+                    }
                 }
             }
         }
@@ -238,6 +243,7 @@ private fun RouteHost(route: LumeRoute, bottomInset: androidx.compose.ui.unit.Dp
         LumeRoute.Settings -> SettingsScreen(bottomInset)
         LumeRoute.Terms -> com.adriano.lumemusic.ui.screens.TermsScreen(bottomInset)
         LumeRoute.Language -> com.adriano.lumemusic.ui.screens.LanguageScreen(bottomInset)
+        LumeRoute.Region -> com.adriano.lumemusic.ui.screens.RegionScreen(bottomInset)
         is LumeRoute.Tracks -> TrackListScreen(route.title, route.tracks, bottomInset)
         is LumeRoute.Albums -> AlbumGridScreen(route.title, route.albums, bottomInset)
         is LumeRoute.Artists -> ArtistGridScreen(route.title, route.artists, bottomInset)
@@ -258,13 +264,14 @@ fun BottomBar() {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).height(Chrome.tabBarHeight).glass(RoundedCornerShape(50), blur = true, elevation = 10.dp).padding(4.dp)) {
+                val scrollRegistry = LocalScrollTopRegistry.current
                 for (t in AppTab.bar) {
                     val active = AppModel.tab == t
                     val iconColor = if (active) Theme.accent else Theme.text.copy(0.92f)
                     Column(
                         Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(50))
                             .background(if (active) Theme.fillStrong else androidx.compose.ui.graphics.Color.Transparent)
-                            .pressable(0.92f) { AppModel.select(t) },
+                            .pressable(0.92f) { if (t == AppTab.HOME && scrollRegistry != null) AppModel.homeTap(scrollRegistry) else AppModel.select(t) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                     ) {
                         Icon(sf(t.icon), L(t.title), tint = iconColor, modifier = Modifier.size(22.dp))

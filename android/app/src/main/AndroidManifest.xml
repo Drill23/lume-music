@@ -26,6 +26,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
         android:theme="@style/Theme.LumeMusic"
@@ -59,7 +60,7 @@
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
 
-        <!-- Widgets da tela inicial (RemoteViews): 4x1 e 4x2. -->
+        <!-- Widgets da tela inicial (RemoteViews): 4x1 e 4x2 (capa). -->
         <receiver
             android:name=".widget.LumeWidget4x1"
             android:exported="false"
@@ -77,6 +78,25 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/lume_widget_4x2_info" />
+        </receiver>
+        <!-- Widgets "Lume · Vinil" (2x2 até 4x2) e "Lume · K7" (4x2): imagem desenhada no app, mesmos controles. -->
+        <receiver
+            android:name=".widget.LumeWidgetVinyl"
+            android:exported="false"
+            android:label="@string/widget_label_vinyl">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/lume_widget_vinyl_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.LumeWidgetTape"
+            android:exported="false"
+            android:label="@string/widget_label_tape">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/lume_widget_tape_info" />
         </receiver>
 
         <provider

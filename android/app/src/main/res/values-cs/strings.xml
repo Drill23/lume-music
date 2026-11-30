@@ -7,4 +7,8 @@
     <string name="widget_play_pause">Přehrát nebo pozastavit</string>
     <string name="widget_next">Další</string>
     <string name="widget_idle_subtitle">Klepnutím otevřeš</string>
+    <string name="widget_label_vinyl">Lume · Vinyl</string>
+    <string name="widget_label_tape">Lume · Kazeta</string>
+    <string name="widget_description_vinyl">Gramofonová deska s obalem na štítku, aktuální skladba a ovládání přehrávání.</string>
+    <string name="widget_description_tape">Kazeta s obalem na štítku, aktuální skladba a ovládání přehrávání.</string>
 </resources>

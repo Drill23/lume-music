@@ -96,7 +96,7 @@ fun LibraryScreen(bottomInset: Dp) {
     var showNew by remember { mutableStateOf(false) }
     val store = LibraryStore
     val failed = DownloadManager.failedItems
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyListState(), contentPadding = PaddingValues(top = 8.dp, bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         item {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(L("Biblioteca"), style = Theme.font(34f, FontWeight.Bold, Theme.text), modifier = Modifier.weight(1f))
@@ -260,6 +260,7 @@ fun PlaylistScreen(id: String, bottomInset: Dp) {
     val pl = LibraryStore.playlists.firstOrNull { it.id == id }
     var confirm by remember { mutableStateOf(false) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    com.adriano.lumemusic.ui.RegisterScrollTop(listState)
     Column(Modifier.fillMaxSize()) {
         DetailHeader(pl?.name ?: L("Playlist"), listState, 230.dp) {
             GlassIconButton("trash", size = 42.dp, desc = L("Excluir")) { confirm = true }
@@ -312,7 +313,7 @@ fun DownloadsScreen(bottomInset: Dp) {
     var confirmClearAll by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         DetailHeader(L("Central de Downloads"))
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyListState(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).glass(RoundedCornerShape(22.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(L("Armazenamento offline"), style = Theme.font(13f, color = Theme.secondary))
@@ -393,7 +394,7 @@ fun ReplayScreen(bottomInset: Dp) {
     val s = LibraryStore.replaySummary
     Column(Modifier.fillMaxSize()) {
         DetailHeader(L("Lume Replay"))
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyListState(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).clip(RoundedCornerShape(28.dp)).background(Theme.prismDiagonal).padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(L("Seu resumo"), style = Theme.font(14f, FontWeight.SemiBold, Theme.onPrism.copy(0.7f)))
@@ -437,6 +438,7 @@ fun ImportScreen(bottomInset: Dp) {
     var textFocused by remember { mutableStateOf(false) }
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    com.adriano.lumemusic.ui.RegisterScrollTop(listState)
     Column(Modifier.fillMaxSize()) {
         DetailHeader(L("Importar músicas"), listState, 48.dp)
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 6.dp, bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(18.dp)) {

@@ -57,7 +57,8 @@ object UpgradeModel {
     var claimState by mutableStateOf("none"); private set
     var statusMessage by mutableStateOf<String?>(null); private set
     var priceText by mutableStateOf("R$ 5,00"); private set
-    val shortPrice get() = PurchaseService.shortPrice(priceText)
+    val shortPrice get() = PurchaseService.localizedPrice(priceText, short = true)
+    val priceDisplay get() = PurchaseService.localizedPrice(priceText)
 
     // ---- teste grátis automático (v2.3) ----
     /** null (não rodou) | "running" | "ok" | "disabled" | "used" | "nopanel" | "offline" | "error". */

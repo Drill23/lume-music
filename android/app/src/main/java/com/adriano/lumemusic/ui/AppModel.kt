@@ -45,6 +45,7 @@ sealed interface LumeRoute {
     data object Settings : LumeRoute
     data object Terms : LumeRoute
     data object Language : LumeRoute
+    data object Region : LumeRoute
     data class Tracks(val title: String, val tracks: List<Track>) : LumeRoute
     data class Albums(val title: String, val albums: List<AlbumShowcase>) : LumeRoute
     data class Artists(val title: String, val artists: List<ArtistInfo>) : LumeRoute
@@ -122,6 +123,27 @@ object AppModel {
         }
     }
 
+    private var lastHomeTapAt = 0L
+
+    /**
+     * Toque na casinha. 1 toque: se a tela visível NÃO está no topo, rola até o topo (animado); se já está, vai para a raiz do Início
+     * (troca de aba, zera a pilha do Início) e rola o Início ao topo. 2 toques em até 0,4 s: sempre raiz do Início, no topo.
+     */
+    fun homeTap(registry: ScrollTopRegistry) {
+        Haptics.selection()
+        val now = android.os.SystemClock.elapsedRealtime()
+        val double = lastHomeTapAt != 0L && now - lastHomeTapAt <= 400L
+        lastHomeTapAt = if (double) 0L else now
+        val slot = ScrollSlot(tab, currentStack.size)
+        if (!double && !registry.isAtTop(slot)) {
+            val target = registry.target(slot)
+            if (target != null) { scope.launch { target.scrollToTop(true) }; return }
+        }
+        tab = AppTab.HOME
+        stacks.getValue(AppTab.HOME).clear()
+        scope.launch { registry.target(ScrollSlot(AppTab.HOME, 0))?.scrollToTop(true) }
+    }
+
     fun openLyricsSearch() { tab = AppTab.SEARCH; stacks.getValue(AppTab.SEARCH).clear(); searchLyricsToken++; searchFocusToken++ }
 
     /** Depuração (lm_debug_route): "artist:Nome", "search:texto", "library", "settings" ou "queue". */
@@ -153,6 +175,9 @@ object AppModel {
     }
 
     fun setFeedIfEmpty(f: DiscoverFeed) { if (feed == null) feed = f }
+
+    /** O país mudou: o feed antigo sai da tela (o novo chega pelas etapas do refresh). */
+    fun resetFeed() { feed = null; lastFeedLoad = 0L }
 
     /** Mostra o cache na hora; se estiver velho (ou [force]), atualiza em segundo plano com chamadas coalescidas. */
     suspend fun loadFeed(force: Boolean = false) {

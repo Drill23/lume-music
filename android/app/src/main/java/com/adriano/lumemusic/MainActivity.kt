@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
     /** App foi para o fundo: envia o backup da biblioteca se houver mudança pendente (contrato 5.2 A). */
     override fun onStop() {
         super.onStop()
+        try { com.adriano.lumemusic.audio.AudioPlayer.saveSession() } catch (_: Throwable) {}
         try { com.adriano.lumemusic.data.LibraryBackup.onBackground() } catch (_: Exception) {}
     }
 

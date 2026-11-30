@@ -7,4 +7,8 @@
     <string name="widget_play_pause">Redă sau pune pe pauză</string>
     <string name="widget_next">Următoarea</string>
     <string name="widget_idle_subtitle">Atinge pentru a deschide</string>
+    <string name="widget_label_vinyl">Lume · Vinil</string>
+    <string name="widget_label_tape">Lume · Casetă</string>
+    <string name="widget_description_vinyl">Disc de vinil cu coperta pe etichetă, melodia curentă și comenzile de redare.</string>
+    <string name="widget_description_tape">Casetă audio cu coperta pe etichetă, melodia curentă și comenzile de redare.</string>
 </resources>

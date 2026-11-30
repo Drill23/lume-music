@@ -7,4 +7,8 @@
     <string name="widget_play_pause">Spela eller pausa</string>
     <string name="widget_next">Nästa</string>
     <string name="widget_idle_subtitle">Tryck för att öppna</string>
+    <string name="widget_label_vinyl">Lume · Vinyl</string>
+    <string name="widget_label_tape">Lume · Kassett</string>
+    <string name="widget_description_vinyl">Vinylskiva med omslaget på etiketten, aktuell låt och uppspelningsknappar.</string>
+    <string name="widget_description_tape">Kassettband med omslaget på etiketten, aktuell låt och uppspelningsknappar.</string>
 </resources>

@@ -332,5 +332,5 @@ object LibraryBackup {
     }
 
     private fun parse(body: String?): JsonObject? = try { body?.let { lenient.parseToJsonElement(it) as? JsonObject } } catch (_: Exception) { null }
-    private fun errorMessage(body: String?): String? = (parse(body)?.get("message") as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
+    private fun errorMessage(body: String?): String? = com.adriano.lumemusic.i18n.Lang.serverText((parse(body)?.get("message") as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content)
 }

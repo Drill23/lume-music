@@ -356,9 +356,9 @@ fun ArtistBubble(artist: ArtistInfo, size: Dp = 96.dp, onClick: () -> Unit) {
 }
 
 @Composable
-fun TallTrackCard(track: Track, rank: Int? = null, queue: List<Track>, width: Dp = 150.dp) {
+fun TallTrackCard(track: Track, rank: Int? = null, queue: List<Track>, width: Dp = 150.dp, onPlay: (() -> Unit)? = null) {
     val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.width(width).pressable(0.96f) { Haptics.light(); AudioPlayer.play(track, queue) }, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(Modifier.width(width).pressable(0.96f) { Haptics.light(); if (onPlay != null) onPlay() else AudioPlayer.play(track, queue) }, verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Box {
             TrackArtwork(track, Modifier.size(width).shadow(6.dp, shape, ambientColor = Theme.shadow, spotColor = Theme.shadow).border(0.6.dp, Theme.hairline, shape), 16.dp)
             if (rank != null) Text("$rank", style = Theme.rounded(12.5f, FontWeight.Bold, Color.White),

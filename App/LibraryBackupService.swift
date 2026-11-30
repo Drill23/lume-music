@@ -169,7 +169,7 @@ final class LibraryBackupService: ObservableObject {
         return .saved(when)
       }
       if status == 413 {
-        let m = (json["message"] as? String) ?? L("Sua biblioteca ficou grande demais para o backup.")
+        let m = (json["message"] as? String).map { LumeI18n.friendly($0) } ?? L("Sua biblioteca ficou grande demais para o backup.")
         if manual { message = m }
         return .tooLarge(m)
       }

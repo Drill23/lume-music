@@ -2,6 +2,7 @@ package com.adriano.lumemusic.engine
 
 import com.adriano.lumemusic.i18n.L
 import com.adriano.lumemusic.i18n.N
+import com.adriano.lumemusic.i18n.Lang
 import com.adriano.lumemusic.data.AlbumShowcase
 import com.adriano.lumemusic.data.ArtistInfo
 import com.adriano.lumemusic.data.ChartCountry
@@ -119,21 +120,21 @@ object CatalogExplorerService {
 
     /** Último hub salvo (qualquer idade) para mostrar na hora e atualizar em seguida. */
     suspend fun cachedGenreHub(genre: MusicGenre): GenreHubBundle? {
-        genreCache[genre.id]?.let { return it }
+        genreCache[GenreSources.cacheKey(genre)]?.let { return it }
         return withContext(Dispatchers.IO) {
             try {
-                val f = DiscNet.caches("lume_genre_v2_${genre.id}.json")
+                val f = DiscNet.caches("lume_genre_v3_${GenreSources.cacheKey(genre)}.json")
                 if (!f.exists()) return@withContext null
                 val d = LumeJson.decodeFromString(GenreDisk.serializer(), f.readText())
                 if (d.topSongs.isEmpty()) return@withContext null
-                GenreHubBundle(genre, d.topSongs, d.topAlbums, dedupeArtistsById(d.topArtists), d.playlists, d.updatedAt).also { genreCache[genre.id] = it }
+                GenreHubBundle(genre, d.topSongs, d.topAlbums, dedupeArtistsById(d.topArtists), d.playlists, d.updatedAt).also { genreCache[GenreSources.cacheKey(genre)] = it }
             } catch (_: Exception) { null }
         }
     }
 
     suspend fun genreHub(genre: MusicGenre, force: Boolean = false): GenreHubBundle = coroutineScope {
         val now = System.currentTimeMillis()
-        if (!force) genreCache[genre.id]?.let { if (now - it.updatedAt < TTL) return@coroutineScope it }
+        if (!force) genreCache[GenreSources.cacheKey(genre)]?.let { if (now - it.updatedAt < TTL) return@coroutineScope it }
         if (!force) cachedGenreHub(genre)?.let { if (now - it.updatedAt < TTL) return@coroutineScope it }
         val sT = async { GenreSources.songs(genre, 30) }
         val aT = async { GenreSources.albums(genre, 16) }
@@ -148,10 +149,10 @@ object CatalogExplorerService {
         val artists = resolveArtists(songs.map { primaryArtist(it.artist) }, 16)
         val bundle = GenreHubBundle(genre, songs.take(35), appleAlbums, artists, playlists, System.currentTimeMillis())
         if (bundle.topSongs.isNotEmpty()) {
-            genreCache[genre.id] = bundle
+            genreCache[GenreSources.cacheKey(genre)] = bundle
             withContext(Dispatchers.IO) {
                 try {
-                    DiscNet.caches("lume_genre_v2_${genre.id}.json").writeText(
+                    DiscNet.caches("lume_genre_v3_${GenreSources.cacheKey(genre)}.json").writeText(
                         LumeJson.encodeToString(GenreDisk.serializer(), GenreDisk(bundle.topSongs, appleAlbums, artists, playlists, bundle.updatedAt)))
                 } catch (_: Exception) {}
             }
@@ -214,10 +215,17 @@ object CatalogExplorerService {
         if (favorites.isNotEmpty()) mixes.add(
             PersonalizedMix("mix_favorites", N("Radar de Curtidas"), N("Suas favoritas em sequência"), N("CURTIDAS"), "heart.fill", 0xF43F5E, 0x9F1239, favorites.take(30)),
         )
+        val region = RegionService.current
         if (brHits.isNotEmpty() || br.isNotEmpty()) mixes.add(
-            PersonalizedMix("mix_br_radar", N("Radar Brasil"),
+            if (region == "br") PersonalizedMix("mix_br_radar", N("Radar Brasil"),
                 if (brHits.isEmpty()) N("O que mais toca no Brasil hoje") else N("Só música brasileira que está tocando"),
-                N("BRASIL"), "flame.fill", 0x10B981, 0x047857, (if (brHits.isEmpty()) br else brHits).take(30)),
+                N("BRASIL"), "flame.fill", 0x10B981, 0x047857, (if (brHits.isEmpty()) br else brHits).take(30))
+            else {
+                // Outro país: o radar é do país da pessoa (nome no idioma do app).
+                val name = if (region == RegionService.WORLD) L("Mundo") else RegionService.countryName(region)
+                PersonalizedMix("mix_br_radar", L("Radar · {0}", name), L("O que mais toca em {0} hoje", name),
+                    name.uppercase(Lang.locale()), "flame.fill", 0x10B981, 0x047857, (if (brHits.isEmpty()) br else brHits).take(30))
+            },
         )
         if (gl.isNotEmpty()) mixes.add(
             PersonalizedMix("mix_global_wave", N("Onda Global"), N("Os hits que o mundo está ouvindo"), N("MUNDO"), "globe.americas.fill", 0x06B6D4, 0x3B82F6, dedupeTracks(gl).take(30)),
@@ -230,7 +238,7 @@ object CatalogExplorerService {
     /** YouTube Music Charts do país: artistas em alta (ranqueados) + faixas da playlist "<País>: 20 vídeos em alta". */
     private suspend fun fetchYTMCountryCharts(ytmCode: String): Pair<List<String>, List<Track>> {
         val body = jsonObjectOf(
-            "context" to InnerTube.webContext, "browseId" to "FEmusic_charts",
+            "context" to jsonObjectOf("client" to YTContext.chartsClient(ytmCode)), "browseId" to "FEmusic_charts",
             "formData" to mapOf("selectedValues" to listOf(ytmCode)),
         )
         val charts = DiscNet.postJson("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false", body, headers = InnerTube.ytHeaders)
@@ -249,14 +257,14 @@ object CatalogExplorerService {
             if (trendingId == null && two != null) {
                 val text = InnerTube.runsArray(two["title"]).firstOrNull()
                 val bid = two["navigationEndpoint"]["browseEndpoint"]["browseId"].str()
-                if (text != null && text.lowercase().contains("vídeos em alta") && bid != null) trendingId = bid
+                if (text != null && isTrendingTitle(text) && bid != null) trendingId = bid
             }
             false
         }
         val tracks = mutableListOf<Track>()
         trendingId?.let { pid ->
             val obj = DiscNet.postJson("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false",
-                jsonObjectOf("context" to InnerTube.webContext, "browseId" to pid), headers = InnerTube.ytHeaders)
+                jsonObjectOf("context" to jsonObjectOf("client" to YTContext.chartsClient(ytmCode)), "browseId" to pid), headers = InnerTube.ytHeaders)
             obj?.walk { d ->
                 val r = d["musicResponsiveListItemRenderer"].obj()
                 if (r != null) InnerTube.ytmChartTrack(r)?.let { tracks.add(it) }
@@ -267,7 +275,13 @@ object CatalogExplorerService {
         return artistNames to tracks.filter { seen.add(it.id) }
     }
 
-    private suspend fun resolveArtists(names: List<String>, limit: Int): List<ArtistInfo> = coroutineScope {
+    /** Título da lista "<País>: 20 vídeos em alta" (a página de paradas é lida em português; aceita também o inglês). */
+    internal fun isTrendingTitle(text: String): Boolean {
+        val t = text.lowercase()
+        return t.contains("vídeos em alta") || t.contains("trending")
+    }
+
+    internal suspend fun resolveArtists(names: List<String>, limit: Int): List<ArtistInfo> = coroutineScope {
         val seen = HashSet<String>()
         val clean = mutableListOf<Pair<Int, String>>()
         for (n in names) {

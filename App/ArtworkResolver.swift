@@ -270,7 +270,7 @@ actor ArtworkResolver {
   private static func lookupCover(title: String, artist: String, album: String) async -> String? {
     // 1. iTunes
     let term = DiscNet.enc("\(title) \(artist)")
-    if let obj = await DiscNet.json("https://itunes.apple.com/search?term=\(term)&entity=song&country=br&limit=8") as? [String: Any],
+    if let obj = await DiscNet.json("https://itunes.apple.com/search?term=\(term)&entity=song&country=\(RegionService.storefront)&limit=8") as? [String: Any],
        let results = obj["results"] as? [[String: Any]] {
       let candidates = results.filter { r in
         guard let tn = r["trackName"] as? String, let an = r["artistName"] as? String else { return false }

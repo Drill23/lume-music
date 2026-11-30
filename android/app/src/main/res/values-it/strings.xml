@@ -7,4 +7,8 @@
     <string name="widget_play_pause">Riproduci o metti in pausa</string>
     <string name="widget_next">Successiva</string>
     <string name="widget_idle_subtitle">Tocca per aprire</string>
+    <string name="widget_label_vinyl">Lume · Vinile</string>
+    <string name="widget_label_tape">Lume · Cassetta</string>
+    <string name="widget_description_vinyl">Disco in vinile con la copertina sull’etichetta, brano attuale e controlli di riproduzione.</string>
+    <string name="widget_description_tape">Musicassetta con la copertina sull’etichetta, brano attuale e controlli di riproduzione.</string>
 </resources>

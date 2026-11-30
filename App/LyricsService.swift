@@ -303,9 +303,7 @@ actor LyricsService {
 
   // MARK: YouTube Music
 
-  private static let ytContext: [String: Any] = [
-    "client": ["clientName": "WEB_REMIX", "clientVersion": "1.20250101.01.00", "hl": "pt", "gl": "BR"]
-  ]
+  private static var ytContext: [String: Any] { YTContext.context }
   private static let ytHeaders = ["Origin": "https://music.youtube.com", "Referer": "https://music.youtube.com/"]
 
   private static func youtubeMusicLyrics(track: Track, key: String) async -> Cand? {

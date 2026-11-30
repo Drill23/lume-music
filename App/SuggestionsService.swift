@@ -13,7 +13,8 @@ actor SuggestionsService {
   static let shared = SuggestionsService()
 
   /// Faixa Deezer já com o artista (id + nome) para filtrar "parecidas" sem depender de texto.
-  private struct Item {
+  /// (Interna: o SmartRadio da rádio automática reaproveita o mesmo código do Deezer.)
+  struct Item {
     let track: Track
     let artistId: Int?
     let artistName: String
@@ -88,7 +89,8 @@ actor SuggestionsService {
 
   // MARK: Achar o artista no Deezer
 
-  private func deezerArtistId(for track: Track, mainArtist: String) async -> Int? {
+  /// Acha o artista no Deezer (id). Cache em memória por artista+título. Também usado pelo SmartRadio.
+  func deezerArtistId(for track: Track, mainArtist: String) async -> Int? {
     let key = DiscText.normalize(mainArtist) + "|" + DiscText.normalize(track.title)
     if let hit = artistIdByKey[key] { return hit }
 
@@ -143,7 +145,7 @@ actor SuggestionsService {
 
   // MARK: Busca de faixas
 
-  private func fetchItems(_ url: String, fallbackArtist: String) async -> [Item] {
+  func fetchItems(_ url: String, fallbackArtist: String) async -> [Item] {
     guard let obj = await DiscNet.json(url, timeout: 8, retries: 1) as? [String: Any],
           let data = obj["data"] as? [[String: Any]] else { return [] }
     return data.compactMap { d in
@@ -169,7 +171,7 @@ actor SuggestionsService {
     return lists.sorted { $0.0 < $1.0 }.flatMap { $0.1 }
   }
 
-  private static func int(_ v: Any?) -> Int? {
+  static func int(_ v: Any?) -> Int? {
     if let i = v as? Int { return i }
     if let s = v as? String { return Int(s) }
     if let d = v as? Double, d.isFinite { return Int(d) }

@@ -203,7 +203,7 @@ struct CountryChartView: View {
   }
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       VStack(alignment: .leading, spacing: 20) {
         hero
         countryPickerStrip
@@ -386,7 +386,7 @@ struct GenreHubView: View {
   @State private var loading = true
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       VStack(alignment: .leading, spacing: 26) {
         hero
         if loading && bundle == nil {
@@ -522,7 +522,7 @@ struct RemotePlaylistView: View {
   @State private var loading = true
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       VStack(spacing: 0) {
         VStack(spacing: 6) {
           ArtworkImage(url: playlist.artworkURL, cornerRadius: 18, maxPixel: 700, placeholderIcon: "music.note.list")
@@ -622,7 +622,7 @@ struct MixDetailView: View {
   @ObservedObject private var store = LibraryStore.shared
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       VStack(alignment: .leading, spacing: 20) {
         ZStack(alignment: .bottomLeading) {
           LinearGradient(colors: [Theme.hex(mix.hexA), Theme.hex(mix.hexB)], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -705,6 +705,7 @@ struct DownloadsCenterView: View {
         Toggle(isOn: $store.offlineMode) {
           Label(L("Modo Offline"), systemImage: "airplane.circle.fill")
         }
+        .id(LumeScrollTop.anchorId)
         Toggle(isOn: $store.autoDownloadFavorites) {
           Label(L("Baixar curtidas automaticamente"), systemImage: "heart.circle.fill")
         }
@@ -868,7 +869,7 @@ struct ReplayView: View {
 
   var body: some View {
     let summary = store.replaySummary
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       VStack(alignment: .leading, spacing: 24) {
         LumeLargeTitle(L("Lume Replay"))
         heroCard(summary)
@@ -1012,7 +1013,7 @@ struct EqualizerView: View {
   private let labels = ["60 Hz", "230 Hz", "910 Hz", "3,6 kHz", "14 kHz"]
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       VStack(alignment: .leading, spacing: 24) {
         LumeLargeTitle(L("Equalizador"))
         curveCard
@@ -1150,7 +1151,7 @@ struct GenresHubView: View {
   private let cols = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       VStack(alignment: .leading, spacing: 28) {
         VStack(alignment: .leading, spacing: 4) {
           Text(L("Gêneros"))
@@ -1162,7 +1163,14 @@ struct GenresHubView: View {
         }
         .padding(.horizontal, 20)
 
-        group(L("Estilos do Brasil")) {
+        if RegionService.current != "br" {
+          group(L("Do seu país · {0}", RegionService.localizedName(RegionService.current))) {
+            LazyVGrid(columns: cols, spacing: 12) {
+              ForEach(MusicGenre.local) { g in GenreCard(genre: g) }
+            }
+          }
+        }
+        group(RegionService.current == "br" ? L("Estilos do Brasil") : L("Brasil")) {
           LazyVGrid(columns: cols, spacing: 12) {
             ForEach(MusicGenre.all.filter { $0.group == .brasil }) { g in GenreCard(genre: g) }
           }

@@ -128,10 +128,10 @@ object MusicEngine {
 
     suspend fun fetchAlbumTracks(albumTitle: String, artist: String, fallbackArtwork: String): List<Track> {
         val q = DiscNet.enc("$albumTitle $artist")
-        val search = DiscNet.json("https://itunes.apple.com/search?term=$q&entity=album&country=br&limit=1")
+        val (store, search) = Itunes.query { c -> "https://itunes.apple.com/search?term=$q&entity=album&country=$c&limit=1" }
         val cid = search["results"].objs().firstOrNull()?.get("collectionId").lng()
             ?: return searchSongs("$albumTitle $artist", 12)
-        val lookup = DiscNet.json("https://itunes.apple.com/lookup?id=$cid&entity=song&country=br")
+        val lookup = DiscNet.json("https://itunes.apple.com/lookup?id=$cid&entity=song&country=$store")
             ?: return searchSongs("$albumTitle $artist", 12)
         val songs = lookup["results"].objs().mapNotNull { it ->
             if (it["wrapperType"].str() != "track") return@mapNotNull null
@@ -198,12 +198,12 @@ object MusicEngine {
         streamCache[videoId]?.let { if (it.expiresAt > System.currentTimeMillis() + 60_000) return it }
         val androidClient = mapOf(
             "clientName" to "ANDROID", "clientVersion" to "20.10.38", "osName" to "Android", "osVersion" to "14",
-            "androidSdkVersion" to 34, "hl" to "pt", "gl" to "BR",
+            "androidSdkVersion" to 34, "hl" to YTContext.hl(), "gl" to YTContext.gl(),
         )
         requestPlayerStream(videoId, androidClient, InnerTube.ANDROID_UA)?.let { trimMap(streamCache); streamCache[videoId] = it; return it }
         val iosClient = mapOf(
             "clientName" to "IOS", "clientVersion" to "21.02.3", "deviceMake" to "Apple", "deviceModel" to "iPhone16,2",
-            "osName" to "iPhone", "osVersion" to "18.3.2.22D82", "hl" to "pt", "gl" to "BR",
+            "osName" to "iPhone", "osVersion" to "18.3.2.22D82", "hl" to YTContext.hl(), "gl" to YTContext.gl(),
         )
         requestPlayerStream(videoId, iosClient, InnerTube.IOS_UA)?.let { trimMap(streamCache); streamCache[videoId] = it; return it }
         return null
@@ -259,7 +259,7 @@ object MusicEngine {
         val key = Track.stableId(album.ifEmpty { title }, artist)
         animatedCache[key]?.let { return it.ifEmpty { null } }
         val term = DiscNet.enc(if (album.isEmpty()) "$title $artist" else "$album $artist")
-        val search = DiscNet.json("https://itunes.apple.com/search?term=$term&entity=album&country=br&limit=1")
+        val search = Itunes.query { c -> "https://itunes.apple.com/search?term=$term&entity=album&country=$c&limit=1" }.second
         val page = search["results"].objs().firstOrNull()?.get("collectionViewUrl").str()
         if (page == null) {
             trimMap(animatedCache)

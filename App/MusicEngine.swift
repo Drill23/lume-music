@@ -103,7 +103,7 @@ actor MusicEngine {
   }
 
   private func fetchITunesTopSongsBR() async -> [Track] {
-    guard let url = URL(string: "https://rss.marketingtools.apple.com/api/v2/br/music/most-played/25/songs.json") else { return [] }
+    guard let url = URL(string: "https://rss.marketingtools.apple.com/api/v2/\(RegionService.storefront)/music/most-played/25/songs.json") else { return [] }
     do {
       let (data, _) = try await session.data(from: url)
       guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -120,7 +120,7 @@ actor MusicEngine {
   }
 
   private func fetchITunesNewAlbumsBR() async -> [AlbumShowcase] {
-    guard let url = URL(string: "https://rss.marketingtools.apple.com/api/v2/br/music/most-played/15/albums.json") else { return [] }
+    guard let url = URL(string: "https://rss.marketingtools.apple.com/api/v2/\(RegionService.storefront)/music/most-played/15/albums.json") else { return [] }
     do {
       let (data, _) = try await session.data(from: url)
       guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -158,13 +158,13 @@ actor MusicEngine {
 
   func fetchAlbumTracks(albumTitle: String, artist: String, fallbackArtwork: String) async -> [Track] {
     let q = DiscNet.enc("\(albumTitle) \(artist)")
-    guard let url = URL(string: "https://itunes.apple.com/search?term=\(q)&entity=album&country=br&limit=1") else { return [] }
+    guard let url = URL(string: "https://itunes.apple.com/search?term=\(q)&entity=album&country=\(RegionService.storefront)&limit=1") else { return [] }
     do {
       let (data, _) = try await session.data(from: url)
       guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
             let results = root["results"] as? [[String: Any]],
             let cid = results.first?["collectionId"] as? Int,
-            let lookupURL = URL(string: "https://itunes.apple.com/lookup?id=\(cid)&entity=song&country=br") else {
+            let lookupURL = URL(string: "https://itunes.apple.com/lookup?id=\(cid)&entity=song&country=\(RegionService.storefront)") else {
         return await searchSongs(query: "\(albumTitle) \(artist)", limit: 12)
       }
       let (ldata, _) = try await session.data(from: lookupURL)
@@ -214,14 +214,7 @@ actor MusicEngine {
     guard !trimmed.isEmpty,
           let url = URL(string: "https://music.youtube.com/youtubei/v1/search?prettyPrint=false") else { return [] }
     let payload: [String: Any] = [
-      "context": [
-        "client": [
-          "clientName": "WEB_REMIX",
-          "clientVersion": "1.20250101.01.00",
-          "hl": "pt",
-          "gl": "BR"
-        ]
-      ],
+      "context": YTContext.context,
       "query": trimmed,
       "params": "EgWKAQIIAWoMEAMQBBAJEAoQBRAV" // Songs filter
     ]
@@ -245,7 +238,7 @@ actor MusicEngine {
   private func searchSongsBroad(query: String, limit: Int) async -> [Track] {
     guard let url = URL(string: "https://music.youtube.com/youtubei/v1/search?prettyPrint=false") else { return [] }
     let payload: [String: Any] = [
-      "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.20250101.01.00", "hl": "pt", "gl": "BR"]],
+      "context": YTContext.parsingContext,
       "query": query
     ]
     var req = URLRequest(url: url)
@@ -267,7 +260,7 @@ actor MusicEngine {
       "videoId": videoId,
       "playlistId": "RDAMVM\(videoId)",
       "isAudioOnly": true,
-      "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.20250101.01.00", "hl": "pt", "gl": "BR"]]
+      "context": YTContext.context
     ]
     var req = URLRequest(url: url)
     req.httpMethod = "POST"
@@ -288,7 +281,7 @@ actor MusicEngine {
     guard let url = URL(string: "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false") else { return ("Playlist", []) }
     let payload: [String: Any] = [
       "browseId": browseId,
-      "context": ["client": ["clientName": "WEB_REMIX", "clientVersion": "1.20250101.01.00", "hl": "pt", "gl": "BR"]]
+      "context": YTContext.context
     ]
     var req = URLRequest(url: url)
     req.httpMethod = "POST"
@@ -337,8 +330,8 @@ actor MusicEngine {
         "osName": "Android",
         "osVersion": "14",
         "androidSdkVersion": 34,
-        "hl": "pt",
-        "gl": "BR"
+        "hl": RegionService.hl,
+        "gl": RegionService.gl
       ],
       userAgent: Self.androidUserAgent
     ) {
@@ -355,8 +348,8 @@ actor MusicEngine {
         "deviceModel": "iPhone16,2",
         "osName": "iPhone",
         "osVersion": "18.3.2.22D82",
-        "hl": "pt",
-        "gl": "BR"
+        "hl": RegionService.hl,
+        "gl": RegionService.gl
       ],
       userAgent: Self.iosUserAgent
     ) {
@@ -431,7 +424,7 @@ actor MusicEngine {
       return hit.isEmpty ? nil : hit
     }
     let term = DiscNet.enc(album.isEmpty ? "\(title) \(artist)" : "\(album) \(artist)")
-    guard let searchURL = URL(string: "https://itunes.apple.com/search?term=\(term)&entity=album&country=br&limit=1") else { return nil }
+    guard let searchURL = URL(string: "https://itunes.apple.com/search?term=\(term)&entity=album&country=\(RegionService.storefront)&limit=1") else { return nil }
     do {
       let (sdata, _) = try await session.data(from: searchURL)
       guard let sroot = try JSONSerialization.jsonObject(with: sdata) as? [String: Any],

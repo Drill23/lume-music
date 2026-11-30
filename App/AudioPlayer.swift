@@ -33,7 +33,12 @@ final class AudioPlayer: ObservableObject {
     get { PlaybackClock.shared.duration }
     set { PlaybackClock.shared.duration = newValue }
   }
-  @Published var shuffleEnabled: Bool = false
+  /// 5.4.0: ligar/desligar reordena a FILA de verdade (ver `shuffleDidChange`): nada de sortear a fila inteira a cada "próxima".
+  @Published var shuffleEnabled: Bool = false {
+    didSet {
+      if oldValue != shuffleEnabled && !suppressShuffleHook { shuffleDidChange() }
+    }
+  }
   @Published var repeatMode: RepeatMode = .off
   @Published var autoplayRadio: Bool = true
   @Published var playbackRate: Float = 1.0
@@ -50,7 +55,12 @@ final class AudioPlayer: ObservableObject {
   @Published var currentBitrateLabel: String = "AAC"
   @Published var palette: ArtworkPalette = .fallback
   @Published var currentArtwork: String = ""
+  /// Guardado em português (chave); para mostrar use `contextDisplay`.
   @Published var contextTitle: String = ""
+  var contextDisplay: String {
+    if contextTitle.hasPrefix("Rádio · ") { return L("Rádio · {0}", String(contextTitle.dropFirst("Rádio · ".count))) }
+    return L(contextTitle)
+  }
   private(set) var varispeed: Float = 1.0
 
   // Sleep timer
@@ -75,6 +85,8 @@ final class AudioPlayer: ObservableObject {
   private var nowPlayingArtwork: MPMediaItemArtwork?
   /// Capa simples da faixa atual (base da arte composta da tela de bloqueio).
   private var lockCoverImage: UIImage?
+  /// A capa mostrada à tela de bloqueio é uma imagem real (não a arte padrão do Lume).
+  private var coverIsReal = false
   private var lockArtTask: Task<Void, Never>?
   /// MP4 progressivo (itag 18) guardado como reserva quando tocamos o áudio puro.
   private var pendingFallbackURL: URL?
@@ -88,6 +100,29 @@ final class AudioPlayer: ObservableObject {
   /// Geração de reprodução: sobe a cada troca de faixa. Resultados assíncronos (resolução de stream, rádio, retentativa)
   /// de uma geração antiga são descartados — assim A nunca toca por cima de B nem pula a faixa errada.
   private var playGen = 0
+
+  // 5.4.0 — histórico real, aleatório, sessão e gravação em "recentes"
+  /// Pilha (máx. 100) de faixas que REALMENTE começaram a tocar, na ordem. Alimenta o botão "voltar".
+  private(set) var playHistory: [Track] = []
+  /// Ordem original da fila enquanto o aleatório está ligado.
+  private var originalQueue: [Track] = []
+  private var suppressShuffleHook = false
+  /// A próxima troca veio do "voltar": não empilha a faixa atual no histórico.
+  private var cameFromBack = false
+  /// A próxima faixa foi escolhida com toque (play explícito): grava em recentes já no começo.
+  private var explicitStart = false
+  /// A faixa atual chegou a tocar de verdade (só então entra no histórico quando outra começa).
+  private var currentTrackDidStart = false
+  private var recordedCurrent = false
+  /// Segundos REAIS ouvidos da faixa atual (soma dos avanços do relógio de mídia enquanto toca).
+  private var realPlayedSeconds: Double = 0
+  private var lastTickMedia: Double?
+  /// Sessão restaurada (pausada, sem player): ao dar play a faixa começa desta posição.
+  private var pendingResumePosition: Double?
+  private var earlyEndRetries: [String: Int] = [:]
+  private var pausedAt: Date?
+  private var lastSessionSaveWall: CFTimeInterval = 0
+  private var resumeTask: Task<Void, Never>?
 
   // Áudio 5.2: volume igual entre as músicas + pular silêncio
   /// Sonoridade da faixa atual (loudnessDb do YouTube; nil = sem dado → 0 dB).
@@ -105,7 +140,10 @@ final class AudioPlayer: ObservableObject {
     refreshAudioDSP(immediate: true)
     let nc = NotificationCenter.default
     lifecycleObservers.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-      MainActor.assumeIsolated { self?.inBackground = true }
+      MainActor.assumeIsolated {
+        self?.inBackground = true
+        self?.saveLastSession()
+      }
     })
     lifecycleObservers.append(nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated {
@@ -134,6 +172,7 @@ final class AudioPlayer: ObservableObject {
             reason == .oldDeviceUnavailable else { return }
       MainActor.assumeIsolated { self?.handleRouteOldDeviceUnavailable() }
     })
+    restoreLastSession()
   }
 
   private func handleAudioInterruption(type: AVAudioSession.InterruptionType, options: AVAudioSession.InterruptionOptions) {
@@ -143,6 +182,7 @@ final class AudioPlayer: ObservableObject {
       cancelFadeOut()
       player?.pause()
       isPlaying = false
+      markPaused()
       updateNowPlaying()
     case .ended:
       let resume = wasPlayingBeforeInterruption && options.contains(.shouldResume)
@@ -163,6 +203,7 @@ final class AudioPlayer: ObservableObject {
     cancelFadeOut()
     player?.pause()
     isPlaying = false
+    markPaused()
     updateNowPlaying()
   }
 
@@ -227,14 +268,25 @@ final class AudioPlayer: ObservableObject {
     store.register(track)
     if let list, !list.isEmpty {
       for t in list { store.register(t) }
-      queue = list
-      currentIndex = list.firstIndex(where: { $0.id == track.id }) ?? 0
+      // Sem repetidas na fila (por id e por título|artista); a faixa escolhida sempre fica.
+      let clean = Self.dedupe(list, keeping: track)
+      originalQueue = clean
+      if shuffleEnabled && clean.count > 1 {
+        // Aleatório ligado: a faixa escolhida primeiro, o resto embaralhado (a ordem original fica guardada).
+        queue = [track] + clean.filter { $0.id != track.id }.shuffled()
+        currentIndex = 0
+      } else {
+        queue = clean
+        currentIndex = clean.firstIndex(where: { $0.id == track.id }) ?? 0
+      }
     } else if let idx = queue.firstIndex(where: { $0.id == track.id }) {
       currentIndex = idx
     } else {
       queue = [track]
+      originalQueue = [track]
       currentIndex = 0
     }
+    explicitStart = true
     startCurrentTrack()
   }
 
@@ -259,6 +311,7 @@ final class AudioPlayer: ObservableObject {
     }
     let safeIdx = min(queue.count, currentIndex + 1)
     queue.insert(track, at: safeIdx)
+    if !originalQueue.contains(where: { $0.id == track.id }) { originalQueue.append(track) }
     Haptics.light()
   }
 
@@ -268,8 +321,9 @@ final class AudioPlayer: ObservableObject {
       play(track)
       return
     }
-    if !queue.contains(where: { $0.id == track.id }) {
+    if !Self.queueContains(queue, track) {
       queue.append(track)
+      if !originalQueue.contains(where: { $0.id == track.id }) { originalQueue.append(track) }
     }
     Haptics.light()
   }
@@ -283,7 +337,13 @@ final class AudioPlayer: ObservableObject {
     guard let player else {
       cancelFadeOut()
       shouldFadeInNext = false
-      if let tr = currentTrack { play(tr, in: queue) }
+      if currentTrack != nil, !queue.isEmpty, currentIndex < queue.count {
+        // Sessão restaurada (pausada): continua da posição salva, sem mexer na fila.
+        let pos = pendingResumePosition ?? 0
+        startCurrentTrack(resumeAt: pos)
+      } else if let tr = currentTrack {
+        play(tr, in: queue)
+      }
       return
     }
     Haptics.light()
@@ -292,8 +352,18 @@ final class AudioPlayer: ObservableObject {
     if isPlaying {
       player.pause()
       isPlaying = false
+      markPaused()
     } else {
       configureAudioSession()
+      // Pausado há mais de 5 minutos (ou o item falhou): o endereço do stream pode ter expirado — resolve de novo
+      // e continua da MESMA posição (nunca começa outra música).
+      let long = pausedAt.map { Date().timeIntervalSince($0) > 300 } ?? false
+      let failed = player.currentItem?.status == .failed
+      if (long || failed), let tr = currentTrack, !LibraryStore.shared.isDownloaded(tr.id) {
+        refreshStreamAndResume()
+        return
+      }
+      pausedAt = nil
       player.playImmediately(atRate: playbackRate)
       isPlaying = true
     }
@@ -301,9 +371,19 @@ final class AudioPlayer: ObservableObject {
   }
 
   func seek(to seconds: Double) {
-    guard let player else { return }
+    guard let player else {
+      // Sessão restaurada: só guarda a posição inicial.
+      if pendingResumePosition != nil {
+        let clamped = max(0, min(duration > 0 ? duration : seconds, seconds))
+        pendingResumePosition = clamped
+        currentTime = clamped
+        saveLastSession()
+      }
+      return
+    }
     let clamped = max(0, min(duration > 0 ? duration : seconds, seconds))
     currentTime = clamped
+    lastTickMedia = nil      // o salto não conta como tempo ouvido
     let cm = CMTime(seconds: clamped, preferredTimescale: 600)
     player.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero)
     updateNowPlaying()
@@ -320,18 +400,19 @@ final class AudioPlayer: ObservableObject {
       return
     }
     if !fromCrossfade { Haptics.light() }
-    if shuffleEnabled && queue.count > 1 {
-      var nextIdx = Int.random(in: 0..<queue.count)
-      if nextIdx == currentIndex { nextIdx = (currentIndex + 1) % queue.count }
-      currentIndex = nextIdx
-      startCurrentTrack()
-      return
-    }
+    // 5.4.0: com o aleatório ligado a fila JÁ está embaralhada; "próxima" é sempre o índice seguinte.
     if currentIndex + 1 < queue.count {
       currentIndex += 1
       startCurrentTrack()
     } else if repeatMode == .all {
-      currentIndex = 0
+      if shuffleEnabled && queue.count > 1, currentIndex < queue.count {
+        // Repetir tudo + aleatório: re-embaralha tudo menos a atual (que fica em 0) e segue para a 2ª.
+        let cur = queue[currentIndex]
+        queue = [cur] + queue.enumerated().filter { $0.offset != currentIndex }.map(\.element).shuffled()
+        currentIndex = 1
+      } else {
+        currentIndex = 0
+      }
       startCurrentTrack()
     } else if autoplayRadio, let cur = currentTrack {
       let gen = playGen
@@ -352,6 +433,7 @@ final class AudioPlayer: ObservableObject {
       shouldFadeInNext = false
       player?.pause()
       isPlaying = false
+      markPaused()
       updateNowPlaying()
     }
   }
@@ -364,12 +446,36 @@ final class AudioPlayer: ObservableObject {
       seek(to: 0)
       return
     }
+    // 5.4.0: volta para a música que REALMENTE tocou antes (histórico), não para o índice anterior da fila.
+    let curId = currentTrack?.id
+    var prev: Track?
+    while let last = playHistory.popLast() {
+      if last.id != curId { prev = last; break }
+    }
+    if let prev {
+      if let idx = queue[..<min(currentIndex, queue.count)].lastIndex(where: { $0.id == prev.id })
+          ?? queue.firstIndex(where: { $0.id == prev.id }) {
+        currentIndex = idx
+      } else {
+        // Não está mais na fila: entra na posição da atual (a atual vai para a frente).
+        let at = min(max(0, currentIndex), queue.count)
+        queue.insert(prev, at: at)
+        currentIndex = at
+        if !originalQueue.contains(where: { $0.id == prev.id }) { originalQueue.append(prev) }
+      }
+      cameFromBack = true
+      startCurrentTrack()
+      return
+    }
+    // Pilha vazia: comportamento antigo (índice-1, repetir tudo, ou volta ao começo).
     guard !queue.isEmpty else { return }
     if currentIndex > 0 {
       currentIndex -= 1
+      cameFromBack = true
       startCurrentTrack()
     } else if repeatMode == .all {
       currentIndex = queue.count - 1
+      cameFromBack = true
       startCurrentTrack()
     } else {
       seek(to: 0)
@@ -379,7 +485,7 @@ final class AudioPlayer: ObservableObject {
   /// Endless radio seeded by a track (YouTube Music "radio" mix).
   func startRadio(from track: Track) {
     autoplayRadio = true
-    play(track, in: [track], context: L("Rádio · {0}", LibraryStore.mainArtist(track.artist)))
+    play(track, in: [track], context: "Rádio · \(LibraryStore.mainArtist(track.artist))")
     AppModel.shared.showToast(L("Rádio de {0} ligada", track.title))
   }
 
@@ -393,7 +499,9 @@ final class AudioPlayer: ObservableObject {
   func removeFromQueue(at offsets: IndexSet) {
     let currentId = currentTrack?.id
     let safe = IndexSet(offsets.filter { $0 != currentIndex && $0 < queue.count })
+    let removedIds = Set(safe.map { queue[$0].id })
     queue.remove(atOffsets: safe)
+    if !removedIds.isEmpty { originalQueue.removeAll { removedIds.contains($0.id) } }
     if let currentId, let idx = queue.firstIndex(where: { $0.id == currentId }) { currentIndex = idx }
   }
 
@@ -424,6 +532,7 @@ final class AudioPlayer: ObservableObject {
     cancelFadeOut()
     shouldFadeInNext = false
     currentIndex = idx
+    explicitStart = true
     startCurrentTrack()
   }
 
@@ -475,6 +584,7 @@ final class AudioPlayer: ObservableObject {
             self.shouldFadeInNext = false
             self.player?.pause()
             self.isPlaying = false
+            self.markPaused()
             self.player?.volume = LibraryStore.shared.soundProfile == .night ? 0.72 : 1.0
             self.updateNowPlaying()
           } else {
@@ -492,13 +602,26 @@ final class AudioPlayer: ObservableObject {
 
   // MARK: - Core Track Startup Pipeline
 
-  private func startCurrentTrack() {
+  private func startCurrentTrack(resumeAt: Double = 0) {
     guard currentIndex >= 0 && currentIndex < queue.count else { return }
     let track = queue[currentIndex]
+    // Histórico do "voltar": a faixa que estava tocando entra na pilha (a menos que esta troca seja o próprio "voltar").
+    let fromBack = cameFromBack
+    cameFromBack = false
+    let explicit = explicitStart
+    explicitStart = false
+    if let prev = currentTrack, prev.id != track.id, currentTrackDidStart, !fromBack { pushPlayHistory(prev) }
+    currentTrackDidStart = false
+    pendingResumePosition = nil
+    pausedAt = nil
+    resumeTask?.cancel()
+    realPlayedSeconds = 0
+    lastTickMedia = nil
+    earlyEndRetries[track.id] = nil
     currentTrack = track
     isLoading = true
     isPlaying = false
-    currentTime = 0
+    currentTime = resumeAt
     duration = track.duration
     errorToast = nil
     lyrics = nil
@@ -509,7 +632,9 @@ final class AudioPlayer: ObservableObject {
     introSilenceDone = false
     introSkipping = false
     currentLoudnessDb = nil
-    LibraryStore.shared.recordPlay(track)
+    // Só vira "ouvida" depois de ouvir de verdade (30 s ou metade da faixa) — ou quando a pessoa escolheu a faixa com toque.
+    recordedCurrent = explicit
+    if explicit { LibraryStore.shared.recordPlay(track) }
     sessionHistory.removeAll { $0.id == track.id }
     sessionHistory.insert(track, at: 0)
     if sessionHistory.count > 40 { sessionHistory = Array(sessionHistory.prefix(40)) }
@@ -554,43 +679,11 @@ final class AudioPlayer: ObservableObject {
     }
 
     currentArtwork = ArtworkStore.shared.url(for: track)
-    nowPlayingArtImage = nil
-    nowPlayingArtwork = nil
-    lockCoverImage = nil
-    lockArtTask?.cancel()
     pendingFallbackURL = nil
+    saveLastSession(position: resumeAt)
 
     // 1. Real album cover (upgrade YouTube thumbnails) + ambient palette + lock-screen art + animated cover
-    artTask = Task {
-      await ArtworkStore.shared.ensure(track)
-      guard !Task.isCancelled, self.currentTrack?.id == track.id else { return }
-      let art = ArtworkStore.shared.url(for: track)
-      if art != self.currentArtwork { self.currentArtwork = art }
-      if !art.isEmpty {
-        let pal = await ArtworkColorExtractor.shared.palette(for: art)
-        guard !Task.isCancelled, self.currentTrack?.id == track.id else { return }
-        withAnimation(.easeInOut(duration: 0.8)) {
-          self.palette = pal
-          self.accentPrimary = pal.vibrant
-          self.accentSecondary = pal.vibrant2
-        }
-        if let img = await ImagePipeline.shared.image(art, maxPixel: 800), self.currentTrack?.id == track.id {
-          // 1º a capa simples (instantâneo); depois a arte composta (vinil/K7) desenhada em segundo plano.
-          self.lockCoverImage = img
-          self.setNowPlayingImage(img)
-          self.scheduleLockArtwork(for: track)
-        }
-      }
-      if LibraryStore.shared.animatedArtEnabled && track.animatedArtworkURL == nil {
-        if let anim = await MusicEngine.shared.fetchAnimatedArtwork(title: track.title, artist: track.artist, album: track.album) {
-          guard !Task.isCancelled else { return }
-          LibraryStore.shared.updateAnimatedArt(anim, for: track.id)
-          if self.currentTrack?.id == track.id {
-            self.currentAnimatedArtURL = anim
-          }
-        }
-      }
-    }
+    beginArtworkPipeline(for: track)
 
       // 2. Synced Karaoke Lyrics (LRCLIB) + optional auto-translation
     lyricsTask = Task {
@@ -629,7 +722,7 @@ final class AudioPlayer: ObservableObject {
           let asset = AVURLAsset(url: localURL)
           self.currentBitrateLabel = L("Offline · AAC")
           self.currentLoudnessDb = LoudnessStore.shared.db(for: track.videoId, track.id)
-          self.beginAVPlayback(asset: asset, track: track)
+          self.beginAVPlayback(asset: asset, track: track, resumeAt: resumeAt)
           if !store.offlineMode {
             if self.autoplayRadio && self.queue.count - self.currentIndex <= 2 {
               Task { await self.appendRadio(for: track, expectedGen: gen) }
@@ -685,7 +778,8 @@ final class AudioPlayer: ObservableObject {
       let asset = resolved.headers.isEmpty
         ? AVURLAsset(url: resolved.url)
         : AVURLAsset(url: resolved.url, options: ["AVURLAssetHTTPHeaderFieldsKey": resolved.headers])
-      self.beginAVPlayback(asset: asset, track: working)
+      self.beginAVPlayback(asset: asset, track: working, resumeAt: resumeAt)
+      self.retryCoverFromThumbnail(track: working)
 
       // Pre-populate autoplay radio silently if queue is short
       if self.autoplayRadio && self.queue.count - self.currentIndex <= 2 {
@@ -716,7 +810,8 @@ final class AudioPlayer: ObservableObject {
     }
   }
 
-  private func beginAVPlayback(asset: AVURLAsset, track: Track) {
+  /// `resumeAt`: continua da posição (sessão restaurada, retentativa de stream, fim antecipado).
+  private func beginAVPlayback(asset: AVURLAsset, track: Track, resumeAt: Double? = nil) {
     cleanupPlayerObservers()
     configureAudioSession()
     let gen = playGen
@@ -762,21 +857,27 @@ final class AudioPlayer: ObservableObject {
              !self.retriedTrackIds.contains(track.id),
              self.currentTrack?.id == track.id {
             self.retriedTrackIds.insert(track.id)
+            // A retentativa continua da POSIÇÃO em que o erro aconteceu (antes recomeçava do zero).
+            let pos = self.livePosition()
             await MusicEngine.shared.invalidateStream(videoId: vid)
             if let fresh = await MusicEngine.shared.resolveStream(videoId: vid),
                self.playGen == gen, self.currentTrack?.id == track.id {
               let asset = fresh.headers.isEmpty
                 ? AVURLAsset(url: fresh.url)
                 : AVURLAsset(url: fresh.url, options: ["AVURLAssetHTTPHeaderFieldsKey": fresh.headers])
-              self.beginAVPlayback(asset: asset, track: track)
+              self.beginAVPlayback(asset: asset, track: track, resumeAt: pos)
               return
             }
           }
+          guard self.playGen == gen else { return }
           self.shouldFadeInNext = false
           self.cancelFadeOut()
           self.isLoading = false
           self.isPlaying = false
-          self.errorToast = L("Erro no áudio: {0}", msg)
+          self.markPaused()
+          // Nunca avança sozinho por causa de um erro. O detalhe técnico só vai para o log.
+          print("[AudioPlayer] erro de reprodução: \(msg)")
+          self.errorToast = L("Não foi possível tocar esta música agora.")
         }
       }
     }
@@ -795,6 +896,8 @@ final class AudioPlayer: ObservableObject {
     ) { [weak self] _ in
       Task { @MainActor [weak self] in
         guard let self, self.playGen == gen, self.player?.currentItem === item else { return }
+        // "Fim" antes da hora (stream cortado/expirado): não avança — resolve de novo e continua da posição.
+        if self.handleEarlyEnd(item: item, track: track, gen: gen) { return }
         self.handleTrackEnded(skipped: false)
       }
     }
@@ -807,6 +910,12 @@ final class AudioPlayer: ObservableObject {
       MainActor.assumeIsolated { self?.handleTick(cm) }
     }
 
+    if let r = resumeAt, r > 0.5 {
+      currentTime = r
+      p.seek(to: CMTime(seconds: r, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+    pausedAt = nil
+    currentTrackDidStart = true
     p.playImmediately(atRate: playbackRate)
     isPlaying = true
     isLoading = false
@@ -887,6 +996,22 @@ final class AudioPlayer: ObservableObject {
     default:
       break
     }
+    // Tempo REAL ouvido (só avanços pequenos do relógio de mídia enquanto toca; saltos de seek não contam).
+    if pl.timeControlStatus == .playing, sec.isFinite, sec >= 0 {
+      if let last = lastTickMedia, sec > last, sec - last < 1.0 { realPlayedSeconds += sec - last }
+      lastTickMedia = sec
+      if !recordedCurrent, let tr = currentTrack {
+        let need = dur > 0 ? min(30, dur / 2) : 30
+        if realPlayedSeconds >= need {
+          recordedCurrent = true
+          LibraryStore.shared.recordPlay(tr)
+        }
+      }
+      let wall = CACurrentMediaTime()
+      if isPlaying, wall - lastSessionSaveWall >= 15 { saveLastSession() }
+    } else {
+      lastTickMedia = nil
+    }
     if sleepTimerOption == .endOfTrack {
       let rem = max(0, Int(dur - now))
       if sleepRemainingSeconds != rem { sleepRemainingSeconds = rem }
@@ -916,19 +1041,127 @@ final class AudioPlayer: ObservableObject {
   private func tryProgressiveFallback(track: Track) -> Bool {
     guard let fb = pendingFallbackURL, currentTrack?.id == track.id else { return false }
     pendingFallbackURL = nil
-    let resumeAt = player.map { $0.currentTime().seconds } ?? 0
+    let resumeAt = livePosition()
     currentBitrateLabel = L("AAC · Estéreo")
-    beginAVPlayback(asset: AVURLAsset(url: fb), track: track)
-    if resumeAt.isFinite && resumeAt > 1 {
-      player?.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-    }
+    beginAVPlayback(asset: AVURLAsset(url: fb), track: track, resumeAt: resumeAt)
     return true
   }
 
   private func setNowPlayingImage(_ img: UIImage) {
     nowPlayingArtImage = img
-    nowPlayingArtwork = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
+    nowPlayingArtwork = NowPlayingArt.artwork(img)
     updateNowPlaying()
+  }
+
+  // MARK: - Capa da tela de bloqueio (5.4.0: nunca vazia)
+
+  /// Imagem já em cache (sem rede) para a lista de endereços, na ordem.
+  private static func cachedCover(urls: [String]) -> (UIImage, String)? {
+    for u in urls where !u.isEmpty {
+      if let img = ImagePipeline.shared.cached(u, maxPixel: 800) { return (Self.cropIfThumbnail(img, url: u), u) }
+    }
+    return nil
+  }
+
+  private static func isVideoThumbnail(_ url: String) -> Bool {
+    let l = url.lowercased()
+    return l.contains("ytimg.com") || l.contains("img.youtube.com")
+  }
+
+  private static func cropIfThumbnail(_ img: UIImage, url: String) -> UIImage {
+    isVideoThumbnail(url) ? NowPlayingArt.squareCrop(img, maxSide: 800) : img
+  }
+
+  /// Capa → paleta → arte da tela de bloqueio → capa animada. Ordem da imagem para o sistema:
+  /// arte resolvida (ArtworkStore) → `artworkURL` da faixa → miniatura do vídeo (recortada quadrada) → arte padrão do Lume.
+  /// Na troca de faixa a capa nova que já estiver em cache (ou a padrão) entra NA HORA; a real substitui quando chegar.
+  private func beginArtworkPipeline(for track: Track) {
+    artTask?.cancel()
+    lockArtTask?.cancel()
+    nowPlayingArtImage = nil
+    nowPlayingArtwork = nil
+    lockCoverImage = nil
+    coverIsReal = false
+
+    let art0 = ArtworkStore.shared.url(for: track)
+    var shownURL: String?
+    if let (img, url) = Self.cachedCover(urls: [art0, track.artworkURL]) {
+      shownURL = url
+      coverIsReal = true
+      lockCoverImage = img
+      setNowPlayingImage(img)
+      scheduleLockArtwork(for: track)
+    } else {
+      setNowPlayingImage(DefaultCoverArt.image(title: track.title, artist: track.artist))
+    }
+
+    artTask = Task {
+      await ArtworkStore.shared.ensure(track)
+      guard !Task.isCancelled, self.currentTrack?.id == track.id else { return }
+      let art = ArtworkStore.shared.url(for: track)
+      if art != self.currentArtwork { self.currentArtwork = art }
+      if !art.isEmpty {
+        let pal = await ArtworkColorExtractor.shared.palette(for: art)
+        guard !Task.isCancelled, self.currentTrack?.id == track.id else { return }
+        withAnimation(.easeInOut(duration: 0.8)) {
+          self.palette = pal
+          self.accentPrimary = pal.vibrant
+          self.accentSecondary = pal.vibrant2
+        }
+      }
+      if shownURL == nil || shownURL != art {
+        var candidates: [String] = []
+        for u in [art, track.artworkURL, NowPlayingArt.thumbnailURL(videoId: track.videoId ?? self.currentTrack?.videoId) ?? ""]
+        where !u.isEmpty && !candidates.contains(u) { candidates.append(u) }
+        var chosen: UIImage?
+        for u in candidates {
+          if let img = await ImagePipeline.shared.image(u, maxPixel: 800) {
+            chosen = Self.cropIfThumbnail(img, url: u)
+            break
+          }
+          guard !Task.isCancelled, self.currentTrack?.id == track.id else { return }
+        }
+        guard !Task.isCancelled, self.currentTrack?.id == track.id else { return }
+        if let img = chosen {
+          // 1º a capa simples (instantâneo); depois a arte composta (vinil/K7) desenhada em segundo plano.
+          self.coverIsReal = true
+          self.lockCoverImage = img
+          self.setNowPlayingImage(img)
+          self.scheduleLockArtwork(for: track)
+        } else if !self.coverIsReal {
+          // Nenhuma capa disponível: arte padrão do Lume (também vira o selo do vinil / a etiqueta do K7).
+          let d = DefaultCoverArt.image(title: track.title, artist: track.artist)
+          self.lockCoverImage = d
+          self.setNowPlayingImage(d)
+          self.scheduleLockArtwork(for: track)
+        }
+      }
+      if LibraryStore.shared.animatedArtEnabled && track.animatedArtworkURL == nil {
+        if let anim = await MusicEngine.shared.fetchAnimatedArtwork(title: track.title, artist: track.artist, album: track.album) {
+          guard !Task.isCancelled else { return }
+          LibraryStore.shared.updateAnimatedArt(anim, for: track.id)
+          if self.currentTrack?.id == track.id {
+            self.currentAnimatedArtURL = anim
+          }
+        }
+      }
+    }
+  }
+
+  /// O vídeo só é resolvido depois do início: se a faixa ainda está com a arte padrão, tenta a miniatura do vídeo.
+  private func retryCoverFromThumbnail(track: Track) {
+    guard !coverIsReal, currentTrack?.id == track.id,
+          let url = NowPlayingArt.thumbnailURL(videoId: track.videoId) else { return }
+    let gen = playGen
+    Task {
+      guard let img = await ImagePipeline.shared.image(url, maxPixel: 800) else { return }
+      guard self.playGen == gen, self.currentTrack?.id == track.id, !self.coverIsReal else { return }
+      let sq = NowPlayingArt.squareCrop(img, maxSide: 800)
+      self.coverIsReal = true
+      self.lockCoverImage = sq
+      self.setNowPlayingImage(sq)
+      self.scheduleLockArtwork(for: track)
+    }
   }
 
   /// Arte composta (vinil / fita K7) da tela de bloqueio: desenhada uma vez por faixa+estilo, fora da main.
@@ -1006,15 +1239,37 @@ final class AudioPlayer: ObservableObject {
   // MARK: - Autoplay Radio
 
   private func appendRadio(for track: Track, expectedGen: Int) async {
-    guard !radioFetching, let vid = track.videoId else { return }
+    guard !radioFetching else { return }
     radioFetching = true
     defer { radioFetching = false }
-    let more = await MusicEngine.shared.fetchRadioQueue(for: vid, limit: 18)
+    // Sementes: a faixa ATUAL + as últimas tocadas (histórico real). Exclui o que já tocou nesta sessão,
+    // as últimas 200 dos recentes e o que já está na fila.
+    let recent = Array(playHistory.suffix(8).reversed())
+    var exclude = Set<String>()
+    func addKey(_ t: Track) { let k = SmartRadio.key(for: t); if !k.isEmpty { exclude.insert(k) } }
+    addKey(track)
+    for t in playHistory { addKey(t) }
+    for t in sessionHistory { addKey(t) }
+    for t in LibraryStore.shared.recentTracks.prefix(200) { addKey(t) }
+    for t in queue { addKey(t) }
+    let local = (AppModel.shared.feed?.topArtists ?? []).map(\.name)
+    let more = await SmartRadio.shared.nextBatch(seed: track, recent: recent, exclude: exclude, localArtists: local, limit: 15)
     guard playGen == expectedGen else { return }
-    let existing = Set(queue.map(\.id))
-    let fresh = more.filter { !existing.contains($0.id) }
+    // A fila pode ter mudado durante a espera: confere de novo (id e título|artista).
+    var ids = Set(queue.map(\.id))
+    var keys = Set(queue.map { SmartRadio.key(for: $0) })
+    var fresh: [Track] = []
+    for t in more {
+      let k = SmartRadio.key(for: t)
+      guard ids.insert(t.id).inserted, k.isEmpty || keys.insert(k).inserted else { continue }
+      fresh.append(t)
+    }
     for t in fresh { LibraryStore.shared.register(t) }
-    if !fresh.isEmpty { queue.append(contentsOf: fresh) }
+    if !fresh.isEmpty {
+      // Rádio entra no fim, em ordem coerente (nunca embaralhada), mesmo com o aleatório ligado.
+      queue.append(contentsOf: fresh)
+      originalQueue.append(contentsOf: fresh)
+    }
   }
 
   // MARK: - Lock Screen & Control Center
@@ -1065,9 +1320,231 @@ final class AudioPlayer: ObservableObject {
       MPMediaItemPropertyPlaybackDuration: duration > 0 ? duration : tr.duration,
       MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? playbackRate : 0.0,
     ]
-    if let art = nowPlayingArtwork {
-      info[MPMediaItemPropertyArtwork] = art
-    }
+    // Nunca sem capa: se ainda não há imagem, vai a arte padrão do Lume.
+    info[MPMediaItemPropertyArtwork] = nowPlayingArtwork
+      ?? NowPlayingArt.artwork(DefaultCoverArt.image(title: tr.title, artist: tr.artist))
     MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+  }
+}
+
+// MARK: - 5.4.0 · Fila, histórico e aleatório
+
+extension AudioPlayer {
+  /// Chave de repetição: título normalizado | artista principal normalizado.
+  nonisolated static func dedupeKey(_ t: Track) -> String { SmartRadio.key(for: t) }
+
+  /// Sem repetidas (por id E por título|artista). `chosen` nunca é descartada (e vence as que têm a mesma chave).
+  nonisolated static func dedupe(_ list: [Track], keeping chosen: Track? = nil) -> [Track] {
+    var ids = Set<String>()
+    var keys = Set<String>()
+    var chosenAdded = false
+    if let c = chosen {
+      ids.insert(c.id)
+      let k = dedupeKey(c)
+      if !k.isEmpty { keys.insert(k) }
+    }
+    var out: [Track] = []
+    out.reserveCapacity(list.count)
+    for t in list {
+      if let c = chosen, t.id == c.id {
+        if !chosenAdded { out.append(t); chosenAdded = true }
+        continue
+      }
+      let k = dedupeKey(t)
+      guard !ids.contains(t.id), k.isEmpty || !keys.contains(k) else { continue }
+      ids.insert(t.id)
+      if !k.isEmpty { keys.insert(k) }
+      out.append(t)
+    }
+    // A escolhida que não estava na lista entra na frente (assim a fila nunca toca outra no lugar dela).
+    if let c = chosen, !chosenAdded { out.insert(c, at: 0) }
+    return out
+  }
+
+  nonisolated static func queueContains(_ queue: [Track], _ t: Track) -> Bool {
+    if queue.contains(where: { $0.id == t.id }) { return true }
+    let k = dedupeKey(t)
+    return !k.isEmpty && queue.contains(where: { dedupeKey($0) == k })
+  }
+
+  /// Empilha no histórico do "voltar" (máx. 100, sem repetir a mesma em sequência).
+  fileprivate func pushPlayHistory(_ t: Track) {
+    if playHistory.last?.id == t.id { return }
+    playHistory.append(t)
+    if playHistory.count > 100 { playHistory.removeFirst(playHistory.count - 100) }
+  }
+
+  /// Liga/desliga o aleatório reordenando a fila de verdade.
+  fileprivate func shuffleDidChange() {
+    guard !queue.isEmpty else { originalQueue = []; return }
+    let curId = currentTrack?.id
+    if shuffleEnabled {
+      // [já tocadas até a atual, inclusive] + embaralhado(o resto). A ordem original fica guardada.
+      originalQueue = queue
+      guard queue.count > 1 else { return }
+      let upto = min(max(currentIndex, 0), queue.count - 1)
+      let played = Array(queue[0...upto])
+      let rest = Array(queue[(upto + 1)...]).shuffled()
+      queue = played + rest
+      if let curId, let idx = queue.firstIndex(where: { $0.id == curId }) { currentIndex = idx }
+    } else {
+      // Restaura a ordem original; as faixas que entraram depois (rádio, "tocar a seguir") vão para o fim, sem duplicar.
+      var restored = originalQueue
+      var seen = Set(restored.map(\.id))
+      for t in queue where seen.insert(t.id).inserted { restored.append(t) }
+      originalQueue = []
+      guard !restored.isEmpty else { return }
+      queue = restored
+      if let curId, let idx = restored.firstIndex(where: { $0.id == curId }) {
+        currentIndex = idx
+      } else {
+        currentIndex = min(currentIndex, restored.count - 1)
+      }
+    }
+  }
+}
+
+// MARK: - 5.4.0 · Sessão salva, pausa e retomada
+
+extension AudioPlayer {
+  /// Posição atual real (o relógio publicado não anda em segundo plano).
+  fileprivate func livePosition() -> Double {
+    if let p = player {
+      let sec = p.currentTime().seconds
+      if sec.isFinite && sec >= 0 { return sec }
+    } else if let pending = pendingResumePosition {
+      return pending
+    }
+    return max(0, currentTime)
+  }
+
+  /// Pausa (ou parada): lembra a hora e grava a sessão.
+  fileprivate func markPaused() {
+    pausedAt = Date()
+    saveLastSession()
+  }
+
+  fileprivate func saveLastSession(position: Double? = nil) {
+    guard let tr = currentTrack, !queue.isEmpty, currentIndex >= 0, currentIndex < queue.count else { return }
+    lastSessionSaveWall = CACurrentMediaTime()
+    let win = LastSessionStore.window(queue, index: currentIndex)
+    var current = tr
+    if let vid = queue[currentIndex].videoId { current.videoId = vid }
+    LastSessionStore.shared.save(LastSession(
+      track: current,
+      queue: win.queue,
+      index: win.index,
+      position: position ?? livePosition(),
+      context: contextTitle,
+      shuffle: shuffleEnabled,
+      originalQueue: shuffleEnabled ? Array(originalQueue.prefix(LastSession.maxQueue)) : [],
+      repeatMode: repeatMode,
+      savedAt: Date()))
+  }
+
+  /// Abertura do app: volta a faixa/fila/posição da última sessão, PAUSADA (nada toca sozinho).
+  fileprivate func restoreLastSession() {
+    guard currentTrack == nil, let s = LastSessionStore.load(), !s.queue.isEmpty else { return }
+    var q = s.queue
+    var idx = s.index
+    if !(q.indices.contains(idx) && q[idx].id == s.track.id) {
+      if let i = q.firstIndex(where: { $0.id == s.track.id }) { idx = i } else { q.insert(s.track, at: 0); idx = 0 }
+    }
+    suppressShuffleHook = true
+    shuffleEnabled = s.shuffle
+    suppressShuffleHook = false
+    repeatMode = s.repeatMode ?? .off
+    queue = q
+    originalQueue = s.shuffle ? s.originalQueue : []
+    currentIndex = idx
+    contextTitle = s.context
+    let track = q[idx]
+    LibraryStore.shared.register(track)
+    let pos = max(0, s.position)
+    pendingResumePosition = pos
+    currentTrack = track
+    isPlaying = false
+    isLoading = false
+    currentTime = pos
+    duration = track.duration
+    currentArtwork = ArtworkStore.shared.url(for: track)
+    // Capa, paleta e arte da tela de bloqueio já prontas quando a pessoa tocar em play.
+    Task { @MainActor [weak self] in self?.beginArtworkPipeline(for: track) }
+  }
+
+  /// "Continuar ouvindo" da Início: continua a última sessão da posição em que parou.
+  func continueLastSession() {
+    if currentTrack == nil {
+      if let s = LastSessionStore.load() { play(s.track, in: s.queue.isEmpty ? [s.track] : s.queue) }
+      return
+    }
+    // A sessão restaurada (ou pausada) continua da posição; se já está tocando, abre o Tocando agora.
+    if isPlaying { AppModel.shared.openPlayer() } else { togglePlayPause() }
+  }
+
+  /// Pausado há muito tempo (ou o item falhou): resolve o stream de novo e continua da MESMA posição.
+  fileprivate func refreshStreamAndResume() {
+    guard let track = currentTrack else { return }
+    let pos = livePosition()
+    let gen = playGen
+    isLoading = true
+    resumeTask?.cancel()
+    resumeTask = Task { [weak self] in
+      guard let self else { return }
+      let ok = await self.reconnectStream(track: track, at: pos, gen: gen)
+      if !ok, !Task.isCancelled, self.playGen == gen {
+        self.failPlayback()
+      }
+    }
+  }
+
+  /// Invalida o stream, resolve de novo e recomeça de `position`. false = não deu (o chamador mostra o erro).
+  @discardableResult
+  fileprivate func reconnectStream(track: Track, at position: Double, gen: Int) async -> Bool {
+    guard let vid = track.videoId ?? currentTrack?.videoId, vid.count == 11 else { return false }
+    await MusicEngine.shared.invalidateStream(videoId: vid)
+    guard let fresh = await MusicEngine.shared.resolveStream(videoId: vid) else { return false }
+    guard !Task.isCancelled, playGen == gen, currentTrack?.id == track.id else { return true }
+    currentBitrateLabel = fresh.audioOnly ? L("AAC · {0} kbps", max(96, fresh.bitrate / 1000)) : L("AAC · Estéreo")
+    pendingFallbackURL = fresh.audioOnly ? fresh.fallbackURL : nil
+    let asset = fresh.headers.isEmpty
+      ? AVURLAsset(url: fresh.url)
+      : AVURLAsset(url: fresh.url, options: ["AVURLAssetHTTPHeaderFieldsKey": fresh.headers])
+    beginAVPlayback(asset: asset, track: track, resumeAt: position)
+    return true
+  }
+
+  fileprivate func failPlayback() {
+    shouldFadeInNext = false
+    cancelFadeOut()
+    isLoading = false
+    isPlaying = false
+    markPaused()
+    errorToast = L("Não foi possível tocar esta música agora.")
+    updateNowPlaying()
+  }
+
+  /// "Fim da faixa" antes da hora (posição < duração − 8 s, duração > 30 s): NÃO avança. Resolve o stream de novo e continua
+  /// da posição (no máximo 2 tentativas por faixa); se falhar, pausa e mostra o erro. true = tratado aqui.
+  fileprivate func handleEarlyEnd(item: AVPlayerItem, track: Track, gen: Int) -> Bool {
+    guard !LibraryStore.shared.isDownloaded(track.id) else { return false }
+    let pos = livePosition()
+    var d = item.duration.seconds
+    if !(d.isFinite && d > 30) { d = track.duration }
+    guard d > 30, pos.isFinite, pos < d - 8 else { return false }
+    let tries = earlyEndRetries[track.id, default: 0]
+    guard tries < 2 else {
+      failPlayback()
+      return true
+    }
+    earlyEndRetries[track.id] = tries + 1
+    isLoading = true
+    resumeTask?.cancel()
+    resumeTask = Task { [weak self] in
+      guard let self else { return }
+      let ok = await self.reconnectStream(track: track, at: pos, gen: gen)
+      if !ok, !Task.isCancelled, self.playGen == gen { self.failPlayback() }
+    }
+    return true
   }
 }

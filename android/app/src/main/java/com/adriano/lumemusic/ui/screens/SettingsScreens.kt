@@ -140,11 +140,13 @@ fun SettingsScreen(bottomInset: Dp) {
         // Ajustes é uma página finita: Column com rolagem compõe tudo uma vez só. A LazyColumn recompunha cada cartão
         // gigante (vários chips + vidro) toda vez que ele voltava à tela, e a rolagem travava (23% de quadros perdidos).
         androidx.compose.runtime.CompositionLocalProvider(com.adriano.lumemusic.ui.theme.LocalFlatGlass provides true) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(com.adriano.lumemusic.ui.rememberTopScrollState()).padding(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(22.dp)) {
             AccessStatusCard()
             run {
                 Card {
                     LinkRow("globe", L("Idioma"), if (com.adriano.lumemusic.i18n.Lang.preference == com.adriano.lumemusic.i18n.Lang.AUTO) L("Automático") else com.adriano.lumemusic.i18n.Lang.languages.firstOrNull { it.code == com.adriano.lumemusic.i18n.Lang.preference }?.name) { AppModel.push(LumeRoute.Language) }
+                    val rs = com.adriano.lumemusic.engine.RegionService
+                    LinkRow("globe.americas.fill", L("País da música"), if (rs.manual == null) L("Automático ({0})", "${rs.flag(rs.current)} ${if (rs.current == rs.WORLD) L("Mundo") else rs.countryName(rs.current)}") else "${rs.flag(rs.current)} ${if (rs.current == rs.WORLD) L("Mundo") else rs.countryName(rs.current)}") { AppModel.push(LumeRoute.Region) }
                 }
             }
             run {
@@ -320,7 +322,7 @@ fun EqualizerScreen(bottomInset: Dp) {
     val locale = com.adriano.lumemusic.i18n.Lang.locale()
     Column(Modifier.fillMaxSize()) {
         DetailHeader(L("Equalizador"))
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyListState(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(L("Perfil de som"), style = Theme.font(21f, FontWeight.Bold, Theme.text), modifier = Modifier.padding(horizontal = 20.dp))

@@ -16,11 +16,8 @@ object InnerTube {
     const val IOS_UA = "com.google.ios.youtube/21.02.3 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
     const val SONGS_FILTER = "EgWKAQIIAWoMEAMQBBAJEAoQBRAV"
 
-    val webContext: JsonObject = jsonObjectOf(
-        "client" to mapOf(
-            "clientName" to "WEB_REMIX", "clientVersion" to "1.20250101.01.00", "hl" to "pt", "gl" to "BR",
-        ),
-    )
+    /** Contexto web com o idioma do app (hl) e o país da pessoa (gl) — ver [YTContext]. */
+    val webContext: JsonObject get() = jsonObjectOf("client" to YTContext.webClient())
     val ytHeaders = mapOf("Origin" to "https://music.youtube.com", "Referer" to "https://music.youtube.com/")
 
     // ---- texto em "runs" ----

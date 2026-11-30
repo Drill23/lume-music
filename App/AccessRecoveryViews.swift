@@ -457,7 +457,7 @@ struct PinSetupView: View {
       Haptics.success()
       withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { stage = .done }
     } catch {
-      let msg = (error as? AccessError)?.message ?? error.localizedDescription
+      let msg = AccessError.display(error)
       pin = ""
       if let rejected = onRejected, let code = (error as? AccessError)?.code, ["wrong_answer", "locked", "no_recovery"].contains(code) {
         rejected(msg); return
@@ -543,7 +543,7 @@ struct TransferCodeView: View {
       code = r.code; expires = r.expires
       Haptics.success()
     } catch {
-      errorText = (error as? AccessError)?.message ?? error.localizedDescription
+      errorText = AccessError.display(error)
     }
   }
 }
@@ -775,7 +775,7 @@ struct ClaimLifetimeSheet: View {
     } catch {
       SoundFX.shared.play(.error)
       UINotificationFeedbackGenerator().notificationOccurred(.error)
-      withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { errorText = (error as? AccessError)?.message ?? error.localizedDescription }
+      withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { errorText = AccessError.display(error) }
     }
   }
 }
@@ -854,7 +854,7 @@ struct RestorePurchaseSheet: View {
     } catch {
       SoundFX.shared.play(.error)
       UINotificationFeedbackGenerator().notificationOccurred(.error)
-      withAnimation { errorText = (error as? AccessError)?.message ?? error.localizedDescription }
+      withAnimation { errorText = AccessError.display(error) }
     }
   }
 }
@@ -1012,7 +1012,7 @@ struct RevealCodeSheet: View {
     } catch {
       stage = .pin
       pin = ""
-      errorText = (error as? AccessError)?.message ?? error.localizedDescription
+      errorText = AccessError.display(error)
     }
   }
 }
@@ -1137,7 +1137,7 @@ struct ForgotPinView: View {
       if (error as? AccessError)?.code == "no_recovery" {
         phase = .noRecovery
       } else {
-        let msg = (error as? AccessError)?.message ?? error.localizedDescription
+        let msg = AccessError.display(error)
         phase = .error(msg)
       }
     }
@@ -1273,7 +1273,7 @@ private struct RemotePinRecoveryView: View {
 
   private func message(_ error: Error) -> String {
     if let e = error as? AccessError, e.code == "no_recovery" { return PurchaseService.noRecoveryMessage }
-    return (error as? AccessError)?.message ?? error.localizedDescription
+    return AccessError.display(error)
   }
 
   private func ask() async {

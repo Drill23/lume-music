@@ -6,13 +6,14 @@ struct HomeView: View {
   @ObservedObject private var app = AppModel.shared
   @ObservedObject private var store = LibraryStore.shared
   @ObservedObject private var home = HomeStore.shared
+  @ObservedObject private var lastSession = LastSessionStore.shared
   @State private var cachedHistoryMixes: [PersonalizedMix] = []
 
   private let gutter: CGFloat = 20
   private let sectionGap: CGFloat = 32
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       VStack(alignment: .leading, spacing: sectionGap) {
         header
         searchPill
@@ -146,14 +147,23 @@ struct HomeView: View {
 
   @ViewBuilder
   private var continueSection: some View {
-    let recent = Array(store.recentTracks.prefix(10))
+    // 5.4.0: o 1º cartão é a faixa da última sessão (tocar = continuar da posição); depois os recentes sem repetir essa faixa.
+    let last = lastSession.session?.track
+    let others = store.recentTracks.filter { $0.id != last?.id }
+    let recent = Array(((last.map { [$0] } ?? []) + others).prefix(10))
     if !recent.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
         SectionHeader(title: L("Continuar ouvindo"), actionLabel: L("Histórico")) {
           app.push(.tracks(L("Histórico"), store.recentTracks, showRank: false))
         }
         HRow(spacing: 12) {
-          ForEach(recent.uniqueById()) { tr in PlayCard(track: tr, queue: recent, size: 128) }
+          ForEach(recent.uniqueById()) { tr in
+            if let last, tr.id == last.id {
+              PlayCard(track: tr, queue: recent, size: 128, onPlay: { AudioPlayer.shared.continueLastSession() }, playLabel: L("Continuar"))
+            } else {
+              PlayCard(track: tr, queue: recent, size: 128)
+            }
+          }
         }
       }
     }
@@ -331,7 +341,8 @@ struct HomeView: View {
 
   private var releaseItems: [AlbumShowcase] {
     guard let feed = home.feed else { return app.artistReleases }
-    let regional = home.homePlace.id == "br" ? (feed.brazilReleases + feed.newReleases) : (feed.newReleases + feed.brazilReleases)
+    // Lançamentos do país da pessoa primeiro, depois os do mundo.
+    let regional = feed.brazilReleases + feed.newReleases
     var seen = Set<String>()
     var out: [AlbumShowcase] = []
     for a in app.artistReleases + regional {
@@ -501,7 +512,7 @@ struct ReleaseHeroCard: View {
   private var kicker: String {
     if let kickerOverride { return kickerOverride }
     var parts: [String] = []
-    parts.append((album.kind ?? L("Lançamento")).uppercased())
+    parts.append(L(album.kind ?? "Lançamento").uppercased())
     let d = Theme.shortDate(album.releaseDate)
     if !d.isEmpty { parts.append(d.uppercased()) }
     return parts.joined(separator: " · ")

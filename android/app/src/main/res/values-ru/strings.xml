@@ -7,4 +7,8 @@
     <string name="widget_play_pause">Играть или пауза</string>
     <string name="widget_next">Следующая</string>
     <string name="widget_idle_subtitle">Нажмите, чтобы открыть</string>
+    <string name="widget_label_vinyl">Lume · Винил</string>
+    <string name="widget_label_tape">Lume · Кассета</string>
+    <string name="widget_description_vinyl">Виниловая пластинка с обложкой на этикетке, текущий трек и кнопки управления.</string>
+    <string name="widget_description_tape">Кассета с обложкой на этикетке, текущий трек и кнопки управления.</string>
 </resources>

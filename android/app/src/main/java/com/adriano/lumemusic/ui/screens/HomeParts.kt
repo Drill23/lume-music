@@ -61,7 +61,7 @@ import com.adriano.lumemusic.ui.theme.sf
 // ---------------- Seletor de país / Global (chips com bandeira) ----------------
 
 @Composable
-fun PlaceChipsBar(selected: String, places: List<ChartPlace> = ChartPlace.all, onSelect: (ChartPlace) -> Unit) {
+fun PlaceChipsBar(selected: String, places: List<ChartPlace> = ChartPlace.chips(), onSelect: (ChartPlace) -> Unit) {
     val state = rememberLazyListState()
     LaunchedEffect(selected) {
         val i = places.indexOfFirst { it.id == selected }

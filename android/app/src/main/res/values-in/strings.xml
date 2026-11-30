@@ -7,4 +7,8 @@
     <string name="widget_play_pause">Putar atau jeda</string>
     <string name="widget_next">Berikutnya</string>
     <string name="widget_idle_subtitle">Ketuk untuk membuka</string>
+    <string name="widget_label_vinyl">Lume · Vinil</string>
+    <string name="widget_label_tape">Lume · Kaset</string>
+    <string name="widget_description_vinyl">Piringan hitam dengan sampul di label, lagu saat ini, dan kontrol pemutaran.</string>
+    <string name="widget_description_tape">Kaset pita dengan sampul di label, lagu saat ini, dan kontrol pemutaran.</string>
 </resources>

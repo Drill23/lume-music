@@ -7,4 +7,8 @@
     <string name="widget_play_pause">재생 또는 일시정지</string>
     <string name="widget_next">다음</string>
     <string name="widget_idle_subtitle">눌러서 열기</string>
+    <string name="widget_label_vinyl">Lume · 바이닐</string>
+    <string name="widget_label_tape">Lume · 카세트</string>
+    <string name="widget_description_vinyl">라벨에 커버가 있는 바이닐 레코드, 현재 곡과 재생 컨트롤.</string>
+    <string name="widget_description_tape">라벨에 커버가 있는 카세트테이프, 현재 곡과 재생 컨트롤.</string>
 </resources>

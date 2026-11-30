@@ -121,7 +121,7 @@ struct NowPlayingView: View {
             .font(Theme.font(10.5, .semibold))
             .tracking(1.2)
             .foregroundStyle(Theme.secondary)
-          Text(player.contextTitle.isEmpty ? "Lume Music" : player.contextTitle)
+          Text(player.contextTitle.isEmpty ? "Lume Music" : player.contextDisplay)
             .font(Theme.font(13, .semibold))
             .foregroundStyle(Theme.text)
             .lineLimit(1)

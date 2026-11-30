@@ -19,7 +19,7 @@ import java.io.ByteArrayOutputStream
 /**
  * Arte composta para a tela de bloqueio / notificação de mídia (porta de App/LockScreenArtwork.swift).
  *
- * Desenhamos UMA imagem de 1024 px por faixa+estilo (Vinil: prato+disco+reflexo+selo com a capa+braço;
+ * Desenhamos UMA imagem (1024 px, reduzida a 512 px para o sistema) por faixa+estilo (Vinil: prato+disco+reflexo+selo com a capa+braço;
  * Fita K7: cassete com etiqueta escrita à mão, capinha e carretéis), fora da thread principal, com cache de 4.
  * O AudioPlayer publica a capa simples primeiro e troca os metadados (artworkData) quando esta ficar pronta.
  */
@@ -43,8 +43,11 @@ object LockScreenArtwork {
                     LockArtStyle.CASSETTE -> LockArtRender.cassette(cover, track.title, track.artist, tape)
                     else -> return@withContext null
                 }
-                val out = ByteArrayOutputStream(256 * 1024)
-                bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                // ≤ 512 px: vai por IPC para o sistema (notificação / tela de bloqueio) dentro dos metadados
+                val small = if (bmp.width > PlayerArtwork.MAX_SIDE) Bitmap.createScaledBitmap(bmp, PlayerArtwork.MAX_SIDE, PlayerArtwork.MAX_SIDE, true) else bmp
+                val out = ByteArrayOutputStream(160 * 1024)
+                small.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                if (small !== bmp) small.recycle()
                 bmp.recycle()
                 out.toByteArray()
             } catch (_: Throwable) { null }

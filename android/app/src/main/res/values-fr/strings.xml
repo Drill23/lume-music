@@ -7,4 +7,8 @@
     <string name="widget_play_pause">Lire ou mettre en pause</string>
     <string name="widget_next">Suivant</string>
     <string name="widget_idle_subtitle">Touchez pour ouvrir</string>
+    <string name="widget_label_vinyl">Lume · Vinyle</string>
+    <string name="widget_label_tape">Lume · Cassette</string>
+    <string name="widget_description_vinyl">Disque vinyle avec la pochette sur l’étiquette, titre en cours et commandes de lecture.</string>
+    <string name="widget_description_tape">Cassette audio avec la pochette sur l’étiquette, titre en cours et commandes de lecture.</string>
 </resources>

@@ -7,7 +7,7 @@ actor SearchService {
   func suggestions(_ q: String) async -> [String] {
     let query = q.trimmingCharacters(in: .whitespacesAndNewlines)
     guard query.count >= 2 else { return [] }
-    guard let url = URL(string: "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=pt&q=\(DiscNet.enc(query))") else {
+    guard let url = URL(string: "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=\(RegionService.hl)&q=\(DiscNet.enc(query))") else {
       return []
     }
     do {

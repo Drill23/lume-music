@@ -7,6 +7,7 @@ struct SettingsView: View {
   @ObservedObject private var player = AudioPlayer.shared
   @ObservedObject private var update = UpdateService.shared
   @ObservedObject private var lang = LanguageManager.shared
+  @ObservedObject private var homeStore = HomeStore.shared   // recarrega o rótulo do país depois de trocar
   @AppStorage("lume.appearance") private var appearance = "system"
   @State private var confirmClear = false
 
@@ -17,6 +18,7 @@ struct SettingsView: View {
           AccessStatusCard()
             .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
             .listRowBackground(Color.clear)
+            .id(LumeScrollTop.anchorId)
         } header: {
           Text(L("Seu acesso"))
         }
@@ -26,6 +28,7 @@ struct SettingsView: View {
         PlayerStylePicker()
           .listRowInsets(EdgeInsets())
           .listRowBackground(Color.clear)
+          .id(AccessService.shared.gateEnabled ? "lume.settings.styleRow" : LumeScrollTop.anchorId)
       } header: {
         Text(L("Estilo do Tocando agora"))
       } footer: {
@@ -62,6 +65,13 @@ struct SettingsView: View {
             Text(lang.currentName)
           } label: {
             Label(L("Idioma"), systemImage: "globe")
+          }
+        }
+        NavigationLink(value: LumeRoute.region) {
+          LabeledContent {
+            Text(RegionService.manual == nil ? L("Automático") : RegionService.localizedName(RegionService.current))
+          } label: {
+            Label(L("País da música"), systemImage: "map")
           }
         }
       }

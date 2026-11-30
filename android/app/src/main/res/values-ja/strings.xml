@@ -7,4 +7,8 @@
     <string name="widget_play_pause">再生または一時停止</string>
     <string name="widget_next">次へ</string>
     <string name="widget_idle_subtitle">タップして開く</string>
+    <string name="widget_label_vinyl">Lume · レコード</string>
+    <string name="widget_label_tape">Lume · カセット</string>
+    <string name="widget_description_vinyl">ラベルにジャケットを載せたレコード。再生中の曲と再生コントロール。</string>
+    <string name="widget_description_tape">ラベルにジャケットを載せたカセットテープ。再生中の曲と再生コントロール。</string>
 </resources>

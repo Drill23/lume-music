@@ -16,6 +16,8 @@ import com.adriano.lumemusic.engine.ChartPlace
 import com.adriano.lumemusic.engine.ChartsService
 import com.adriano.lumemusic.engine.DiscText
 import com.adriano.lumemusic.engine.DiscoveryService
+import com.adriano.lumemusic.engine.RegionService
+import com.adriano.lumemusic.data.LocalGenres
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -86,9 +88,12 @@ object OnboardingGenres {
     fun match(name: String): MusicGenre? {
         val key = DiscText.normalize(name)
         if (key.isEmpty()) return null
-        aliases[key]?.let { id -> MusicGenre.all.firstOrNull { it.id == id }?.let { return it } }
-        MusicGenre.all.firstOrNull { it.id == key || DiscText.normalize(it.title) == key }?.let { return it }
-        return MusicGenre.all.firstOrNull { g ->
+        // gêneros do país da pessoa ("loc_tr_0"…) também podem ter sido escolhidos no onboarding
+        val pool = MusicGenre.all + LocalGenres.forRegion(RegionService.current)
+        pool.firstOrNull { it.id.equals(name.trim(), ignoreCase = true) }?.let { return it }
+        aliases[key]?.let { id -> pool.firstOrNull { it.id == id }?.let { return it } }
+        pool.firstOrNull { it.id == key || DiscText.normalize(it.title) == key }?.let { return it }
+        return pool.firstOrNull { g ->
             val t = DiscText.normalize(g.title)
             t.contains(key) || (key.length > 3 && key.contains(t))
         }
@@ -113,9 +118,9 @@ object HomeStore {
     /** Primeira rodada de carga terminou (com ou sem dados). */
     var settled by mutableStateOf(false); private set
 
-    /** País do usuário (Locale) — usado na vitrine e como padrão do Top 10. */
-    val homePlace: ChartPlace = ChartPlace.userPlace
-    var place by mutableStateOf(homePlace); private set
+    /** País da pessoa (Ajustes › País da música, senão o do aparelho/idioma) — usado na vitrine e como padrão do Top 10. */
+    val homePlace: ChartPlace get() = ChartPlace.userPlace
+    var place by mutableStateOf(ChartPlace.userPlace); private set
 
     val feed: DiscoverFeed? get() = AppModel.feed
     val current: ChartList? get() = lists[place.id]
@@ -125,7 +130,28 @@ object HomeStore {
     fun init(ctx: Context) {
         appCtx = ctx.applicationContext
         val saved = ctx.getSharedPreferences("lume_prefs", Context.MODE_PRIVATE).getString(PLACE_KEY, null)
-        ChartPlace.place(saved)?.let { place = it }
+        place = ChartPlace.place(saved) ?: ChartPlace.userPlace
+        RegionService.onChange = { _, _ -> scope.launch { onRegionChanged() } }
+    }
+
+    /**
+     * O país mudou (escolha em Ajustes ou idioma): limpa tudo que era da região antiga (paradas, gêneros, mixes, feed) e recarrega.
+     * Os arquivos de cache são por país, então nada da região antiga reaparece.
+     */
+    private suspend fun onRegionChanged() {
+        appCtx?.getSharedPreferences("lume_prefs", Context.MODE_PRIVATE)?.edit()?.remove(PLACE_KEY)?.apply()
+        lists.clear(); loading.clear()
+        genreMixes = emptyList()
+        place = ChartPlace.userPlace
+        DiscoveryService.regionChanged()
+        ChartsService.regionChanged()
+        AppModel.resetFeed()
+        com.adriano.lumemusic.engine.guarded {
+            DiscoveryService.cachedFeed()?.let { AppModel.setFeedIfEmpty(it) }
+            ChartsService.cached(place)?.let { lists[place.id] = it }
+            refresh()
+            AppModel.refreshArtistReleases()
+        }
     }
 
     // ---- Início ----
@@ -161,7 +187,7 @@ object HomeStore {
         settled = true
 
         // 3) Pré-carrega as paradas mais prováveis do seletor, sem pressa.
-        val next = ChartPlace.all.filter { it.id != place.id && it.id != homePlace.id }.take(5)
+        val next = ChartPlace.chips().filter { it.id != place.id && it.id != homePlace.id }.take(5)
         ChartsService.prefetch(next)
     }
 
@@ -187,9 +213,10 @@ object HomeStore {
             if (lists[p.id] == null) ChartsService.cached(p)?.let { lists[p.id] = it }
             revalidate(p)
             // Vizinhos no seletor ficam prontos para a próxima troca.
-            val i = ChartPlace.all.indexOf(p)
+            val chips = ChartPlace.chips()
+            val i = chips.indexOfFirst { it.id == p.id }
             if (i >= 0) {
-                val near = listOf(i - 1, i + 1, i + 2).filter { it in ChartPlace.all.indices }.map { ChartPlace.all[it] }
+                val near = listOf(i - 1, i + 1, i + 2).filter { it in chips.indices }.map { chips[it] }
                 ChartsService.prefetch(near)
                 for (n in near) if (lists[n.id] == null) ChartsService.cached(n)?.let { lists[n.id] = it }
             }
@@ -222,8 +249,10 @@ object HomeStore {
         if (chosen.isNotEmpty()) return chosen.take(4)
         // Sem escolha e sem histórico: sugere estilos populares da região para a Home nunca ficar vazia.
         if (LibraryStore.recentTracks.isNotEmpty()) return emptyList()
-        val ids = if (homePlace.id == "br") listOf("sertanejo", "pop", "funk_br") else listOf("pop", "hiphop", "rock")
-        return ids.mapNotNull { id -> MusicGenre.all.firstOrNull { it.id == id } }
+        val cc = RegionService.current
+        if (cc == "br") return listOf("sertanejo", "pop", "funk_br").mapNotNull { id -> MusicGenre.all.firstOrNull { it.id == id } }
+        // outros países: os 3 primeiros gêneros locais do país (sem tabela: Pop / Hip-Hop / Mais tocadas do país, por busca)
+        return LocalGenres.seeds(cc)
     }
 
     /** Chamado quando o onboarding grava os gêneros: troca na hora os mixes "Para você" (sem sobrar Pop/Hip-Hop do padrão). */

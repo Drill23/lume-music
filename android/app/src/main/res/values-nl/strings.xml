@@ -7,4 +7,8 @@
     <string name="widget_play_pause">Afspelen of pauzeren</string>
     <string name="widget_next">Volgende</string>
     <string name="widget_idle_subtitle">Tik om te openen</string>
+    <string name="widget_label_vinyl">Lume · Vinyl</string>
+    <string name="widget_label_tape">Lume · Cassette</string>
+    <string name="widget_description_vinyl">Vinylplaat met de hoes op het label, huidig nummer en afspeelknoppen.</string>
+    <string name="widget_description_tape">Cassettebandje met de hoes op het label, huidig nummer en afspeelknoppen.</string>
 </resources>

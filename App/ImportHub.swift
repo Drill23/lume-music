@@ -191,7 +191,7 @@ final class ImportCoordinator: ObservableObject {
       } catch {
         guard !Task.isCancelled else { return }
         SoundFX.shared.play(.error)
-        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { self.phase = .failed(error.localizedDescription) }
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { self.phase = .failed(LumeI18n.friendly(error.localizedDescription)) }
       }
     }
   }

@@ -9,4 +9,8 @@
     <string name="widget_next">Próxima</string>
     <string name="widget_idle_title">Lume Music</string>
     <string name="widget_idle_subtitle">Toque para abrir</string>
+    <string name="widget_label_vinyl">Lume · Vinil</string>
+    <string name="widget_label_tape">Lume · K7</string>
+    <string name="widget_description_vinyl">Disco de vinil com a capa no selo, música atual e controles de reprodução.</string>
+    <string name="widget_description_tape">Fita K7 com a capa na etiqueta, música atual e controles de reprodução.</string>
 </resources>

@@ -123,6 +123,7 @@ import com.adriano.lumemusic.data.ArtistInfo
 import com.adriano.lumemusic.data.LibraryStore
 import com.adriano.lumemusic.data.MusicGenre
 import com.adriano.lumemusic.engine.CatalogExplorerService
+import com.adriano.lumemusic.engine.ChartsService
 import com.adriano.lumemusic.engine.DiscoveryService
 import com.adriano.lumemusic.engine.GenreSources
 import com.adriano.lumemusic.engine.SearchService
@@ -276,7 +277,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
     val reveal = remember { Animatable(0f) }
     var revealing by remember { mutableStateOf(false) }
     val step = steps[min(index, steps.size - 1)]
-    val chosenGenres = selectedGenres.mapNotNull { id -> MusicGenre.all.firstOrNull { it.id == id } }
+    val chosenGenres = selectedGenres.mapNotNull { id -> com.adriano.lumemusic.ui.OnboardingGenres.match(id) }
     val phase by animateFloatAsState(if (loading) 6f else step.palette, tween(900, easing = FastOutSlowInEasing), label = "phase")
 
     DisposableEffect(Unit) { SoundFX.begin(); SoundFX.holdOpen = true; onDispose { SoundFX.end() } }
@@ -321,7 +322,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
         val markCY = h * 0.30f
         OnboardingBackdrop(phase, running, Modifier.fillMaxSize())
         if (loading) {
-            LoadingMusicView(if (chosenGenres.isEmpty()) Onboarding.genres(ctx).mapNotNull { id -> MusicGenre.all.firstOrNull { it.id == id } } else chosenGenres, running) { doReveal() }
+            LoadingMusicView(if (chosenGenres.isEmpty()) Onboarding.genres(ctx).mapNotNull { id -> com.adriano.lumemusic.ui.OnboardingGenres.match(id) } else chosenGenres, running) { doReveal() }
         } else {
             Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
                 // Marca única que viaja entre as telas (centro <-> cabeçalho).
@@ -481,7 +482,8 @@ private fun GenresStep(selected: MutableList<String>, onNext: () -> Unit) {
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                MusicGenre.all.forEachIndexed { i, g -> GenreBubble(g, g.id in selected, i) {
+                val regionGenres = com.adriano.lumemusic.data.LocalGenres.forRegion(com.adriano.lumemusic.engine.RegionService.current, regionLabel()).filter { it.group == MusicGenre.Group.LOCAL }
+                (regionGenres + MusicGenre.all).forEachIndexed { i, g -> GenreBubble(g, g.id in selected, i) {
                     if (g.id in selected) { selected.remove(g.id); SoundFX.play(SoundFX.Effect.DESELECT); Haptics.light() }
                     else { selected.add(g.id); SoundFX.play(SoundFX.Effect.SELECT); Haptics.medium() }
                 } }
@@ -563,9 +565,37 @@ private fun suggestionsFor(genres: List<MusicGenre>): List<String> {
     return out
 }
 
+/** Cantores sugeridos a partir da parada de cada gênero escolhido no país da pessoa (intercalados, até 15). */
+private suspend fun regionalArtists(genres: List<MusicGenre>): List<String> {
+    val pool = genres.ifEmpty { com.adriano.lumemusic.data.LocalGenres.seeds() }.take(4)
+    val lists = pool.map { g ->
+        com.adriano.lumemusic.engine.safely<List<String>>(emptyList()) {
+            ChartsService.genreSongs(g).map { CatalogExplorerService.primaryArtist(it.artist) }.filter { it.isNotBlank() }.distinct()
+        }
+    }
+    val out = ArrayList<String>()
+    var round = 0
+    while (out.size < 15 && round < 10) {
+        for (l in lists) if (round < l.size && l[round] !in out && out.size < 15) out.add(l[round])
+        round++
+    }
+    if (out.size < 6) {
+        // gêneros sem parada: os artistas da parada do país
+        val place = com.adriano.lumemusic.engine.ChartPlace.userPlace
+        com.adriano.lumemusic.engine.safely<Unit>(Unit) {
+            ChartsService.load(place)?.songs?.map { CatalogExplorerService.primaryArtist(it.artist) }?.distinct()?.forEach { if (it !in out && out.size < 15) out.add(it) }
+        }
+    }
+    return out
+}
+
 @Composable
 private fun ArtistsStep(genres: List<MusicGenre>, selected: MutableList<String>, onNext: () -> Unit) {
-    val suggestions = remember(genres) { suggestionsFor(genres) }
+    // Brasil: as listas fixas. Outros países: os artistas da parada de cada gênero NO país da pessoa.
+    val region = com.adriano.lumemusic.engine.RegionService.current
+    var regional by remember(genres, region) { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(genres, region) { if (region != "br") regional = regionalArtists(genres) }
+    val suggestions = if (region == "br") remember(genres) { suggestionsFor(genres) } else regional
     val pics = remember { mutableStateMapOf<String, String>() }
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<ArtistInfo>>(emptyList()) }

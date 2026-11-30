@@ -43,7 +43,7 @@ struct LibraryView: View {
   }
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       LazyVStack(alignment: .leading, spacing: 24) {
         header
         librarySearchBar
@@ -472,7 +472,7 @@ struct PlaylistCard: View {
         PlaylistCover(playlist: playlist, cornerRadius: 14)
           .lumeShadow(10, y: 6, opacity: 0.5)
         VStack(alignment: .leading, spacing: 2) {
-          Text(playlist.name)
+          Text(L(playlist.name))
             .font(Theme.font(14.5, .medium))
             .foregroundStyle(Theme.text)
             .lineLimit(1)

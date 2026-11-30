@@ -114,7 +114,7 @@ object ArtworkResolver {
     private suspend fun lookupCover(title: String, artist: String, album: String): String? {
         // 1. iTunes
         val term = DiscNet.enc("$title $artist")
-        val it = DiscNet.json("https://itunes.apple.com/search?term=$term&entity=song&country=br&limit=8")
+        val it = Itunes.query { c -> "https://itunes.apple.com/search?term=$term&entity=song&country=$c&limit=8" }.second
         val candidates = it["results"].objs().filter { r ->
             val tn = r["trackName"].str() ?: return@filter false
             val an = r["artistName"].str() ?: return@filter false

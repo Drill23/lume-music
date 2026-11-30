@@ -55,6 +55,14 @@ struct WidgetNowPlaying: Codable, Equatable {
   var artworkURL: String?
   /// Identifica a capa gravada (muda quando a faixa muda).
   var coverKey: String?
+  /// 5.4.0: cores da paleta da capa ("RRGGBB") para o fundo em gradiente dos widgets.
+  var colorA: String?
+  var colorB: String?
+  /// 5.4.0: para qual `coverKey` os arquivos `vinyl.png` / `tape.png` foram desenhados.
+  var vinylKey: String?
+  var tapeKey: String?
+  /// Proporção (largura / altura) do `tape.png`.
+  var tapeAspect: Double?
 }
 
 /// Strings traduzidas sincronizadas pelo app principal via App Group UserDefaults.
@@ -65,6 +73,10 @@ struct WidgetStrings: Equatable {
   var nowPlayingTitle: String
   var placeholderTitle: String
   var placeholderArtist: String
+  /// 5.4.0: rótulos dos botões (acessibilidade).
+  var toggleLabel: String = "Tocar ou pausar"
+  var nextLabel: String = "Próxima música"
+  var previousLabel: String = "Música anterior"
 
   static var fallback: WidgetStrings {
     let isPT = Locale.preferredLanguages.first?.lowercased().hasPrefix("pt") ?? true
@@ -75,7 +87,10 @@ struct WidgetStrings: Equatable {
         openShort: "Abra o Lume Music",
         nowPlayingTitle: "Tocando agora",
         placeholderTitle: "Nome da música",
-        placeholderArtist: "Artista"
+        placeholderArtist: "Artista",
+        toggleLabel: "Tocar ou pausar",
+        nextLabel: "Próxima música",
+        previousLabel: "Música anterior"
       )
     }
     return WidgetStrings(
@@ -84,15 +99,23 @@ struct WidgetStrings: Equatable {
       openShort: "Open Lume Music",
       nowPlayingTitle: "Now Playing",
       placeholderTitle: "Song title",
-      placeholderArtist: "Artist"
+      placeholderArtist: "Artist",
+      toggleLabel: "Play or pause",
+      nextLabel: "Next song",
+      previousLabel: "Previous song"
     )
   }
 }
 
 enum WidgetStore {
+  /// Widget "Tocando agora" (capa). Os outros dois (5.4.0) têm kinds próprios.
   static let kind = "LumeNowPlaying"
+  static let kindVinyl = "LumeNowPlayingVinyl"
+  static let kindTape = "LumeNowPlayingTape"
   private static let jsonName = "nowplaying.json"
   private static let coverName = "cover.jpg"
+  private static let vinylName = "vinyl.png"
+  private static let tapeName = "tape.png"
 
   private enum StringKey {
     static let nothingPlaying = "lume.widget.nothingPlaying"
@@ -101,6 +124,9 @@ enum WidgetStore {
     static let nowPlayingTitle = "lume.widget.nowPlayingTitle"
     static let placeholderTitle = "lume.widget.placeholderTitle"
     static let placeholderArtist = "lume.widget.placeholderArtist"
+    static let toggleLabel = "lume.widget.toggleLabel"
+    static let nextLabel = "lume.widget.nextLabel"
+    static let previousLabel = "lume.widget.previousLabel"
   }
 
   static func writeStrings(_ s: WidgetStrings) {
@@ -111,6 +137,9 @@ enum WidgetStore {
     d.set(s.nowPlayingTitle, forKey: StringKey.nowPlayingTitle)
     d.set(s.placeholderTitle, forKey: StringKey.placeholderTitle)
     d.set(s.placeholderArtist, forKey: StringKey.placeholderArtist)
+    d.set(s.toggleLabel, forKey: StringKey.toggleLabel)
+    d.set(s.nextLabel, forKey: StringKey.nextLabel)
+    d.set(s.previousLabel, forKey: StringKey.previousLabel)
   }
 
   static func readStrings() -> WidgetStrings {
@@ -122,7 +151,10 @@ enum WidgetStore {
       openShort: d.string(forKey: StringKey.openShort) ?? fb.openShort,
       nowPlayingTitle: d.string(forKey: StringKey.nowPlayingTitle) ?? fb.nowPlayingTitle,
       placeholderTitle: d.string(forKey: StringKey.placeholderTitle) ?? fb.placeholderTitle,
-      placeholderArtist: d.string(forKey: StringKey.placeholderArtist) ?? fb.placeholderArtist
+      placeholderArtist: d.string(forKey: StringKey.placeholderArtist) ?? fb.placeholderArtist,
+      toggleLabel: d.string(forKey: StringKey.toggleLabel) ?? fb.toggleLabel,
+      nextLabel: d.string(forKey: StringKey.nextLabel) ?? fb.nextLabel,
+      previousLabel: d.string(forKey: StringKey.previousLabel) ?? fb.previousLabel
     )
   }
 
@@ -141,8 +173,20 @@ enum WidgetStore {
     if let jpeg { try? jpeg.write(to: url, options: .atomic) } else { try? FileManager.default.removeItem(at: url) }
   }
 
-  static func coverPath() -> String? {
-    guard let url = LumeGroup.fileURL(coverName), FileManager.default.fileExists(atPath: url.path) else { return nil }
+  static func coverPath() -> String? { existingPath(coverName) }
+  static func vinylPath() -> String? { existingPath(vinylName) }
+  static func tapePath() -> String? { existingPath(tapeName) }
+
+  static func writeVinyl(_ png: Data?) { writeFile(vinylName, png) }
+  static func writeTape(_ png: Data?) { writeFile(tapeName, png) }
+
+  private static func writeFile(_ name: String, _ data: Data?) {
+    guard let url = LumeGroup.fileURL(name) else { return }
+    if let data { try? data.write(to: url, options: .atomic) } else { try? FileManager.default.removeItem(at: url) }
+  }
+
+  private static func existingPath(_ name: String) -> String? {
+    guard let url = LumeGroup.fileURL(name), FileManager.default.fileExists(atPath: url.path) else { return nil }
     return url.path
   }
 }

@@ -9,30 +9,33 @@ struct ExploreView: View {
   @State private var place: ChartPlace = HomeStore.shared.place
   @State private var list: ChartList?
   @State private var loadingChart = false
-  @State private var artistScope: ArtistScope = .brazil
-  @State private var browseGroup: BrowseGroup = .brasil
+  @State private var artistScope: ArtistScope = .local
+  @State private var browseGroup: BrowseGroup = .local
+
+  /// País da pessoa (ou "Global" se não há país).
+  private var countryName: String { RegionService.localizedName(RegionService.current) }
 
   enum ArtistScope: String, CaseIterable, Identifiable {
-    case brazil = "Brasil"
+    case local = "País"
     case world = "Mundo"
     var id: String { rawValue }
     var label: String {
       switch self {
-      case .brazil: return L("Brasil")
+      case .local: return RegionService.localizedName(RegionService.current)
       case .world: return L("Mundo")
       }
     }
   }
 
   enum BrowseGroup: String, CaseIterable, Identifiable {
-    case brasil = "Gêneros BR"
+    case local = "Do seu país"
     case international = "Internacional"
     case moods = "Climas"
     case decades = "Décadas"
     var id: String { rawValue }
     var label: String {
       switch self {
-      case .brasil: return L("Gêneros BR")
+      case .local: return RegionService.current == "br" ? L("Gêneros BR") : L("Do seu país · {0}", RegionService.localizedName(RegionService.current))
       case .international: return L("Internacional")
       case .moods: return L("Climas")
       case .decades: return L("Décadas")
@@ -41,7 +44,7 @@ struct ExploreView: View {
   }
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       LazyVStack(alignment: .leading, spacing: 30) {
         header
         chartsSection
@@ -149,16 +152,18 @@ struct ExploreView: View {
 
   @ViewBuilder
   private func content(_ feed: DiscoverFeed) -> some View {
-    // Música brasileira de verdade (playlist "Top Brasil" do Deezer) — a parada da Apple traz muitos hits gringos.
+    // Música do país de verdade (playlist "Top <país>" do Deezer, quando existe) — a parada da Apple traz muitos hits gringos.
     if let hits = feed.brazilianHits, !hits.isEmpty {
+      let isBR = RegionService.current == "br"
+      let sectionTitle = isBR ? L("Música brasileira") : L("Mais tocadas · {0}", countryName)
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: L("Música brasileira"), subtitle: L("Só o que é nacional e está tocando agora"), actionLabel: L("Tocar")) {
-          if let f = hits.first { AudioPlayer.shared.play(f, in: hits, context: L("Música brasileira")) }
+        SectionHeader(title: sectionTitle, subtitle: L("Só o que é nacional e está tocando agora"), actionLabel: L("Tocar")) {
+          if let f = hits.first { AudioPlayer.shared.play(f, in: hits, context: sectionTitle) }
         }
         HRow(spacing: 14) {
           ForEach(Array(hits.prefix(15).uniqueById().enumerated()), id: \.element.id) { idx, tr in
-            TallTrackCard(track: tr, rank: idx + 1, caption: L("música brasileira")) {
-              AudioPlayer.shared.play(tr, in: hits, context: L("Música brasileira"))
+            TallTrackCard(track: tr, rank: idx + 1, caption: isBR ? L("música brasileira") : countryName) {
+              AudioPlayer.shared.play(tr, in: hits, context: sectionTitle)
             }
           }
         }
@@ -168,11 +173,11 @@ struct ExploreView: View {
     // Cantores mais ouvidos (Brasil | Mundo)
     artistsSpotlight(feed)
 
-    // Em alta no YouTube Music Brasil
+    // Em alta no YouTube Music do país
     if !feed.trending.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: L("Vídeos musicais em alta"), subtitle: L("Vídeos de música em alta no Brasil"), actionLabel: L("Ver tudo")) {
-          app.push(.tracks(L("Vídeos musicais em alta · Brasil"), feed.trending))
+        SectionHeader(title: L("Vídeos musicais em alta"), subtitle: L("Em alta · {0}", countryName), actionLabel: L("Ver tudo")) {
+          app.push(.tracks(L("Vídeos musicais em alta · {0}", countryName), feed.trending))
         }
         HRow(spacing: 12) {
           ForEach(feed.trending.prefix(12).uniqueById()) { tr in PlayCard(track: tr, queue: feed.trending) }
@@ -212,7 +217,7 @@ struct ExploreView: View {
           Text(L("Cantores mais ouvidos"))
             .font(Theme.font(21, .bold))
             .foregroundStyle(Theme.text)
-          Text(artistScope == .brazil ? L("Os mais tocados na parada brasileira") : L("Os mais tocados na parada mundial"))
+          Text(artistScope == .local ? L("Cantores em alta · {0}", countryName) : L("Os mais tocados na parada mundial"))
             .font(Theme.font(13))
             .foregroundStyle(Theme.secondary)
         }
@@ -267,8 +272,21 @@ struct ExploreView: View {
       .scrollClipDisabled()
 
       switch browseGroup {
-      case .brasil:
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+      case .local:
+        // Brasil: os gêneros brasileiros. Outros países: os gêneros do país e, abaixo, o grupo "Brasil".
+        let cols = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+        let isBR = RegionService.current == "br"
+        if !isBR {
+          LazyVGrid(columns: cols, spacing: 12) {
+            ForEach(MusicGenre.local) { g in GenreCard(genre: g) }
+          }
+          .padding(.horizontal, 20)
+          Text(L("Brasil"))
+            .font(Theme.font(15, .semibold))
+            .foregroundStyle(Theme.secondary)
+            .padding(.horizontal, 20)
+        }
+        LazyVGrid(columns: cols, spacing: 12) {
           ForEach(MusicGenre.all.filter { $0.group == .brasil }) { g in GenreCard(genre: g) }
         }
         .padding(.horizontal, 20)

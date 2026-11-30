@@ -12,7 +12,7 @@ struct ImportView: View {
   private var listEmpty: Bool { rawListText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       LazyVStack(alignment: .leading, spacing: 18) {
         LumeLargeTitle(L("Importar músicas"))
           .padding(.horizontal, -20)

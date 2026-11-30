@@ -21,7 +21,7 @@ enum Onboarding {
 
   /// Gêneros escolhidos, na ordem em que a pessoa tocou.
   static var genres: [MusicGenre] {
-    genreIds.compactMap { id in MusicGenre.all.first { $0.id == id } }
+    genreIds.compactMap { id in MusicGenre.find(id: id) }
   }
 
   static var artistNames: [String] { UserDefaults.standard.stringArray(forKey: artistsKey) ?? [] }
@@ -194,7 +194,7 @@ struct OnboardingView: View {
   private enum WelcomeSheet: String, Identifiable { case code, claim; var id: String { rawValue } }
 
   private var step: OnboardingStep { steps[min(index, steps.count - 1)] }
-  private var chosenGenres: [MusicGenre] { selectedGenres.compactMap { id in MusicGenre.all.first { $0.id == id } } }
+  private var chosenGenres: [MusicGenre] { selectedGenres.compactMap { id in MusicGenre.find(id: id) } }
   private var debugImportService: ImportServiceKind? { Onboarding.debugValue("-LMDebugService").flatMap { ImportServiceKind(rawValue: $0) } }
 
   var body: some View {
@@ -676,7 +676,8 @@ private struct GenresStep: View {
 
       ScrollView(showsIndicators: false) {
         FlowLayout(spacing: 10, lineSpacing: 12) {
-          ForEach(Array(MusicGenre.all.enumerated()), id: \.element.id) { i, g in
+          // Os estilos do país da pessoa primeiro (Brasil: os brasileiros já abrem a lista).
+          ForEach(Array((MusicGenre.local + MusicGenre.all).enumerated()), id: \.element.id) { i, g in
             GenreBubble(genre: g, selected: selected.contains(g.id)) { toggle(g) }
               .scaleEffect(shown ? 1 : 0.5)
               .opacity(shown ? 1 : 0)
@@ -812,6 +813,32 @@ private enum ArtistSuggestions {
     "soundtrack": ["Hans Zimmer", "John Williams", "Ramin Djawadi", "Ennio Morricone", "Joe Hisaishi", "Howard Shore"],
   ]
 
+  /// Fora do Brasil: artistas da parada de cada gênero escolhido no país da pessoa (intercalados, até 15 nomes).
+  static func regional(for genres: [MusicGenre]) async -> [String] {
+    let list = genres.isEmpty ? Array(LocalGenres.list(for: RegionService.current).prefix(3)) : genres
+    let base = list.isEmpty ? [MusicGenre.all.first { $0.id == "pop" }].compactMap { $0 } : list
+    var lists: [[String]] = []
+    for g in base.prefix(4) {
+      let songs = await ChartsService.shared.genreSongs(g)
+      var names: [String] = []
+      for t in songs {
+        let n = LibraryStore.mainArtist(t.artist)
+        if !n.isEmpty, !names.contains(where: { DiscText.normalize($0) == DiscText.normalize(n) }) { names.append(n) }
+        if names.count >= 8 { break }
+      }
+      lists.append(names)
+    }
+    var out: [String] = []
+    var round = 0
+    while out.count < 15, round < 8 {
+      for l in lists where round < l.count && out.count < 15 {
+        if !out.contains(where: { DiscText.normalize($0) == DiscText.normalize(l[round]) }) { out.append(l[round]) }
+      }
+      round += 1
+    }
+    return out
+  }
+
   /// Intercala os estilos escolhidos para variar (até 15 nomes).
   static func list(for genres: [MusicGenre]) -> [String] {
     let ids = genres.isEmpty ? ["pop", "sertanejo", "funk_br"] : genres.map(\.id)
@@ -870,7 +897,9 @@ private struct ArtistsStep: View {
   @State private var query = ""
   @State private var shown = false
 
-  private var suggestions: [String] { ArtistSuggestions.list(for: genres) }
+  /// Brasil: listas fixas. Outros países: cantores da parada do gênero NO país da pessoa (carregados ao abrir).
+  @State private var regional: [String] = []
+  private var suggestions: [String] { RegionService.current == "br" ? ArtistSuggestions.list(for: genres) : regional }
   private var searchNames: [String] { model.results.map(\.name).uniqued().filter { n in !suggestions.contains(n) } }
 
   var body: some View {
@@ -935,6 +964,11 @@ private struct ArtistsStep: View {
     .onAppear {
       shown = true
       model.load(suggestions)
+    }
+    .task {
+      guard RegionService.current != "br" else { return }
+      regional = await ArtistSuggestions.regional(for: genres)
+      model.load(regional)
     }
     .onChange(of: query) { _, q in model.search(q) }
   }

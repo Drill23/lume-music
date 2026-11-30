@@ -165,7 +165,7 @@ class AccessService(
                 planKind = (plan?.get("kind") as? JsonPrimitive)?.contentOrNull ?: "",
                 planValue = (plan?.get("value") as? JsonPrimitive)?.longOrNull?.toInt() ?: 0,
                 activatedAt = (o["activatedAt"] as? JsonPrimitive)?.longOrNull ?: 0,
-                message = (o["message"] as? JsonPrimitive)?.contentOrNull ?: "",
+                message = com.adriano.lumemusic.i18n.Lang.serverText((o["message"] as? JsonPrimitive)?.contentOrNull) ?: "",
                 note = (o["note"] as? JsonPrimitive)?.contentOrNull,
                 purchase = ((o["purchase"] as? JsonPrimitive)?.contentOrNull ?: (o["order"] as? JsonPrimitive)?.contentOrNull)?.takeIf { it.isNotBlank() },
                 pinVerified = (o["pinVerified"] as? JsonPrimitive)?.contentOrNull == "true",
@@ -177,7 +177,7 @@ class AccessService(
         fun parseError(code: Int, body: String?): Pair<String, String> {
             val o = try { body?.let { Json.parseToJsonElement(it) as? JsonObject } } catch (_: Exception) { null }
             val err = (o?.get("error") as? JsonPrimitive)?.contentOrNull ?: "http_$code"
-            val msg = (o?.get("message") as? JsonPrimitive)?.contentOrNull ?: when (err) {
+            val msg = com.adriano.lumemusic.i18n.Lang.serverText((o?.get("message") as? JsonPrimitive)?.contentOrNull) ?: when (err) {
                 "invalid_code" -> L("Código inválido. Confira e tente de novo.")
                 "revoked" -> L("Este código foi desativado.")
                 "limit_reached" -> L("Este código já atingiu o limite de pessoas.")

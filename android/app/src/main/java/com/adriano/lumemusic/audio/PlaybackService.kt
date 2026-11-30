@@ -189,10 +189,13 @@ class PlaybackService : MediaLibraryService() {
         val tracks = resolve(items)
         if (tracks.isEmpty()) return emptyList()
         val start = startIndex.takeIf { it in tracks.indices } ?: 0
-        val label = items.firstNotNullOfOrNull { it.requestMetadata.searchQuery?.takeIf { q -> q.isNotBlank() } }?.let { L("Busca: {0}", it) }
+        val label = items.firstNotNullOfOrNull { it.requestMetadata.searchQuery?.takeIf { q -> q.isNotBlank() } }?.let { "Busca: $it" }
         AudioPlayer.play(tracks[start], tracks, label)
         return tracks
     }
+
+    /** Rótulos da notificação de mídia no idioma escolhido no app (e não só no do sistema). */
+    override fun attachBaseContext(base: android.content.Context) { super.attachBaseContext(com.adriano.lumemusic.i18n.Lang.localized(base)) }
 
     override fun onCreate() {
         super.onCreate()
@@ -237,11 +240,11 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    /** Widget: atualiza quando muda a faixa, a capa ou tocar/pausar (leitura do estado do AudioPlayer, sem tocar no player). */
+    /** Widgets (capa, vinil e K7): atualizam quando muda a faixa, a capa, a edição do disco/fita ou tocar/pausar (leitura do estado do AudioPlayer, sem tocar no player). */
     private fun observeForWidget() {
         val app = applicationContext
         scope.launch {
-            snapshotFlow { Triple(AudioPlayer.currentTrack?.id, AudioPlayer.isPlaying, AudioPlayer.currentArtwork) }.collect {
+            snapshotFlow { listOf(AudioPlayer.currentTrack?.id, AudioPlayer.isPlaying, AudioPlayer.currentArtwork, LibraryStore.vinylEdition, LibraryStore.cassetteStyle) }.collect {
                 delay(200)
                 LumeWidget.requestUpdate(app)
             }
@@ -249,6 +252,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        try { AudioPlayer.saveSession() } catch (_: Throwable) {}
         val p = PlayerHolder.player
         if (!p.playWhenReady || p.mediaItemCount == 0) stopSelf()
     }

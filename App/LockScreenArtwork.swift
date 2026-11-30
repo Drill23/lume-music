@@ -63,7 +63,7 @@ actor LockScreenArtwork {
     }
   }
 
-  private static func drawCover(_ cover: UIImage, in rect: CGRect) {
+  static func drawCover(_ cover: UIImage, in rect: CGRect) {
     let s = cover.size
     guard s.width > 0, s.height > 0 else { return }
     let k = max(rect.width / s.width, rect.height / s.height)
@@ -221,6 +221,104 @@ actor LockScreenArtwork {
       // capinha colada na etiqueta
       let side = w * 0.078
       let thumb = CGRect(x: o.x + w * 0.873 - side / 2, y: o.y + w * 0.147 - side / 2, width: side, height: side)
+      ctx.saveGState()
+      UIBezierPath(roundedRect: thumb, cornerRadius: w * 0.004).addClip()
+      drawCover(cover, in: thumb)
+      ctx.restoreGState()
+    }
+  }
+}
+
+// MARK: - Widgets (Vinil e K7) — fundo transparente, ~600 px
+
+extension LockScreenArtwork {
+  /// Disco de vinil para o widget: prato + disco + selo = capa, sem fundo e sem o braço. Quadrada, `side` px.
+  nonisolated static func renderVinylWidget(cover: UIImage, edition: VinylEdition, side S: CGFloat = 600) -> UIImage {
+    let fmt = UIGraphicsImageRendererFormat()
+    fmt.scale = 1
+    fmt.opaque = false
+    return UIGraphicsImageRenderer(size: CGSize(width: S, height: S), format: fmt).image { rc in
+      let ctx = rc.cgContext
+      let c = CGPoint(x: S / 2, y: S / 2)
+      let P = S * 0.98
+      let R = P / 2 * DeckGeo.recordD / DeckGeo.platterD
+      let platter = CGRect(x: c.x - P / 2, y: c.y - P / 2, width: P, height: P)
+      let disc = CGRect(x: c.x - R, y: c.y - R, width: 2 * R, height: 2 * R)
+      LumeTextures.renderRecord(edition: edition, px: Int(P)).draw(in: platter)
+      LumeTextures.renderSheen(prism: edition == .prismCrystal, size: Int(2 * R)).draw(in: disc, blendMode: .normal, alpha: 1)
+
+      let L = R * DeckGeo.labelD / DeckGeo.recordD
+      let label = CGRect(x: c.x - L, y: c.y - L, width: 2 * L, height: 2 * L)
+      ctx.saveGState()
+      ctx.addEllipse(in: label)
+      ctx.clip()
+      drawCover(cover, in: label)
+      let gloss = [UIColor(white: 1, alpha: 0.22).cgColor, UIColor(white: 1, alpha: 0).cgColor] as CFArray
+      if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: gloss, locations: [0, 1]) {
+        ctx.drawRadialGradient(g, startCenter: CGPoint(x: label.minX + L * 0.6, y: label.minY + L * 0.5), startRadius: 0,
+                               endCenter: CGPoint(x: label.minX + L * 0.6, y: label.minY + L * 0.5), endRadius: L * 1.2, options: [])
+      }
+      ctx.restoreGState()
+      ctx.setStrokeColor(UIColor(white: 0, alpha: 0.55).cgColor)
+      ctx.setLineWidth(3)
+      ctx.strokeEllipse(in: label)
+      let h = R * 0.03
+      UIColor(white: 0.78, alpha: 1).setFill()
+      ctx.fillEllipse(in: CGRect(x: c.x - h, y: c.y - h, width: 2 * h, height: 2 * h))
+      UIColor(white: 0.35, alpha: 1).setFill()
+      ctx.fillEllipse(in: CGRect(x: c.x - h * 0.45, y: c.y - h * 0.45, width: h * 0.9, height: h * 0.9))
+    }
+  }
+
+  /// Fita K7 para o widget (sem fundo): `side` px de largura, altura = largura / proporção + folga da sombra.
+  nonisolated static func renderTapeWidget(cover: UIImage, title: String, artist: String, style: CassetteStyle, side: CGFloat = 600) -> UIImage {
+    let padX = side * 0.04
+    let w = side - 2 * padX
+    let h = w / TapeGeo.aspect
+    let H = (h + side * 0.07).rounded()
+    let layers = LumeTextures.renderCassette(style: style, sideB: false, wpx: Int(w))
+    let hub = LumeTextures.renderHub(px: Int(TapeGeo.hubR * 2 * w))
+    let pack = LumeTextures.renderPack(px: Int(TapeGeo.rFull * 2 * w))
+    let fmt = UIGraphicsImageRendererFormat()
+    fmt.scale = 1
+    fmt.opaque = false
+    return UIGraphicsImageRenderer(size: CGSize(width: side, height: H), format: fmt).image { rc in
+      let ctx = rc.cgContext
+      let o = CGPoint(x: padX, y: side * 0.01)
+      let sw = w * (1 + 2 * TapeGeo.shadowMarginX)
+      let sh = h + w * (TapeGeo.shadowMarginTop + TapeGeo.shadowMarginBottom)
+      layers.shadow.draw(in: CGRect(x: o.x - w * TapeGeo.shadowMarginX, y: o.y - w * TapeGeo.shadowMarginTop, width: sw, height: sh))
+      layers.back.draw(in: CGRect(x: o.x, y: o.y, width: w, height: h))
+      let q: CGFloat = 0.38
+      let a = TapeGeo.rFull * TapeGeo.rFull - TapeGeo.rEmpty * TapeGeo.rEmpty
+      let rL = sqrt(TapeGeo.rFull * TapeGeo.rFull - q * a)
+      let rR = sqrt(TapeGeo.rEmpty * TapeGeo.rEmpty + q * a)
+      for (center, r, ang) in [(TapeGeo.reelL, rL, 0.4), (TapeGeo.reelR, rR, 1.1)] as [(CGPoint, CGFloat, CGFloat)] {
+        let cc = CGPoint(x: o.x + center.x * w, y: o.y + center.y * w)
+        pack.draw(in: CGRect(x: cc.x - r * w, y: cc.y - r * w, width: 2 * r * w, height: 2 * r * w))
+        ctx.saveGState()
+        ctx.translateBy(x: cc.x, y: cc.y)
+        ctx.rotate(by: ang)
+        let hr = TapeGeo.hubR * w
+        hub.draw(in: CGRect(x: -hr, y: -hr, width: 2 * hr, height: 2 * hr))
+        ctx.restoreGState()
+      }
+      layers.front.draw(in: CGRect(x: o.x, y: o.y, width: w, height: h))
+      let hand = UIFont(name: "BradleyHandITCTT-Bold", size: w * 0.054) ?? UIFont(name: "Noteworthy-Bold", size: w * 0.054) ?? .boldSystemFont(ofSize: w * 0.05)
+      let hand2 = hand.withSize(w * 0.040)
+      func write(_ text: String, font: UIFont, color: UIColor, y: CGFloat) {
+        let para = NSMutableParagraphStyle(); para.lineBreakMode = .byTruncatingTail
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: para]
+        let rect = CGRect(x: o.x + w * 0.085, y: o.y + w * y - font.lineHeight / 2, width: w * 0.69, height: font.lineHeight * 1.2)
+        ctx.saveGState()
+        ctx.translateBy(x: rect.midX, y: rect.midY); ctx.rotate(by: -0.012); ctx.translateBy(x: -rect.midX, y: -rect.midY)
+        (text as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attrs, context: nil)
+        ctx.restoreGState()
+      }
+      write(title, font: hand, color: UIColor(red: 0.10, green: 0.14, blue: 0.46, alpha: 1), y: 0.133)
+      write(artist, font: hand2, color: UIColor(red: 0.16, green: 0.18, blue: 0.40, alpha: 0.85), y: 0.172)
+      let sideW = w * 0.078
+      let thumb = CGRect(x: o.x + w * 0.873 - sideW / 2, y: o.y + w * 0.147 - sideW / 2, width: sideW, height: sideW)
       ctx.saveGState()
       UIBezierPath(roundedRect: thumb, cornerRadius: w * 0.004).addClip()
       drawCover(cover, in: thumb)

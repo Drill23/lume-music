@@ -7,4 +7,8 @@
     <string name="widget_play_pause">เล่นหรือหยุดชั่วคราว</string>
     <string name="widget_next">ถัดไป</string>
     <string name="widget_idle_subtitle">แตะเพื่อเปิด</string>
+    <string name="widget_label_vinyl">Lume · แผ่นเสียง</string>
+    <string name="widget_label_tape">Lume · เทปคาสเซ็ต</string>
+    <string name="widget_description_vinyl">แผ่นเสียงที่มีปกอยู่บนฉลาก เพลงปัจจุบัน และปุ่มควบคุมการเล่น</string>
+    <string name="widget_description_tape">เทปคาสเซ็ตที่มีปกอยู่บนฉลาก เพลงปัจจุบัน และปุ่มควบคุมการเล่น</string>
 </resources>

@@ -141,7 +141,7 @@ fun NowPlayingScreen() {
                     GlassIconButton("chevron.down", 44.dp, foreground = Color.White, desc = L("Fechar")) { AppModel.showPlayer = false }
                     Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(L("TOCANDO AGORA"), style = Theme.font(10.5f, FontWeight.SemiBold, Color.White.copy(0.62f), letterSpacing = TextUnit(1.2f, TextUnitType.Sp)))
-                        Text(AudioPlayer.contextTitle.ifEmpty { "Lume Music" }, style = Theme.font(13f, FontWeight.SemiBold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(AudioPlayer.contextLabel().ifEmpty { "Lume Music" }, style = Theme.font(13f, FontWeight.SemiBold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     GlassIconButton("ellipsis", 44.dp, foreground = Color.White, desc = L("Mais opções")) { AppModel.showTrackMenu(track, AudioPlayer.queue) }
                 }

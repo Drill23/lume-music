@@ -25,21 +25,29 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Motor de descoberta: lançamentos, paradas, artistas (Deezer + Apple + YouTube Music), com cache em disco. */
 object DiscoveryService {
-    // Playlists oficiais "Deezer Charts" (auditadas): Top Brasil e Top Worldwide.
-    private const val DEEZER_TOP_BRASIL = 1111141961L
+    // Playlist oficial "Deezer Charts" Top Worldwide (a do país vem do [ChartPlace] da região da pessoa).
     private const val DEEZER_TOP_WORLDWIDE = 3155776842L
 
     private val albumsMemo = ConcurrentHashMap<Long, List<AlbumShowcase>>()
     @Volatile private var memoryFeed: DiscoverFeed? = null
-    private val feedFile get() = DiscNet.caches("lume_discover_feed_v2.json")
+    @Volatile private var memoryFeedRegion: String? = null
+
+    /** O feed é por país: cada região tem o seu arquivo (trocar de país nunca mostra o feed do país antigo). Os nomes dos campos
+     *  antigos (topBrazil, brazilReleases…) foram mantidos por compatibilidade; hoje significam "do país da pessoa". */
+    private fun feedFile(cc: String) = DiscNet.caches("lume_discover_feed_v3_$cc.json")
 
     fun cachedFeed(): DiscoverFeed? {
-        memoryFeed?.let { return it }
+        val cc = RegionService.current
+        if (memoryFeedRegion == cc) memoryFeed?.let { return it }
         return try {
-            if (!feedFile.exists()) null
-            else LumeJson.decodeFromString(DiscoverFeed.serializer(), feedFile.readText()).also { memoryFeed = it }
+            val f = feedFile(cc)
+            if (!f.exists()) null
+            else LumeJson.decodeFromString(DiscoverFeed.serializer(), f.readText()).also { memoryFeed = it; memoryFeedRegion = cc }
         } catch (_: Exception) { null }
     }
+
+    /** O país mudou: esquece o feed da região antiga na memória (o arquivo dela fica guardado para uma volta). */
+    fun regionChanged() { memoryFeed = null; memoryFeedRegion = null; albumsMemo.clear() }
 
     suspend fun feed(maxAgeMs: Long = 3 * 3600_000L): DiscoverFeed {
         cachedFeed()?.let { if (System.currentTimeMillis() - it.updatedAt < maxAgeMs) return it }
@@ -63,65 +71,73 @@ object DiscoveryService {
         return task.await()
     }
 
-    private fun publish(feed: DiscoverFeed) {
+    private fun publish(feed: DiscoverFeed, regionAtStart: String) {
         val anyData = !(feed.newReleases.isEmpty() && feed.brazilReleases.isEmpty() && feed.topBrazil.isEmpty() &&
             feed.topGlobal.isEmpty() && feed.topArtists.isEmpty() && feed.trending.isEmpty())
         if (!anyData) return
-        memoryFeed = feed
-        try { feedFile.writeText(LumeJson.encodeToString(DiscoverFeed.serializer(), feed)) } catch (_: Exception) {}
+        if (regionAtStart != RegionService.current) return   // a pessoa trocou de país no meio da busca: esta carga é da região antiga
+        memoryFeed = feed; memoryFeedRegion = regionAtStart
+        try { feedFile(regionAtStart).writeText(LumeJson.encodeToString(DiscoverFeed.serializer(), feed)) } catch (_: Exception) {}
         onPublish?.invoke(feed)
     }
 
     private suspend fun runRefresh(): DiscoverFeed = coroutineScope {
         albumsMemo.clear()
+        val cc = RegionService.current
+        val place = ChartPlace.forCountry(cc)
+        val apple = RegionService.appleCountry(cc)
         val old = cachedFeed()
 
-        // ETAPA 1 (rápida, tudo em paralelo): paradas, artistas e álbuns mais ouvidos.
-        val brPL = async { ChartParsers.deezerPlaylistTracks(DEEZER_TOP_BRASIL) }
+        // ETAPA 1 (rápida, tudo em paralelo): paradas, artistas e álbuns mais ouvidos DO PAÍS da pessoa (e do mundo).
+        val localPL = async { place.deezerPlaylist?.let { ChartParsers.deezerPlaylistTracks(it) } }
         val wwPL = async { ChartParsers.deezerPlaylistTracks(DEEZER_TOP_WORLDWIDE) }
-        val tbApple = async { appleTracks("br") }
-        val abr = async { appleAlbums("br") }
+        val tlApple = async { if (cc == RegionService.WORLD) emptyList() else appleTracks(apple) }
+        val alLocal = async { if (cc == RegionService.WORLD) emptyList() else appleAlbums(apple) }
         val aus = async { appleAlbums("us") }
         val agb = async { appleAlbums("gb") }
-        val br = brPL.await(); val ww = wwPL.await(); val topBRApple = tbApple.await()
-        val albBR = abr.await(); val albUS = aus.await(); val albGB = agb.await()
+        val local = localPL.await(); val ww = wwPL.await(); val topLocalApple = tlApple.await()
+        val albLocal = alLocal.await(); val albUS = aus.await(); val albGB = agb.await()
 
-        // "Top Brasil" = parada da Apple Music do Brasil (o que os brasileiros mais ouvem, inclui hits internacionais);
-        // reserva = playlist "Top Brasil" do Deezer. "Top Global" = playlist Deezer "Top Worldwide".
-        val topBR = topBRApple.ifEmpty { br?.tracks ?: emptyList() }
+        // "Top do país" = parada da Apple Music do país; reserva = playlist do país no Deezer (se houver); no Global = Top Worldwide.
+        // (Reserva 2, o YouTube Music do país, entra na etapa 2.)
+        val topLocal = topLocalApple.ifEmpty { local?.tracks ?: emptyList() }.ifEmpty { if (cc == RegionService.WORLD) ww?.tracks ?: emptyList() else emptyList() }
         val topG = ww?.tracks ?: emptyList()
-        // Artistas: calculados a partir dessas paradas (e não do /chart/0 do Deezer, que muda conforme o país do IP).
-        var brArtists = (br?.artists ?: emptyList()).take(30)
-        if (brArtists.isEmpty()) brArtists = fetchTopArtistsFallback()
+        // Artistas: da parada do país (e não do /chart/0 do Deezer, que muda conforme o país do IP).
+        var localArtists = (local?.artists ?: emptyList()).take(30)
+        if (localArtists.isEmpty() && cc == RegionService.WORLD) localArtists = (ww?.artists ?: emptyList()).take(30)
+        if (localArtists.isEmpty() && topLocal.isNotEmpty()) localArtists = CatalogExplorerService.resolveArtists(topLocal.map { CatalogExplorerService.primaryArtist(it.artist) }, 24)
+        if (localArtists.isEmpty()) localArtists = fetchTopArtistsFallback()
         val worldArtists = (ww?.artists ?: emptyList()).take(30)
 
         var feed = DiscoverFeed(
             updatedAt = System.currentTimeMillis(),
             newReleases = old?.newReleases ?: emptyList(),
             brazilReleases = old?.brazilReleases ?: emptyList(),
-            topBrazil = topBR.ifEmpty { old?.topBrazil ?: emptyList() },
+            topBrazil = topLocal.ifEmpty { old?.topBrazil ?: emptyList() },
             topGlobal = topG.ifEmpty { old?.topGlobal ?: emptyList() },
-            topArtists = brArtists.ifEmpty { old?.topArtists ?: emptyList() },
+            topArtists = localArtists.ifEmpty { old?.topArtists ?: emptyList() },
             trending = old?.trending ?: emptyList(),
-            topAlbumsBrazil = if (albBR.isEmpty()) old?.topAlbumsBrazil else albBR.take(25),
+            topAlbumsBrazil = if (albLocal.isEmpty()) old?.topAlbumsBrazil else albLocal.take(25),
             topAlbumsGlobal = if (albUS.isEmpty()) old?.topAlbumsGlobal else albUS.take(25),
             globalTopArtists = worldArtists.ifEmpty { old?.globalTopArtists },
-            brazilianHits = if (br?.tracks.isNullOrEmpty()) old?.brazilianHits else br?.tracks,
+            brazilianHits = if (local?.tracks.isNullOrEmpty()) old?.brazilianHits else local?.tracks,
         )
-        publish(feed)
+        publish(feed, cc)
 
-        // ETAPA 2 (mais lenta: dezenas de consultas ao Deezer): lançamentos do mundo e do Brasil + "em alta".
+        // ETAPA 2 (mais lenta: dezenas de consultas ao Deezer): lançamentos do mundo e do país + "em alta" do país.
         val nr = async { buildNewReleases(worldArtists, albUS + albGB) }
-        val brr = async { buildBrazilReleases(brArtists, albBR) }
-        val tr = async { fetchTrending() }
+        val brr = async { buildLocalReleases(localArtists, albLocal, cc) }
+        val tr = async { fetchTrending(cc) }
         val newR = nr.await(); val brR = brr.await(); val trend = tr.await()
         feed = feed.copy(
             trending = trend.ifEmpty { feed.trending },
+            // reserva 2: sem Apple nem Deezer para o país, as "em alta" do YouTube Music viram a lista do país
+            topBrazil = feed.topBrazil.ifEmpty { trend.take(50) },
             newReleases = newR.ifEmpty { feed.newReleases },
             brazilReleases = brR.ifEmpty { feed.brazilReleases },
             updatedAt = System.currentTimeMillis(),
         )
-        publish(feed)
+        publish(feed, cc)
         feed
     }
 
@@ -181,7 +197,7 @@ object DiscoveryService {
         if (itunesId == null && album.id.startsWith("alb_")) itunesId = album.id.drop(4).toLongOrNull()
         if (itunesId == null) {
             val term = DiscNet.enc("${album.title} ${album.artist}")
-            val obj = DiscNet.json("https://itunes.apple.com/search?term=$term&entity=album&country=br&limit=8")
+            val obj = Itunes.query { c -> "https://itunes.apple.com/search?term=$term&entity=album&country=$c&limit=8" }.second
             val hit = obj["results"].objs().firstOrNull {
                 DiscText.artistMatches(it["artistName"].str() ?: "", album.artist) &&
                     DiscText.titleLooselyMatches(it["collectionName"].str() ?: "", album.title)
@@ -189,7 +205,7 @@ object DiscoveryService {
             itunesId = hit?.get("collectionId").lng()
         }
         if (itunesId != null) {
-            for (country in listOf("br", "us")) {
+            for (country in listOf(RegionService.appleCountry(), "us").distinct()) {
                 val obj = DiscNet.json("https://itunes.apple.com/lookup?id=$itunesId&entity=song&country=$country&limit=200") ?: continue
                 val tracks = obj["results"].objs().mapNotNull { r ->
                     if (r["wrapperType"].str() != "track") return@mapNotNull null
@@ -232,9 +248,9 @@ object DiscoveryService {
         return obj["data"].objs().mapIndexedNotNull { i, d -> artistInfo(d)?.copy(rank = i + 1) }
     }
 
-    private suspend fun fetchTrending(): List<Track> = coroutineScope {
-        // Sem reserva de outro país, para o rótulo "Brasil" ser verdadeiro.
-        val tracks = fetchYTMTrending()
+    private suspend fun fetchTrending(cc: String): List<Track> = coroutineScope {
+        // Sem reserva de outro país, para o rótulo do país ser verdadeiro.
+        val tracks = fetchYTMTrending(cc)
         if (tracks.isEmpty()) return@coroutineScope emptyList()
         val upgrades = tracks.mapIndexedNotNull { i, t ->
             if (ArtworkResolver.needsUpgrade(t.artworkURL)) async { i to ArtworkResolver.albumCover(t.title, t.artist, t.album) } else null
@@ -244,11 +260,13 @@ object DiscoveryService {
         mutable
     }
 
-    private suspend fun fetchYTMTrending(): List<Track> {
-        var playlistId = "VLOLAK5uy_nxSJNrV0WQ9XbKv_4R9Y98EYwJnZBgkfg"
+    private suspend fun fetchYTMTrending(cc: String): List<Track> {
+        // A playlist fixa "Brasil: 20 vídeos em alta" só vale quando o país é o Brasil; nos outros, só a lista achada nas paradas do país.
+        var playlistId: String? = if (cc == "br") "VLOLAK5uy_nxSJNrV0WQ9XbKv_4R9Y98EYwJnZBgkfg" else null
+        val ytm = if (cc == RegionService.WORLD) "ZZ" else cc.uppercase()
         val chartBody = jsonObjectOf(
-            "context" to InnerTube.webContext, "browseId" to "FEmusic_charts",
-            "formData" to mapOf("selectedValues" to listOf("BR")),
+            "context" to jsonObjectOf("client" to YTContext.chartsClient(ytm)), "browseId" to "FEmusic_charts",
+            "formData" to mapOf("selectedValues" to listOf(ytm)),
         )
         DiscNet.postJson("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false", chartBody, headers = InnerTube.ytHeaders)?.let { charts ->
             var found: String? = null
@@ -257,13 +275,14 @@ object DiscoveryService {
                 if (r != null) {
                     val text = InnerTube.runsArray(r["title"]).firstOrNull()
                     val bid = r["navigationEndpoint"]["browseEndpoint"]["browseId"].str()
-                    if (text != null && text.lowercase().contains("em alta") && bid != null) { found = bid; return@walk true }
+                    if (text != null && (text.lowercase().contains("em alta") || CatalogExplorerService.isTrendingTitle(text)) && bid != null) { found = bid; return@walk true }
                 }
                 false
             }
             found?.let { playlistId = it }
         }
-        val body = jsonObjectOf("context" to InnerTube.webContext, "browseId" to playlistId)
+        val pid = playlistId ?: return emptyList()
+        val body = jsonObjectOf("context" to jsonObjectOf("client" to YTContext.chartsClient(ytm)), "browseId" to pid)
         val obj = DiscNet.postJson("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false", body, headers = InnerTube.ytHeaders)
             ?: return emptyList()
         val tracks = mutableListOf<Track>()
@@ -289,8 +308,11 @@ object DiscoveryService {
         return dedupe(recent).sortedByDescending { it.releaseDate ?: "" }.take(40)
     }
 
-    /** Lançamentos do Brasil: só entra o que for de artista da parada brasileira ou de gênero tipicamente brasileiro. */
-    private suspend fun buildBrazilReleases(brazilArtists: List<ArtistInfo>, apple: List<AlbumShowcase>): List<AlbumShowcase> {
+    /**
+     * Lançamentos do PAÍS. Brasil: só entra o que for de artista da parada brasileira ou de gênero tipicamente brasileiro.
+     * Outros países: álbuns recentes dos artistas da parada local + os álbuns mais ouvidos na loja do país.
+     */
+    private suspend fun buildLocalReleases(brazilArtists: List<ArtistInfo>, apple: List<AlbumShowcase>, cc: String): List<AlbumShowcase> {
         val pairs = brazilArtists.take(16).mapNotNull { a -> a.deezerId?.let { it to a.name } }
         val deezer = recentForArtists(pairs)
         val cutoffDz = dayString(150)
@@ -305,7 +327,7 @@ object DiscoveryService {
             if (brGenres.any { g.contains(it) }) return true
             return DiscText.splitArtists(a.artist).any { it in brNames }
         }
-        val apRecent = apple.filter { (it.releaseDate ?: "") >= cutoffAp && (it.releaseDate ?: "") <= today && isBrazilian(it) }
+        val apRecent = apple.filter { (it.releaseDate ?: "") >= cutoffAp && (it.releaseDate ?: "") <= today && (cc != "br" || isBrazilian(it)) }
         return dedupe(dzRecent + apRecent).sortedByDescending { it.releaseDate ?: "" }.take(40)
     }
 

@@ -22,7 +22,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 // ---------------- Lugares (países + Global) das paradas — porta de App/ChartsService.swift ----------------
@@ -80,10 +79,57 @@ data class ChartPlace(
             ChartPlace("se", N("Suécia"), "🇸🇪", "se", 1313620305, "SE", N("Europa"), 0x0EA5E9, 0xCA8A04),
         )
 
-        fun place(id: String?): ChartPlace? = if (id == null) null else all.firstOrNull { it.id == id }
+        /** Países sem entrada curada (sem playlist Deezer conhecida: usa a parada da Apple + YouTube Music do país). */
+        val extraCodes: List<String> = listOf(
+            "tr", "ru", "ua", "pl", "nl", "be", "at", "ch", "gr", "ro", "cz", "hu", "dk", "no", "fi", "ie", "nz", "za", "eg", "sa", "ae",
+            "ma", "il", "id", "my", "ph", "sg", "th", "vn", "tw", "hk", "pe", "ve", "ec", "uy", "py", "bo", "cr", "gt", "do", "pr", "ke", "gh",
+        )
 
-        /** País do usuário pelo Locale (cai no Brasil se não houver parada para a região). */
-        val userPlace: ChartPlace get() = place(Locale.getDefault().country.lowercase()) ?: all[0]
+        /** Região (para agrupar vizinhos nos chips). */
+        private val regionOf: Map<String, String> = buildMap {
+            for (c in listOf("tr", "ru", "ua", "pl", "nl", "be", "at", "ch", "gr", "ro", "cz", "hu", "dk", "no", "fi", "ie", "gb", "pt", "es", "fr", "de", "it", "se")) put(c, N("Europa"))
+            for (c in listOf("eg", "sa", "ae", "ma", "il")) put(c, N("Oriente Médio e Norte da África"))
+            for (c in listOf("za", "ke", "gh", "ng")) put(c, N("África"))
+            for (c in listOf("id", "my", "ph", "sg", "th", "vn", "tw", "hk", "jp", "kr", "in", "cn")) put(c, N("Ásia"))
+            for (c in listOf("nz", "au")) put(c, N("Oceania"))
+            for (c in listOf("us", "ca")) put(c, N("América do Norte"))
+            for (c in listOf("mx", "cr", "gt", "do", "pr")) put(c, N("América Latina"))
+            for (c in listOf("br", "ar", "co", "cl", "pe", "ve", "ec", "uy", "py", "bo")) put(c, N("América do Sul"))
+        }
+
+        private val tints = listOf(0x10B981L to 0x047857L, 0x3B82F6L to 0x1D4ED8L, 0x6366F1L to 0xBE123CL, 0xF59E0BL to 0x374151L, 0xEC4899L to 0x4F46E5L,
+            0x06B6D4L to 0x1E3A8AL, 0xF97316L to 0x0F766EL, 0x8B5CF6L to 0xDB2777L, 0x14B8A6L to 0x0F766EL, 0xEF4444L to 0x991B1BL)
+
+        /** Parada de QUALQUER país: a curada, ou montada na hora (Apple = código, YouTube Music = CÓDIGO, nome/bandeira/cores do código). */
+        fun forCountry(cc: String): ChartPlace {
+            if (cc == RegionService.WORLD) return world
+            val code = RegionService.normalize(cc) ?: return world
+            all.firstOrNull { it.id == code }?.let { return it }
+            val (a, b) = tints[(code[0].code * 31 + code[1].code) % tints.size]
+            return ChartPlace(code, RegionService.countryName(code), RegionService.flag(code), code, null, code.uppercase(), regionOf[code] ?: "", a, b)
+        }
+
+        fun place(id: String?): ChartPlace? = when {
+            id == null -> null
+            id == "world" -> world
+            else -> forCountry(id).takeIf { it.id == id.lowercase() }
+        }
+
+        /** País da pessoa (RegionService): nunca cai no Brasil por falta; sem região, o Global. */
+        val userPlace: ChartPlace get() = forCountry(RegionService.current)
+
+        /**
+         * Chips do seletor: o país da pessoa primeiro, depois Global, depois os vizinhos da mesma região e o resto
+         * (os curados e os extras).
+         */
+        fun chips(cc: String = RegionService.current): List<ChartPlace> {
+            val mine = forCountry(cc)
+            val pool = (all + extraCodes.map { forCountry(it) }).distinctBy { it.id }
+            val rest = pool.filter { it.id != mine.id && !it.isGlobal }
+            val neighbors = rest.filter { it.region.isNotEmpty() && it.region == mine.region }
+            val others = rest.filter { it !in neighbors }
+            return (listOf(mine, world) + neighbors + others).distinctBy { it.id }
+        }
     }
 }
 
@@ -218,6 +264,9 @@ object ChartParsers {
 object GenreSources {
     data class Source(val country: String, val id: Int)
 
+    /** Chave de cache do gênero: os internacionais usam a parada do PAÍS da pessoa, então dependem dele. */
+    fun cacheKey(g: MusicGenre): String = if (g.group == MusicGenre.Group.INTERNACIONAL) g.id + "_" + RegionService.current else g.id
+
     fun sources(g: MusicGenre): List<Source> = when (g.id) {
         "sertanejo" -> listOf(Source("br", 1228))
         "funk_br" -> listOf(Source("br", 1229), Source("br", 18))      // Baile Funk + Hip-Hop/Rap nacional (trap)
@@ -225,17 +274,31 @@ object GenreSources {
         "mpb" -> listOf(Source("br", 1225), Source("br", 1221))        // MPB + Bossa Nova
         "forro" -> listOf(Source("br", 1223))
         "kpop" -> listOf(Source("us", 51))                             // a loja kr não publica o gênero 51
-        else -> g.appleGenreId?.let { listOf(Source(g.appleCountry, it)) } ?: emptyList()
+        else -> when (g.group) {
+            // gêneros internacionais: parada do gênero na loja do país da pessoa (a reserva "us" entra em [songs]/[albums])
+            MusicGenre.Group.INTERNACIONAL -> g.appleGenreId?.let { listOf(Source(RegionService.appleCountry(), it)) } ?: emptyList()
+            MusicGenre.Group.LOCAL -> emptyList()                      // gêneros locais: só busca (sem id da Apple)
+            else -> g.appleGenreId?.let { listOf(Source(g.appleCountry, it)) } ?: emptyList()
+        }
     }
 
     suspend fun songs(g: MusicGenre, limit: Int = 30): List<Track> = coroutineScope {
         val lists = sources(g).map { s -> async { fetchSongs(s.country, s.id, limit, g.title) } }.awaitAll()
-        interleave(lists, limit) { it.id }
+        var out = interleave(lists, limit) { it.id }
+        // loja do país sem a parada desse gênero: usa a dos EUA (nunca fica vazio por causa do país)
+        if (out.isEmpty() && g.group == MusicGenre.Group.INTERNACIONAL && RegionService.appleCountry() != "us") {
+            g.appleGenreId?.let { out = fetchSongs("us", it, limit, g.title) }
+        }
+        out
     }
 
     suspend fun albums(g: MusicGenre, limit: Int = 16): List<AlbumShowcase> = coroutineScope {
         val lists = sources(g).map { s -> async { fetchAlbums(s.country, s.id, limit, g.title) } }.awaitAll()
-        interleave(lists, limit) { it.id }
+        var out = interleave(lists, limit) { it.id }
+        if (out.isEmpty() && g.group == MusicGenre.Group.INTERNACIONAL && RegionService.appleCountry() != "us") {
+            g.appleGenreId?.let { out = fetchAlbums("us", it, limit, g.title) }
+        }
+        out
     }
 
     /** Intercala as listas (1º de cada, 2º de cada…) sem repetir ids. */
@@ -304,7 +367,7 @@ object ChartsService {
     private val genreMemory = ConcurrentHashMap<String, Pair<List<Track>, Long>>()
 
     private fun diskFile(id: String) = DiscNet.caches("lume_chart_v2_$id.json")
-    private fun genreFile(id: String) = DiscNet.caches("lume_genre_songs_v2_$id.json")
+    private fun genreFile(key: String) = DiscNet.caches("lume_genre_songs_v3_$key.json")
 
     // ---- Países / Global ----
 
@@ -373,34 +436,37 @@ object ChartsService {
         null
     }
 
+    /** O país mudou: as paradas de gênero (internacionais) eram da região antiga. */
+    fun regionChanged() { genreMemory.clear() }
+
     // ---- Gêneros (para "Para você") ----
 
     suspend fun cachedGenreSongs(g: MusicGenre): List<Track>? {
-        genreMemory[g.id]?.let { return it.first }
+        genreMemory[GenreSources.cacheKey(g)]?.let { return it.first }
         return withContext(Dispatchers.IO) {
             try {
-                val f = genreFile(g.id)
+                val f = genreFile(GenreSources.cacheKey(g))
                 if (!f.exists()) null
                 else LumeJson.decodeFromString(ListSerializer(Track.serializer()), f.readText()).takeIf { it.isNotEmpty() }?.also {
-                    genreMemory[g.id] = it to f.lastModified()
+                    genreMemory[GenreSources.cacheKey(g)] = it to f.lastModified()
                 }
             } catch (_: Exception) { null }
         }
     }
 
     suspend fun genreSongs(g: MusicGenre, force: Boolean = false): List<Track> {
-        if (genreMemory[g.id] == null) cachedGenreSongs(g)
-        genreMemory[g.id]?.let { if (!force && System.currentTimeMillis() - it.second < GENRE_FRESH_MS) return it.first }
+        if (genreMemory[GenreSources.cacheKey(g)] == null) cachedGenreSongs(g)
+        genreMemory[GenreSources.cacheKey(g)]?.let { if (!force && System.currentTimeMillis() - it.second < GENRE_FRESH_MS) return it.first }
         var songs = GenreSources.songs(g, 30)
         if (songs.size < 8) {
             val extra = MusicEngine.searchSongs(g.searchQuery, 25)
             val seen = songs.map { it.id }.toMutableSet()
             songs = songs + extra.filter { seen.add(it.id) }
         }
-        if (songs.isEmpty()) return genreMemory[g.id]?.first ?: emptyList()
-        genreMemory[g.id] = songs to System.currentTimeMillis()
+        if (songs.isEmpty()) return genreMemory[GenreSources.cacheKey(g)]?.first ?: emptyList()
+        genreMemory[GenreSources.cacheKey(g)] = songs to System.currentTimeMillis()
         withContext(Dispatchers.IO) {
-            try { genreFile(g.id).writeText(LumeJson.encodeToString(ListSerializer(Track.serializer()), songs)) } catch (_: Exception) {}
+            try { genreFile(GenreSources.cacheKey(g)).writeText(LumeJson.encodeToString(ListSerializer(Track.serializer()), songs)) } catch (_: Exception) {}
         }
         return songs
     }

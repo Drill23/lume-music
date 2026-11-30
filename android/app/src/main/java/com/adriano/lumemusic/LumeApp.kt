@@ -21,6 +21,7 @@ class LumeApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         com.adriano.lumemusic.platform.CrashReporter.install(this)
         com.adriano.lumemusic.i18n.Lang.init(this)
+        com.adriano.lumemusic.engine.RegionService.init(this)
         DiscNet.cacheDir = cacheDir
         com.adriano.lumemusic.ui.stage.StageTextures.init(this)
         Haptics.init(this)

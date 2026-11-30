@@ -16,12 +16,14 @@ struct ChartPlace: Identifiable, Hashable {
   let region: String
   let hexA: UInt32
   let hexB: UInt32
+  /// 5.4.0: país montado na hora (não está na lista curada): o nome vem do sistema, no idioma do app.
+  var dynamicName: Bool = false
 
   var isGlobal: Bool { id == "world" }
   var title: String { isGlobal ? L("Top 10 Global") : L("Top 10 {0}", localizedName) }
   /// Nome do país/região no idioma do app (os campos guardam o texto-chave em português).
-  var localizedName: String { L(name) }
-  var localizedRegion: String { L(region) }
+  var localizedName: String { dynamicName ? RegionService.localizedName(id) : L(name) }
+  var localizedRegion: String { region.isEmpty ? "" : L(region) }
 
   /// Versão compatível com a rota `.country(...)`.
   var chartCountry: ChartCountry {
@@ -31,8 +33,38 @@ struct ChartPlace: Identifiable, Hashable {
   static let world = ChartPlace(id: "world", name: N("Global"), flag: "🌎", apple: nil, deezerPlaylist: 3155776842,
                                 ytm: "ZZ", region: N("Mundo"), hexA: 0x06B6D4, hexB: 0x3B82F6)
 
-  /// Ordem do seletor: Brasil, Global, depois os mais pedidos.
-  static let all: [ChartPlace] = [
+  /// Lista curada (com ids de playlist do Deezer onde existem) + países extras (parada da Apple + YouTube Music do país).
+  static let all: [ChartPlace] = curated + extras
+
+  /// Países extras (5.4.0): sem playlist do Deezer conhecida → usam a parada da Apple e o YouTube Music do país.
+  private static let extras: [ChartPlace] = {
+    let table: [(String, String)] = [
+      ("tr", "Ásia"), ("ru", "Europa"), ("ua", "Europa"), ("pl", "Europa"), ("nl", "Europa"), ("be", "Europa"), ("at", "Europa"),
+      ("ch", "Europa"), ("gr", "Europa"), ("ro", "Europa"), ("cz", "Europa"), ("hu", "Europa"), ("dk", "Europa"), ("no", "Europa"),
+      ("fi", "Europa"), ("ie", "Europa"), ("nz", "Oceania"), ("za", "África"), ("eg", "África"), ("sa", "Ásia"), ("ae", "Ásia"),
+      ("ma", "África"), ("il", "Ásia"), ("id", "Ásia"), ("my", "Ásia"), ("ph", "Ásia"), ("sg", "Ásia"), ("th", "Ásia"), ("vn", "Ásia"),
+      ("tw", "Ásia"), ("hk", "Ásia"), ("pe", "América do Sul"), ("ve", "América do Sul"), ("ec", "América do Sul"),
+      ("uy", "América do Sul"), ("py", "América do Sul"), ("bo", "América do Sul"), ("cr", "América Latina"),
+      ("gt", "América Latina"), ("do", "América Latina"), ("pr", "América Latina"), ("ke", "África"), ("gh", "África"),
+    ]
+    return table.map { make(cc: $0.0, region: $0.1) }
+  }()
+
+  /// Monta um lugar para qualquer país: loja da Apple = código, YouTube Music = CÓDIGO, cores derivadas do código.
+  static func make(cc: String, region: String = "") -> ChartPlace {
+    let pairs: [(UInt32, UInt32)] = [
+      (0x10B981, 0x047857), (0x3B82F6, 0x1D4ED8), (0x6366F1, 0xBE123C), (0xF59E0B, 0xB45309), (0xEC4899, 0x4F46E5),
+      (0x06B6D4, 0x1E3A8A), (0xEF4444, 0x991B1B), (0x8B5CF6, 0x1E3A8A), (0xF97316, 0x0F766E), (0x22C55E, 0xCA8A04),
+    ]
+    var h: UInt32 = 2166136261
+    for b in cc.utf8 { h = (h ^ UInt32(b)) &* 16777619 }
+    let c = pairs[Int(h % UInt32(pairs.count))]
+    return ChartPlace(id: cc, name: cc.uppercased(), flag: RegionService.flag(cc), apple: cc, deezerPlaylist: nil,
+                      ytm: cc.uppercased(), region: region, hexA: c.0, hexB: c.1, dynamicName: true)
+  }
+
+  /// Ordem da lista curada: Brasil, Global, depois os mais pedidos.
+  private static let curated: [ChartPlace] = [
     ChartPlace(id: "br", name: N("Brasil"), flag: "🇧🇷", apple: "br", deezerPlaylist: 1111141961, ytm: "BR", region: N("América do Sul"), hexA: 0x10B981, hexB: 0x047857),
     .world,
     ChartPlace(id: "us", name: N("Estados Unidos"), flag: "🇺🇸", apple: "us", deezerPlaylist: 1313621735, ytm: "US", region: N("América do Norte"), hexA: 0x3B82F6, hexB: 0x1D4ED8),
@@ -55,15 +87,26 @@ struct ChartPlace: Identifiable, Hashable {
     ChartPlace(id: "se", name: N("Suécia"), flag: "🇸🇪", apple: "se", deezerPlaylist: 1313620305, ytm: "SE", region: N("Europa"), hexA: 0x0EA5E9, hexB: 0xCA8A04),
   ]
 
+  /// Qualquer país vira um lugar (da lista curada ou montado na hora).
   static func place(id: String?) -> ChartPlace? {
-    guard let id else { return nil }
-    return all.first { $0.id == id }
+    guard let id = id?.lowercased(), !id.isEmpty else { return nil }
+    if let p = all.first(where: { $0.id == id }) { return p }
+    return RegionService.isCountryCode(id) ? make(cc: id) : nil
   }
 
-  /// País do usuário pelo Locale (cai no Brasil se não houver parada para a região).
+  /// País da pessoa (RegionService: escolha manual → aparelho → idioma). NUNCA cai no Brasil por falta.
   static var userPlace: ChartPlace {
-    let region = Locale.current.region?.identifier.lowercased()
-    return place(id: region) ?? all[0]
+    place(id: RegionService.current) ?? .world
+  }
+
+  /// Ordem do seletor: o país da pessoa primeiro, depois Global, depois os vizinhos da mesma região e o resto.
+  static func ordered(for home: ChartPlace) -> [ChartPlace] {
+    var out: [ChartPlace] = [home]
+    if !home.isGlobal { out.append(.world) }
+    let rest = all.filter { $0.id != home.id && $0.id != "world" }
+    let near = home.region.isEmpty ? [] : rest.filter { $0.region == home.region }
+    let nearIds = Set(near.map(\.id))
+    return out + near + rest.filter { !nearIds.contains($0.id) }
   }
 }
 
@@ -195,7 +238,8 @@ enum ChartParsers {
 /// O app antigo usava o id Apple 1122 ("Brasileira", pai de todos) para Sertanejo e Hip-Hop para o Funk BR,
 /// o que misturava MPB/rock nacional no "Sertanejo" e rap no "Funk". Estes são os ids reais dos subgêneros.
 enum GenreSources {
-  static func sources(for g: MusicGenre) -> [(country: String, id: Int)] {
+  /// `us`: reserva dos gêneros internacionais quando a loja do país da pessoa não publica o gênero.
+  static func sources(for g: MusicGenre, fallbackUS: Bool = false) -> [(country: String, id: Int)] {
     switch g.id {
     case "sertanejo": return [("br", 1228)]
     case "funk_br": return [("br", 1229), ("br", 18)]       // Baile Funk + Hip-Hop/Rap nacional (trap)
@@ -204,13 +248,23 @@ enum GenreSources {
     case "forro": return [("br", 1223)]
     case "kpop": return [("us", 51)]                        // a loja kr não publica o gênero 51
     default:
-      if let id = g.appleGenreId { return [(g.appleCountry, id)] }
-      return []
+      guard let id = g.appleGenreId else { return [] }
+      // Gêneros internacionais: parada do gênero NO país da pessoa (reserva: EUA).
+      if g.group == .internacional { return [(fallbackUS ? "us" : RegionService.storefront, id)] }
+      return [(g.appleCountry, id)]
     }
   }
 
   static func songs(for g: MusicGenre, limit: Int = 30) async -> [Track] {
-    let src = sources(for: g)
+    let first = await songs(for: g, limit: limit, fallbackUS: false)
+    if first.isEmpty, g.group == .internacional, RegionService.storefront != "us" {
+      return await songs(for: g, limit: limit, fallbackUS: true)
+    }
+    return first
+  }
+
+  private static func songs(for g: MusicGenre, limit: Int, fallbackUS: Bool) async -> [Track] {
+    let src = sources(for: g, fallbackUS: fallbackUS)
     let lists: [[Track]] = await withTaskGroup(of: (Int, [Track]).self) { group in
       for (i, s) in src.enumerated() {
         group.addTask { (i, await fetchSongs(country: s.country, genreId: s.id, limit: limit, label: g.title)) }
@@ -223,7 +277,15 @@ enum GenreSources {
   }
 
   static func albums(for g: MusicGenre, limit: Int = 16) async -> [AlbumShowcase] {
-    let src = sources(for: g)
+    let first = await albums(for: g, limit: limit, fallbackUS: false)
+    if first.isEmpty, g.group == .internacional, RegionService.storefront != "us" {
+      return await albums(for: g, limit: limit, fallbackUS: true)
+    }
+    return first
+  }
+
+  private static func albums(for g: MusicGenre, limit: Int, fallbackUS: Bool) async -> [AlbumShowcase] {
+    let src = sources(for: g, fallbackUS: fallbackUS)
     let lists: [[AlbumShowcase]] = await withTaskGroup(of: (Int, [AlbumShowcase]).self) { group in
       for (i, s) in src.enumerated() {
         group.addTask { (i, await fetchAlbums(country: s.country, genreId: s.id, limit: limit, genreTitle: g.title)) }
@@ -370,26 +432,26 @@ actor ChartsService {
   // MARK: Gêneros (para "Para você")
 
   func cachedGenreSongs(_ g: MusicGenre) -> [Track]? {
-    if let m = genreMemory[g.id] { return m.tracks }
-    guard let data = try? Data(contentsOf: Self.genreURL(g.id)),
+    if let m = genreMemory[g.cacheKey] { return m.tracks }
+    guard let data = try? Data(contentsOf: Self.genreURL(g.cacheKey)),
           let t = try? JSONDecoder().decode([Track].self, from: data), !t.isEmpty else { return nil }
-    let at = (try? FileManager.default.attributesOfItem(atPath: Self.genreURL(g.id).path)[.modificationDate] as? Date) ?? Date.distantPast
-    genreMemory[g.id] = (t, at)
+    let at = (try? FileManager.default.attributesOfItem(atPath: Self.genreURL(g.cacheKey).path)[.modificationDate] as? Date) ?? Date.distantPast
+    genreMemory[g.cacheKey] = (t, at)
     return t
   }
 
   func genreSongs(_ g: MusicGenre, force: Bool = false) async -> [Track] {
-    if genreMemory[g.id] == nil { _ = cachedGenreSongs(g) }
-    if !force, let m = genreMemory[g.id], Date().timeIntervalSince(m.at) < 3 * 3600 { return m.tracks }
+    if genreMemory[g.cacheKey] == nil { _ = cachedGenreSongs(g) }
+    if !force, let m = genreMemory[g.cacheKey], Date().timeIntervalSince(m.at) < 3 * 3600 { return m.tracks }
     var songs = await GenreSources.songs(for: g, limit: 30)
     if songs.count < 8 {
       let extra = await MusicEngine.shared.searchSongs(query: g.searchQuery, limit: 25)
       var seen = Set(songs.map(\.id))
       for t in extra where seen.insert(t.id).inserted { songs.append(t) }
     }
-    guard !songs.isEmpty else { return genreMemory[g.id]?.tracks ?? [] }
-    genreMemory[g.id] = (songs, Date())
-    if let data = try? JSONEncoder().encode(songs) { try? data.write(to: Self.genreURL(g.id), options: .atomic) }
+    guard !songs.isEmpty else { return genreMemory[g.cacheKey]?.tracks ?? [] }
+    genreMemory[g.cacheKey] = (songs, Date())
+    if let data = try? JSONEncoder().encode(songs) { try? data.write(to: Self.genreURL(g.cacheKey), options: .atomic) }
     return songs
   }
 }

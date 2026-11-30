@@ -21,16 +21,19 @@ struct ArtistDetail: Codable, Hashable {
 struct DiscoverFeed: Codable {
   var updatedAt: Date
   var newReleases: [AlbumShowcase]     // lançamentos mundiais recentes (mais novo primeiro)
-  var brazilReleases: [AlbumShowcase]  // lançamentos/álbuns brasileiros recentes
-  var topBrazil: [Track]               // mais tocadas no Brasil
+  // 5.4.0: os campos "Brazil/Brasil" mantêm o nome (compatibilidade do cache) mas guardam o conteúdo do PAÍS DA PESSOA.
+  var brazilReleases: [AlbumShowcase]  // lançamentos/álbuns recentes do país (localReleases)
+  var topBrazil: [Track]               // mais tocadas no país (topLocal)
   var topGlobal: [Track]               // mais tocadas no mundo
-  var topArtists: [ArtistInfo]         // cantores mais ouvidos (Brasil)
-  var trending: [Track]                // em alta (YouTube Music BR; fallback Apple US)
+  var topArtists: [ArtistInfo]         // cantores mais ouvidos no país
+  var trending: [Track]                // em alta (YouTube Music do país)
   var topAlbumsBrazil: [AlbumShowcase]? = nil
   var topAlbumsGlobal: [AlbumShowcase]? = nil
   var globalTopArtists: [ArtistInfo]? = nil
-  /// Playlist "Top Brasil" (Deezer Charts): música realmente brasileira, ao contrário da parada da Apple que traz muitos hits gringos.
+  /// Playlist "Top <país>" (Deezer Charts), quando existe: música realmente do país, ao contrário da parada da Apple que traz muitos hits gringos.
   var brazilianHits: [Track]? = nil
+  /// País (ISO-2 minúsculo ou "world") para o qual o feed foi montado.
+  var region: String? = nil
 }
 
 // MARK: - Serviço
@@ -41,16 +44,25 @@ actor DiscoveryService {
 
   private var albumsMemo: [Int: Task<[AlbumShowcase], Never>] = [:]
   private var memoryFeed: DiscoverFeed?
+  private var memoryRegion: String?
 
-  private var feedURL: URL { DiscNet.caches("lume_discover_feed_v2.json") }
+  /// Cache separado por país (Brasil mantém o arquivo antigo, que já tem o mesmo formato).
+  private static func feedURL(_ region: String) -> URL {
+    region == "br" ? DiscNet.caches("lume_discover_feed_v2.json") : DiscNet.caches("lume_discover_feed_v3_\(region).json")
+  }
   private var refreshTask: Task<DiscoverFeed, Never>?
+  private var refreshRegion: String?
 
   /// Publicada a cada etapa da atualização (Home/Explorar podem reagir sem esperar tudo terminar).
   static let feedUpdated = Notification.Name("lume.discover.feedUpdated")
 
-  private static let ytContext: [String: Any] = [
-    "client": ["clientName": "WEB_REMIX", "clientVersion": "1.20250101.01.00", "hl": "pt", "gl": "BR"]
-  ]
+  private static var ytContext: [String: Any] { YTContext.context }
+  /// Lojas para procurar um álbum: a do país da pessoa, depois EUA e Brasil (ids antigos), sem repetir.
+  private static func storeFallbacks() -> [String] {
+    var out: [String] = []
+    for c in [RegionService.storefront, "us", "br"] where !out.contains(c) { out.append(c) }
+    return out
+  }
   private static let ytHeaders = ["Origin": "https://music.youtube.com", "Referer": "https://music.youtube.com/"]
 
   // Playlists oficiais "Deezer Charts" (auditadas): Top Brasil e Top Worldwide.
@@ -60,10 +72,15 @@ actor DiscoveryService {
   // MARK: Feed
 
   func cachedFeed() -> DiscoverFeed? {
-    if let m = memoryFeed { return m }
-    guard let data = try? Data(contentsOf: feedURL),
-          let feed = try? JSONDecoder().decode(DiscoverFeed.self, from: data) else { return nil }
+    let region = RegionService.current
+    if memoryRegion == region, let m = memoryFeed { return m }
+    guard let data = try? Data(contentsOf: Self.feedURL(region)),
+          let feed = try? JSONDecoder().decode(DiscoverFeed.self, from: data) else {
+      if memoryRegion != region { memoryFeed = nil; memoryRegion = region }
+      return nil
+    }
     memoryFeed = feed
+    memoryRegion = region
     return feed
   }
 
@@ -74,70 +91,88 @@ actor DiscoveryService {
 
   /// Atualização coalescida: chamadas simultâneas (Home, Explorar, RootView) compartilham a mesma busca.
   func refresh() async -> DiscoverFeed {
-    if let t = refreshTask { return await t.value }
-    let t = Task<DiscoverFeed, Never> { await self.runRefresh() }
+    let region = RegionService.current
+    if let t = refreshTask, refreshRegion == region { return await t.value }
+    let t = Task<DiscoverFeed, Never> { await self.runRefresh(region: region) }
     refreshTask = t
+    refreshRegion = region
     let f = await t.value
-    refreshTask = nil
+    if refreshRegion == region { refreshTask = nil }
     return f
   }
 
-  private func publish(_ feed: DiscoverFeed) {
+  private func publish(_ feed: DiscoverFeed, region: String) {
     let anyData = !(feed.newReleases.isEmpty && feed.brazilReleases.isEmpty && feed.topBrazil.isEmpty
       && feed.topGlobal.isEmpty && feed.topArtists.isEmpty && feed.trending.isEmpty)
     guard anyData else { return }
+    var feed = feed
+    feed.region = region
+    if let data = try? JSONEncoder().encode(feed) { try? data.write(to: Self.feedURL(region), options: .atomic) }
+    // Se a pessoa trocou de país no meio da atualização, grava no cache daquele país mas não mostra.
+    guard region == RegionService.current else { return }
     memoryFeed = feed
-    if let data = try? JSONEncoder().encode(feed) { try? data.write(to: feedURL, options: .atomic) }
+    memoryRegion = region
     NotificationCenter.default.post(name: Self.feedUpdated, object: nil, userInfo: ["feed": feed])
   }
 
-  private func runRefresh() async -> DiscoverFeed {
+  private func runRefresh(region: String) async -> DiscoverFeed {
     albumsMemo.removeAll()
-    let old = cachedFeed()
+    let place = ChartPlace.place(id: region) ?? .world
+    let old = cachedFeed().flatMap { $0.region == nil || $0.region == region ? $0 : nil }
+    // Loja da Apple do país (Global → EUA).
+    let store = place.isGlobal ? "us" : (place.apple ?? region)
 
     // ETAPA 1 (rápida, tudo em paralelo): paradas, artistas e álbuns mais ouvidos.
-    async let brPL = ChartParsers.deezerPlaylistTracks(Self.deezerTopBrasil)
+    async let localPL: ChartParsers.DeezerPlaylistData? = {
+      guard let id = place.deezerPlaylist else { return nil }
+      return await ChartParsers.deezerPlaylistTracks(id)
+    }()
     async let wwPL = ChartParsers.deezerPlaylistTracks(Self.deezerTopWorldwide)
-    async let tbApple = fetchAppleTracks(country: "br")
-    async let abr = appleAlbums(country: "br")
+    async let tbApple = place.isGlobal ? [] : fetchAppleTracks(country: store)
+    async let alocal = appleAlbums(country: store)
     async let aus = appleAlbums(country: "us")
     async let agb = appleAlbums(country: "gb")
-    let (br, ww, topBRApple, albBR, albUS, albGB) = await (brPL, wwPL, tbApple, abr, aus, agb)
+    let (lpl, ww, topAppleLocal, albLocal, albUS, albGB) = await (localPL, wwPL, tbApple, alocal, aus, agb)
 
-    // "Top Brasil" = parada da Apple Music do Brasil (o que os brasileiros mais ouvem, inclui hits internacionais);
-    // reserva = playlist "Top Brasil" do Deezer. "Top Global" = playlist Deezer "Top Worldwide".
-    let topBR = topBRApple.isEmpty ? (br?.tracks ?? []) : topBRApple
+    // "Mais tocadas no país" = parada da Apple Music do país (inclui hits internacionais);
+    // reserva = playlist "Top <país>" do Deezer (se existir); no Global = "Top Worldwide".
+    var topLocal = topAppleLocal.isEmpty ? (lpl?.tracks ?? []) : topAppleLocal
+    if topLocal.isEmpty && place.isGlobal { topLocal = ww?.tracks ?? [] }
     let topG = ww?.tracks ?? []
-    // Artistas: calculados a partir dessas paradas (e não do /chart/0 do Deezer, que muda conforme o país do IP).
-    var brArtists = Array((br?.artists ?? []).prefix(30))
-    if brArtists.isEmpty { brArtists = await fetchTopArtistsFallback() }
+    // Artistas: da playlist do país; senão dos artistas da parada local (achados no Deezer pelo nome).
+    var localArtists = Array((lpl?.artists ?? (place.isGlobal ? (ww?.artists ?? []) : [])).prefix(30))
+    if localArtists.isEmpty { localArtists = await artistsFromTracks(topLocal, limit: 24) }
+    if localArtists.isEmpty && region == "br" { localArtists = await fetchTopArtistsFallback() }
     let worldArtists = Array((ww?.artists ?? []).prefix(30))
 
     var feed = DiscoverFeed(
       updatedAt: Date(),
       newReleases: old?.newReleases ?? [],
       brazilReleases: old?.brazilReleases ?? [],
-      topBrazil: topBR.isEmpty ? (old?.topBrazil ?? []) : topBR,
+      topBrazil: topLocal.isEmpty ? (old?.topBrazil ?? []) : topLocal,
       topGlobal: topG.isEmpty ? (old?.topGlobal ?? []) : topG,
-      topArtists: brArtists.isEmpty ? (old?.topArtists ?? []) : brArtists,
+      topArtists: localArtists.isEmpty ? (old?.topArtists ?? []) : localArtists,
       trending: old?.trending ?? [],
-      topAlbumsBrazil: albBR.isEmpty ? old?.topAlbumsBrazil : Array(albBR.prefix(25)),
+      topAlbumsBrazil: albLocal.isEmpty ? old?.topAlbumsBrazil : Array(albLocal.prefix(25)),
       topAlbumsGlobal: albUS.isEmpty ? old?.topAlbumsGlobal : Array(albUS.prefix(25)),
       globalTopArtists: worldArtists.isEmpty ? old?.globalTopArtists : worldArtists,
-      brazilianHits: (br?.tracks.isEmpty ?? true) ? old?.brazilianHits : br?.tracks
+      brazilianHits: (lpl?.tracks.isEmpty ?? true) ? old?.brazilianHits : lpl?.tracks,
+      region: region
     )
-    publish(feed)
+    publish(feed, region: region)
 
-    // ETAPA 2 (mais lenta: dezenas de consultas ao Deezer): lançamentos do mundo e do Brasil.
+    // ETAPA 2 (mais lenta: dezenas de consultas ao Deezer): lançamentos do mundo e do país.
     async let nr = buildNewReleases(worldArtists: worldArtists, apple: albUS + albGB)
-    async let brr = buildBrazilReleases(brazilArtists: brArtists, apple: albBR)
-    async let tr = fetchTrending()
-    let (newR, brR, trend) = await (nr, brr, tr)
+    async let lr = buildLocalReleases(localArtists: localArtists, apple: albLocal, isBrazil: region == "br")
+    async let tr = fetchTrending(ytmCode: place.isGlobal ? "ZZ" : place.ytm, isBrazil: region == "br")
+    let (newR, locR, trend) = await (nr, lr, tr)
     if !trend.isEmpty { feed.trending = trend }
+    // Reserva 2: sem parada da Apple nem do Deezer, usa o YouTube Music do país.
+    if feed.topBrazil.isEmpty && !trend.isEmpty { feed.topBrazil = trend }
     feed.newReleases = newR.isEmpty ? feed.newReleases : newR
-    feed.brazilReleases = brR.isEmpty ? feed.brazilReleases : brR
+    feed.brazilReleases = locR.isEmpty ? feed.brazilReleases : locR
     feed.updatedAt = Date()
-    publish(feed)
+    publish(feed, region: region)
     return feed
   }
 
@@ -214,7 +249,7 @@ actor DiscoveryService {
     if itunesId == nil, album.id.hasPrefix("alb_") { itunesId = Int(album.id.dropFirst(4)) }
     if itunesId == nil {
       let term = DiscNet.enc("\(album.title) \(album.artist)")
-      if let obj = await DiscNet.json("https://itunes.apple.com/search?term=\(term)&entity=album&country=br&limit=8") as? [String: Any],
+      if let obj = await DiscNet.json("https://itunes.apple.com/search?term=\(term)&entity=album&country=\(RegionService.storefront)&limit=8") as? [String: Any],
          let results = obj["results"] as? [[String: Any]] {
         let hit = results.first {
           DiscText.artistMatches(($0["artistName"] as? String) ?? "", album.artist)
@@ -224,7 +259,7 @@ actor DiscoveryService {
       }
     }
     if let id = itunesId {
-      for country in ["br", "us"] {
+      for country in Self.storeFallbacks() {
         if let obj = await DiscNet.json("https://itunes.apple.com/lookup?id=\(id)&entity=song&country=\(country)&limit=200") as? [String: Any],
            let results = obj["results"] as? [[String: Any]] {
           let tracks: [Track] = results.compactMap { r in
@@ -286,9 +321,9 @@ actor DiscoveryService {
     }
   }
 
-  /// "Em alta": vídeos de música em alta no YouTube Music Brasil (sem reserva de outro país, para o rótulo ser verdadeiro).
-  private func fetchTrending() async -> [Track] {
-    var tracks = await fetchYTMTrending()
+  /// "Em alta": vídeos de música em alta no YouTube Music do país (sem reserva de outro país, para o rótulo ser verdadeiro).
+  private func fetchTrending(ytmCode: String, isBrazil: Bool) async -> [Track] {
+    var tracks = await fetchYTMTrending(ytmCode: ytmCode, isBrazil: isBrazil)
     if tracks.isEmpty { return [] }
     // thumbnails de vídeo → capas reais
     let upgraded: [Int: String] = await withTaskGroup(of: (Int, String?).self) { group in
@@ -305,32 +340,41 @@ actor DiscoveryService {
     return tracks
   }
 
-  /// YouTube Music: charts BR → playlist "vídeos em alta" → faixas.
-  private func fetchYTMTrending() async -> [Track] {
-    var playlistId = "VLOLAK5uy_nxSJNrV0WQ9XbKv_4R9Y98EYwJnZBgkfg"   // "Brasil: 20 vídeos em alta"
+  /// Palavras (vários idiomas) que marcam a prateleira "em alta / trending" nos charts do YouTube Music.
+  static let trendingWords = ["em alta", "trending", "tendencia", "tendência", "tendance", "trend", "в тренде", "тренд",
+                                      "趋势", "趨勢", "급상승", "急上昇", "الرائج", "ट्रेंड", "xu hướng", "thịnh hành", "ยอดนิยม"]
+
+  /// YouTube Music: charts do país (selectedValues [CC]) → playlist "em alta" → faixas.
+  /// A playlist fixa "Brasil: 20 vídeos em alta" só serve quando o país é o Brasil.
+  private func fetchYTMTrending(ytmCode: String, isBrazil: Bool) async -> [Track] {
+    var playlistId: String? = isBrazil ? "VLOLAK5uy_nxSJNrV0WQ9XbKv_4R9Y98EYwJnZBgkfg" : nil   // "Brasil: 20 vídeos em alta"
     let chartBody: [String: Any] = [
-      "context": Self.ytContext, "browseId": "FEmusic_charts", "formData": ["selectedValues": ["BR"]],
+      "context": Self.ytContext, "browseId": "FEmusic_charts", "formData": ["selectedValues": [ytmCode]],
     ]
     if let charts = await DiscNet.postJSON("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false",
                                            body: chartBody, headers: Self.ytHeaders) {
       var found: String?
+      var firstPlaylist: String?
       func walk(_ n: Any) {
         if found != nil { return }
         if let d = n as? [String: Any] {
           if let r = d["musicTwoRowItemRenderer"] as? [String: Any],
              let runs = (r["title"] as? [String: Any])?["runs"] as? [[String: Any]],
              let text = runs.first?["text"] as? String,
-             text.lowercased().contains("em alta"),
-             let bid = ((r["navigationEndpoint"] as? [String: Any])?["browseEndpoint"] as? [String: Any])?["browseId"] as? String {
-            found = bid
-            return
+             let bid = ((r["navigationEndpoint"] as? [String: Any])?["browseEndpoint"] as? [String: Any])?["browseId"] as? String,
+             bid.hasPrefix("VL") {
+            let low = text.lowercased()
+            if Self.trendingWords.contains(where: { low.contains($0) }) { found = bid; return }
+            if firstPlaylist == nil { firstPlaylist = bid }
           }
           for v in d.values { walk(v) }
         } else if let a = n as? [Any] { for v in a { walk(v) } }
       }
       walk(charts)
       if let f = found { playlistId = f }
+      else if playlistId == nil, let f = firstPlaylist { playlistId = f }
     }
+    guard let playlistId else { return [] }
     let body: [String: Any] = ["context": Self.ytContext, "browseId": playlistId]
     guard let obj = await DiscNet.postJSON("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false",
                                            body: body, headers: Self.ytHeaders) else { return [] }
@@ -378,9 +422,10 @@ actor DiscoveryService {
     return Array(Self.dedupe(recent).sorted { ($0.releaseDate ?? "") > ($1.releaseDate ?? "") }.prefix(40))
   }
 
-  /// Lançamentos do Brasil: só entra o que for de artista da parada brasileira ou de gênero tipicamente brasileiro.
-  private func buildBrazilReleases(brazilArtists: [ArtistInfo], apple: [AlbumShowcase]) async -> [AlbumShowcase] {
-    let pairs = brazilArtists.prefix(16).compactMap { a -> (Int, String)? in
+  /// Lançamentos do país: álbuns recentes dos artistas da parada local + os álbuns recentes da parada da Apple do país.
+  /// No Brasil só entra o que for de artista da parada brasileira ou de gênero tipicamente brasileiro (a Apple BR traz muitos hits gringos).
+  private func buildLocalReleases(localArtists: [ArtistInfo], apple: [AlbumShowcase], isBrazil: Bool) async -> [AlbumShowcase] {
+    let pairs = localArtists.prefix(16).compactMap { a -> (Int, String)? in
       guard let id = a.deezerId else { return nil }
       return (id, a.name)
     }
@@ -389,16 +434,48 @@ actor DiscoveryService {
     let cutoffAp = Self.dayString(daysAgo: 90)
     let today = Self.dayString(daysAgo: 0)
     let dzRecent = deezer.filter { ($0.releaseDate ?? "") >= cutoffDz && ($0.releaseDate ?? "") <= today }
-    let brNames = Set(brazilArtists.map { DiscText.normalize($0.name) })
+    let localNames = Set(localArtists.map { DiscText.normalize($0.name) })
     let brGenres = ["sertanej", "mpb", "pagode", "samba", "funk", "forro", "axe", "brasil", "piseiro", "arrocha",
                     "bossa", "tropicalia", "choro", "frevo"]
-    func isBrazilian(_ a: AlbumShowcase) -> Bool {
+    func isLocal(_ a: AlbumShowcase) -> Bool {
+      if !isBrazil { return true }     // a Apple do país já é a parada local
       let g = DiscText.normalize(a.genre)
       if brGenres.contains(where: { g.contains($0) }) { return true }
-      return DiscText.splitArtists(a.artist).contains { brNames.contains($0) }
+      return DiscText.splitArtists(a.artist).contains { localNames.contains($0) }
     }
-    let apRecent = apple.filter { ($0.releaseDate ?? "") >= cutoffAp && ($0.releaseDate ?? "") <= today && isBrazilian($0) }
+    let apRecent = apple.filter { ($0.releaseDate ?? "") >= cutoffAp && ($0.releaseDate ?? "") <= today && isLocal($0) }
     return Array(Self.dedupe(dzRecent + apRecent).sorted { ($0.releaseDate ?? "") > ($1.releaseDate ?? "") }.prefix(40))
+  }
+
+  /// Artistas da parada local sem playlist do Deezer: acha cada nome no Deezer (em lotes) e mantém a ordem da parada.
+  private func artistsFromTracks(_ tracks: [Track], limit: Int) async -> [ArtistInfo] {
+    var names: [String] = []
+    var seen = Set<String>()
+    for t in tracks {
+      let n = LibraryStore.mainArtist(t.artist)
+      let k = DiscText.normalize(n)
+      if !k.isEmpty, seen.insert(k).inserted { names.append(n) }
+      if names.count >= limit { break }
+    }
+    var out: [(Int, ArtistInfo)] = []
+    var i = 0
+    while i < names.count {
+      let slice = Array(names[i..<min(i + 6, names.count)].enumerated())
+      let base = i
+      let part: [(Int, ArtistInfo)] = await withTaskGroup(of: (Int, ArtistInfo?).self) { group in
+        for (j, n) in slice { group.addTask { [self] in (base + j, await resolveArtist(name: n)) } }
+        var r: [(Int, ArtistInfo)] = []
+        for await (idx, a) in group { if let a { r.append((idx, a)) } }
+        return r
+      }
+      out += part
+      i += 6
+    }
+    return out.sorted { $0.0 < $1.0 }.enumerated().map { rank, e in
+      var a = e.1
+      a.rank = rank + 1
+      return a
+    }
   }
 
   private func appleAlbums(country: String) async -> [AlbumShowcase] {

@@ -14,7 +14,7 @@ object SearchService {
     suspend fun suggestions(q: String): List<String> {
         val query = q.trim()
         if (query.length < 2) return emptyList()
-        val root = DiscNet.json("https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=pt&q=${DiscNet.enc(query)}") as? JsonArray
+        val root = DiscNet.json("https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&hl=${YTContext.displayHl()}&q=${DiscNet.enc(query)}") as? JsonArray
             ?: return emptyList()
         if (root.size < 2) return emptyList()
         val list = (root[1] as? JsonArray)?.mapNotNull { it.str() } ?: return emptyList()

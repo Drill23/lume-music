@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape android:shape="rectangle"><gradient android:angle="315" android:startColor="#FF3B2F66" android:endColor="#FF1F2F55" /><corners android:radius="28dp" /></shape></item>
+    <item android:left="14dp" android:top="14dp" android:width="96dp" android:height="96dp" android:drawable="@drawable/widget_vinyl_placeholder" />
+    <item android:left="124dp" android:top="34dp" android:width="110dp" android:height="12dp">
+        <shape android:shape="rectangle"><solid android:color="#99FFFFFF" /><corners android:radius="6dp" /></shape>
+    </item>
+    <item android:left="124dp" android:top="54dp" android:width="76dp" android:height="9dp">
+        <shape android:shape="rectangle"><solid android:color="#55FFFFFF" /><corners android:radius="5dp" /></shape>
+    </item>
+    <item android:left="124dp" android:top="76dp" android:width="136dp" android:height="34dp" android:drawable="@drawable/widget_btn_capsule" />
+    <item android:left="150dp" android:top="83dp" android:width="20dp" android:height="20dp" android:drawable="@drawable/ic_widget_prev_w" />
+    <item android:left="184dp" android:top="79dp" android:width="28dp" android:height="28dp" android:drawable="@drawable/ic_widget_play_w" />
+    <item android:left="226dp" android:top="83dp" android:width="20dp" android:height="20dp" android:drawable="@drawable/ic_widget_next_w" />
+</layer-list>

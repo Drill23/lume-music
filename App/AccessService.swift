@@ -62,6 +62,11 @@ struct AccessError: LocalizedError {
   /// true quando é recusa do servidor (401/403) — bloqueia; false = rede/5xx.
   let isDenial: Bool
   var errorDescription: String? { message }
+
+  /// Texto para a tela: passa pelo dicionário do idioma (ver `LumeI18n.friendly`).
+  static func display(_ error: Error) -> String {
+    LumeI18n.friendly((error as? AccessError)?.message ?? error.localizedDescription)
+  }
 }
 
 // MARK: - Armazenamento de segredos
@@ -1010,7 +1015,7 @@ struct AccessCodeView: View {
       Haptics.success()
       onActivated(info)
     } catch {
-      let msg = (error as? AccessError)?.message ?? error.localizedDescription
+      let msg = AccessError.display(error)
       SoundFX.shared.play(.error)
       UINotificationFeedbackGenerator().notificationOccurred(.error)
       withAnimation(.easeOut(duration: 0.5)) { shakes += 1 }
@@ -1167,7 +1172,7 @@ struct AccessGateView: View {
   @ViewBuilder private var actions: some View {
     VStack(spacing: 10) {
       if access.panelAvailable {
-        PrismButton(title: purchase.priceText.map { L("Comprar vitalício · {0}", $0) } ?? L("Comprar vitalício"), systemImage: "infinity", height: 50) {
+        PrismButton(title: purchase.priceText.map { L("Comprar vitalício · {0}", PurchaseService.localizedPrice($0)) } ?? L("Comprar vitalício"), systemImage: "infinity", height: 50) {
           Popups.shared.openUpgrade()
         }
       }

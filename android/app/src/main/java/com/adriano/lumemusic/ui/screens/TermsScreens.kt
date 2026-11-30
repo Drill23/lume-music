@@ -80,7 +80,7 @@ private fun TermsBody() {
 fun TermsScreen(bottomInset: Dp) {
     Column(Modifier.fillMaxSize()) {
         DetailHeader(L("Termos de Uso"))
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = bottomInset + 12.dp)) { TermsBody() }
+        Column(Modifier.fillMaxSize().verticalScroll(com.adriano.lumemusic.ui.rememberTopScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = bottomInset + 12.dp)) { TermsBody() }
     }
 }
 

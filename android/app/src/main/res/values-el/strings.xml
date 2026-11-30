@@ -7,4 +7,8 @@
     <string name="widget_play_pause">Αναπαραγωγή ή παύση</string>
     <string name="widget_next">Επόμενο</string>
     <string name="widget_idle_subtitle">Πάτα για άνοιγμα</string>
+    <string name="widget_label_vinyl">Lume · Βινύλιο</string>
+    <string name="widget_label_tape">Lume · Κασέτα</string>
+    <string name="widget_description_vinyl">Δίσκος βινυλίου με το εξώφυλλο στην ετικέτα, τρέχον τραγούδι και χειριστήρια αναπαραγωγής.</string>
+    <string name="widget_description_tape">Κασέτα με το εξώφυλλο στην ετικέτα, τρέχον τραγούδι και χειριστήρια αναπαραγωγής.</string>
 </resources>

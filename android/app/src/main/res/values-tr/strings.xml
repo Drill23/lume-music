@@ -7,4 +7,8 @@
     <string name="widget_play_pause">Çal veya duraklat</string>
     <string name="widget_next">Sonraki</string>
     <string name="widget_idle_subtitle">Açmak için dokun</string>
+    <string name="widget_label_vinyl">Lume · Plak</string>
+    <string name="widget_label_tape">Lume · Kaset</string>
+    <string name="widget_description_vinyl">Etiketinde kapak resmi olan plak, çalan parça ve oynatma denetimleri.</string>
+    <string name="widget_description_tape">Etiketinde kapak resmi olan kaset, çalan parça ve oynatma denetimleri.</string>
 </resources>

@@ -19,6 +19,7 @@ enum LumeRoute: Hashable {
   case equalizer
   case settings
   case language
+  case region
   case tracks(String, [Track], showRank: Bool = true)
   case albums(String, [AlbumShowcase])
   case artists(String, [ArtistInfo])
@@ -103,6 +104,17 @@ final class AppModel: ObservableObject {
   }
 
   private var lastFeedLoad: Date?
+
+  /// País da música mudou: descarta o feed do país antigo e carrega o do novo.
+  func regionChanged() {
+    feed = nil
+    lastFeedLoad = nil
+    artistReleases = []
+    Task {
+      await loadFeed(force: true)
+      await refreshArtistReleases()
+    }
+  }
 
   /// `-LMDebugRoute <rota>` abre direto uma tela, para conferir no simulador:
   ///   artist:<nome> · album:<busca> · search:<texto> (teclado aberto) · library · settings · queue
@@ -214,7 +226,36 @@ final class AppModel: ObservableObject {
     }
   }
 
+  // MARK: Casinha — subir a tela / voltar ao começo (5.4.0)
+
+  private var lastHomeTap: Date?
+
+  /// 1 toque: rola a tela visível até o topo; se já está no topo, vai para a raiz do Início.
+  /// 2 toques rápidos (até 0,4 s): sempre vai para a raiz do Início (pilha zerada) e rola o Início até o topo.
+  func homeTapped() {
+    Haptics.selection()
+    let now = Date()
+    let isDouble = lastHomeTap.map { now.timeIntervalSince($0) <= 0.4 } ?? false
+    lastHomeTap = isDouble ? nil : now
+    if !isDouble, let visible = ScrollTopRegistry.shared.visibleItem(tab: tab), !visible.atTop {
+      visible.scroll()
+      return
+    }
+    goHomeRoot()
+  }
+
+  private func goHomeRoot() {
+    let hadStack = !homePath.isEmpty
+    if tab != .home { tab = .home }
+    if hadStack { withAnimation(.snappy) { homePath = NavigationPath() } }
+    Task { @MainActor in
+      try? await Task.sleep(for: .milliseconds(hadStack ? 380 : 120))
+      if let root = ScrollTopRegistry.shared.rootItem(tab: .home), !root.atTop { root.scroll() }
+    }
+  }
+
   func select(_ t: AppTab) {
+    if t == .home { homeTapped(); return }
     Haptics.selection()
     if tab == t {
       withAnimation(.snappy) {
@@ -463,6 +504,7 @@ struct RootView: View {
     }
     // O espaço no fim de cada rolagem vem de `.lumeTabScroll()` (LumeChrome.swift), aplicado em cada tela.
     .environment(\.lumeHasMiniPlayer, hasTrack)
+    .environment(\.lumeTab, t)
     .tint(Theme.text)
   }
 }
@@ -488,6 +530,7 @@ struct RouteView: View {
       case .equalizer: EqualizerView()
       case .settings: SettingsView()
       case .language: LanguageSettingsScreen()
+      case .region: RegionSettingsScreen()
       case .tracks(let title, let tracks, let showRank): TrackListView(title: title, tracks: tracks, showRank: showRank)
       case .albums(let title, let albums): AlbumGridView(title: title, albums: albums)
       case .artists(let title, let artists): ArtistGridView(title: title, artists: artists)

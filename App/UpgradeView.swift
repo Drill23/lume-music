@@ -291,7 +291,7 @@ struct WelcomePopupCard: View {
       VStack(spacing: 10) {
         PrismButton(title: L("Começar a ouvir"), systemImage: "play.fill", height: 50) { popups.dismiss() }
         if purchase.available || Onboarding.debugValue("-LMDebugWelcome") != nil {
-          GlassButton(title: purchase.priceText.map { L("Quero o vitalício · {0}", $0) } ?? L("Quero o vitalício"), systemImage: "infinity", height: 50) {
+          GlassButton(title: purchase.priceText.map { L("Quero o vitalício · {0}", PurchaseService.localizedPrice($0)) } ?? L("Quero o vitalício"), systemImage: "infinity", height: 50) {
             popups.openUpgrade()
           }
         }
@@ -405,7 +405,7 @@ struct PaidPopupCard: View {
       SoundFX.shared.play(.success)
       phase = .done
     } catch {
-      phase = .failed((error as? AccessError)?.message ?? error.localizedDescription)
+      phase = .failed(AccessError.display(error))
     }
   }
 }
@@ -472,7 +472,7 @@ struct UpgradeView: View {
         Text(L("Lume Vitalício"))
           .font(.system(size: 28, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
         if let p = purchase.order?.amountText ?? purchase.priceText {
-          Text(p)
+          Text(PurchaseService.localizedPrice(p))
             .font(.system(size: 34, weight: .heavy, design: .rounded)).foregroundStyle(Theme.prismDiagonal)
           Text(L("pagamento único")).font(Theme.font(13.5)).foregroundStyle(Theme.secondary)
         }

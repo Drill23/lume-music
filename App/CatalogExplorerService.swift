@@ -29,9 +29,7 @@ actor CatalogExplorerService {
 
   private let ttl: TimeInterval = 2 * 3600
 
-  private static let ytContext: [String: Any] = [
-    "client": ["clientName": "WEB_REMIX", "clientVersion": "1.20250101.01.00", "hl": "pt", "gl": "BR"]
-  ]
+  private static var ytContext: [String: Any] { YTContext.context }
   private static let ytHeaders = ["Origin": "https://music.youtube.com", "Referer": "https://music.youtube.com/"]
 
   // MARK: - Paradas por País
@@ -96,29 +94,29 @@ actor CatalogExplorerService {
 
   /// Último hub salvo (qualquer idade) para mostrar na hora e atualizar em seguida.
   func cachedGenreHub(for genre: MusicGenre) -> GenreHubBundle? {
-    if let hit = genreCache[genre.id] { return hit }
-    guard let data = try? Data(contentsOf: DiscNet.caches("lume_genre_v2_\(genre.id).json")),
+    if let hit = genreCache[genre.cacheKey] { return hit }
+    guard let data = try? Data(contentsOf: DiscNet.caches("lume_genre_v2_\(genre.cacheKey).json")),
           let saved = try? JSONDecoder().decode(GenreHubBundle.self, from: data), !saved.topSongs.isEmpty else { return nil }
-    genreCache[genre.id] = saved
+    genreCache[genre.cacheKey] = saved
     return saved
   }
 
   func isGenreHubFresh(_ genre: MusicGenre) -> Bool {
-    guard let hit = genreCache[genre.id] else { return false }
+    guard let hit = genreCache[genre.cacheKey] else { return false }
     return Date().timeIntervalSince(hit.updatedAt) < ttl
   }
 
   func genreHub(for genre: MusicGenre, force: Bool = false) async -> GenreHubBundle {
-    if !force, let hit = genreCache[genre.id], Date().timeIntervalSince(hit.updatedAt) < ttl {
+    if !force, let hit = genreCache[genre.cacheKey], Date().timeIntervalSince(hit.updatedAt) < ttl {
       return hit
     }
-    let disk = DiscNet.caches("lume_genre_v2_\(genre.id).json")
+    let disk = DiscNet.caches("lume_genre_v2_\(genre.cacheKey).json")
     if !force,
        let data = try? Data(contentsOf: disk),
        let saved = try? JSONDecoder().decode(GenreHubBundle.self, from: data),
        Date().timeIntervalSince(saved.updatedAt) < ttl,
        !saved.topSongs.isEmpty {
-      genreCache[genre.id] = saved
+      genreCache[genre.cacheKey] = saved
       return saved
     }
 
@@ -149,7 +147,7 @@ actor CatalogExplorerService {
       updatedAt: Date()
     )
     if !bundle.topSongs.isEmpty {
-      genreCache[genre.id] = bundle
+      genreCache[genre.cacheKey] = bundle
       if let encoded = try? JSONEncoder().encode(bundle) {
         try? encoded.write(to: disk, options: .atomic)
       }
@@ -268,11 +266,16 @@ actor CatalogExplorerService {
     }
 
     if !brHits.isEmpty || !br.isEmpty {
+      // O feed agora é do país da pessoa (os campos antigos "Brasil" guardam a parada LOCAL).
+      let isBR = RegionService.current == "br"
+      let country = RegionService.localizedName(RegionService.current)
       mixes.append(PersonalizedMix(
         id: "mix_br_radar",
-        title: N("Radar Brasil"),
-        subtitle: brHits.isEmpty ? L("O que mais toca no Brasil hoje") : L("Só música brasileira que está tocando"),
-        tag: N("BRASIL"),
+        title: isBR ? N("Radar Brasil") : L("Radar · {0}", country),
+        subtitle: isBR
+          ? (brHits.isEmpty ? L("O que mais toca no Brasil hoje") : L("Só música brasileira que está tocando"))
+          : L("O que mais toca em {0} hoje", country),
+        tag: isBR ? N("BRASIL") : country.uppercased(),
         icon: "flame.fill",
         hexA: 0x10B981,
         hexB: 0x047857,
@@ -356,6 +359,7 @@ actor CatalogExplorerService {
     }
     var artistNames: [String] = []
     var trendingId: String?
+    var firstPlaylistId: String?
     func walk(_ n: Any) {
       if let d = n as? [String: Any] {
         if let r = d["musicResponsiveListItemRenderer"] as? [String: Any] {
@@ -364,11 +368,15 @@ actor CatalogExplorerService {
           if !hasVideo, let c0 = cols.first.map({ Self.ytmColText($0) }), !c0.isEmpty { artistNames.append(c0) }
           return
         }
+        // O texto da prateleira vem no idioma do app: reconhece "em alta"/"trending"/… em vários idiomas.
         if trendingId == nil, let r = d["musicTwoRowItemRenderer"] as? [String: Any],
            let runs = (r["title"] as? [String: Any])?["runs"] as? [[String: Any]],
-           let text = runs.first?["text"] as? String, text.lowercased().contains("vídeos em alta"),
-           let bid = ((r["navigationEndpoint"] as? [String: Any])?["browseEndpoint"] as? [String: Any])?["browseId"] as? String {
-          trendingId = bid
+           let text = runs.first?["text"] as? String,
+           let bid = ((r["navigationEndpoint"] as? [String: Any])?["browseEndpoint"] as? [String: Any])?["browseId"] as? String,
+           bid.hasPrefix("VL") {
+          let low = text.lowercased()
+          if DiscoveryService.trendingWords.contains(where: { low.contains($0) }) { trendingId = bid }
+          else if firstPlaylistId == nil { firstPlaylistId = bid }
         }
         for v in d.values { walk(v) }
       } else if let a = n as? [Any] {
@@ -376,6 +384,7 @@ actor CatalogExplorerService {
       }
     }
     walk(charts)
+    if trendingId == nil { trendingId = firstPlaylistId }
 
     var tracks: [Track] = []
     if let pid = trendingId,

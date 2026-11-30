@@ -43,15 +43,19 @@ private struct LumeTabScrollModifier: ViewModifier {
   @ObservedObject private var keyboard = KeyboardState.shared
 
   func body(content: Content) -> some View {
-    content
-      .safeAreaInset(edge: .bottom, spacing: 0) {
-        // Com o teclado aberto a barra flutuante fica atrás dele: só sobra uma folga pequena.
-        Color.clear
-          .frame(height: keyboard.visible ? 16 : LumeLayout.bottomInset(hasMiniPlayer: hasMini))
-          .allowsHitTesting(false)
-          .accessibilityHidden(true)
-      }
-      .scrollDismissesKeyboard(.interactively)
+    // 5.4.0: o ScrollViewReader + o rastreio de "estou no topo?" servem à casinha (subir a tela). Ver ScrollTop.swift.
+    ScrollViewReader { proxy in
+      content
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+          // Com o teclado aberto a barra flutuante fica atrás dele: só sobra uma folga pequena.
+          Color.clear
+            .frame(height: keyboard.visible ? 16 : LumeLayout.bottomInset(hasMiniPlayer: hasMini))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .modifier(LumeScrollTopTracker(proxy: proxy))
+    }
   }
 }
 

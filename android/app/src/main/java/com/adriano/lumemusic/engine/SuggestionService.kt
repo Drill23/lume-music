@@ -55,7 +55,8 @@ object SuggestionService {
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { null }
     }
 
-    private suspend fun findArtistId(artist: String, title: String): Long? {
+    /** Id do artista no catálogo (cache por nome normalizado). Também usado pela rádio automática ([SmartRadio]). */
+    suspend fun findArtistId(artist: String, title: String): Long? {
         val key = DiscText.normalize(artist)
         if (key.isEmpty()) return null
         artistIdCache[key]?.let { return it }

@@ -7,4 +7,8 @@
     <string name="widget_play_pause">تشغيل أو إيقاف مؤقت</string>
     <string name="widget_next">التالي</string>
     <string name="widget_idle_subtitle">اضغط للفتح</string>
+    <string name="widget_label_vinyl">Lume · فينيل</string>
+    <string name="widget_label_tape">Lume · كاسيت</string>
+    <string name="widget_description_vinyl">أسطوانة فينيل بالغلاف على الملصق، والأغنية الحالية وأزرار التحكم في التشغيل.</string>
+    <string name="widget_description_tape">شريط كاسيت بالغلاف على الملصق، والأغنية الحالية وأزرار التحكم في التشغيل.</string>
 </resources>

@@ -398,11 +398,14 @@ struct PlayCard: View {
   let track: Track
   let queue: [Track]
   var size: CGFloat = 132
+  /// Ação própria ao tocar (ex.: "Continuar ouvindo" retoma da posição salva). nil = toca a faixa na lista.
+  var onPlay: (() -> Void)? = nil
+  var playLabel: String = L("Tocar")
 
   var body: some View {
     Button {
       Haptics.light()
-      AudioPlayer.shared.play(track, in: queue)
+      if let onPlay { onPlay() } else { AudioPlayer.shared.play(track, in: queue) }
     } label: {
       VStack(alignment: .leading, spacing: 6) {
         ZStack(alignment: .bottomLeading) {
@@ -410,7 +413,7 @@ struct PlayCard: View {
             .frame(width: size, height: size * 1.12)
           HStack(spacing: 4) {
             Image(systemName: "play.fill").font(.system(size: 9, weight: .bold))
-            Text(L("Tocar")).font(Theme.font(11, .semibold))
+            Text(playLabel).font(Theme.font(11, .semibold))
           }
           .foregroundStyle(.white)
           .padding(.horizontal, 10)

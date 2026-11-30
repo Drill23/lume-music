@@ -61,7 +61,7 @@ struct SearchView: View {
   }
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       LazyVStack(alignment: .leading, spacing: 24) {
         VStack(alignment: .leading, spacing: 14) {
           Text(L("Buscar"))
@@ -286,7 +286,7 @@ struct SearchView: View {
       switch browseTab {
       case .genres:
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-          ForEach(MusicGenre.all) { g in GenreCard(genre: g) }
+          ForEach(MusicGenre.local + MusicGenre.all) { g in GenreCard(genre: g) }
         }
         .padding(.horizontal, 20)
       case .moods:

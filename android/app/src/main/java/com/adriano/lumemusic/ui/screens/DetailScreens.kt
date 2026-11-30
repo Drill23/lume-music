@@ -98,6 +98,7 @@ fun AlbumScreen(album: AlbumShowcase, bottomInset: Dp) {
     }
     val saved = LibraryStore.isAlbumSaved(album.id)
     val listState = rememberLazyListState()
+    com.adriano.lumemusic.ui.RegisterScrollTop(listState)
     Column(Modifier.fillMaxSize()) {
         DetailHeader(album.title, listState, 240.dp) {
             GlassIconButton(if (saved) "heart.fill" else "heart", size = 42.dp, foreground = if (saved) Theme.rose else Theme.text, desc = L("Salvar álbum")) { LibraryStore.toggleSaveAlbum(album, tracks) }
@@ -158,6 +159,7 @@ fun ArtistScreen(name: String, deezerId: Long?, bottomInset: Dp) {
     var expandTop by remember(name) { mutableStateOf(false) }
     var discogFilter by remember(name) { mutableStateOf("Todos") }
     val listState = rememberLazyListState()
+    com.adriano.lumemusic.ui.RegisterScrollTop(listState)
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(24.dp)) {
             // Cabeçalho de artista full-bleed até o topo (por trás da barra de status e botão voltar de vidro, idêntico ao iPhone)
@@ -259,6 +261,7 @@ fun ArtistScreen(name: String, deezerId: Long?, bottomInset: Dp) {
 fun RemotePlaylistScreen(pl: RemotePlaylist, bottomInset: Dp) {
     val tracks by produceState<List<Track>?>(null, pl.deezerId) { value = com.adriano.lumemusic.engine.safely<List<Track>?>(emptyList()) { CatalogExplorerService.playlistTracks(pl.deezerId) } }
     val listState = rememberLazyListState()
+    com.adriano.lumemusic.ui.RegisterScrollTop(listState)
     Column(Modifier.fillMaxSize()) {
         DetailHeader(pl.title, listState, 235.dp)
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -266,7 +269,7 @@ fun RemotePlaylistScreen(pl: RemotePlaylist, bottomInset: Dp) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     ArtworkImage(pl.artworkURL, Modifier.size(200.dp), 24.dp, icon = "music.note.list")
                     Text(pl.title, style = Theme.font(23f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
-                    Text(pl.subtitle, style = Theme.font(13.5f, color = Theme.secondary))
+                    Text(L(pl.subtitle), style = Theme.font(13.5f, color = Theme.secondary))
                 }
             }
             val t = tracks
@@ -294,6 +297,7 @@ fun RemotePlaylistScreen(pl: RemotePlaylist, bottomInset: Dp) {
 @Composable
 fun MixScreen(mix: PersonalizedMix, bottomInset: Dp) {
     val listState = rememberLazyListState()
+    com.adriano.lumemusic.ui.RegisterScrollTop(listState)
     Column(Modifier.fillMaxSize()) {
         DetailHeader(L(mix.title), listState, 100.dp)
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -312,7 +316,7 @@ fun ReleasesScreen(bottomInset: Dp) {
     val br = AppModel.feed?.brazilReleases ?: emptyList()
     Column(Modifier.fillMaxSize()) {
         DetailHeader(L("Lançamentos"))
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyListState(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             if (mine.isNotEmpty()) item { ReleaseSection(L("De quem você ouve"), mine) }
             if (br.isNotEmpty()) item { ReleaseSection(L("Novidades do Brasil"), br) }
             if (world.isNotEmpty()) item { ReleaseSection(L("Lançamentos no mundo"), world) }
@@ -342,7 +346,7 @@ private fun ReleaseSection(title: String, albums: List<AlbumShowcase>) {
 fun TrackListScreen(title: String, tracks: List<Track>, bottomInset: Dp) {
     Column(Modifier.fillMaxSize()) {
         DetailHeader(title)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyListState(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (tracks.isEmpty()) item { EmptyState("music.note", L("Nada por aqui ainda"), L("As músicas aparecem aqui assim que você ouvir ou curtir.")) }
             else {
                 item { PlayShuffleRow(tracks, title) }
@@ -356,7 +360,7 @@ fun TrackListScreen(title: String, tracks: List<Track>, bottomInset: Dp) {
 fun AlbumGridScreen(title: String, albums: List<AlbumShowcase>, bottomInset: Dp) {
     Column(Modifier.fillMaxSize()) {
         DetailHeader(title)
-        LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = bottomInset, top = 8.dp),
+        LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyGridState(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = bottomInset, top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             items(albums.distinctBy { it.id }, key = { it.id }) { a ->
                 BoxWithConstraints {
@@ -372,7 +376,7 @@ fun ArtistGridScreen(title: String, artists: List<ArtistInfo>, bottomInset: Dp) 
     LaunchedEffect(artists) { ArtworkStore.register(artists) }
     Column(Modifier.fillMaxSize()) {
         DetailHeader(title)
-        LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomInset, top = 8.dp),
+        LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyGridState(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomInset, top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             items(artists.distinctBy { it.id }, key = { it.id }) { a ->
                 BoxWithConstraints(contentAlignment = Alignment.Center) {

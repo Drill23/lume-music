@@ -85,7 +85,7 @@ extension ChartPlace {
 
 struct PlaceChipsBar: View {
   let selected: String
-  var places: [ChartPlace] = ChartPlace.all
+  var places: [ChartPlace] = ChartPlace.ordered(for: ChartPlace.userPlace)
   let onSelect: (ChartPlace) -> Void
 
   var body: some View {

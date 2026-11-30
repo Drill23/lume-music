@@ -106,7 +106,7 @@ struct AlbumView: View {
   }
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       VStack(spacing: 0) {
         header
         actions
@@ -288,7 +288,7 @@ struct ArtistView: View {
   }
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       VStack(alignment: .leading, spacing: 28) {
         if let d = detail {
           loadedHeader(d)
@@ -595,7 +595,7 @@ struct PlaylistView: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(background)
-    .lumeDetailChrome(title: playlist?.name ?? "", threshold: 250) {
+    .lumeDetailChrome(title: L(playlist?.name ?? ""), threshold: 250) {
       if playlist != nil {
         Menu {
           Button {
@@ -656,7 +656,7 @@ struct PlaylistView: View {
 
   private func content(_ pl: MusicPlaylist) -> some View {
     let tracks = store.tracks(in: pl)
-    return ScrollView(showsIndicators: false) {
+    return LumeScroll {
       VStack(spacing: 0) {
         VStack(spacing: 6) {
           PlaylistCover(playlist: pl, cornerRadius: 18)
@@ -664,7 +664,7 @@ struct PlaylistView: View {
             .shadow(color: .black.opacity(0.28), radius: 22, y: 12)
             .padding(.top, 8)
             .padding(.bottom, 14)
-          Text(pl.name)
+          Text(L(pl.name))
             .font(Theme.font(24, .bold))
             .foregroundStyle(Theme.text)
             .multilineTextAlignment(.center)
@@ -775,7 +775,7 @@ struct TrackListView: View {
   var showRank: Bool = true
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       LumeLargeTitle(title)
       if tracks.isEmpty {
         EmptyStateView(icon: "music.note.list", title: L("Nada por aqui ainda"), message: L("Quando houver músicas nesta lista, elas aparecem aqui."))
@@ -813,7 +813,7 @@ struct AlbumGridView: View {
   let albums: [AlbumShowcase]
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       LumeLargeTitle(title)
       if albums.isEmpty {
         EmptyStateView(icon: "square.stack", title: L("Nenhum lançamento"), message: L("Não encontramos álbuns para mostrar agora."))
@@ -845,7 +845,7 @@ struct ArtistGridView: View {
   let artists: [ArtistInfo]
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       LumeLargeTitle(title)
       if artists.isEmpty {
         EmptyStateView(icon: "music.mic", title: L("Nenhum artista ainda"), message: L("Ouça algumas músicas ou siga artistas para vê-los aqui."))
@@ -876,7 +876,7 @@ struct MoodView: View {
   @State private var loading = true
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       VStack(alignment: .leading, spacing: 20) {
         header
         if loading {
@@ -941,7 +941,7 @@ struct ReleasesView: View {
   @State private var refreshing = false
 
   var body: some View {
-    ScrollView(showsIndicators: false) {
+    LumeScroll {
       LazyVStack(alignment: .leading, spacing: 24) {
         LumeLargeTitle(L("Novidades dos seus artistas"))
         if app.artistReleases.isEmpty {
