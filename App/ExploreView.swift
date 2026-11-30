@@ -281,15 +281,12 @@ struct ExploreView: View {
             ForEach(MusicGenre.local) { g in GenreCard(genre: g) }
           }
           .padding(.horizontal, 20)
-          Text(L("Brasil"))
-            .font(Theme.font(15, .semibold))
-            .foregroundStyle(Theme.secondary)
-            .padding(.horizontal, 20)
+        } else {
+          LazyVGrid(columns: cols, spacing: 12) {
+            ForEach(MusicGenre.all.filter { $0.group == .brasil }) { g in GenreCard(genre: g) }
+          }
+          .padding(.horizontal, 20)
         }
-        LazyVGrid(columns: cols, spacing: 12) {
-          ForEach(MusicGenre.all.filter { $0.group == .brasil }) { g in GenreCard(genre: g) }
-        }
-        .padding(.horizontal, 20)
       case .international:
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
           ForEach(MusicGenre.all.filter { $0.group == .internacional }) { g in GenreCard(genre: g) }

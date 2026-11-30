@@ -300,7 +300,24 @@ data class MoodCategory(
     val hexA: Long,
     val hexB: Long,
 ) {
+    /** Consulta de busca pelo país da pessoa: fora do Brasil, "brasil"/"bossa nova" saem e entra o nome do país (em inglês). */
+    val regionalQuery: String
+        get() {
+            val cc = com.adriano.lumemusic.engine.RegionService.current
+            if (cc == "br") return query
+            var q = query.replace(" internacional", "").replace("bossa nova ", "")
+            if (q.contains(" brasil")) {
+                val en = if (cc == com.adriano.lumemusic.engine.RegionService.WORLD) "" else com.adriano.lumemusic.engine.RegionService.countryName(cc, java.util.Locale.ENGLISH)
+                q = q.replace(" brasil", if (en.isBlank()) "" else " $en")
+            }
+            return q
+        }
+
     companion object {
+        /** Cards de "Climas" sem os de música brasileira quando a pessoa não é do Brasil. */
+        fun presetsFor(cc: String): List<MoodCategory> =
+            if (cc == "br") presets else presets.filter { it.id != "sertanejo" && it.id != "mpb" }
+
         val presets = listOf(
             MoodCategory("sertanejo", N("Sertanejo"), "top sertanejo brasil sucessos 2026", "guitars.fill", 0xFFB547, 0xD9534F),
             MoodCategory("pop", N("Pop Hits"), "top pop hits 2026", "star.fill", 0xFF6B8B, 0x7C3AED),
@@ -401,9 +418,13 @@ data class MusicGenre(
             MusicGenre("indie", N("Indie & Alternativo"), N("Cenas independentes e alt-pop"), Group.INTERNACIONAL, 20, "us", "indie alternative hits", "indie alternative", "leaf.fill", 0x14B8A6, 0x0F766E),
             MusicGenre("jazz", N("Jazz"), N("Standards, sax e jazz contemporâneo"), Group.INTERNACIONAL, 11, "us", "jazz classics saxophone", "jazz classics", "music.note", 0xD97706, 0x451A03),
             MusicGenre("classica", N("Clássica"), N("Sinfonias, piano e concertos"), Group.INTERNACIONAL, 5, "us", "classical piano orchestra masterpiece", "classical essentials", "pianokeys", 0x64748B, 0x1E293B),
-            MusicGenre("reggae", N("Reggae"), N("Roots, dub e vibrações positivas"), Group.INTERNACIONAL, 24, "br", "reggae roots classics brasil", "reggae hits", "tropicalstorm", 0x22C55E, 0xCA8A04),
+            MusicGenre("reggae", N("Reggae"), N("Roots, dub e vibrações positivas"), Group.INTERNACIONAL, 24, "br", "reggae roots classics", "reggae hits", "tropicalstorm", 0x22C55E, 0xCA8A04),
             MusicGenre("country", N("Country"), N("Nashville e country contemporâneo"), Group.INTERNACIONAL, 6, "us", "country hits 2026", "country hits", "music.mic", 0xB45309, 0x78350F),
             MusicGenre("soundtrack", N("Trilhas & Games"), N("Cinema, séries e games"), Group.INTERNACIONAL, 16, "us", "movie soundtrack epic score", "soundtrack movie hits", "film.fill", 0x4F46E5, 0x0F172A),
         )
+
+        /** Gêneros fixos que a pessoa vê: o grupo "Brasil" (sertanejo, funk, pagode…) só aparece para quem está no Brasil. */
+        val shown: List<MusicGenre>
+            get() = if (com.adriano.lumemusic.engine.RegionService.current == "br") all else all.filter { it.group != Group.BRASIL }
     }
 }

@@ -434,6 +434,18 @@ struct MoodCategory: Identifiable, Hashable, Codable {
   let hexA: UInt32
   let hexB: UInt32
 
+  /// Consulta de busca pelo país da pessoa: fora do Brasil, "brasil"/"bossa nova" saem e entra o nome do país (em inglês).
+  var regionalQuery: String {
+    guard RegionService.current != "br" else { return query }
+    var q = query.replacingOccurrences(of: " internacional", with: "").replacingOccurrences(of: "bossa nova ", with: "")
+    if q.contains(" brasil") {
+      let cc = RegionService.current
+      let en = cc == "world" ? "" : (Locale(identifier: "en").localizedString(forRegionCode: cc.uppercased()) ?? "")
+      q = q.replacingOccurrences(of: " brasil", with: en.isEmpty ? "" : " \(en)")
+    }
+    return q
+  }
+
   static let presets: [MoodCategory] = [
     MoodCategory(id: "sertanejo", title: N("Sertanejo"), query: "top sertanejo brasil sucessos 2026", icon: "guitars.fill", hexA: 0xFFB547, hexB: 0xD9534F),
     MoodCategory(id: "pop", title: N("Pop Hits"), query: "top pop hits 2026", icon: "star.fill", hexA: 0xFF6B8B, hexB: 0x7C3AED),
@@ -549,7 +561,7 @@ struct MusicGenre: Identifiable, Hashable, Codable {
     MusicGenre(id: "indie", title: N("Indie & Alternativo"), subtitle: N("Cenas independentes e alt-pop"), group: .internacional, appleGenreId: 20, appleCountry: "us", searchQuery: "indie alternative hits", playlistQuery: "indie alternative", icon: "leaf.fill", hexA: 0x14B8A6, hexB: 0x0F766E),
     MusicGenre(id: "jazz", title: N("Jazz"), subtitle: N("Standards, sax e jazz contemporâneo"), group: .internacional, appleGenreId: 11, appleCountry: "us", searchQuery: "jazz classics saxophone", playlistQuery: "jazz classics", icon: "music.note", hexA: 0xD97706, hexB: 0x451A03),
     MusicGenre(id: "classica", title: N("Clássica"), subtitle: N("Sinfonias, piano e concertos"), group: .internacional, appleGenreId: 5, appleCountry: "us", searchQuery: "classical piano orchestra masterpiece", playlistQuery: "classical essentials", icon: "pianokeys", hexA: 0x64748B, hexB: 0x1E293B),
-    MusicGenre(id: "reggae", title: N("Reggae"), subtitle: N("Roots, dub e vibrações positivas"), group: .internacional, appleGenreId: 24, appleCountry: "br", searchQuery: "reggae roots classics brasil", playlistQuery: "reggae hits", icon: "tropicalstorm", hexA: 0x22C55E, hexB: 0xCA8A04),
+    MusicGenre(id: "reggae", title: N("Reggae"), subtitle: N("Roots, dub e vibrações positivas"), group: .internacional, appleGenreId: 24, appleCountry: "br", searchQuery: "reggae roots classics", playlistQuery: "reggae hits", icon: "tropicalstorm", hexA: 0x22C55E, hexB: 0xCA8A04),
     MusicGenre(id: "country", title: N("Country"), subtitle: N("Nashville e country contemporâneo"), group: .internacional, appleGenreId: 6, appleCountry: "us", searchQuery: "country hits 2026", playlistQuery: "country hits", icon: "music.mic", hexA: 0xB45309, hexB: 0x78350F),
     MusicGenre(id: "soundtrack", title: N("Trilhas & Games"), subtitle: N("Cinema, séries e games"), group: .internacional, appleGenreId: 16, appleCountry: "us", searchQuery: "movie soundtrack epic score", playlistQuery: "soundtrack movie hits", icon: "film.fill", hexA: 0x4F46E5, hexB: 0x0F172A),
   ]
@@ -669,6 +681,9 @@ enum LocalGenres {
 }
 
 extension MusicGenre {
+  /// Gêneros fixos que a pessoa vê: o grupo "Brasil" (sertanejo, funk, pagode…) só aparece para quem está no Brasil.
+  static var shown: [MusicGenre] { RegionService.current == "br" ? all : all.filter { $0.group != .brasil } }
+
   /// Gêneros do país da pessoa (grupo "Do seu país").
   static var local: [MusicGenre] { LocalGenres.list(for: RegionService.current) }
 

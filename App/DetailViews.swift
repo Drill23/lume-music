@@ -905,7 +905,7 @@ struct MoodView: View {
     .background(Theme.canvas.ignoresSafeArea())
     .lumeDetailChrome(title: L(mood.title), threshold: 150, veilAfter: 90)
     .task {
-      let found = await MusicEngine.shared.searchSongs(query: mood.query, limit: 30)
+      let found = await MusicEngine.shared.searchSongs(query: mood.regionalQuery, limit: 30)
       tracks = found
       loading = false
     }

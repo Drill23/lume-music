@@ -1170,9 +1170,11 @@ struct GenresHubView: View {
             }
           }
         }
-        group(RegionService.current == "br" ? L("Estilos do Brasil") : L("Brasil")) {
-          LazyVGrid(columns: cols, spacing: 12) {
-            ForEach(MusicGenre.all.filter { $0.group == .brasil }) { g in GenreCard(genre: g) }
+        if RegionService.current == "br" {
+          group(L("Estilos do Brasil")) {
+            LazyVGrid(columns: cols, spacing: 12) {
+              ForEach(MusicGenre.all.filter { $0.group == .brasil }) { g in GenreCard(genre: g) }
+            }
           }
         }
         group(L("Internacionais")) {

@@ -133,7 +133,7 @@ fun ExploreScreen(bottomInset: Dp) {
     val regionName = regionLabel()
     // O país mudou (Ajustes › País da música): o seletor volta para o país novo.
     LaunchedEffect(HomeStore.place.id) { place = HomeStore.place }
-    val groups = browseGroups.filter { it != "brasil" || region != "br" }
+    val groups = browseGroups.filter { it != "brasil" }   // o grupo "Brasil" não aparece para ninguém: Brasil usa "local"
     if (group !in groups) group = groups[0]
 
     // Mostra o cache na hora e atualiza em seguida.
@@ -521,7 +521,7 @@ fun GenresHubScreen(bottomInset: Dp) {
             val br = MusicGenre.all.filter { it.group == MusicGenre.Group.BRASIL }
             val intl = MusicGenre.all.filter { it.group == MusicGenre.Group.INTERNACIONAL }
             if (cc != "br") group(L("Do seu país · {0}", ccName), local.map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }, local.map { L(it.subtitle) })
-            group(if (cc == "br") L("Estilos do Brasil") else L("Brasil"), br.map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }, br.map { L(it.subtitle) })
+            if (cc == "br") group(L("Estilos do Brasil"), br.map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }, br.map { L(it.subtitle) })
             group(L("Internacionais"), intl.map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }, intl.map { L(it.subtitle) })
             group(L("Climas e momentos"), MoodCategory.activities.map { m -> Triple(L(m.title), m.hexA to m.hexB) { AppModel.push(LumeRoute.Mood(m)) } }, MoodCategory.activities.map { null })
             group(L("Décadas"), MoodCategory.decades.map { m -> Triple(L(m.title), m.hexA to m.hexB) { AppModel.push(LumeRoute.Mood(m)) } }, MoodCategory.decades.map { null })
@@ -531,7 +531,7 @@ fun GenresHubScreen(bottomInset: Dp) {
 
 @Composable
 fun MoodScreen(mood: MoodCategory, bottomInset: Dp) {
-    val tracks by produceState<List<Track>?>(null, mood) { value = com.adriano.lumemusic.engine.safely<List<Track>?>(emptyList()) { MusicEngine.searchSongs(mood.query, 30) } }
+    val tracks by produceState<List<Track>?>(null, mood) { value = com.adriano.lumemusic.engine.safely<List<Track>?>(emptyList()) { MusicEngine.searchSongs(mood.regionalQuery, 30) } }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     com.adriano.lumemusic.ui.RegisterScrollTop(listState)
     Column(Modifier.fillMaxSize()) {

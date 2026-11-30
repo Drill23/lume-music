@@ -677,7 +677,7 @@ private struct GenresStep: View {
       ScrollView(showsIndicators: false) {
         FlowLayout(spacing: 10, lineSpacing: 12) {
           // Os estilos do país da pessoa primeiro (Brasil: os brasileiros já abrem a lista).
-          ForEach(Array((MusicGenre.local + MusicGenre.all).enumerated()), id: \.element.id) { i, g in
+          ForEach(Array((MusicGenre.local + MusicGenre.shown).enumerated()), id: \.element.id) { i, g in
             GenreBubble(genre: g, selected: selected.contains(g.id)) { toggle(g) }
               .scaleEffect(shown ? 1 : 0.5)
               .opacity(shown ? 1 : 0)
@@ -841,7 +841,7 @@ private enum ArtistSuggestions {
 
   /// Intercala os estilos escolhidos para variar (até 15 nomes).
   static func list(for genres: [MusicGenre]) -> [String] {
-    let ids = genres.isEmpty ? ["pop", "sertanejo", "funk_br"] : genres.map(\.id)
+    let ids = genres.isEmpty ? ["pop", "rock", "hiphop"] : genres.map(\.id)
     var out: [String] = []
     var round = 0
     while out.count < 15, round < 6 {

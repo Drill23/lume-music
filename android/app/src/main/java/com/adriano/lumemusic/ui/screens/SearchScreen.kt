@@ -200,8 +200,8 @@ fun SearchScreen(bottomInset: Dp) {
                         SectionHeader(L("Navegar por categorias"))
                         HRow(spacing = 8.dp) { items(listOf(N("Gêneros"), N("Climas"), N("Décadas"), N("Países"))) { b -> PrismChip(L(b), browse == b) { browse = b } } }
                         val cards: List<Triple<String, Pair<Long, Long>, () -> Unit>> = when (browse) {
-                            "Gêneros" -> (com.adriano.lumemusic.data.LocalGenres.forRegion(com.adriano.lumemusic.engine.RegionService.current, regionLabel()).filter { it.group == MusicGenre.Group.LOCAL } + MusicGenre.all).map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }
-                            "Climas" -> (MoodCategory.presets + MoodCategory.activities).map { m -> Triple(L(m.title), m.hexA to m.hexB) { AppModel.push(LumeRoute.Mood(m)) } }
+                            "Gêneros" -> (com.adriano.lumemusic.data.LocalGenres.forRegion(com.adriano.lumemusic.engine.RegionService.current, regionLabel()).filter { it.group == MusicGenre.Group.LOCAL } + MusicGenre.shown).map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }
+                            "Climas" -> (MoodCategory.presetsFor(com.adriano.lumemusic.engine.RegionService.current) + MoodCategory.activities).map { m -> Triple(L(m.title), m.hexA to m.hexB) { AppModel.push(LumeRoute.Mood(m)) } }
                             "Décadas" -> MoodCategory.decades.map { m -> Triple(L(m.title), m.hexA to m.hexB) { AppModel.push(LumeRoute.Mood(m)) } }
                             else -> com.adriano.lumemusic.engine.ChartPlace.chips().filter { !it.isGlobal }.map { it.chartCountry }.map { c -> Triple("${c.flag} ${L(c.name)}", c.hexA to c.hexB) { AppModel.push(LumeRoute.Country(c)) } }
                         }

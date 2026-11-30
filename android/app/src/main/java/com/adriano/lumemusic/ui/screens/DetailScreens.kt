@@ -314,11 +314,13 @@ fun ReleasesScreen(bottomInset: Dp) {
     val mine = AppModel.artistReleases
     val world = AppModel.feed?.newReleases ?: emptyList()
     val br = AppModel.feed?.brazilReleases ?: emptyList()
+    val country = com.adriano.lumemusic.engine.RegionService.current
+    val countryName = regionLabel()
     Column(Modifier.fillMaxSize()) {
         DetailHeader(L("Lançamentos"))
         LazyColumn(Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyListState(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             if (mine.isNotEmpty()) item { ReleaseSection(L("De quem você ouve"), mine) }
-            if (br.isNotEmpty()) item { ReleaseSection(L("Novidades do Brasil"), br) }
+            if (br.isNotEmpty()) item { ReleaseSection(if (country == "br") L("Novidades do Brasil") else L("Do seu país · {0}", countryName), br) }
             if (world.isNotEmpty()) item { ReleaseSection(L("Lançamentos no mundo"), world) }
             if (mine.isEmpty() && br.isEmpty() && world.isEmpty()) item { EmptyState("bell", L("Sem lançamentos por enquanto"), L("Puxe a Início para atualizar.")) }
         }

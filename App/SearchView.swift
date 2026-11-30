@@ -286,7 +286,7 @@ struct SearchView: View {
       switch browseTab {
       case .genres:
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-          ForEach(MusicGenre.local + MusicGenre.all) { g in GenreCard(genre: g) }
+          ForEach(MusicGenre.local + MusicGenre.shown) { g in GenreCard(genre: g) }
         }
         .padding(.horizontal, 20)
       case .moods:

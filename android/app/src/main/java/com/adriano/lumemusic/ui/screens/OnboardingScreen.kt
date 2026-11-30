@@ -483,7 +483,7 @@ private fun GenresStep(selected: MutableList<String>, onNext: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 val regionGenres = com.adriano.lumemusic.data.LocalGenres.forRegion(com.adriano.lumemusic.engine.RegionService.current, regionLabel()).filter { it.group == MusicGenre.Group.LOCAL }
-                (regionGenres + MusicGenre.all).forEachIndexed { i, g -> GenreBubble(g, g.id in selected, i) {
+                (regionGenres + MusicGenre.shown).forEachIndexed { i, g -> GenreBubble(g, g.id in selected, i) {
                     if (g.id in selected) { selected.remove(g.id); SoundFX.play(SoundFX.Effect.DESELECT); Haptics.light() }
                     else { selected.add(g.id); SoundFX.play(SoundFX.Effect.SELECT); Haptics.medium() }
                 } }
@@ -555,7 +555,7 @@ private val artistSuggestions: Map<String, List<String>> = mapOf(
 
 /** Intercala os estilos escolhidos para variar (até 15 nomes). */
 private fun suggestionsFor(genres: List<MusicGenre>): List<String> {
-    val ids = if (genres.isEmpty()) listOf("pop", "sertanejo", "funk_br") else genres.map { it.id }
+    val ids = if (genres.isEmpty()) listOf("pop", "rock", "hiphop") else genres.map { it.id }
     val out = ArrayList<String>()
     var round = 0
     while (out.size < 15 && round < 6) {
