@@ -27,7 +27,7 @@
 <meta name="twitter:image" content="https://lume-music-enq.pages.dev/assets/og.jpg">
 
 <link rel="preload" as="image" href="assets/video/01-vinil-girando.jpg">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=20261129-pix">
 <script>document.documentElement.classList.add('js')</script>
 </head>
 <body>
@@ -329,26 +329,21 @@
         <p>Este é o seu código vitalício:</p>
         <output class="vit__codeval" id="vit-code" aria-label="Código vitalício"></output>
         <button type="button" class="vit__btn vit__btn--prism" id="vit-copycode">Copiar código</button>
-        <p class="fine">Abra o Lume Music › Ajustes › Já sou vitalício e digite este código; depois crie seu PIN de recuperação.</p>
+        <p class="fine">No celular, abra o Lume Music, toque em “Tenho um código” e digite os 6 caracteres. Depois, crie seu PIN de recuperação.</p>
       </div>
 
-      <div class="pixbox" id="pixbox">
-        <div class="pixbox__qr">
-          <img id="pix-qr-img" src="assets/pix-vitalicio.svg" width="220" height="220" alt="QR Code do Pix copia e cola no valor de R$ 5,00" decoding="async">
-          <div id="pix-qr-dyn" hidden></div>
-        </div>
+      <div class="pixbox" id="pixbox" hidden>
+        <div class="pixbox__qr" id="pix-qr-dyn" hidden></div>
         <div class="pixbox__txt">
-          <h3>Pague pela chave Pix</h3>
-          <p id="pix-note">Abra o app do seu banco, escolha Pix e leia o QR Code ou use o copia e cola. Valor: R$ 5,00.</p>
+          <h3>Pague com Pix</h3>
+          <p id="pix-note"></p>
           <div class="pixbox__btns">
-            <button type="button" class="vit__btn" id="pix-copy" data-payload="00020126580014BR.GOV.BCB.PIX0136d0a9a4ea-96dd-4125-b161-1d7fc83ffd1d52040000530398654045.005802BR5915ADRIANO ALMEIDA6006BRASIL62070503***63041C99">Copiar Pix copia e cola</button>
-            <button type="button" class="vit__btn" id="pix-key" data-key="d0a9a4ea-96dd-4125-b161-1d7fc83ffd1d">Copiar chave Pix</button>
+            <button type="button" class="vit__btn" id="pix-copy">Copiar Pix</button>
           </div>
-          <p class="pixbox__key">Chave Pix: <code>d0a9a4ea-96dd-4125-b161-1d7fc83ffd1d</code></p>
-          <button type="button" class="vit__btn vit__btn--prism" id="pix-paid">Já paguei</button>
-          <p class="vit__msg" id="pix-msg" role="status" aria-live="polite" hidden></p>
         </div>
       </div>
+      <button type="button" class="vit__btn vit__btn--prism" id="pix-paid" hidden>Informar pagamento de Pix anterior</button>
+      <p class="vit__msg" id="pix-msg" role="status" aria-live="polite" hidden></p>
     </div>
   </div>
 </section>
@@ -532,6 +527,6 @@
   </div>
 </footer>
 
-<script src="app.js" defer></script>
+<script src="app.js?v=20261129-pix" defer></script>
 </body>
 </html>
