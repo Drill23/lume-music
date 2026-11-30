@@ -177,7 +177,7 @@ fun TrackMenuSheet(track: Track, queue: List<Track>?, onDismiss: () -> Unit) {
 
             // Fila e download
             SheetCard {
-                MenuRow("play.fill", L("Tocar agora")) { AudioPlayer.play(track, queue); onDismiss() }
+                MenuRow("play.fill", L("Tocar agora")) { AudioPlayer.playFrom(track, queue, AppModel.menuSource); onDismiss() }
                 SheetDivider()
                 MenuRow("text.line.first.and.arrowtriangle.forward", L("Tocar a seguir")) { AudioPlayer.playNextInQueue(track); AppModel.showToast(L("Toca a seguir: {0}", track.title)); onDismiss() }
                 SheetDivider()
@@ -273,7 +273,7 @@ fun QueueSheet(onDismiss: () -> Unit) {
     LumeSheet(onDismiss) {
         SheetHeader(
             L("Fila"),
-            if (AudioPlayer.contextTitle.isNotEmpty()) AudioPlayer.contextTitle else L("{0} músicas", q.size),
+            if (AudioPlayer.contextTitle.isNotEmpty()) AudioPlayer.contextLabel() else L("{0} músicas", q.size),
             trailingLabel = if (q.size > cur + 1) L("Limpar") else L("OK"),
             onTrailing = {
                 if (q.size > cur + 1) AudioPlayer.clearUpcoming() else onDismiss()
@@ -325,6 +325,14 @@ fun QueueSheet(onDismiss: () -> Unit) {
                                 Icon(sf("waveform"), null, tint = Theme.accent, modifier = Modifier.padding(end = 10.dp).size(20.dp))
                             }
                         }
+                    }
+                }
+                // a rádio ainda está chegando e não há nada depois da atual
+                if (AudioPlayer.radioLoading && q.size <= cur + 1) {
+                    SheetDivider()
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), color = Theme.secondary, strokeWidth = 2.dp)
+                        Text(L("Buscando músicas parecidas…"), style = Theme.font(14f, color = Theme.secondary))
                     }
                 }
             }
@@ -422,7 +430,7 @@ private fun SuggestionCard(track: Track, queue: List<Track>, context: String, on
     Column(
         Modifier.width(width).clip(shape).combinedClickable(
             onClick = { Haptics.light(); AudioPlayer.play(track, queue, context); onPlayed() },
-            onLongClick = { Haptics.medium(); AppModel.showTrackMenu(track, queue) },
+            onLongClick = { Haptics.medium(); AppModel.showTrackMenu(track, queue, com.adriano.lumemusic.audio.QueueLogic.QueueSource.SUGGESTIONS) },
         ),
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {

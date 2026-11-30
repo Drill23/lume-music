@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.audio.QueueLogic
 import com.adriano.lumemusic.i18n.L
 import com.adriano.lumemusic.i18n.N
 import com.adriano.lumemusic.ui.Chrome
@@ -456,8 +457,8 @@ fun GenreHubScreen(genre: MusicGenre, bottomInset: Dp) {
                 if (h.topSongs.isNotEmpty()) item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionHeader(L("Mais tocadas em {0}", L(genre.title)), actionLabel = if (h.topSongs.size > 10) L("Ver tudo") else null,
-                            onAction = if (h.topSongs.size > 10) { { AppModel.push(LumeRoute.Tracks(L("Top {0}", L(genre.title)), h.topSongs)) } } else null)
-                        h.topSongs.take(12).forEachIndexed { i, t -> TrackRow(t, rank = i + 1, queue = h.topSongs) }
+                            onAction = if (h.topSongs.size > 10) { { AppModel.push(LumeRoute.Tracks(L("Top {0}", L(genre.title)), h.topSongs, QueueLogic.QueueSource.GENRE_CHART)) } } else null)
+                        h.topSongs.take(12).forEachIndexed { i, t -> TrackRow(t, rank = i + 1, queue = h.topSongs, source = QueueLogic.QueueSource.GENRE_CHART) }
                     }
                 }
                 if (h.topAlbums.isNotEmpty()) item {

@@ -345,7 +345,7 @@ struct SearchView: View {
           ForEach(songs.prefix(6).uniqueById()) { tr in
             TrackRow(track: tr, queue: songs) {
               store.addSearchTerm(trimmed)
-              player.play(tr, in: songs)
+              player.playSingle(tr, fallbackList: songs)
             }
           }
         }
@@ -407,7 +407,7 @@ struct SearchView: View {
       ForEach(list.uniqueById()) { tr in
         TrackRow(track: tr, queue: list) {
           store.addSearchTerm(trimmed)
-          player.play(tr, in: list)
+          player.playSingle(tr, fallbackList: list)
         }
       }
     }
@@ -483,7 +483,7 @@ struct SearchView: View {
     Button {
       Haptics.medium()
       store.addSearchTerm(trimmed)
-      player.play(hit.track, in: lyricHits.map(\.track))
+      player.playSingle(hit.track, fallbackList: lyricHits.map(\.track))
     } label: {
       HStack(spacing: 12) {
         TrackArtwork(track: hit.track, cornerRadius: 10, maxPixel: 200)
@@ -589,7 +589,7 @@ struct SearchView: View {
           Haptics.medium()
           store.addSearchTerm(trimmed)
           focused = false
-          player.play(t, in: songs)
+          player.playSingle(t, fallbackList: songs)
         } label: {
           HStack(spacing: 16) {
             TrackArtwork(track: t, cornerRadius: 14, maxPixel: 300)

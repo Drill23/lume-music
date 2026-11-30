@@ -689,7 +689,7 @@ struct SuggestionsSheet: View {
         .padding(.horizontal, 20)
       ScrollView(.horizontal, showsIndicators: false) {
         LazyHStack(alignment: .top, spacing: 14) {
-          ForEach(tracks.uniqueById()) { tr in PlayCard(track: tr, queue: tracks, size: 128) }
+          ForEach(tracks.uniqueById()) { tr in PlayCard(track: tr, queue: tracks, size: 128, continuesList: true) }
         }
         .padding(.horizontal, 20)
       }
@@ -743,6 +743,14 @@ struct QueueSheet: View {
             }
           }
           Section {
+            if player.radioLoading && upNextIndices.isEmpty {
+              HStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text(L("Buscando músicas parecidas…"))
+                  .font(Theme.font(14))
+                  .foregroundStyle(Theme.secondary)
+              }
+            }
             ForEach(upNextIndices, id: \.self) { idx in
               if player.queue.indices.contains(idx) {
                 QueueRow(track: player.queue[idx], current: false)
@@ -777,7 +785,7 @@ struct QueueSheet: View {
               ForEach(player.sessionHistory.uniqueById()) { tr in
                 QueueRow(track: tr, current: tr.id == player.currentTrack?.id)
                   .contentShape(Rectangle())
-                  .onTapGesture { player.play(tr, in: player.sessionHistory) }
+                  .onTapGesture { player.playSingle(tr, fallbackList: player.sessionHistory) }
               }
             }
           }

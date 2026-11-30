@@ -108,6 +108,74 @@ class SmartRadioTest {
         assertEquals(1L, a.first().id)
     }
 
+    // ---- Rodada 2 (F2): peso certo e âncora ----
+
+    private fun art(id: Long, name: String, score: Int = 0) = RadioArtist(id, name, score)
+
+    @Test fun primarySeedsWeighCurrent5AndAnchor4() {
+        val s = RadioLogic.primarySeeds(art(1, "Dua Lipa"), art(2, "Jão"))
+        assertEquals(listOf(5, 4), s.map { it.score })
+        assertEquals(listOf("Dua Lipa", "Jão"), s.map { it.name })
+        // âncora do mesmo artista da atual: uma semente só, com o peso da atual
+        val same = RadioLogic.primarySeeds(art(1, "Dua Lipa"), art(1, "Dua Lipa"))
+        assertEquals(1, same.size); assertEquals(5, same[0].score)
+        assertEquals(1, RadioLogic.primarySeeds(art(1, "Dua Lipa"), null).size)
+    }
+
+    @Test fun historyArtistWithoutRelationIsNotASeed() {
+        val primary = RadioLogic.primarySeeds(art(1, "Dua Lipa"), art(2, "Jão"))
+        val relatedDua = listOf(art(10, "Katy Perry"), art(11, "Lady Gaga"))
+        val relatedJao = listOf(art(20, "Carol Biazin"))
+        val history = listOf(art(30, "Gusttavo Lima"), art(10, "Katy Perry"), art(31, "Péricles"), art(20, "Carol Biazin"))
+        val coherent = RadioLogic.coherentHistory(history, primary, listOf(relatedDua, relatedJao))
+        assertEquals(listOf("Katy Perry", "Carol Biazin"), coherent.map { it.name })   // sertanejo/pagode do histórico: fora
+        assertTrue(coherent.all { it.score == 2 })
+    }
+
+    @Test fun historyOfTheSameArtistAsCurrentOrAnchorIsNotDuplicated() {
+        val primary = RadioLogic.primarySeeds(art(1, "Dua Lipa"), art(2, "Jão"))
+        val coherent = RadioLogic.coherentHistory(listOf(art(1, "Dua Lipa"), art(2, "Jão")), primary, listOf(emptyList(), emptyList()))
+        assertTrue(coherent.isEmpty())
+    }
+
+    @Test fun allowedSetNeverContainsUnrelatedHistoryArtists() {
+        val primary = RadioLogic.primarySeeds(art(1, "Dua Lipa"), art(2, "Jão"))
+        val relDua = listOf(art(10, "Katy Perry"), art(11, "Lady Gaga"))
+        val relJao = listOf(art(10, "Katy Perry"), art(20, "Carol Biazin"))
+        val coherent = RadioLogic.coherentHistory(listOf(art(30, "Gusttavo Lima")), primary, listOf(relDua, relJao))
+        val allowed = RadioLogic.buildAllowed(primary + coherent, listOf(relDua, relJao))
+        assertTrue(allowed.none { it.name == "Gusttavo Lima" })
+        val score = { n: String -> allowed.first { it.name == n }.score }
+        assertEquals(5, score("Dua Lipa")); assertEquals(4, score("Jão"))
+        assertEquals(2, score("Katy Perry"))       // ligada às duas âncoras
+        assertTrue(score("Dua Lipa") > score("Jão") && score("Jão") > score("Katy Perry"))
+    }
+
+    @Test fun batchDoesNotDriftToHistoryGenre() {
+        // pop tocando; o histórico tem sertanejo; o radio do catálogo traz pop (em A) e 1 sertanejo (fora de A)
+        val primary = RadioLogic.primarySeeds(art(1, "Dua Lipa"), art(2, "Jão"))
+        val rel = listOf(art(10, "Katy Perry"), art(11, "Lady Gaga"), art(12, "Sam Smith"), art(13, "Carol Biazin"), art(14, "Anitta"), art(15, "Ava Max"))
+        val allowed = RadioLogic.buildAllowed(primary, listOf(rel, rel))
+        val pop = rel.mapIndexed { i, a -> c("Hit $i", a.name, a.id) }
+        val sertanejo = listOf(c("Modão", "Gusttavo Lima", 30, RadioSource.DEEZER_RADIO), c("Modão 2", "Jorge & Mateus", 31, RadioSource.MIX))
+        val seed = t("Levitating", "Dua Lipa")
+        val anchor = t("Eu Não Sei", "Jão")
+        val r = RadioLogic.select(sertanejo + pop, allowed, seed, emptySet(), anchor = anchor)
+        assertTrue(r.none { it.artist == "Gusttavo Lima" || it.artist == "Jorge & Mateus" })
+        assertEquals(6, r.size)
+    }
+
+    @Test fun anchorArtistIsLimitedLikeTheSeedArtist() {
+        val seed = t("Levitating", "Dua Lipa")
+        val anchor = t("Eu Não Sei", "Jão")
+        val cands = listOf(c("j1", "Jão", 2), c("j2", "Jão", 2), c("j3", "Jão", 2), c("k1", "Katy Perry", 10), c("k2", "Katy Perry", 10), c("l1", "Lady Gaga", 11))
+        val r = RadioLogic.interleave(cands, seed, listOf("dua lipa"), 15, anchor)
+        // âncora no máximo 1 a cada 4 posições
+        val seq = listOf("Dua Lipa") + r.map { it.track.artist }
+        for (i in 0 until seq.size - 3) assertTrue(seq.subList(i, i + 4).count { it == "Jão" } <= 1)
+        assertEquals("Katy Perry", r.first().track.artist)
+    }
+
     @Test fun orderIsStableForEqualScores() {
         val cands = listOf(c("p1", "Banda Dois", 2), c("q1", "Banda Tres", 3), c("p2", "Banda Dois", 2))
         val ordered = RadioLogic.select(cands, listOf(RadioArtist(2, "Banda Dois", 2), RadioArtist(3, "Banda Tres", 2)), seed, emptySet())

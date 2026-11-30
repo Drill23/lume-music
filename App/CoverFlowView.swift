@@ -297,7 +297,7 @@ struct CoverFlowScreen: View {
     Task { @MainActor in
       if let t = item.track {
         Haptics.medium()
-        AudioPlayer.shared.play(t, in: all)
+        AudioPlayer.shared.playSingle(t, fallbackList: all)
         return
       }
       await store.load(item)
@@ -869,7 +869,7 @@ struct CoverFlowStage: View {
     if selection.flippedId == item.id { return } // o verso tem os próprios controles
     if let t = item.track {
       Haptics.medium()
-      AudioPlayer.shared.play(t, in: items.compactMap(\.track))
+      AudioPlayer.shared.playSingle(t, fallbackList: items.compactMap(\.track))
       return
     }
     Haptics.medium()
@@ -1268,7 +1268,7 @@ struct CoverFlowTrackPanel: View {
             if let t = it.track {
               row(number: i + 1, title: t.title, subtitle: t.artist, duration: t.formattedDuration,
                   active: i == current || player.currentTrack?.id == t.id) {
-                player.play(t, in: all)
+                player.playSingle(t, fallbackList: all)
               }
               .id(it.id)
             }

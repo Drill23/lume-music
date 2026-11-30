@@ -79,6 +79,11 @@ enum DiscText {
   private static let reSuffixVersion = try! NSRegularExpression(
     pattern: #"\s[-–—]\s*(ao vivo|live|remaster(ed)?|acoustic|ac[uú]stico|versão|version|radio edit|single version|topic).*$"#,
     options: .caseInsensitive)
+  /// Versões para a chave de repetição: " - Live…", " - Ao Vivo", " - En Vivo", " - Acústico", " - Remaster(ed)", " - Remix",
+  /// " - Radio Edit", " - Versão…/Version…", " - From …" (o trecho entre () e [] sai em `normalize`).
+  private static let reVersionKey = try! NSRegularExpression(
+    pattern: #"\s[-–—|]\s*(ao vivo|en vivo|live|remaster(ed)?|\d{4}\s+remaster(ed)?|acoustic|ac[uú]stico|remix|radio edit|single version|vers[aã]o|version|from)\b.*$"#,
+    options: .caseInsensitive)
   private static let reFeat = try! NSRegularExpression(
     pattern: #"\s(feat\.?|ft\.?|featuring|part\.?|com)\s.*$"#,
     options: .caseInsensitive)
@@ -106,6 +111,14 @@ enum DiscText {
     out = out.replacingOccurrences(of: "&", with: " e ")
     out = replace(reNonAlnum, in: out, with: " ")
     return out.trimmingCharacters(in: .whitespaces)
+  }
+
+  /// Título SEM a versão (ao vivo, remaster, remix, acústico, "from …", trechos entre () e []), normalizado — para não tocar
+  /// "Training Season" e "Training Season (Live from …)" na mesma fila. Se sobrar vazio, usa o título original.
+  static func versionless(_ s: String) -> String {
+    let stripped = replace(reVersionKey, in: s, with: "")
+    let n = normalize(stripped)
+    return n.isEmpty ? normalize(s) : n
   }
 
   /// Verdadeiro se os nomes de artista batem (nomes curtos ≤4 exigem igualdade ou fronteira de palavra).

@@ -239,7 +239,7 @@ fun CoverFlowScreen() {
         val item = items.getOrNull(selIndex) ?: return
         playJob?.cancel()
         playJob = scope.launch {
-            item.track?.let { Haptics.medium(); AudioPlayer.play(it, items.mapNotNull { i -> i.track }); return@launch }
+            item.track?.let { Haptics.medium(); AudioPlayer.playSingle(it, items.mapNotNull { i -> i.track }); return@launch }
             tracks.load(item)
             val list = tracks.cache[item.id]
             if (!list.isNullOrEmpty()) { Haptics.medium(); AudioPlayer.play(list.first(), list) }
@@ -568,7 +568,7 @@ private fun CoverFlowStage(
                             scope.launch { pos.animateTo(idx.toFloat(), springFor(response, 1f)) }
                         } else if (!isFlipped) {
                             val t = item.track
-                            if (t != null) { Haptics.medium(); AudioPlayer.play(t, items.mapNotNull { it.track }) }
+                            if (t != null) { Haptics.medium(); AudioPlayer.playSingle(t, items.mapNotNull { it.track }) }
                             else { Haptics.medium(); setFlipped(item.id) }
                         }
                     }
@@ -874,7 +874,7 @@ private fun CoverFlowTrackPanel(items: List<CoverFlowItem>, sel: Int, store: Cov
             LazyColumn(Modifier.fillMaxSize(), state = state) {
                 itemsIndexed(items, key = { n, it -> "$n|${it.id}" }) { n, it ->
                     val t = it.track ?: return@itemsIndexed
-                    PanelRow(n + 1, t.title, t.artist, t.formattedDuration, n == i || AudioPlayer.currentTrack?.id == t.id) { AudioPlayer.play(t, all) }
+                    PanelRow(n + 1, t.title, t.artist, t.formattedDuration, n == i || AudioPlayer.currentTrack?.id == t.id) { AudioPlayer.playSingle(t, all) }
                 }
             }
         } else {

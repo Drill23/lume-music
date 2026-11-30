@@ -43,76 +43,130 @@ actor SmartRadio {
 
   // MARK: API
 
-  /// Próximo lote (até `limit` faixas) coerente com a semente.
-  /// - seed: faixa atual · recent: últimas tocadas (mais recente primeiro) · exclude: chaves `título|artista` normalizadas
-  ///   já tocadas/na fila (ver `SmartRadio.key(for:)`).
-  /// - localArtists: artistas da parada do país da pessoa (desempate: +1 de pontuação, sem quebrar a coerência de estilo).
-  func nextBatch(seed: Track, recent: [Track], exclude: Set<String>, localArtists: [String] = [], limit: Int = 15) async -> [Track] {
+  /// Próximo lote (até `limit` faixas) coerente com o que a pessoa está ouvindo.
+  /// - seed: faixa ATUAL (5 pontos) · anchor: a música que ela escolheu para começar (4 pontos; só muda quando ela escolhe outra)
+  /// - recent: últimas tocadas (mais recente primeiro): só viram semente (2 pontos) se forem RELACIONADAS à atual/âncora
+  /// - exclude: chaves `título|artista` normalizadas já tocadas/na fila (ver `SmartRadio.key(for:)`)
+  /// - localArtists: artistas da parada do país; só desempatam DENTRO do conjunto permitido (+1).
+  func nextBatch(seed: Track, anchor: Track? = nil, recent: [Track], exclude: Set<String>, localArtists: [String] = [], limit: Int = 15) async -> [Track] {
     let svc = SuggestionsService.shared
     let seedMain = LibraryStore.mainArtist(seed.artist)
     guard !seedMain.isEmpty else { return await youtubeOnly(seed: seed, exclude: exclude, limit: limit) }
     let allowBad = Self.hasBadWord(seed.title)
 
-    // Sementes: a faixa atual + até 3 outros artistas distintos das últimas tocadas.
-    var seeds: [(track: Track, main: String)] = [(seed, seedMain)]
-    for r in recent {
-      guard seeds.count < 4 else { break }
-      let m = LibraryStore.mainArtist(r.artist)
-      guard !m.isEmpty, !seeds.contains(where: { DiscText.artistMatches($0.main, m) }) else { continue }
-      seeds.append((r, m))
+    // Âncora: só conta como semente à parte se for de OUTRO artista que a atual.
+    var anchorTrack: Track?
+    var anchorMain = ""
+    if let a = anchor {
+      let m = LibraryStore.mainArtist(a.artist)
+      if !m.isEmpty, !DiscText.artistMatches(m, seedMain) { anchorTrack = a; anchorMain = m }
     }
 
-    // artistId de cada semente (em paralelo, com cache dentro do SuggestionsService).
-    let ids: [Int?] = await withTaskGroup(of: (Int, Int?).self) { group in
-      for (i, s) in seeds.enumerated() {
-        group.addTask { (i, await svc.deezerArtistId(for: s.track, mainArtist: s.main)) }
+    // artistId da atual e da âncora (em paralelo; a busca por nome exato do artista já é a reserva dentro do achador).
+    var core: [(track: Track, main: String, weight: Int)] = [(seed, seedMain, 5)]
+    if let a = anchorTrack { core.append((a, anchorMain, 4)) }
+    let coreIds: [Int?] = await withTaskGroup(of: (Int, Int?).self) { group in
+      for (i, c) in core.enumerated() {
+        group.addTask { (i, await svc.deezerArtistId(for: c.track, mainArtist: c.main)) }
       }
-      var out = [Int?](repeating: nil, count: seeds.count)
+      var out = [Int?](repeating: nil, count: core.count)
       for await (i, id) in group { out[i] = id }
       return out
     }
     guard !Task.isCancelled else { return [] }
-    let seedId = ids[0]
 
-    // Deezer não achou o artista (indie raro etc.): reserva = as 8 primeiras do mix do YouTube.
-    guard let seedArtistId = seedId else {
+    // Sem o artista da atual no Deezer, a âncora assume o papel de referência; sem nenhum dos dois: reserva do YouTube.
+    guard let primaryIndex = coreIds.firstIndex(where: { $0 != nil }), let primaryId = coreIds[primaryIndex] else {
       return await youtubeOnly(seed: seed, exclude: exclude, limit: limit)
     }
+    let primaryMain = core[primaryIndex].main
 
-    // Conjunto de artistas permitidos A (com pontuação).
     var points: [Int: Int] = [:]          // artistId -> pontos
     var names: [Int: String] = [:]        // artistId -> nome
     var seedNames: [String] = []          // sementes sem id (casam só por nome)
-    for (i, s) in seeds.enumerated() {
-      if let id = ids[i] {
-        points[id, default: 0] += 3
-        names[id] = s.main
+    for (i, c) in core.enumerated() {
+      if let id = coreIds[i] {
+        points[id] = max(points[id] ?? 0, c.weight)
+        names[id] = c.main
       } else {
-        seedNames.append(s.main)
+        seedNames.append(c.main)
       }
     }
-    let seedIds = ids.compactMap { $0 }
-    let relatedLists: [[(id: Int, name: String)]] = await withTaskGroup(of: [(id: Int, name: String)].self) { group in
-      for id in seedIds { group.addTask { await self.related(of: id) } }
+    let coreIdList = coreIds.compactMap { $0 }
+
+    // Relacionados da atual e da âncora (+1 por ligação).
+    let coreRelated: [[(id: Int, name: String)]] = await withTaskGroup(of: [(id: Int, name: String)].self) { group in
+      for id in coreIdList { group.addTask { await self.related(of: id) } }
       var out: [[(id: Int, name: String)]] = []
       for await l in group { out.append(l) }
       return out
     }
-    for list in relatedLists {
+    var coreRelatedIds = Set<Int>()
+    for list in coreRelated {
       var seen = Set<Int>()
       for r in list where seen.insert(r.id).inserted {
         points[r.id, default: 0] += 1
         if names[r.id] == nil { names[r.id] = r.name }
+        coreRelatedIds.insert(r.id)
+      }
+    }
+
+    // Histórico: só vira semente (2 pontos) o artista que é o MESMO ou está nos relacionados da atual/âncora.
+    var historySeeds: [(id: Int, name: String)] = []
+    var seenHistory = Set<String>()
+    var historyCands: [(track: Track, main: String)] = []
+    for r in recent {
+      let m = LibraryStore.mainArtist(r.artist)
+      let k = DiscText.normalize(m)
+      guard !m.isEmpty, seenHistory.insert(k).inserted else { continue }
+      if DiscText.artistMatches(m, seedMain) || (!anchorMain.isEmpty && DiscText.artistMatches(m, anchorMain)) { continue }
+      historyCands.append((r, m))
+      if historyCands.count >= 6 { break }
+    }
+    if !historyCands.isEmpty {
+      let hIds: [Int?] = await withTaskGroup(of: (Int, Int?).self) { group in
+        for (i, h) in historyCands.enumerated() {
+          group.addTask { (i, await svc.deezerArtistId(for: h.track, mainArtist: h.main)) }
+        }
+        var out = [Int?](repeating: nil, count: historyCands.count)
+        for await (i, id) in group { out[i] = id }
+        return out
+      }
+      for (i, h) in historyCands.enumerated() {
+        guard let id = hIds[i], coreRelatedIds.contains(id) else { continue }   // sem relação com a atual/âncora: ignorado
+        historySeeds.append((id, h.main))
+        points[id, default: 0] += 2
+        names[id] = h.main
+      }
+      let hRelated: [[(id: Int, name: String)]] = await withTaskGroup(of: [(id: Int, name: String)].self) { group in
+        for h in historySeeds { group.addTask { await self.related(of: h.id) } }
+        var out: [[(id: Int, name: String)]] = []
+        for await l in group { out.append(l) }
+        return out
+      }
+      for list in hRelated {
+        var seen = Set<Int>()
+        for r in list where seen.insert(r.id).inserted {
+          points[r.id, default: 0] += 1
+          if names[r.id] == nil { names[r.id] = r.name }
+        }
       }
     }
     guard !Task.isCancelled else { return [] }
 
     // Candidatos.
-    // a) radio do Deezer do artista-semente (mais parecidas primeiro).
-    async let radioTask = radio(of: seedArtistId, fallback: seedMain)
-    // b) top 4 dos 8 artistas de maior pontuação (exceto a própria semente).
+    // a) radio do Deezer do artista de referência (mais parecidas primeiro) e, se houver, a da âncora.
+    async let radioTask = radio(of: primaryId, fallback: primaryMain)
+    let otherIndex = coreIds.indices.first { coreIds[$0] != nil && $0 != primaryIndex }
+    let otherRadioId: Int? = otherIndex.flatMap { coreIds[$0] }
+    let otherMain = otherIndex.map { core[$0].main } ?? ""
+    async let otherRadioTask: [SuggestionsService.Item] = {
+      guard let id = otherRadioId else { return [] }
+      return await self.radio(of: id, fallback: otherMain)
+    }()
+    // b) top 4 dos 8 artistas de maior pontuação (exceto a referência).
     let topArtists = points
-      .filter { $0.key != seedArtistId }
+      .filter { $0.key != primaryId }
       .sorted { ($0.value, -$0.key) > ($1.value, -$1.key) }
       .prefix(8)
       .map(\.key)
@@ -122,9 +176,9 @@ actor SmartRadio {
       for await r in group { out.append(r) }
       return out
     }
-    // c) mix do YouTube (só entra se o artista casa com alguém de A).
+    // c) mix do YouTube (só entra se o artista casa com alguém do conjunto permitido).
     async let mixTask = youtubeMix(for: seed.videoId, limit: 40)
-    let (radioItems, tops, mix) = await (radioTask, topsTask, mixTask)
+    let (radioItems, otherRadio, tops, mix) = await (radioTask, otherRadioTask, topsTask, mixTask)
     guard !Task.isCancelled else { return [] }
 
     var cands: [Candidate] = []
@@ -134,6 +188,7 @@ actor SmartRadio {
                              fromDeezerRadio: radio, fromYouTube: false))
     }
     for it in radioItems { add(it, radio: true) }
+    for it in otherRadio { add(it, radio: true) }
     let topsOrdered = tops.sorted { (points[$0.0] ?? 0, -$0.0) > (points[$1.0] ?? 0, -$1.0) }
     for (_, items) in topsOrdered { for it in items { add(it, radio: false) } }
     for t in mix {
@@ -151,7 +206,7 @@ actor SmartRadio {
       return nil
     }
 
-    // Filtros 4 e 5.
+    // Filtros: só artistas do conjunto permitido; fora dele, apenas a radio do Deezer (mesmo estilo) quando sobram < 6.
     var seenKeys = exclude
     var pool: [(c: Candidate, pts: Int?, order: Int)] = []
     for (i, c) in cands.enumerated() {
@@ -163,14 +218,13 @@ actor SmartRadio {
     }
     var accepted = pool.filter { $0.pts != nil }
     if accepted.count < 6 {
-      // Poucas do conjunto A: aceita também a radio do Deezer (mesmo estilo), nunca o mix do YouTube fora de A.
       accepted += pool.filter { $0.pts == nil && $0.c.fromDeezerRadio }
     }
     if accepted.isEmpty {
       return await youtubeOnly(seed: seed, exclude: exclude, limit: limit)
     }
 
-    // Ordem final: pontuação do artista (desc; +1 se está na parada do país da pessoa), ordem original como desempate.
+    // Ordem final: pontuação do artista (desc; +1 se está na parada do país — só dentro do conjunto), ordem original no empate.
     let localKeys = Set(localArtists.map { DiscText.normalize(LibraryStore.mainArtist($0)) }.filter { !$0.isEmpty })
     func score(_ x: (c: Candidate, pts: Int?, order: Int)) -> Int {
       let base = x.pts ?? 0
@@ -181,16 +235,15 @@ actor SmartRadio {
       let pa = score(a), pb = score(b)
       return pa != pb ? pa > pb : a.order < b.order
     }
-    let seedKey = Self.artistKey(id: seedArtistId, name: seedMain)
-    let ordered = Self.interleave(accepted.map { ($0.c.track, $0.c.artistKey) }, seedKey: seedKey, limit: limit)
-    return ordered
+    let seedKey = Self.artistKey(id: coreIds[0], name: seedMain)
+    return Self.interleave(accepted.map { ($0.c.track, $0.c.artistKey) }, seedKey: seedKey, limit: limit)
   }
 
   // MARK: Chaves de repetição
 
   /// Chave normalizada "título|artista principal" (a mesma usada para evitar repetidas).
   nonisolated static func key(for t: Track) -> String {
-    let title = DiscText.normalize(t.title)
+    let title = DiscText.versionless(t.title)
     let artist = DiscText.normalize(LibraryStore.mainArtist(t.artist))
     guard !title.isEmpty else { return "" }
     return title + "|" + artist

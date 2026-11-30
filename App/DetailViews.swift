@@ -222,7 +222,7 @@ struct AlbumView: View {
         EmptyStateView(icon: "music.note.list", title: L("Faixas indisponíveis"), message: L("Não foi possível carregar as músicas deste lançamento agora. Tente de novo mais tarde."))
       } else {
         ForEach(Array(tracks.uniqueById().enumerated()), id: \.element.id) { idx, tr in
-          TrackRow(track: tr, rank: idx + 1, queue: tracks, showArtwork: false)
+          TrackRow(track: tr, rank: idx + 1, queue: tracks, continuesList: true, showArtwork: false)
           if idx < tracks.count - 1 {
             Divider().overlay(Theme.hairline).padding(.leading, 36)
           }
@@ -472,7 +472,7 @@ struct ArtistView: View {
         } : nil)
         VStack(spacing: 0) {
           ForEach(Array(d.topTracks.prefix(limit).uniqueById().enumerated()), id: \.element.id) { idx, tr in
-            TrackRow(track: tr, rank: idx + 1, queue: d.topTracks)
+            TrackRow(track: tr, rank: idx + 1, queue: d.topTracks, continuesList: true)
           }
         }
         .padding(.horizontal, 20)
@@ -744,7 +744,7 @@ struct PlaylistView: View {
                     .disabled(idx + 1 >= tracks.count)
                   }
                 }
-                TrackRow(track: tr, queue: tracks)
+                TrackRow(track: tr, queue: tracks, continuesList: true)
               }
               if idx < tracks.count - 1 {
                 Divider().overlay(Theme.hairline).padding(.leading, editing ? 112 : 62)

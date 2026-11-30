@@ -213,7 +213,7 @@ object LumeWidget {
             if (idle || action == ACTION_TOGGLE) {
                 if (idle) {
                     val recent = LibraryStore.recentTracks
-                    if (recent.isNotEmpty()) AudioPlayer.play(recent.first(), recent, L("Recentes"))
+                    if (recent.isNotEmpty()) AudioPlayer.playSingle(recent.first(), recent, L("Recentes"))
                 } else AudioPlayer.togglePlayPause()
             } else if (action == ACTION_PREV) AudioPlayer.previousTrack()
             else AudioPlayer.nextTrack()

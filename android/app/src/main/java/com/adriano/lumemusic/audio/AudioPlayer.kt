@@ -101,6 +101,10 @@ object AudioPlayer {
     private var radioJob: Job? = null
     private var radioJobGen = 0
     private var radioFetching = false
+    /** A música que a pessoa escolheu para começar (modo "única + rádio"): ancora o estilo da rádio. Null = fila de lista (a âncora vira a última da lista). */
+    private var radioAnchor: Track? = null
+    /** A rádio está buscando faixas agora (a Fila mostra "Buscando músicas parecidas…"). */
+    var radioLoading by mutableStateOf(false); private set
     private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
     /** Geração de reprodução: sobe a cada faixa iniciada. Tarefas assíncronas antigas (rádio, avanço, fade) são descartadas se ela mudou. */
     private var playGeneration = 0
@@ -317,7 +321,26 @@ object AudioPlayer {
     fun displayArtwork(t: Track): String = ArtworkStore.url(t)
 
     /** Escolha explícita da pessoa (toque, carro, widget): conta como ouvida na hora. Não apaga o histórico do "voltar". */
+    /**
+     * Toque numa música de uma lista MISTURADA: ela toca sozinha e a rádio (parecida com ELA) é pedida na hora, em paralelo com o áudio,
+     * para a "próxima" sair instantânea. Sem rádio (desligada ou modo offline) cai no comportamento de lista.
+     */
+    fun playSingle(track: Track, fallbackList: List<Track>? = null, context: String? = null) {
+        if (!autoplayRadio || LibraryStore.offlineMode) { play(track, fallbackList, context); return }
+        LibraryStore.register(track)
+        contextTitle = context ?: ("Parecidas com " + track.title)   // chave em português, traduzida na tela (contextLabel)
+        radioAnchor = track
+        queue = listOf(track); originalQueue = queue; currentIndex = 0
+        startCurrentTrack(QueueLogic.Origin.EXPLICIT)
+    }
+
+    /** Escolhe o modo pela origem do toque: listas coerentes seguem a lista; as misturadas viram "única + rádio". */
+    fun playFrom(track: Track, queue: List<Track>?, source: QueueLogic.QueueSource, context: String? = null) {
+        if (source.continuesList) play(track, queue, context) else playSingle(track, queue, context)
+    }
+
     fun play(track: Track, list: List<Track>? = null, context: String? = null) {
+        if (!list.isNullOrEmpty()) radioAnchor = null   // lista em ordem: quando acabar, a âncora é a última faixa dela
         if (context != null) contextTitle = context else if (list == null || list.size == 1) contextTitle = ""
         LibraryStore.register(track)
         if (!list.isNullOrEmpty()) {
@@ -372,7 +395,7 @@ object AudioPlayer {
                     if (i >= 0) currentIndex = i else { queue = listOf(cur); currentIndex = 0; originalQueue = queue }
                 }
                 startCurrentTrack(QueueLogic.Origin.EXPLICIT, resumeMs = resume)
-            } else LibraryStore.recentTracks.takeIf { it.isNotEmpty() }?.let { play(it.first(), it, L("Recentes")) }
+            } else LibraryStore.recentTracks.takeIf { it.isNotEmpty() }?.let { playSingle(it.first(), it, L("Recentes")) }
             return
         }
         Haptics.light()
@@ -497,12 +520,13 @@ object AudioPlayer {
         if (c.isEmpty()) return ""
         if (c.startsWith("Rádio · ")) return L("Rádio · {0}", c.removePrefix("Rádio · "))
         if (c.startsWith("Busca: ")) return L("Busca: {0}", c.removePrefix("Busca: "))
+        if (c.startsWith("Parecidas com ")) return L("Parecidas com {0}", c.removePrefix("Parecidas com "))
         return L(c)
     }
 
     fun startRadio(track: Track) {
         autoplayRadio = true
-        play(track, listOf(track), "Rádio · " + LibraryStore.mainArtist(track.artist))   // guardado em português; traduzido na tela (contextLabel)
+        playSingle(track, listOf(track), "Rádio · " + LibraryStore.mainArtist(track.artist))   // guardado em português; traduzido na tela (contextLabel)
         AppModel.showToast(L("Rádio de {0} ligada", track.title))
     }
 
@@ -781,7 +805,7 @@ object AudioPlayer {
         ensureMediaSession()
         beginPlayback(track, resumeMs)
         saveSession()
-        if (autoplayRadio && queue.size - currentIndex <= 2) {
+        if (autoplayRadio && queue.size - currentIndex <= 3) {
             val gen = playGeneration
             radioJobGen = gen
             radioJob = scope.launch { appendRadio(track, gen) }
@@ -886,7 +910,7 @@ object AudioPlayer {
             track = t, queue = win.queue, index = win.index, positionSec = PlaybackClock.currentTime.coerceAtLeast(0.0),
             context = contextTitle, shuffle = shuffleState,
             originalQueue = if (shuffleState) originalQueue.take(QueueLogic.SESSION_QUEUE_MAX) else emptyList(),
-            savedAt = System.currentTimeMillis(),
+            savedAt = System.currentTimeMillis(), anchor = radioAnchor,
         )
         val order = SessionStore.nextSeq()
         scope.launch(Dispatchers.Default) { SessionStore.save(app, snap, order) }
@@ -905,6 +929,7 @@ object AudioPlayer {
         currentIndex = idx
         currentTrack = track
         contextTitle = s.context
+        radioAnchor = s.anchor
         shuffleState = s.shuffle
         originalQueue = if (s.shuffle) s.originalQueue else emptyList()
         val dur = track.duration
@@ -983,6 +1008,7 @@ object AudioPlayer {
         if (gen != playGeneration) return
         if (radioFetching) return
         radioFetching = true
+        radioLoading = true
         try {
             // Nada que já tocou nesta sessão, nas últimas 200 dos recentes ou que já está na fila.
             val exclude = HashSet<String>(playedKeys)
@@ -994,11 +1020,13 @@ object AudioPlayer {
             val chartKeys = HashSet<String>()
             com.adriano.lumemusic.ui.AppModel.feed?.topArtists?.forEach { chartKeys.add(QueueLogic.primaryArtistKey(it.name)) }
             com.adriano.lumemusic.ui.HomeStore.homeList?.songs?.forEach { chartKeys.add(QueueLogic.primaryArtistKey(it.artist)) }
-            val more = SmartRadio.nextBatch(track, recent, exclude, tail, { youtubeMix(track) }, chartKeys)
+            // âncora = a música escolhida (modo única) ou, numa lista que acabou, a última faixa dela
+            val anchor = radioAnchor ?: queue.lastOrNull()?.takeIf { it.id != track.id }
+            val more = SmartRadio.nextBatch(track, anchor, recent, exclude, tail, { youtubeMix(track) }, chartKeys)
             // Se o usuário já trocou de música/fila enquanto a rádio buscava, as sugestões desta faixa não entram na fila nova.
             if (gen != playGeneration) return
             val fresh = QueueLogic.freshOnly(queue, more)
             if (fresh.isNotEmpty()) { LibraryStore.registerAll(fresh); queue = queue + fresh }   // entram no fim, na ordem coerente (sem embaralhar)
-        } finally { radioFetching = false }
+        } finally { radioFetching = false; radioLoading = false }
     }
 }

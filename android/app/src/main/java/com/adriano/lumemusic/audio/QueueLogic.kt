@@ -24,8 +24,41 @@ object QueueLogic {
 
     /** Chave "título normalizado | artista principal normalizado": a mesma música com ids diferentes tem a mesma chave. */
     fun key(t: Track): String {
-        val title = DiscText.normalize(t.title)
+        val title = baseTitle(t.title)
         return if (title.isEmpty()) "id:${t.id}" else title + "|" + primaryArtistKey(t.artist)
+    }
+
+    private val reVersionSuffix = Regex(
+        """\s[-–—|:]\s*(live|ao vivo|en vivo|en directo|acoustic|ac[uú]stico|remaster(ed)?|remix|radio edit|vers[aã]o|version|from|single|mono|stereo|deluxe|extended|original mix|\d{4}\b).*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Título SEM a versão: tira trechos entre () e [] e sufixos " - Live / Ao Vivo / En Vivo / Acoustic / Remaster / Remix /
+     * Radio Edit / Versão… / Version… / From …" antes de normalizar. "Training Season" e "Training Season (Live from …)" têm a mesma chave.
+     * Se sobrar vazio, usa o título original normalizado.
+     */
+    fun baseTitle(title: String): String {
+        val noBrackets = title.replace(Regex("""\([^)]*\)|\[[^\]]*\]"""), " ")
+        val stripped = DiscText.normalize(noBrackets.replace(reVersionSuffix, ""))
+        // só tinha versão no título (ex.: "(Live)"): usa o original, só sem pontuação
+        return stripped.ifEmpty { DiscText.normalize(title).ifEmpty { DiscText.fold(title).lowercase().replace(Regex("""[^\p{L}\p{Nd}]+"""), " ").trim() } }
+    }
+
+    // ---------------- como tocar: lista ou única + rádio ----------------
+
+    /**
+     * De onde veio o toque. [continuesList] = a lista é coerente (álbum, artista, playlist, gênero, sugestões, mix gerado, fila existente):
+     * "próxima" segue a lista e, quando ela acaba, a rádio continua da última faixa. Nas demais (listas MISTURADAS: paradas, busca,
+     * recentes, curtidas, em alta…) tocar uma música = ela sozinha + rádio parecida com ela (a lista não vira fila).
+     * Os botões explícitos "Tocar" / "Aleatório" sempre tocam a lista inteira, de qualquer tela.
+     */
+    enum class QueueSource(val continuesList: Boolean) {
+        ALBUM(true), ARTIST_TRACKS(true), USER_PLAYLIST(true), IMPORTED_PLAYLIST(true), GENRE_CHART(true),
+        SUGGESTIONS(true), GENERATED_MIX(true), EXISTING_QUEUE(true),
+        COUNTRY_CHART(false), TRENDING(false), RELEASES(false), SEARCH(false), CONTINUE(false), HISTORY(false), FAVORITES(false),
+        DOWNLOADS(false), REPLAY(false), MOOD(false), DECADE(false), HOME_MIXED(false), COVERFLOW(false), SESSION_HISTORY(false),
+        SINGLE(false),
     }
 
     // ---------------- deduplicação ----------------

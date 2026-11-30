@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.audio.QueueLogic
 import com.adriano.lumemusic.i18n.L
 import com.adriano.lumemusic.i18n.Lang
 import com.adriano.lumemusic.i18n.N
@@ -130,7 +131,7 @@ fun AlbumScreen(album: AlbumShowcase, bottomInset: Dp) {
                     GlassButton(L("Tentar de novo"), "arrow.clockwise") { retryNonce++ }
                 }
             }
-            items(tracks.size) { i -> tracks.getOrNull(i)?.let { TrackRow(it, rank = i + 1, queue = tracks) } }
+            items(tracks.size) { i -> tracks.getOrNull(i)?.let { TrackRow(it, rank = i + 1, queue = tracks, source = QueueLogic.QueueSource.ALBUM) } }
         }
     }
 }
@@ -223,7 +224,7 @@ fun ArtistScreen(name: String, deezerId: Long?, bottomInset: Dp) {
                                 actionLabel = if (d.topTracks.size > 5) (if (expandTop) L("Ver menos") else L("Ver tudo")) else null,
                                 onAction = if (d.topTracks.size > 5) { { expandTop = !expandTop } } else null,
                             )
-                            d.topTracks.take(limit).forEachIndexed { i, t -> TrackRow(t, rank = i + 1, queue = d.topTracks) }
+                            d.topTracks.take(limit).forEachIndexed { i, t -> TrackRow(t, rank = i + 1, queue = d.topTracks, source = QueueLogic.QueueSource.ARTIST_TRACKS) }
                         }
                     }
                 }
@@ -288,7 +289,7 @@ fun RemotePlaylistScreen(pl: RemotePlaylist, bottomInset: Dp) {
                         }
                     }
                 }
-                items(t.size) { TrackRow(t[it], queue = t) }
+                items(t.size) { TrackRow(t[it], queue = t, source = QueueLogic.QueueSource.IMPORTED_PLAYLIST) }
             }
         }
     }
@@ -303,7 +304,7 @@ fun MixScreen(mix: PersonalizedMix, bottomInset: Dp) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item { GradientCard(L(mix.title), mix.displaySubtitle(), mix.icon, mix.hexA, mix.hexB, Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(130.dp)) {} }
             item { PlayShuffleRow(mix.tracks, L(mix.title)) }
-            items(mix.tracks.size) { TrackRow(mix.tracks[it], queue = mix.tracks) }
+            items(mix.tracks.size) { TrackRow(mix.tracks[it], queue = mix.tracks, source = QueueLogic.QueueSource.GENERATED_MIX) }
         }
     }
 }
@@ -345,14 +346,14 @@ private fun ReleaseSection(title: String, albums: List<AlbumShowcase>) {
 }
 
 @Composable
-fun TrackListScreen(title: String, tracks: List<Track>, bottomInset: Dp) {
+fun TrackListScreen(title: String, tracks: List<Track>, bottomInset: Dp, source: QueueLogic.QueueSource = QueueLogic.QueueSource.SINGLE) {
     Column(Modifier.fillMaxSize()) {
         DetailHeader(title)
         LazyColumn(Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyListState(), contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (tracks.isEmpty()) item { EmptyState("music.note", L("Nada por aqui ainda"), L("As músicas aparecem aqui assim que você ouvir ou curtir.")) }
             else {
                 item { PlayShuffleRow(tracks, title) }
-                items(tracks.size, key = { "$it|${tracks[it].id}" }) { TrackRow(tracks[it], queue = tracks) }
+                items(tracks.size, key = { "$it|${tracks[it].id}" }) { TrackRow(tracks[it], queue = tracks, source = source) }
             }
         }
     }

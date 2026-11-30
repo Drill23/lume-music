@@ -483,7 +483,7 @@ struct GenreHubView: View {
         } : nil)
         VStack(spacing: 0) {
           ForEach(Array(b.topSongs.prefix(12).uniqueById().enumerated()), id: \.element.id) { idx, tr in
-            TrackRow(track: tr, rank: idx + 1, queue: b.topSongs)
+            TrackRow(track: tr, rank: idx + 1, queue: b.topSongs, continuesList: true)
           }
         }
         .padding(.horizontal, 20)
@@ -592,7 +592,7 @@ struct RemotePlaylistView: View {
             EmptyStateView(icon: "music.note.list", title: L("Faixas indisponíveis"), message: L("Não foi possível carregar as músicas desta playlist agora."))
           } else {
             ForEach(Array(tracks.uniqueById().enumerated()), id: \.element.id) { idx, tr in
-              TrackRow(track: tr, rank: idx + 1, queue: tracks)
+              TrackRow(track: tr, rank: idx + 1, queue: tracks, continuesList: true)
               if idx < tracks.count - 1 {
                 Divider().overlay(Theme.hairline).padding(.leading, 62)
               }
@@ -677,7 +677,7 @@ struct MixDetailView: View {
 
         LazyVStack(spacing: 0) {
           ForEach(Array(mix.tracks.uniqueById().enumerated()), id: \.element.id) { idx, tr in
-            TrackRow(track: tr, rank: idx + 1, queue: mix.tracks)
+            TrackRow(track: tr, rank: idx + 1, queue: mix.tracks, continuesList: !(["mix_br_radar", "mix_global_wave"].contains(mix.id)))
           }
         }
         .padding(.horizontal, 20)

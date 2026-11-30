@@ -59,6 +59,7 @@ final class AudioPlayer: ObservableObject {
   @Published var contextTitle: String = ""
   var contextDisplay: String {
     if contextTitle.hasPrefix("Rádio · ") { return L("Rádio · {0}", String(contextTitle.dropFirst("Rádio · ".count))) }
+    if contextTitle.hasPrefix("Parecidas com ") { return L("Parecidas com {0}", String(contextTitle.dropFirst("Parecidas com ".count))) }
     return L(contextTitle)
   }
   private(set) var varispeed: Float = 1.0
@@ -94,7 +95,13 @@ final class AudioPlayer: ObservableObject {
   private var inBackground = false
   private var wasPlayingBeforeInterruption = false
   private var lifecycleObservers: [NSObjectProtocol] = []
-  private var radioFetching = false
+  /// Busca de rádio em andamento (uma de cada vez; quem precisa da fila espera por ela).
+  private var radioInFlight: Task<Void, Never>?
+  /// 5.4.0 rodada 2: a música que a pessoa ESCOLHEU para começar (toque numa música de lista mista) ou a última de uma lista.
+  /// A rádio é sempre semeada pela faixa atual + esta âncora, para não derivar de estilo.
+  private var radioAnchor: Track?
+  /// A rádio está buscando músicas parecidas (a Fila mostra "Buscando músicas parecidas…").
+  @Published private(set) var radioLoading = false
   private var crossfadeTriggered = false
   private var shouldFadeInNext = false
   /// Geração de reprodução: sobe a cada troca de faixa. Resultados assíncronos (resolução de stream, rádio, retentativa)
@@ -286,8 +293,41 @@ final class AudioPlayer: ObservableObject {
       originalQueue = [track]
       currentIndex = 0
     }
+    // Lista em ORDEM (contexto coerente ou botão "Tocar tudo"): ao acabar, a rádio parte da última faixa da lista.
+    radioAnchor = nil
     explicitStart = true
     startCurrentTrack()
+  }
+
+  /// Toque numa música de uma lista MISTURADA (paradas, busca, histórico, curtidas…): a fila é só ela e a rádio parecida
+  /// com ELA é pedida na hora (em paralelo ao início do áudio), assim "próxima" já tem o que tocar.
+  /// Sem internet (modo offline) não há rádio: cai no comportamento de lista com `fallbackList`.
+  func playSingle(_ track: Track, fallbackList: [Track]? = nil, context: String? = nil) {
+    if LibraryStore.shared.offlineMode {
+      play(track, in: fallbackList, context: context)
+      return
+    }
+    cancelFadeOut()
+    shouldFadeInNext = false
+    contextTitle = context ?? "Parecidas com \(track.title)"
+    LibraryStore.shared.register(track)
+    queue = [track]
+    originalQueue = [track]
+    currentIndex = 0
+    radioAnchor = track
+    explicitStart = true
+    startCurrentTrack()
+    if autoplayRadio {
+      let gen = playGen
+      Task { await appendRadio(for: track, expectedGen: gen) }
+    }
+  }
+
+  /// Toque numa linha/cartão de uma lista. `continuesList`: só telas COERENTES (álbum, artista, playlist, gênero, mix) seguem a
+  /// ordem da lista; nas demais (paradas, busca, histórico, curtidas…) a fila é só a música tocada + rádio parecida com ela.
+  func playFromList(_ track: Track, queue list: [Track]?, continuesList: Bool, context: String? = nil) {
+    guard let list else { play(track); return }
+    if continuesList { play(track, in: list, context: context) } else { playSingle(track, fallbackList: list, context: context) }
   }
 
   func playNextInQueue(_ track: Track) {
@@ -485,7 +525,7 @@ final class AudioPlayer: ObservableObject {
   /// Endless radio seeded by a track (YouTube Music "radio" mix).
   func startRadio(from track: Track) {
     autoplayRadio = true
-    play(track, in: [track], context: "Rádio · \(LibraryStore.mainArtist(track.artist))")
+    playSingle(track, context: "Rádio · \(LibraryStore.mainArtist(track.artist))")
     AppModel.shared.showToast(L("Rádio de {0} ligada", track.title))
   }
 
@@ -724,7 +764,7 @@ final class AudioPlayer: ObservableObject {
           self.currentLoudnessDb = LoudnessStore.shared.db(for: track.videoId, track.id)
           self.beginAVPlayback(asset: asset, track: track, resumeAt: resumeAt)
           if !store.offlineMode {
-            if self.autoplayRadio && self.queue.count - self.currentIndex <= 2 {
+            if self.autoplayRadio && self.queue.count - self.currentIndex - 1 <= 3 {
               Task { await self.appendRadio(for: track, expectedGen: gen) }
             }
             self.scheduleNextTrackPrefetch()
@@ -782,7 +822,7 @@ final class AudioPlayer: ObservableObject {
       self.retryCoverFromThumbnail(track: working)
 
       // Pre-populate autoplay radio silently if queue is short
-      if self.autoplayRadio && self.queue.count - self.currentIndex <= 2 {
+      if self.autoplayRadio && self.queue.count - self.currentIndex - 1 <= 3 {
         Task { await self.appendRadio(for: working, expectedGen: gen) }
       }
       self.scheduleNextTrackPrefetch()
@@ -1238,12 +1278,24 @@ final class AudioPlayer: ObservableObject {
 
   // MARK: - Autoplay Radio
 
+  /// Pede (e espera) o próximo lote da rádio. Uma busca de cada vez: se já há uma em andamento, só espera por ela.
   private func appendRadio(for track: Track, expectedGen: Int) async {
-    guard !radioFetching else { return }
-    radioFetching = true
-    defer { radioFetching = false }
-    // Sementes: a faixa ATUAL + as últimas tocadas (histórico real). Exclui o que já tocou nesta sessão,
-    // as últimas 200 dos recentes e o que já está na fila.
+    if let running = radioInFlight {
+      await running.value
+      return
+    }
+    if radioAnchor == nil { radioAnchor = queue.last ?? track }
+    let task = Task { await self.fetchRadioBatch(for: track, expectedGen: expectedGen) }
+    radioInFlight = task
+    radioLoading = true
+    await task.value
+    radioInFlight = nil
+    radioLoading = false
+  }
+
+  private func fetchRadioBatch(for track: Track, expectedGen: Int) async {
+    // Sementes: a faixa ATUAL + a âncora + as últimas tocadas (que só entram se forem parecidas). Exclui o que já tocou
+    // nesta sessão, as últimas 200 dos recentes e o que já está na fila.
     let recent = Array(playHistory.suffix(8).reversed())
     var exclude = Set<String>()
     func addKey(_ t: Track) { let k = SmartRadio.key(for: t); if !k.isEmpty { exclude.insert(k) } }
@@ -1253,7 +1305,7 @@ final class AudioPlayer: ObservableObject {
     for t in LibraryStore.shared.recentTracks.prefix(200) { addKey(t) }
     for t in queue { addKey(t) }
     let local = (AppModel.shared.feed?.topArtists ?? []).map(\.name)
-    let more = await SmartRadio.shared.nextBatch(seed: track, recent: recent, exclude: exclude, localArtists: local, limit: 15)
+    let more = await SmartRadio.shared.nextBatch(seed: track, anchor: radioAnchor, recent: recent, exclude: exclude, localArtists: local, limit: 15)
     guard playGen == expectedGen else { return }
     // A fila pode ter mudado durante a espera: confere de novo (id e título|artista).
     var ids = Set(queue.map(\.id))

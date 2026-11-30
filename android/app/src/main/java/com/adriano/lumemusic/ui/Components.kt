@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui
 
+import com.adriano.lumemusic.audio.QueueLogic
 import com.adriano.lumemusic.i18n.L
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -284,14 +285,14 @@ fun ArtistAvatar(name: String, size: Dp = 32.dp) {
 // ============================================================ Faixas
 
 @Composable
-fun TrackRow(track: Track, rank: Int? = null, queue: List<Track>? = null, showArtwork: Boolean = true, onPlay: (() -> Unit)? = null) {
+fun TrackRow(track: Track, rank: Int? = null, queue: List<Track>? = null, showArtwork: Boolean = true, onPlay: (() -> Unit)? = null, source: QueueLogic.QueueSource = QueueLogic.QueueSource.SINGLE) {
     val active = AudioPlayer.currentTrack?.id == track.id
     val downloaded = track.id in LibraryStore.downloadedIds
     val progress = DownloadManager.progressById[track.id]
     Row(
         Modifier.fillMaxWidth().defaultMinHeight()
             .then(if (active) Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(14.dp)).background(Theme.fill) else Modifier)
-            .pressable(0.985f) { Haptics.light(); if (onPlay != null) onPlay() else AudioPlayer.play(track, queue) }
+            .pressable(0.985f) { Haptics.light(); if (onPlay != null) onPlay() else AudioPlayer.playFrom(track, queue, source) }
             .padding(start = if (active) 10.dp else 20.dp, end = if (active) 0.dp else 8.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -320,7 +321,7 @@ fun TrackRow(track: Track, rank: Int? = null, queue: List<Track>? = null, showAr
         if (progress != null) Box(Modifier.size(18.dp).drawBehind {
             drawArc(Theme.accentStatic, -90f, (360f * progress.toFloat()), false, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round))
         })
-        Box(Modifier.size(width = 44.dp, height = Chrome.minTouch).pressable(0.85f) { AppModel.showTrackMenu(track, queue) }.semantics { contentDescription = L("Mais opções") }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(width = 44.dp, height = Chrome.minTouch).pressable(0.85f) { AppModel.showTrackMenu(track, queue, source) }.semantics { contentDescription = L("Mais opções") }, contentAlignment = Alignment.Center) {
             Icon(sf("ellipsis"), null, tint = Theme.secondary, modifier = Modifier.size(19.dp))
         }
     }
@@ -356,9 +357,9 @@ fun ArtistBubble(artist: ArtistInfo, size: Dp = 96.dp, onClick: () -> Unit) {
 }
 
 @Composable
-fun TallTrackCard(track: Track, rank: Int? = null, queue: List<Track>, width: Dp = 150.dp, onPlay: (() -> Unit)? = null) {
+fun TallTrackCard(track: Track, rank: Int? = null, queue: List<Track>, width: Dp = 150.dp, onPlay: (() -> Unit)? = null, source: QueueLogic.QueueSource = QueueLogic.QueueSource.SINGLE) {
     val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.width(width).pressable(0.96f) { Haptics.light(); if (onPlay != null) onPlay() else AudioPlayer.play(track, queue) }, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(Modifier.width(width).pressable(0.96f) { Haptics.light(); if (onPlay != null) onPlay() else AudioPlayer.playFrom(track, queue, source) }, verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Box {
             TrackArtwork(track, Modifier.size(width).shadow(6.dp, shape, ambientColor = Theme.shadow, spotColor = Theme.shadow).border(0.6.dp, Theme.hairline, shape), 16.dp)
             if (rank != null) Text("$rank", style = Theme.rounded(12.5f, FontWeight.Bold, Color.White),

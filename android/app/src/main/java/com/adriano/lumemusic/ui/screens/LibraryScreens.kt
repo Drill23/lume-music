@@ -1,5 +1,6 @@
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.audio.QueueLogic
 import com.adriano.lumemusic.i18n.L
 import com.adriano.lumemusic.i18n.N
 import androidx.compose.foundation.layout.heightIn
@@ -289,7 +290,7 @@ fun PlaylistScreen(id: String, bottomInset: Dp) {
             if (tracks.isEmpty()) item { EmptyState("music.note", L("Playlist vazia"), L("Adicione músicas pelo menu ••• de qualquer faixa.")) }
             items(tracks.distinctBy { it.id }, key = { "pl${it.id}" }) { t ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { TrackRow(t, queue = tracks) }
+                    Box(Modifier.weight(1f)) { TrackRow(t, queue = tracks, source = QueueLogic.QueueSource.USER_PLAYLIST) }
                     Box(Modifier.padding(end = 6.dp).size(width = 38.dp, height = Chrome.minTouch).pressable(0.85f) { LibraryStore.removeTrack(t.id, pl.id) }, contentAlignment = Alignment.Center) {
                         Icon(sf("minus.circle.fill"), L("Remover da playlist"), tint = Theme.tertiary, modifier = Modifier.size(20.dp))
                     }

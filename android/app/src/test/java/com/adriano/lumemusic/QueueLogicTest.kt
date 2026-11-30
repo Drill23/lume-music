@@ -8,6 +8,7 @@ import com.adriano.lumemusic.data.Track
 import com.adriano.lumemusic.data.newTrack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -90,6 +91,44 @@ class QueueLogicTest {
         val extra = listOf(t("A"), t("Nova", "Z"), t("Nova", "Z", id = "dup"))
         val r = QueueLogic.freshOnly(abc, extra)
         assertEquals(listOf("Nova"), r.map { it.title })
+    }
+
+    // ---- chave sem a VERSÃO ----
+
+    @Test fun keyIgnoresVersionSuffixesAndBrackets() {
+        val base = QueueLogic.key(t("Training Season", "Dua Lipa"))
+        for (v in listOf(
+            "Training Season (Live from the Royal Albert Hall)", "Training Season [Remastered 2020]", "Training Season - Live",
+            "Training Season - Ao Vivo", "Training Season - En Vivo", "Training Season - Acoustic", "Training Season - Acústico",
+            "Training Season - Remastered 2011", "Training Season - 2011 Remaster", "Training Season - Remix", "Training Season - Radio Edit",
+            "Training Season - Versão Estendida", "Training Season - Version 2", "Training Season - From \"Barbie\"",
+        )) assertEquals(v, base, QueueLogic.key(t(v, "Dua Lipa")))
+        // outra música não colide; título que ficaria vazio usa o original
+        assertNotEquals(base, QueueLogic.key(t("Houdini", "Dua Lipa")))
+        assertEquals("live|artista", QueueLogic.key(t("(Live)", "Artista")))
+        assertFalse(QueueLogic.baseTitle("(Live)").isEmpty())
+        // a mesma música com versão não entra duas vezes na fila
+        val q = QueueLogic.dedupe(listOf(t("Training Season", "Dua Lipa", id = "a"), t("Training Season (Live from the Royal Albert Hall)", "Dua Lipa", id = "b")))
+        assertEquals(listOf("a"), q.map { it.id })
+    }
+
+    // ---- F1: lista coerente x única + rádio ----
+
+    @Test fun queueSourceClassification() {
+        val list = listOf(
+            QueueLogic.QueueSource.ALBUM, QueueLogic.QueueSource.ARTIST_TRACKS, QueueLogic.QueueSource.USER_PLAYLIST, QueueLogic.QueueSource.IMPORTED_PLAYLIST,
+            QueueLogic.QueueSource.GENRE_CHART, QueueLogic.QueueSource.SUGGESTIONS, QueueLogic.QueueSource.GENERATED_MIX, QueueLogic.QueueSource.EXISTING_QUEUE,
+        )
+        val single = listOf(
+            QueueLogic.QueueSource.COUNTRY_CHART, QueueLogic.QueueSource.TRENDING, QueueLogic.QueueSource.RELEASES, QueueLogic.QueueSource.SEARCH,
+            QueueLogic.QueueSource.CONTINUE, QueueLogic.QueueSource.HISTORY, QueueLogic.QueueSource.FAVORITES, QueueLogic.QueueSource.DOWNLOADS,
+            QueueLogic.QueueSource.REPLAY, QueueLogic.QueueSource.MOOD, QueueLogic.QueueSource.DECADE, QueueLogic.QueueSource.HOME_MIXED,
+            QueueLogic.QueueSource.COVERFLOW, QueueLogic.QueueSource.SESSION_HISTORY, QueueLogic.QueueSource.SINGLE,
+        )
+        assertTrue(list.all { it.continuesList })
+        assertTrue(single.none { it.continuesList })
+        assertEquals(QueueLogic.QueueSource.entries.size, list.size + single.size)   // nenhuma origem sem classificação
+        assertFalse(QueueLogic.QueueSource.SINGLE.continuesList)                       // padrão dos componentes = única + rádio
     }
 
     // ---- P1: voltar ----

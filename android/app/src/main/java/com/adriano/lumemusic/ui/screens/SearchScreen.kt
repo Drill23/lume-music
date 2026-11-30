@@ -225,7 +225,7 @@ fun SearchScreen(bottomInset: Dp) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             SectionHeader(L("Melhor resultado"))
                             val t = r.songs.first()
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).pressable(0.98f) { AudioPlayer.play(t, r.songs) }.glass(RoundedCornerShape(22.dp)).padding(14.dp),
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).pressable(0.98f) { AudioPlayer.playSingle(t, r.songs) }.glass(RoundedCornerShape(22.dp)).padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                 TrackArtwork(t, Modifier.size(72.dp), 14.dp)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -272,7 +272,7 @@ fun SearchScreen(bottomInset: Dp) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             SectionHeader(L("Trechos de letras"))
                             r.lyrics.forEach { h ->
-                                Column(Modifier.fillMaxWidth().pressable(0.99f) { AudioPlayer.play(h.track, r.lyrics.map { it.track }) }.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                                Column(Modifier.fillMaxWidth().pressable(0.99f) { AudioPlayer.playSingle(h.track, r.lyrics.map { it.track }) }.padding(horizontal = 20.dp, vertical = 8.dp)) {
                                     Text(h.track.title, style = Theme.font(16f, FontWeight.SemiBold, Theme.text), maxLines = 1)
                                     Text(h.track.artist, style = Theme.font(13f, color = Theme.secondary), maxLines = 1)
                                     Text("“${h.snippet}”", style = Theme.font(13.5f, color = Theme.accent), maxLines = 2, modifier = Modifier.padding(top = 2.dp))

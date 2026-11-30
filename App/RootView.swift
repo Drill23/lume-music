@@ -314,7 +314,7 @@ final class AppModel: ObservableObject {
     let player = AudioPlayer.shared
     if player.currentTrack == nil {
       let list = feed?.topBrazil ?? []
-      if let first = list.first { player.play(first, in: list) } else {
+      if let first = list.first { player.playSingle(first, fallbackList: list) } else {
         showToast(L("Escolha uma música para começar"))
         return
       }
@@ -334,7 +334,7 @@ final class AppModel: ObservableObject {
     }
     let player = AudioPlayer.shared
     player.autoplayRadio = true
-    player.play(seed, in: [seed])
+    player.playSingle(seed, context: "Rádio · \(LibraryStore.mainArtist(seed.artist))")
     showToast(L("Lume Flow ligado · rádio infinita a partir de {0}", seed.artist))
     showCoverFlow = false
     showPlayer = true

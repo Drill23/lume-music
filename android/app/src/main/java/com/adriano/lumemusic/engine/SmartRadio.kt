@@ -49,6 +49,7 @@ object RadioLogic {
     fun select(
         candidates: List<RadioCandidate>, allowed: List<RadioArtist>, seed: Track, exclude: Set<String>,
         tailArtistKeys: List<String> = emptyList(), limit: Int = BATCH, chartArtistKeys: Set<String> = emptySet(),
+        anchor: Track? = null,
     ): List<Track> {
         val seedKey = QueueLogic.key(seed)
         val seen = HashSet<String>()
@@ -71,12 +72,13 @@ object RadioLogic {
             for (p in scored) if (p.second == 0 && p.first.source == RadioSource.DEEZER_RADIO) inSet.add(p)
         }
         val ordered = inSet.sortedByDescending { it.second }.map { it.first }   // sortedBy é estável: a ordem original desempata
-        return interleave(ordered, seed, tailArtistKeys, limit).map { it.track }
+        return interleave(ordered, seed, tailArtistKeys, limit, anchor).map { it.track }
     }
 
     /** Nunca o mesmo artista em sequência, no máximo 2 do mesmo artista por lote e o artista-semente no máximo 1 a cada 4. */
-    fun interleave(sorted: List<RadioCandidate>, seed: Track, tailArtistKeys: List<String>, limit: Int): List<RadioCandidate> {
+    fun interleave(sorted: List<RadioCandidate>, seed: Track, tailArtistKeys: List<String>, limit: Int, anchor: Track? = null): List<RadioCandidate> {
         val seedKey = QueueLogic.primaryArtistKey(seed.artist)
+        val anchorKey = anchor?.let { QueueLogic.primaryArtistKey(it.artist) }
         val window = ArrayList<String>(tailArtistKeys)
         val counts = HashMap<String, Int>()
         val remaining = ArrayList(sorted)
@@ -84,10 +86,11 @@ object RadioLogic {
         while (out.size < limit && remaining.isNotEmpty()) {
             val i = remaining.indexOfFirst { c ->
                 val k = QueueLogic.primaryArtistKey(c.track.artist)
-                val isSeed = k == seedKey || DiscText.artistMatches(c.track.artist, seed.artist)
+                // a âncora (a música que a pessoa escolheu) é tão "semente" quanto a atual: no máximo 1 a cada 4
+                val isSeed = k == seedKey || DiscText.artistMatches(c.track.artist, seed.artist) || (anchorKey != null && k == anchorKey)
                 k != window.lastOrNull() &&
                     (counts[k] ?: 0) < MAX_PER_ARTIST &&
-                    !(isSeed && window.takeLast(SEED_WINDOW - 1).any { it == seedKey })
+                    !(isSeed && window.takeLast(SEED_WINDOW - 1).any { it == seedKey || it == anchorKey })
             }
             if (i < 0) break
             val c = remaining.removeAt(i)
@@ -111,11 +114,40 @@ object RadioLogic {
         return interleave(clean, seed, tailArtistKeys, limit).map { it.track }
     }
 
-    /** Conjunto de artistas permitidos: sementes (3) + relacionados (+1 por semente que os relaciona). Ordenado por pontuação. */
+    const val W_CURRENT = 5
+    const val W_ANCHOR = 4
+    const val W_HISTORY = 2
+
+    private fun sameArtist(a: RadioArtist, b: RadioArtist): Boolean =
+        (a.id != null && a.id == b.id) || DiscText.artistMatches(a.name, b.name)
+
+    /** Sementes principais: a faixa ATUAL pesa 5 e a âncora (a música escolhida para começar) 4; se for o mesmo artista, só uma semente (5). */
+    fun primarySeeds(current: RadioArtist, anchor: RadioArtist?): List<RadioArtist> {
+        val cur = RadioArtist(current.id, current.name, W_CURRENT)
+        if (anchor == null || sameArtist(cur, anchor)) return listOf(cur)
+        return listOf(cur, RadioArtist(anchor.id, anchor.name, W_ANCHOR))
+    }
+
+    /**
+     * Artistas do HISTÓRICO só viram semente (2 pontos) se estiverem na lista de RELACIONADOS da faixa atual ou da âncora
+     * (ou forem o mesmo artista). Sem relação: ignorados — sertanejo de manhã não puxa sertanejo depois do pop.
+     */
+    fun coherentHistory(history: List<RadioArtist>, primary: List<RadioArtist>, relatedOfPrimary: List<List<RadioArtist>>): List<RadioArtist> {
+        val related = relatedOfPrimary.flatten()
+        val out = ArrayList<RadioArtist>()
+        for (h in history) {
+            if (primary.any { sameArtist(h, it) }) continue
+            if (out.any { sameArtist(h, it) }) continue
+            if (related.any { sameArtist(h, it) }) out.add(RadioArtist(h.id, h.name, W_HISTORY))
+        }
+        return out
+    }
+
+    /** Conjunto permitido: sementes (3) + relacionados (+1 por semente que os relaciona). Ordenado por pontuação. */
     fun buildAllowed(seeds: List<RadioArtist>, relatedPerSeed: List<List<RadioArtist>>): List<RadioArtist> {
         val byKey = LinkedHashMap<String, RadioArtist>()
         fun keyOf(a: RadioArtist) = a.id?.let { "id$it" } ?: "n:" + DiscText.normalize(a.name)
-        for (s in seeds) byKey.getOrPut(keyOf(s)) { RadioArtist(s.id, s.name, 0) }.score = 3
+        for (s in seeds) byKey.getOrPut(keyOf(s)) { RadioArtist(s.id, s.name, 0) }.let { it.score = maxOf(it.score, s.score) }
         for (rel in relatedPerSeed) for (r in rel) {
             val e = byKey.getOrPut(keyOf(r)) { RadioArtist(r.id, r.name, 0) }
             e.score += 1
@@ -151,37 +183,54 @@ object SmartRadio {
      * Devolve vazio se nada serviu (o chamador decide o que fazer).
      */
     suspend fun nextBatch(
-        seed: Track, recent: List<Track>, exclude: Set<String>, tailArtistKeys: List<String>,
+        seed: Track, anchor: Track?, recent: List<Track>, exclude: Set<String>, tailArtistKeys: List<String>,
         fetchMix: suspend () -> List<Track>, chartArtistKeys: Set<String> = emptySet(),
     ): List<Track> = coroutineScope {
         val mixD = async { try { fetchMix() } catch (e: CancellationException) { throw e } catch (_: Throwable) { emptyList() } }
-        val seedName = CatalogExplorerService.primaryArtist(seed.artist)
-        val seedId = try { if (seedName.isNotEmpty()) SuggestionService.findArtistId(seedName, seed.title) else null } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
-        if (seedId == null) return@coroutineScope RadioLogic.reserve(mixD.await(), seed, exclude, tailArtistKeys)
-
-        // artistas-semente: o da faixa atual + até 3 outros artistas distintos das últimas tocadas
+        suspend fun lookup(t: Track): RadioArtist? {
+            val name = CatalogExplorerService.primaryArtist(t.artist)
+            if (name.isEmpty()) return null
+            // findArtistId tenta a própria faixa, a busca livre e, por último, a busca de ARTISTA pelo nome idêntico
+            val id = try { SuggestionService.findArtistId(name, t.title) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            return id?.let { RadioArtist(it, name, 0) }
+        }
         val seedKey = QueueLogic.primaryArtistKey(seed.artist)
-        val others = ArrayList<Track>()
-        val seenKeys = hashSetOf(seedKey)
-        for (t in recent) { val k = QueueLogic.primaryArtistKey(t.artist); if (k.isNotEmpty() && seenKeys.add(k)) others.add(t); if (others.size >= 3) break }
-        val otherIds = others.map { t ->
-            async { try { SuggestionService.findArtistId(CatalogExplorerService.primaryArtist(t.artist), t.title)?.let { id -> RadioArtist(id, CatalogExplorerService.primaryArtist(t.artist), 3) } } catch (e: CancellationException) { throw e } catch (_: Throwable) { null } }
-        }.awaitAll().filterNotNull().distinctBy { it.id }.filter { it.id != seedId }
-        val seeds = listOf(RadioArtist(seedId, seedName, 3)) + otherIds
+        val anchorT = anchor?.takeIf { QueueLogic.primaryArtistKey(it.artist) != seedKey }
+        val curD = async { lookup(seed) }
+        val ancD = async { anchorT?.let { lookup(it) } }
+        val cur = curD.await(); val anc = ancD.await()
+        // a faixa atual sem artista no catálogo: a âncora segura o estilo; sem nenhum dos dois, a reserva (primeiras do mix)
+        if (cur == null && anc == null) return@coroutineScope RadioLogic.reserve(mixD.await(), seed, exclude, tailArtistKeys)
+        val primary = RadioLogic.primarySeeds(cur ?: anc!!, if (cur != null) anc else null)
+        val seedId = primary.first().id!!
 
-        val relatedLists = seeds.map { s -> async { related(s.id!!) } }.awaitAll()
-        val allowed = RadioLogic.buildAllowed(seeds, relatedLists)
+        // relacionados da atual e da âncora (base da coerência)
+        val relPrimary = primary.map { s -> async { related(s.id!!) } }.awaitAll()
+
+        // histórico recente: só entra como semente se for relacionado da atual/âncora
+        val seenKeys = hashSetOf(seedKey)
+        anchorT?.let { seenKeys.add(QueueLogic.primaryArtistKey(it.artist)) }
+        val others = ArrayList<Track>()
+        for (t in recent) { val k = QueueLogic.primaryArtistKey(t.artist); if (k.isNotEmpty() && seenKeys.add(k)) others.add(t); if (others.size >= 6) break }
+        val hist = others.map { t -> async { lookup(t) } }.awaitAll().filterNotNull().distinctBy { it.id }
+        val coherent = RadioLogic.coherentHistory(hist, primary, relPrimary)
+        val relHist = coherent.map { s -> async { related(s.id!!) } }.awaitAll()
+
+        val seeds = primary + coherent
+        val allowed = RadioLogic.buildAllowed(seeds, relPrimary + relHist)
 
         val radioD = async { radio(seedId) }
+        val radioAncD = async { primary.getOrNull(1)?.let { radio(it.id!!) } ?: emptyList() }
         val topIds = allowed.filter { it.id != null && it.id != seedId }.take(8).map { it.id!! }
         val topDs = topIds.map { id -> async { id to top(id) } }
 
         val candidates = ArrayList<RadioCandidate>()
         for (r in radioD.await()) candidates.add(RadioCandidate(r.track, r.artistId, RadioSource.DEEZER_RADIO))
+        for (r in radioAncD.await()) candidates.add(RadioCandidate(r.track, r.artistId, RadioSource.DEEZER_RADIO))
         for ((_, list) in topDs.awaitAll()) for (r in list) candidates.add(RadioCandidate(r.track, r.artistId, RadioSource.DEEZER_TOP))
         for (t in mixD.await()) candidates.add(RadioCandidate(t, null, RadioSource.MIX))
 
-        val picked = RadioLogic.select(candidates, allowed, seed, exclude, tailArtistKeys, chartArtistKeys = chartArtistKeys)
+        val picked = RadioLogic.select(candidates, allowed, seed, exclude, tailArtistKeys, chartArtistKeys = chartArtistKeys, anchor = anchor)
         // Último recurso (evita silêncio): as primeiras do mix, as mais próximas da semente.
         picked.ifEmpty { RadioLogic.reserve(candidates.filter { it.source == RadioSource.MIX }.map { it.track }, seed, exclude, tailArtistKeys) }
     }

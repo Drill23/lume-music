@@ -190,7 +190,8 @@ class PlaybackService : MediaLibraryService() {
         if (tracks.isEmpty()) return emptyList()
         val start = startIndex.takeIf { it in tracks.indices } ?: 0
         val label = items.firstNotNullOfOrNull { it.requestMetadata.searchQuery?.takeIf { q -> q.isNotBlank() } }?.let { "Busca: $it" }
-        AudioPlayer.play(tracks[start], tracks, label)
+        if (label != null) AudioPlayer.playSingle(tracks[start], tracks, label)   // "tocar X" por voz/busca: ela + rádio parecida
+        else AudioPlayer.play(tracks[start], tracks, label)
         return tracks
     }
 

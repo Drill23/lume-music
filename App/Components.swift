@@ -92,13 +92,14 @@ struct ArtistAvatar: View {
 struct TrackMenuItems: View {
   let track: Track
   var queue: [Track]? = nil
+  var continuesList: Bool = false
   private var store: LibraryStore { LibraryStore.shared }
   private var downloads: DownloadManager { DownloadManager.shared }
   private var player: AudioPlayer { AudioPlayer.shared }
   private var app: AppModel { AppModel.shared }
 
   var body: some View {
-    Button { player.play(track, in: queue) } label: { Label(L("Tocar agora"), systemImage: "play.fill") }
+    Button { player.playFromList(track, queue: queue, continuesList: continuesList) } label: { Label(L("Tocar agora"), systemImage: "play.fill") }
     Button { player.playNextInQueue(track); app.showToast(L("Toca a seguir: {0}", track.title)) } label: { Label(L("Tocar a seguir"), systemImage: "text.line.first.and.arrowtriangle.forward") }
     Button { player.addToQueue(track); app.showToast(L("Adicionada à fila")) } label: { Label(L("Adicionar à fila"), systemImage: "text.line.last.and.arrowtriangle.forward") }
     Button { player.startRadio(from: track) } label: { Label(L("Iniciar rádio"), systemImage: "dot.radiowaves.left.and.right") }
@@ -125,6 +126,8 @@ struct TrackRow: View {
   let track: Track
   var rank: Int? = nil
   var queue: [Track]? = nil
+  /// true só em telas coerentes (álbum, artista, playlist, gênero, mix): a fila segue a lista. Padrão: música avulsa + rádio.
+  var continuesList: Bool = false
   var showArtwork: Bool = true
   var onPlay: (() -> Void)? = nil
 
@@ -177,7 +180,7 @@ struct TrackRow: View {
       Spacer(minLength: 6)
       TrackDownloadIndicator(trackId: track.id)
       Menu {
-        TrackMenuItems(track: track, queue: queue)
+        TrackMenuItems(track: track, queue: queue, continuesList: continuesList)
       } label: {
         Image(systemName: "ellipsis")
           .font(.system(size: 16, weight: .semibold))
@@ -191,9 +194,9 @@ struct TrackRow: View {
     .contentShape(Rectangle())
     .onTapGesture {
       Haptics.light()
-      if let onPlay { onPlay() } else { player.play(track, in: queue) }
+      if let onPlay { onPlay() } else { player.playFromList(track, queue: queue, continuesList: continuesList) }
     }
-    .contextMenu { TrackMenuItems(track: track, queue: queue) }
+    .contextMenu { TrackMenuItems(track: track, queue: queue, continuesList: continuesList) }
   }
 
   private func rankColor(_ rank: Int) -> Color {
@@ -398,6 +401,8 @@ struct PlayCard: View {
   let track: Track
   let queue: [Track]
   var size: CGFloat = 132
+  /// true só em telas coerentes: a fila segue a lista. Padrão: música avulsa + rádio parecida.
+  var continuesList: Bool = false
   /// Ação própria ao tocar (ex.: "Continuar ouvindo" retoma da posição salva). nil = toca a faixa na lista.
   var onPlay: (() -> Void)? = nil
   var playLabel: String = L("Tocar")
@@ -405,7 +410,7 @@ struct PlayCard: View {
   var body: some View {
     Button {
       Haptics.light()
-      if let onPlay { onPlay() } else { AudioPlayer.shared.play(track, in: queue) }
+      if let onPlay { onPlay() } else { AudioPlayer.shared.playFromList(track, queue: queue, continuesList: continuesList) }
     } label: {
       VStack(alignment: .leading, spacing: 6) {
         ZStack(alignment: .bottomLeading) {
@@ -432,7 +437,7 @@ struct PlayCard: View {
       }
     }
     .buttonStyle(PressableStyle())
-    .contextMenu { TrackMenuItems(track: track, queue: queue) }
+    .contextMenu { TrackMenuItems(track: track, queue: queue, continuesList: continuesList) }
   }
 }
 

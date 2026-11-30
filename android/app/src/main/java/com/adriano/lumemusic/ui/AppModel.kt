@@ -46,7 +46,7 @@ sealed interface LumeRoute {
     data object Terms : LumeRoute
     data object Language : LumeRoute
     data object Region : LumeRoute
-    data class Tracks(val title: String, val tracks: List<Track>) : LumeRoute
+    data class Tracks(val title: String, val tracks: List<Track>, val source: com.adriano.lumemusic.audio.QueueLogic.QueueSource = com.adriano.lumemusic.audio.QueueLogic.QueueSource.SINGLE) : LumeRoute
     data class Albums(val title: String, val albums: List<AlbumShowcase>) : LumeRoute
     data class Artists(val title: String, val artists: List<ArtistInfo>) : LumeRoute
 }
@@ -204,7 +204,7 @@ object AppModel {
         if (mode != null) playerTab = mode else if (playerTab != PlayerSurfaceTab.LYRICS) playerTab = playerStyle
         if (AudioPlayer.currentTrack == null) {
             val list = feed?.topBrazil ?: emptyList()
-            if (list.isNotEmpty()) AudioPlayer.play(list.first(), list) else { showToast(L("Escolha uma música para começar")); return }
+            if (list.isNotEmpty()) AudioPlayer.playSingle(list.first(), list) else { showToast(L("Escolha uma música para começar")); return }
         }
         showPlayer = true
     }
@@ -216,12 +216,14 @@ object AppModel {
         val seed = seeds.randomOrNull()
         if (seed == null) { showToast(L("Carregando as paradas… tente de novo em instantes")); return }
         AudioPlayer.autoplayRadio = true
-        AudioPlayer.play(seed, listOf(seed))
+        AudioPlayer.playSingle(seed, listOf(seed))
         showToast(L("Lume Flow ligado · rádio infinita a partir de {0}", seed.artist))
         showPlayer = true
     }
 
-    fun showTrackMenu(track: Track, queue: List<Track>? = null) { menuTrack = track; menuQueue = queue }
+    /** [source] = de onde veio o toque: "Tocar agora" do menu segue o mesmo modo da tela (lista coerente ou única + rádio). */
+    var menuSource by mutableStateOf(com.adriano.lumemusic.audio.QueueLogic.QueueSource.SINGLE); private set
+    fun showTrackMenu(track: Track, queue: List<Track>? = null, source: com.adriano.lumemusic.audio.QueueLogic.QueueSource = com.adriano.lumemusic.audio.QueueLogic.QueueSource.SINGLE) { menuTrack = track; menuQueue = queue; menuSource = source }
 
     fun showToast(text: String) {
         toast = text

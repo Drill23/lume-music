@@ -17,6 +17,8 @@ data class SavedSession(
     val shuffle: Boolean = false,
     val originalQueue: List<Track> = emptyList(),
     val savedAt: Long = 0L,
+    /** Âncora da rádio (a música escolhida para começar), para a rádio continuar no mesmo estilo depois de reabrir. */
+    val anchor: Track? = null,
 )
 
 /** `lastSession` em SharedPreferences (arquivo próprio, para não reescrever o arquivo de preferências a cada 15 s). */

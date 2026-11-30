@@ -163,7 +163,7 @@ struct ExploreView: View {
         HRow(spacing: 14) {
           ForEach(Array(hits.prefix(15).uniqueById().enumerated()), id: \.element.id) { idx, tr in
             TallTrackCard(track: tr, rank: idx + 1, caption: isBR ? L("música brasileira") : countryName) {
-              AudioPlayer.shared.play(tr, in: hits, context: sectionTitle)
+              AudioPlayer.shared.playSingle(tr, fallbackList: hits)
             }
           }
         }
