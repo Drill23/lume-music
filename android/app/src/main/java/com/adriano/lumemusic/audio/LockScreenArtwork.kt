@@ -28,25 +28,33 @@ object LockScreenArtwork {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?) = size > 4
     }
 
-    /** JPEG (qualidade 90) da arte composta, ou null para "Capa" (usa a capa simples). */
+    /** JPEG (qualidade 92) da arte composta, ou null para "Capa" (usa a capa simples). */
     suspend fun image(ctx: Context, track: Track, coverUrl: String, style: LockArtStyle): ByteArray? {
-        if (style == LockArtStyle.COVER || style == LockArtStyle.AUTOMATIC || coverUrl.isEmpty()) return null
+        if (style == LockArtStyle.COVER || style == LockArtStyle.AUTOMATIC) return null
         val key = "${track.id}#${style.raw}#${LibraryStore.vinylEdition.raw}#${LibraryStore.cassetteStyle.raw}"
         synchronized(cache) { cache[key] }?.let { return it }
-        val cover = loadCover(ctx, coverUrl) ?: return null
+        val candidates = PlayerArtwork.candidates(track, coverUrl)
+        var cover: Bitmap? = null
+        for (u in candidates) {
+            val loaded = loadCover(ctx, u)
+            if (loaded != null && (!u.contains("ytimg.com") || loaded.width > 160)) {
+                cover = if (u.contains("ytimg.com")) PlayerArtwork.squareThumb(loaded, true) else loaded
+                break
+            }
+        }
+        val base = cover ?: PlayerArtwork.drawDefault(track.title, track.artist, 768)
         val edition = LibraryStore.vinylEdition
         val tape = LibraryStore.cassetteStyle
         val bytes = withContext(Dispatchers.Default) {
             try {
                 val bmp = when (style) {
-                    LockArtStyle.VINYL -> LockArtRender.vinyl(cover, edition)
-                    LockArtStyle.CASSETTE -> LockArtRender.cassette(cover, track.title, track.artist, tape)
+                    LockArtStyle.VINYL -> LockArtRender.vinyl(base, edition)
+                    LockArtStyle.CASSETTE -> LockArtRender.cassette(base, track.title, track.artist, tape)
                     else -> return@withContext null
                 }
-                // ≤ 512 px: vai por IPC para o sistema (notificação / tela de bloqueio) dentro dos metadados
                 val small = if (bmp.width > PlayerArtwork.MAX_SIDE) Bitmap.createScaledBitmap(bmp, PlayerArtwork.MAX_SIDE, PlayerArtwork.MAX_SIDE, true) else bmp
-                val out = ByteArrayOutputStream(160 * 1024)
-                small.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                val out = ByteArrayOutputStream(220 * 1024)
+                small.compress(Bitmap.CompressFormat.JPEG, 92, out)
                 if (small !== bmp) small.recycle()
                 bmp.recycle()
                 out.toByteArray()

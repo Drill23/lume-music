@@ -48,8 +48,16 @@ private fun RegisterTarget(key: Any, target: ScrollTopTarget) {
 fun RegisterScrollTop(state: LazyListState) {
     val target = androidx.compose.runtime.remember(state) {
         ScrollTopTarget(
-            { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 },
-            { animated -> if (animated) state.animateScrollToItem(0) else state.scrollToItem(0) },
+            { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset <= 4 },
+            { animated ->
+                if (!animated) {
+                    state.scrollToItem(0)
+                } else {
+                    // Evita travamento/engasgo em listas longas: salta para perto do topo e anima suavemente até o item 0.
+                    if (state.firstVisibleItemIndex > 8) state.scrollToItem(8)
+                    state.animateScrollToItem(0)
+                }
+            },
         )
     }
     RegisterTarget(state, target)
@@ -59,8 +67,15 @@ fun RegisterScrollTop(state: LazyListState) {
 fun RegisterScrollTop(state: LazyGridState) {
     val target = androidx.compose.runtime.remember(state) {
         ScrollTopTarget(
-            { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 },
-            { animated -> if (animated) state.animateScrollToItem(0) else state.scrollToItem(0) },
+            { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset <= 4 },
+            { animated ->
+                if (!animated) {
+                    state.scrollToItem(0)
+                } else {
+                    if (state.firstVisibleItemIndex > 10) state.scrollToItem(10)
+                    state.animateScrollToItem(0)
+                }
+            },
         )
     }
     RegisterTarget(state, target)
@@ -70,7 +85,7 @@ fun RegisterScrollTop(state: LazyGridState) {
 fun RegisterScrollTop(state: ScrollState) {
     val target = androidx.compose.runtime.remember(state) {
         ScrollTopTarget(
-            { state.value == 0 },
+            { state.value <= 4 },
             { animated -> if (animated) state.animateScrollTo(0) else state.scrollTo(0) },
         )
     }

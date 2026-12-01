@@ -379,10 +379,11 @@ fun StylesSheet(onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             StyleRow(L("Palco"), listOf(com.adriano.lumemusic.data.PlayerSurfaceTab.ARTWORK, com.adriano.lumemusic.data.PlayerSurfaceTab.VINYL, com.adriano.lumemusic.data.PlayerSurfaceTab.CASSETTE, com.adriano.lumemusic.data.PlayerSurfaceTab.WAVES).map { it.raw to it }, AppModel.playerStyle) { AppModel.playerStyle = it; AppModel.playerTab = it }
+            StyleRow(L("Tela de bloqueio"), com.adriano.lumemusic.data.LockArtStyle.entries.map { it.title to it }, s.lockArtStyle) { s.lockArtStyle = it; AudioPlayer.refreshLockScreenArtwork() }
             StyleRow(L("Estilo das ondas"), com.adriano.lumemusic.data.VisualizerStyle.entries.map { it.title to it }, s.visualizerStyle) { s.visualizerStyle = it }
             StyleRow(L("Acabamento do toca-discos"), com.adriano.lumemusic.data.TurntableFinish.entries.map { it.raw to it }, s.turntableFinish) { s.turntableFinish = it }
-            StyleRow(L("Edição do disco"), com.adriano.lumemusic.data.VinylEdition.entries.map { it.raw to it }, s.vinylEdition) { s.vinylEdition = it }
-            StyleRow(L("Estilo da fita K7"), com.adriano.lumemusic.data.CassetteStyle.entries.map { it.raw to it }, s.cassetteStyle) { s.cassetteStyle = it }
+            StyleRow(L("Edição do disco"), com.adriano.lumemusic.data.VinylEdition.entries.map { it.raw to it }, s.vinylEdition) { s.vinylEdition = it; AudioPlayer.refreshLockScreenArtwork() }
+            StyleRow(L("Estilo da fita K7"), com.adriano.lumemusic.data.CassetteStyle.entries.map { it.raw to it }, s.cassetteStyle) { s.cassetteStyle = it; AudioPlayer.refreshLockScreenArtwork() }
         }
     }
 }

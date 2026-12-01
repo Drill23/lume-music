@@ -30,8 +30,8 @@ import java.io.ByteArrayOutputStream
  * arte padrão do Lume desenhada aqui (gradiente prisma + disco + título/artista). Nunca fica vazia.
  */
 object PlayerArtwork {
-    const val MAX_SIDE = 512
-    private const val DEFAULT_SIDE = 384
+    const val MAX_SIDE = 768
+    private const val DEFAULT_SIDE = 512
 
     private val cache = object : LinkedHashMap<String, ByteArray>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?) = size > 8
@@ -40,12 +40,18 @@ object PlayerArtwork {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?) = size > 6
     }
 
-    fun videoThumb(videoId: String): String = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+    fun videoThumb(videoId: String): String = "https://i.ytimg.com/vi/$videoId/sddefault.jpg"
 
-    /** URLs a tentar, na ordem (sem vazias nem repetidas). */
+    fun videoThumbCandidates(videoId: String): List<String> = listOf(
+        "https://i.ytimg.com/vi/$videoId/maxresdefault.jpg",
+        "https://i.ytimg.com/vi/$videoId/sddefault.jpg",
+        "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+    )
+
+    /** URLs a tentar, na ordem (sem vazias nem repetidas): arte HD → capa da faixa → miniaturas HD/SD/HQ do vídeo. */
     fun candidates(track: Track, resolved: String): List<String> {
-        val thumb = track.videoId?.takeIf { it.length == 11 }?.let { videoThumb(it) }
-        return listOfNotNull(resolved.ifEmpty { null }, track.artworkURL.ifEmpty { null }, thumb).distinct()
+        val thumbs = track.videoId?.takeIf { it.length == 11 }?.let { videoThumbCandidates(it) } ?: emptyList()
+        return (listOfNotNull(resolved.ifEmpty { null }, track.artworkURL.ifEmpty { null }) + thumbs).distinct()
     }
 
     private fun key(track: Track, url: String) = track.id + "|" + url
@@ -76,8 +82,10 @@ object PlayerArtwork {
         return withContext(Dispatchers.Default) {
             val src = res.image.toBitmap().let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it } ?: return@withContext null
             if (src.width < 8 || src.height < 8) return@withContext null
+            // Rejeita placeholder 120×90 do YouTube quando maxresdefault não existe.
+            if (cropVideoBars && src.width <= 160) return@withContext null
             val sq = squareThumb(src, cropVideoBars)
-            val out = jpeg(sq, 88)
+            val out = jpeg(sq, 90)
             if (sq !== src) sq.recycle()
             out
         }
@@ -106,34 +114,53 @@ object PlayerArtwork {
 
     private val PRISM = intArrayOf(0xFFFFB27A.toInt(), 0xFFFF7BA9.toInt(), 0xFFAD8CFF.toInt(), 0xFF7CC8FF.toInt())
 
-    /** Gradiente prisma + disco (sulcos, selo, furo) + título e artista. Também usada pelo widget quando não há capa. */
+    /** Vidro obsidian + aurora prisma + vinil com sulcos + tipografia refinada. Nunca fica vazia ou sem qualidade. */
     fun drawDefault(title: String, artist: String, side: Int): Bitmap {
         val s = side.toFloat()
         val bmp = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        c.drawRect(0f, 0f, s, s, Paint().apply { shader = LinearGradient(0f, 0f, s, s, PRISM, null, Shader.TileMode.CLAMP) })
-        c.drawRect(0f, 0f, s, s, Paint().apply { color = Color.argb(70, 10, 8, 22) })   // escurece para dar contraste
-        val cx = s / 2; val cy = s * 0.42f; val r = s * 0.30f
-        c.drawCircle(cx, cy + s * 0.012f, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(70, 0, 0, 0) })
-        c.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(255, 18, 17, 24) })
-        val groove = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f; color = Color.argb(46, 255, 255, 255) }
+        c.drawRect(0f, 0f, s, s, Paint().apply {
+            shader = LinearGradient(0f, 0f, s, s, intArrayOf(0xFF12101D.toInt(), 0xFF1D1633.toInt(), 0xFF0B0A12.toInt()), floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP)
+        })
+        fun orb(ox: Float, oy: Float, rad: Float, col: Int) {
+            c.drawCircle(ox, oy, rad, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(ox, oy, rad, intArrayOf(col, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            })
+        }
+        orb(s * 0.18f, s * 0.20f, s * 0.56f, Color.argb(108, 255, 123, 169))
+        orb(s * 0.84f, s * 0.24f, s * 0.52f, Color.argb(88, 124, 200, 255))
+        orb(s * 0.52f, s * 0.78f, s * 0.58f, Color.argb(82, 173, 140, 255))
+
+        val inset = s * 0.055f
+        val card = android.graphics.RectF(inset, inset, s - inset, s - inset)
+        c.drawRoundRect(card, s * 0.085f, s * 0.085f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(14, 255, 255, 255) })
+        c.drawRoundRect(card, s * 0.085f, s * 0.085f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = maxOf(1.5f, s * 0.0025f); color = Color.argb(42, 255, 255, 255) })
+
+        val cx = s / 2; val cy = s * 0.41f; val r = s * 0.28f
+        orb(cx, cy, r * 1.38f, Color.argb(72, 255, 123, 169))
+        c.drawCircle(cx, cy + s * 0.02f, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(135, 0, 0, 0) })
+        c.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(255, 14, 13, 19) })
+        c.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = maxOf(1.5f, s * 0.0025f); color = Color.argb(46, 255, 255, 255) })
+        val groove = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = maxOf(1f, s * 0.0014f); color = Color.argb(26, 255, 255, 255) }
         var g = r * 0.96f
-        while (g > r * 0.42f) { c.drawCircle(cx, cy, g, groove); g -= r * 0.065f }
+        while (g > r * 0.40f) { c.drawCircle(cx, cy, g, groove); g -= r * 0.042f }
         c.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(cx - r * 0.35f, cy - r * 0.45f, r * 1.2f, intArrayOf(Color.argb(60, 255, 255, 255), Color.argb(0, 255, 255, 255)), null, Shader.TileMode.CLAMP)
+            shader = LinearGradient(cx - r, cy - r, cx + r, cy + r, intArrayOf(Color.argb(54, 255, 255, 255), Color.argb(6, 255, 255, 255), Color.argb(36, 255, 255, 255)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
         })
         val label = r * 0.36f
         c.drawCircle(cx, cy, label, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(cx - label, cy - label, cx + label, cy + label, PRISM, null, Shader.TileMode.CLAMP) })
-        c.drawCircle(cx, cy, label * 0.16f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(255, 18, 17, 24) })
+        c.drawCircle(cx, cy, label, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = maxOf(1.5f, s * 0.0022f); color = Color.argb(90, 255, 255, 255) })
+        c.drawCircle(cx, cy, label * 0.16f, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = LinearGradient(cx - label * 0.16f, cy - label * 0.16f, cx + label * 0.16f, cy + label * 0.16f, intArrayOf(0xFFEBEBEB.toInt(), 0xFF404040.toInt()), null, Shader.TileMode.CLAMP) })
+        c.drawCircle(cx, cy, label * 0.07f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(255, 14, 13, 19) })
 
-        val pad = s * 0.08f
-        val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); textSize = s * 0.062f; setShadowLayer(s * 0.01f, 0f, 2f, Color.argb(120, 0, 0, 0)) }
-        val ap = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(225, 255, 255, 255); typeface = Typeface.DEFAULT; textSize = s * 0.046f; setShadowLayer(s * 0.01f, 0f, 2f, Color.argb(120, 0, 0, 0)) }
+        val pad = s * 0.10f
+        val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); textSize = s * 0.056f; textAlign = Paint.Align.CENTER; setShadowLayer(s * 0.014f, 0f, s * 0.004f, Color.argb(135, 0, 0, 0)) }
+        val ap = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(196, 255, 255, 255); typeface = Typeface.DEFAULT; textSize = s * 0.040f; textAlign = Paint.Align.CENTER; setShadowLayer(s * 0.014f, 0f, s * 0.004f, Color.argb(135, 0, 0, 0)) }
         val avail = s - pad * 2
         val tt = TextUtils.ellipsize(title.ifEmpty { "Lume Music" }, tp, avail, TextUtils.TruncateAt.END).toString()
         val at = TextUtils.ellipsize(artist, ap, avail, TextUtils.TruncateAt.END).toString()
-        c.drawText(tt, pad, s * 0.86f, tp)
-        if (at.isNotEmpty()) c.drawText(at, pad, s * 0.86f + s * 0.07f, ap)
+        c.drawText(tt, cx, s * 0.81f, tp)
+        if (at.isNotEmpty()) c.drawText(at, cx, s * 0.81f + s * 0.064f, ap)
         return bmp
     }
 }

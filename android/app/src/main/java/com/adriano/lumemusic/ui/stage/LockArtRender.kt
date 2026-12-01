@@ -132,7 +132,9 @@ object LockArtRender {
         val blurred = Bitmap.createBitmap(px, small.width, small.height, Bitmap.Config.ARGB_8888)
         try {
             c.drawBitmap(blurred, null, RectF(-s * 0.15f, -s * 0.15f, s * 1.15f, s * 1.15f), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
-            c.drawRect(0f, 0f, s, s, linear(0f, 0f, 0f, s, intArrayOf(rgb(0f, 0f, 0f, 0.30f), rgb(0f, 0f, 0f, 0.62f))))
+            c.drawRect(0f, 0f, s, s, linear(0f, 0f, 0f, s, intArrayOf(rgb(0f, 0f, 0f, 0.24f), rgb(0f, 0f, 0f, 0.56f))))
+            // Vinheta de estúdio para profundidade
+            c.drawCircle(s * 0.5f, s * 0.5f, s * 0.78f, radial(s * 0.5f, s * 0.5f, s * 0.78f, intArrayOf(Color.TRANSPARENT, rgb(0f, 0f, 0f, 0.44f)), floatArrayOf(0.42f, 1f)))
         } finally {
             blurred.recycle()
             if (small !== cover) small.recycle()
@@ -145,58 +147,55 @@ object LockArtRender {
         val s = SIDE.toFloat()
         return bitmap(SIDE, SIDE) { c ->
             drawBackdrop(c, cover, s)
-            val cx = s * 0.47f; val cy = s * 0.52f
-            val rr = s * 0.40f                                  // raio do disco
+            val cx = s * 0.445f; val cy = s * 0.515f
+            val rr = s * 0.405f                                 // raio do disco
             val p = 2 * rr * PLATTER_D / RECORD_D               // diâmetro do prato
             val platter = RectF(cx - p / 2, cy - p / 2, cx + p / 2, cy + p / 2)
             val disc = RectF(cx - rr, cy - rr, cx + rr, cy + rr)
-            // sombra do prato
-            c.drawCircle(cx, cy + s * 0.02f, p / 2 * 0.985f, fillPaint(Color.BLACK).apply { setShadowLayer(s * 0.05f, 0f, 0f, rgb(0f, 0f, 0f, 0.7f)) })
-            c.drawBitmap(record(edition, p.roundToInt()), null, platter, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
-            c.drawBitmap(sheen(edition == VinylEdition.PRISM_CRYSTAL, (2 * rr).roundToInt()), null, disc, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            // sombra profunda do prato
+            c.drawCircle(cx, cy + s * 0.025f, p / 2 * 0.99f, fillPaint(Color.BLACK).apply { setShadowLayer(s * 0.06f, 0f, 0f, rgb(0f, 0f, 0f, 0.78f)) })
+            c.drawBitmap(record(edition, p.roundToInt()), null, platter, bmpPaint)
+            c.drawBitmap(sheen(edition == VinylEdition.PRISM_CRYSTAL, (2 * rr).roundToInt()), null, disc, bmpPaint)
 
-            // selo = capa
+            // selo = capa em alta resolução + anel prensado
             val l = rr * LABEL_D / RECORD_D
             val label = RectF(cx - l, cy - l, cx + l, cy + l)
             c.save()
             c.clipPath(Path().apply { addOval(label, Path.Direction.CW) })
             drawCover(c, cover, label)
-            val gx = label.left + l * 0.6f; val gy = label.top + l * 0.5f
-            c.drawCircle(gx, gy, l * 1.2f, radial(gx, gy, l * 1.2f, intArrayOf(g(1f, 0.22f), g(1f, 0f))))
+            val gx = label.left + l * 0.55f; val gy = label.top + l * 0.45f
+            c.drawCircle(gx, gy, l * 1.25f, radial(gx, gy, l * 1.25f, intArrayOf(g(1f, 0.24f), g(1f, 0f))))
             c.restore()
-            c.drawOval(label, strokePaint(g(0f, 0.55f), 4f))
+            c.drawOval(label, strokePaint(g(0f, 0.58f), 4f))
+            c.drawOval(RectF(label.left + 3.5f, label.top + 3.5f, label.right - 3.5f, label.bottom - 3.5f), strokePaint(g(1f, 0.22f), 1.5f))
 
-            // eixo central
-            val h = rr * 0.03f
-            c.drawCircle(cx, cy, h, fillPaint(g(0.78f)))
-            c.drawCircle(cx, cy, h * 0.45f, fillPaint(g(0.35f)))
+            // eixo central cromado 3D
+            val h = rr * 0.036f
+            c.drawCircle(cx, cy, h, linear(cx - h, cy - h, cx + h, cy + h, intArrayOf(g(0.98f), g(0.58f), g(0.20f)), floatArrayOf(0f, 0.55f, 1f)))
+            c.drawCircle(cx, cy, h * 0.34f, fillPaint(g(0.14f)))
 
-            // braço com a agulha pousada nos sulcos
-            val pvx = s * 0.90f; val pvy = s * 0.13f
-            val ang = 0.32
-            val sx = cx + rr * 0.74f * cos(ang).toFloat(); val sy = cy + rr * 0.74f * sin(ang).toFloat()
-            val dx = sx - pvx; val dy = sy - pvy
-            val len = sqrt(dx * dx + dy * dy)
-            val ux = dx / len; val uy = dy / len
-            val shadow = { Paint(Paint.ANTI_ALIAS_FLAG).apply { setShadowLayer(s * 0.02f, s * 0.012f, s * 0.018f, rgb(0f, 0f, 0f, 0.6f)) } }
-            // contrapeso
-            c.drawLine(pvx, pvy, pvx - ux * s * 0.07f, pvy - uy * s * 0.07f,
-                shadow().apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = g(0.20f); strokeWidth = s * 0.05f })
-            // haste
-            c.drawLine(pvx, pvy, sx - ux * s * 0.05f, sy - uy * s * 0.05f,
-                shadow().apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; color = g(0.80f); strokeWidth = s * 0.014f })
-            // cápsula (headshell)
+            // braço metálico fotorrealista (mesma textura do palco Vinil) com sombra projetada
+            val armImgs = StageTextures.arm()
+            val deckH = p / PLATTER_D
+            val aw = StageTextures.armCanvasW * deckH
+            val ah = StageTextures.armCanvasH * deckH
+            val pivX = StageTextures.armPivotX * deckH
+            val pivY = StageTextures.armPivotY * deckH
+            val pvx = s * 0.89f; val pvy = s * 0.19f
+            val deg = DeckGeo.angle(0.32).toFloat()
+
             c.save()
-            c.translate(sx, sy)
-            c.rotate(Math.toDegrees(atan2(uy, ux).toDouble() - PI / 2).toFloat())
-            c.drawRoundRect(RectF(-s * 0.022f, -s * 0.075f, s * 0.022f, s * 0.010f), s * 0.008f, s * 0.008f,
-                shadow().apply { style = Paint.Style.FILL; color = g(0.14f) })
-            c.drawRoundRect(RectF(-s * 0.004f, -s * 0.006f, s * 0.004f, s * 0.006f), 2f, 2f, fillPaint(g(0.85f)))
+            c.translate(pvx + deckH * 0.016f, pvy + deckH * 0.022f)
+            c.rotate(deg)
+            c.drawBitmap(armImgs.shadow, null, RectF(-pivX, -pivY, aw - pivX, ah - pivY), Paint(bmpPaint).apply { alpha = 140 })
             c.restore()
-            // base do pivô
-            val pb = s * 0.055f
-            c.drawCircle(pvx, pvy, pb, linear(pvx - pb, pvy - pb, pvx + pb, pvy + pb, intArrayOf(g(0.92f), g(0.45f))))
-            c.drawCircle(pvx, pvy, pb * 0.45f, fillPaint(g(0.25f)))
+
+            c.save()
+            c.translate(pvx, pvy)
+            c.rotate(deg)
+            c.drawBitmap(armImgs.arm, null, RectF(-pivX, -pivY, aw - pivX, ah - pivY), bmpPaint)
+            c.restore()
         }
     }
 
@@ -253,12 +252,21 @@ object LockArtRender {
             write(title, w * 0.054f, rgb(0.10f, 0.14f, 0.46f), 0.133f)
             write(artist, w * 0.040f, rgb(0.16f, 0.18f, 0.40f, 0.85f), 0.172f)
 
-            // capinha colada na etiqueta
-            val sd = w * 0.078f
-            val thumb = RectF(ox + w * 0.873f - sd / 2, oy + w * 0.147f - sd / 2, ox + w * 0.873f + sd / 2, oy + w * 0.147f + sd / 2)
+            // capinha emoldurada em alta definição colada na etiqueta
+            val sd = w * 0.098f
+            val thumb = RectF(ox + w * 0.865f - sd / 2, oy + w * 0.148f - sd / 2, ox + w * 0.865f + sd / 2, oy + w * 0.148f + sd / 2)
+            c.drawRoundRect(RectF(thumb.left - 3f, thumb.top - 3f, thumb.right + 3f, thumb.bottom + 3f), w * 0.008f, w * 0.008f,
+                fillPaint(Color.WHITE).apply { setShadowLayer(5f, 0f, 2f, rgb(0f, 0f, 0f, 0.32f)) })
             c.save()
-            c.clipPath(Path().apply { addRoundRect(thumb, w * 0.004f, w * 0.004f, Path.Direction.CW) })
+            c.clipPath(Path().apply { addRoundRect(thumb, w * 0.005f, w * 0.005f, Path.Direction.CW) })
             drawCover(c, cover, thumb)
+            c.restore()
+
+            // brilho acrílico sutil sobre a janela da fita
+            val win = RectF(ox + WINDOW_RECT.left * w, oy + WINDOW_RECT.top * w, ox + WINDOW_RECT.right * w, oy + WINDOW_RECT.bottom * w)
+            c.save()
+            c.clipPath(Path().apply { addRoundRect(win, w * 0.015f, w * 0.015f, Path.Direction.CW) })
+            c.drawRect(win, linear(win.left, win.top, win.centerX(), win.bottom, intArrayOf(g(1f, 0.16f), g(1f, 0f))))
             c.restore()
         }
     }

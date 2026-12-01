@@ -103,11 +103,12 @@ fun SearchScreen(bottomInset: Dp) {
     LaunchedEffect(AppModel.searchFocusToken) { if (AppModel.searchFocusToken > 0) runCatching { focus.requestFocus() } }
     LaunchedEffect(AppModel.searchLyricsToken) { if (AppModel.searchLyricsToken > 0) scope = "Letras" }
     LaunchedEffect(query) {
-        if (query.trim().length < 2) { suggestions = emptyList(); if (query.isBlank()) { submitted = ""; results = null }; return@LaunchedEffect }
-        delay(220)
+        val clean = query.trim()
+        if (clean.length < 2) { suggestions = emptyList(); if (query.isBlank()) { submitted = ""; results = null }; return@LaunchedEffect }
+        delay(120)
         // Efeito reiniciado a cada letra: a sugestão anterior é cancelada e nunca sobrescreve a nova.
-        val found = safely(emptyList<String>()) { SearchService.suggestions(query) }
-        if (query.trim().length >= 2) suggestions = found
+        val found = safely(emptyList<String>()) { SearchService.suggestions(clean) }
+        if (query.trim() == clean && (found.isNotEmpty() || suggestions.isEmpty())) suggestions = found
     }
     LaunchedEffect(submitted, scope, searchNonce) {
         val q = submitted
@@ -174,13 +175,18 @@ fun SearchScreen(bottomInset: Dp) {
             }
         }
 
+        val visibleSuggestions = suggestions.distinct().filter { !it.trim().equals(query.trim(), ignoreCase = true) }.take(6)
         LazyColumn(Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyListState(), contentPadding = PaddingValues(top = 6.dp, bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            if (suggestions.isNotEmpty() && submitted != query.trim()) {
-                items(suggestions.distinct(), key = { it }) { s ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).pressable(0.99f) { submit(s) }.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Icon(sf("magnifyingglass"), null, tint = Theme.tertiary, modifier = Modifier.size(18.dp))
-                        Text(s, style = Theme.font(16f, color = Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Icon(sf("arrow.up.left"), null, tint = Theme.tertiary, modifier = Modifier.size(18.dp))
+            if (visibleSuggestions.isNotEmpty() && submitted != query.trim()) {
+                items(visibleSuggestions, key = { it }) { s ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 24.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.weight(1f).heightIn(min = 48.dp).pressable(0.99f) { submit(s) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Icon(sf("magnifyingglass"), null, tint = Theme.tertiary, modifier = Modifier.size(18.dp))
+                            Text(s, style = Theme.font(16f, color = Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        }
+                        Box(Modifier.size(44.dp).pressable(0.9f) { query = "$s "; runCatching { focus.requestFocus() } }, contentAlignment = Alignment.Center) {
+                            Icon(sf("arrow.up.left"), null, tint = Theme.tertiary, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
             } else if (submitted.isBlank()) {

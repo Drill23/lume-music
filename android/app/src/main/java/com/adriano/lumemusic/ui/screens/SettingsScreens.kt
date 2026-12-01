@@ -191,11 +191,11 @@ fun SettingsScreen(bottomInset: Dp) {
                 Card(L("Estúdio Vinil & K7")) {
                     Section(L("Acabamento do toca-discos")) { ChipsRow(TurntableFinish.entries.map { it.raw to it }, s.turntableFinish) { s.turntableFinish = it } }
                     CardDivider(false)
-                    Section(L("Edição do disco")) { ChipsRow(VinylEdition.entries.map { it.raw to it }, s.vinylEdition) { s.vinylEdition = it } }
+                    Section(L("Edição do disco")) { ChipsRow(VinylEdition.entries.map { it.raw to it }, s.vinylEdition) { s.vinylEdition = it; com.adriano.lumemusic.audio.AudioPlayer.refreshLockScreenArtwork() } }
                     CardDivider(false)
                     ToggleRow("cube", L("Perspectiva 3D no Vinil"), null, s.turntable3D) { s.turntable3D = it }
                     CardDivider()
-                    Section(L("Estilo da fita K7")) { ChipsRow(CassetteStyle.entries.map { it.raw to it }, s.cassetteStyle) { s.cassetteStyle = it } }
+                    Section(L("Estilo da fita K7")) { ChipsRow(CassetteStyle.entries.map { it.raw to it }, s.cassetteStyle) { s.cassetteStyle = it; com.adriano.lumemusic.audio.AudioPlayer.refreshLockScreenArtwork() } }
                 }
             }
             run {

@@ -25,7 +25,7 @@ object RadioLogic {
     const val SEED_WINDOW = 4          // artista-semente: no máximo 1 a cada 4
     const val RESERVE_MIX_COUNT = 8    // sem artista no catálogo: só as 8 primeiras do mix
 
-    private val unwanted = Regex("""karaok|playback|instrumental|8d\s*audio|slowed|sped\s*up|nightcore""", RegexOption.IGNORE_CASE)
+    private val unwanted = Regex("""karaok|playback|instrumental|8d\s*audio|slowed|sped[\s-]up|nightcore|par[oó]dia|reaction|\breact\b|tutorial|aula\s+de|backing\s+track|reverb""", RegexOption.IGNORE_CASE)
 
     /** Versões que quebram o clima (karaokê, instrumental, slowed…), a menos que a semente também seja assim. */
     fun isUnwanted(title: String, seedTitle: String): Boolean = unwanted.containsMatchIn(title) && !unwanted.containsMatchIn(seedTitle)
@@ -143,14 +143,31 @@ object RadioLogic {
         return out
     }
 
-    /** Conjunto permitido: sementes (3) + relacionados (+1 por semente que os relaciona). Ordenado por pontuação. */
-    fun buildAllowed(seeds: List<RadioArtist>, relatedPerSeed: List<List<RadioArtist>>): List<RadioArtist> {
+    /** Conjunto permitido: sementes + relacionados da atual/âncora (+1 por ligação).
+     *  Relacionados do histórico SÓ reforçam artistas já presentes no núcleo (evita deriva de gênero em 2 saltos). */
+    fun buildAllowed(seeds: List<RadioArtist>, relatedPerSeed: List<List<RadioArtist>>, primaryRelatedCount: Int = relatedPerSeed.size): List<RadioArtist> {
         val byKey = LinkedHashMap<String, RadioArtist>()
         fun keyOf(a: RadioArtist) = a.id?.let { "id$it" } ?: "n:" + DiscText.normalize(a.name)
-        for (s in seeds) byKey.getOrPut(keyOf(s)) { RadioArtist(s.id, s.name, 0) }.let { it.score = maxOf(it.score, s.score) }
-        for (rel in relatedPerSeed) for (r in rel) {
-            val e = byKey.getOrPut(keyOf(r)) { RadioArtist(r.id, r.name, 0) }
-            e.score += 1
+        val coreKeys = HashSet<String>()
+        for (s in seeds) {
+            val k = keyOf(s)
+            coreKeys.add(k)
+            byKey.getOrPut(k) { RadioArtist(s.id, s.name, 0) }.let { it.score = maxOf(it.score, s.score) }
+        }
+        relatedPerSeed.forEachIndexed { idx, rel ->
+            val isPrimary = idx < primaryRelatedCount
+            val seen = HashSet<String>()
+            for (r in rel) {
+                val k = keyOf(r)
+                if (!seen.add(k)) continue
+                if (isPrimary) {
+                    coreKeys.add(k)
+                    val e = byKey.getOrPut(k) { RadioArtist(r.id, r.name, 0) }
+                    e.score += 1
+                } else if (k in coreKeys) {
+                    byKey[k]?.let { it.score += 1 }
+                }
+            }
         }
         return byKey.values.sortedByDescending { it.score }
     }
@@ -217,15 +234,17 @@ object SmartRadio {
         val relHist = coherent.map { s -> async { related(s.id!!) } }.awaitAll()
 
         val seeds = primary + coherent
-        val allowed = RadioLogic.buildAllowed(seeds, relPrimary + relHist)
+        val allowed = RadioLogic.buildAllowed(seeds, relPrimary + relHist, primaryRelatedCount = relPrimary.size)
 
         val radioD = async { radio(seedId) }
+        val primaryTopD = async { top(seedId, limit = 6) }
         val radioAncD = async { primary.getOrNull(1)?.let { radio(it.id!!) } ?: emptyList() }
         val topIds = allowed.filter { it.id != null && it.id != seedId }.take(8).map { it.id!! }
-        val topDs = topIds.map { id -> async { id to top(id) } }
+        val topDs = topIds.map { id -> async { id to top(id, limit = 4) } }
 
         val candidates = ArrayList<RadioCandidate>()
         for (r in radioD.await()) candidates.add(RadioCandidate(r.track, r.artistId, RadioSource.DEEZER_RADIO))
+        for (r in primaryTopD.await()) candidates.add(RadioCandidate(r.track, r.artistId, RadioSource.DEEZER_TOP))
         for (r in radioAncD.await()) candidates.add(RadioCandidate(r.track, r.artistId, RadioSource.DEEZER_RADIO))
         for ((_, list) in topDs.awaitAll()) for (r in list) candidates.add(RadioCandidate(r.track, r.artistId, RadioSource.DEEZER_TOP))
         for (t in mixD.await()) candidates.add(RadioCandidate(t, null, RadioSource.MIX))
@@ -237,7 +256,7 @@ object SmartRadio {
 
     private suspend fun related(id: Long): List<RadioArtist> {
         relatedCache.fresh(id, RELATED_TTL)?.let { return it }
-        val json = try { DiscNet.json("https://api.deezer.com/artist/$id/related?limit=25") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        val json = try { DiscNet.json("https://api.deezer.com/artist/$id/related?limit=20") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         val list = json["data"].objs().mapNotNull { d ->
             val rid = d["id"].lng() ?: return@mapNotNull null
             val name = d["name"].str() ?: return@mapNotNull null
@@ -255,11 +274,12 @@ object SmartRadio {
         return list
     }
 
-    private suspend fun top(id: Long): List<SuggestionService.RawTrack> {
-        topCache.fresh(id, LIST_TTL)?.let { return it }
-        val json = try { DiscNet.json("https://api.deezer.com/artist/$id/top?limit=4") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+    private suspend fun top(id: Long, limit: Int = 4): List<SuggestionService.RawTrack> {
+        topCache.fresh(id, LIST_TTL)?.takeIf { it.size >= limit }?.let { return it.take(limit) }
+        val fetchLimit = maxOf(limit, 6)
+        val json = try { DiscNet.json("https://api.deezer.com/artist/$id/top?limit=$fetchLimit") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         val list = SuggestionService.parseTracks(json, "")
         if (list.isNotEmpty()) topCache.keep(id, list)
-        return list
+        return list.take(limit)
     }
 }

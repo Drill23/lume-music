@@ -369,7 +369,14 @@
           pixBox.hidden = true; btnPaid.hidden = true;
           say(msgPix, r.message || 'O valor recebido é menor que o preço do Vitalício. Fale com o suporte.', true);
         }
-      } catch (_) { /* tenta de novo no próximo ciclo */ }
+      } catch (e) {
+        if (e && e.kind === 'order_not_found' && order === checked) {
+          stopPoll(); order = null; saveOrder();
+          pixBox.hidden = true; btnPaid.hidden = true;
+          return;
+        }
+        /* tenta de novo no próximo ciclo */
+      }
       if (order === checked) schedulePoll();
     };
     const schedulePoll = () => {

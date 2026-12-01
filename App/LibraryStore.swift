@@ -28,9 +28,21 @@ final class LibraryStore: ObservableObject {
   @Published var offlineMode: Bool = false { didSet { save() } }
   @Published var autoDownloadFavorites: Bool = false { didSet { save() } }
   @Published var turntableFinish: TurntableFinish = .obsidian { didSet { save() } }
-  @Published var vinylEdition: VinylEdition = .classicBlack { didSet { save() } }
+  @Published var vinylEdition: VinylEdition = .classicBlack {
+    didSet {
+      save()
+      AudioPlayer.shared.refreshLockScreenArtwork()
+      WidgetBridge.shared.refreshArtworkStyles()
+    }
+  }
   @Published var turntable3D: Bool = true { didSet { save() } }
-  @Published var cassetteStyle: CassetteStyle = .smokedStudio { didSet { save() } }
+  @Published var cassetteStyle: CassetteStyle = .smokedStudio {
+    didSet {
+      save()
+      AudioPlayer.shared.refreshLockScreenArtwork()
+      WidgetBridge.shared.refreshArtworkStyles()
+    }
+  }
   @Published var introEnabled: Bool = true { didSet { save() } }
   @Published var totalListeningSeconds: Double = 0
 
@@ -44,11 +56,15 @@ final class LibraryStore: ObservableObject {
     didSet { UserDefaults.standard.set(lockArtStyle.rawValue, forKey: "lume.lockArtStyle") }
   }
 
-  /// Estilo efetivo: no Automático, K7 se o palco preferido for a fita; senão vinil.
+  /// Estilo efetivo: no Automático, segue o estilo escolhido no Tocando agora (Capa, Vinil ou Fita K7).
   var resolvedLockArtStyle: LockArtStyle {
     guard lockArtStyle == .automatic else { return lockArtStyle }
     let stage = UserDefaults.standard.string(forKey: "lume.playerStyle") ?? ""
-    return stage == PlayerSurfaceTab.cassette.rawValue ? .cassette : .vinyl
+    switch stage {
+    case PlayerSurfaceTab.cassette.rawValue: return .cassette
+    case PlayerSurfaceTab.artwork.rawValue: return .cover
+    default: return .vinyl
+    }
   }
 
   struct ReplaySummary {

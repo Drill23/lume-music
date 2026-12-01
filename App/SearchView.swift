@@ -17,6 +17,8 @@ struct SearchView: View {
   @State private var suggestions: [String] = []
   @State private var loading = false
   @State private var resultsFor = ""
+  @State private var committedQuery = ""
+  @State private var suppressSuggestions = false
   @FocusState private var focused: Bool
 
   enum Scope: String, CaseIterable, Identifiable {
@@ -75,7 +77,7 @@ struct SearchView: View {
         if trimmed.isEmpty {
           idleContent
         } else {
-          if focused && !suggestions.isEmpty && resultsFor != trimmed {
+          if !visibleSuggestions.isEmpty && !suppressSuggestions && trimmed != committedQuery {
             suggestionsBlock
           }
           resultsContent
@@ -87,6 +89,12 @@ struct SearchView: View {
     .lumeTabScroll()
     .background(Theme.canvas.ignoresSafeArea())
     .task(id: trimmed) { await runSearch() }
+    .onChange(of: query) { _, newValue in
+      let clean = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      if clean != committedQuery {
+        suppressSuggestions = false
+      }
+    }
     .onChange(of: app.searchFocusToken) { _, _ in focused = true }
     .onChange(of: app.searchLyricsToken) { _, _ in
       scope = .lyrics
@@ -113,6 +121,9 @@ struct SearchView: View {
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
         .onSubmit {
+          let clean = trimmed
+          committedQuery = clean
+          suppressSuggestions = true
           store.addSearchTerm(query)
           focused = false
         }
@@ -120,6 +131,9 @@ struct SearchView: View {
         Button {
           Haptics.light()
           query = ""
+          committedQuery = ""
+          suppressSuggestions = false
+          suggestions = []
           focused = true
         } label: {
           Image(systemName: "xmark.circle.fill")
@@ -150,33 +164,58 @@ struct SearchView: View {
 
   // MARK: Sugestões ao vivo
 
+  private var visibleSuggestions: [String] {
+    let qLower = trimmed.lowercased()
+    return suggestions.uniqued().filter { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != qLower }.prefix(6).map { $0 }
+  }
+
   private var suggestionsBlock: some View {
-    VStack(spacing: 0) {
-      ForEach(suggestions.prefix(6).uniqued(), id: \.self) { sug in
-        HStack(spacing: 12) {
-          Image(systemName: "magnifyingglass")
-            .font(.system(size: 14, weight: .medium))
-            .foregroundStyle(Theme.secondary)
-            .frame(width: 22)
-          Text(sug)
-            .font(Theme.font(15.5))
-            .foregroundStyle(Theme.text)
-            .lineLimit(1)
-          Spacer()
-          Image(systemName: "arrow.up.left")
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(Theme.tertiary)
+    let list = visibleSuggestions
+    return VStack(spacing: 0) {
+      ForEach(Array(list.enumerated()), id: \.element) { idx, sug in
+        HStack(spacing: 0) {
+          Button {
+            Haptics.light()
+            committedQuery = sug
+            suppressSuggestions = true
+            query = sug
+            store.addSearchTerm(sug)
+            focused = false
+          } label: {
+            HStack(spacing: 12) {
+              Image(systemName: "magnifyingglass")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Theme.secondary)
+                .frame(width: 22)
+              Text(sug)
+                .font(Theme.font(15.5))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+              Spacer(minLength: 8)
+            }
+            .frame(minHeight: 46)
+            .padding(.leading, 16)
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+
+          Button {
+            Haptics.light()
+            committedQuery = ""
+            suppressSuggestions = false
+            query = sug + " "
+            focused = true
+          } label: {
+            Image(systemName: "arrow.up.left")
+              .font(.system(size: 13, weight: .semibold))
+              .foregroundStyle(Theme.tertiary)
+              .frame(width: 44, height: 46)
+              .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel(L("Completar busca com {0}", sug))
         }
-        .frame(minHeight: 44)
-        .padding(.horizontal, 16)
-        .contentShape(Rectangle())
-        .onTapGesture {
-          Haptics.light()
-          query = sug
-          store.addSearchTerm(sug)
-          focused = false
-        }
-        if sug != suggestions.prefix(6).last {
+        if idx < list.count - 1 {
           Divider().overlay(Theme.hairline).padding(.leading, 50)
         }
       }
@@ -636,15 +675,21 @@ struct SearchView: View {
     }
     loading = true
 
-    // 1. Sugestões instantâneas aparecem enquanto o usuário ainda digita (antes do debounce completo).
-    let sugJob = Task { await SearchService.shared.suggestions(q) }
+    // 1. Sugestões instantâneas aparecem rápido e permanecem visíveis até o usuário escolher uma ou confirmar a busca.
+    let sugJob = Task { () -> [String] in
+      try? await Task.sleep(for: .milliseconds(110))
+      guard !Task.isCancelled else { return [] }
+      return await SearchService.shared.suggestions(q)
+    }
     Task { @MainActor in
       let foundSug = await sugJob.value
       guard !Task.isCancelled, self.trimmed == q else { return }
-      self.suggestions = foundSug
+      if !foundSug.isEmpty || self.suggestions.isEmpty {
+        self.suggestions = foundSug
+      }
     }
 
-    try? await Task.sleep(for: .milliseconds(260))
+    try? await Task.sleep(for: .milliseconds(340))
     if Task.isCancelled { sugJob.cancel(); return }
 
     // Limpa resultados obsoletos antes de iniciar a nova busca.

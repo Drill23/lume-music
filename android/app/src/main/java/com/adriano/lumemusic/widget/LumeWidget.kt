@@ -109,6 +109,7 @@ object LumeWidget {
         val t = cur ?: LibraryStore.recentTracks.firstOrNull()
             ?: return State("Lume Music", L("Toque para abrir"), false, "", "")
         val url = (if (cur != null) AudioPlayer.currentArtwork else "").ifEmpty { ArtworkStore.url(t) }.ifEmpty { t.artworkURL }
+            .ifEmpty { t.videoId?.takeIf { it.length == 11 }?.let { com.adriano.lumemusic.audio.PlayerArtwork.videoThumb(it) } ?: "" }
         return State(t.title, t.artist, cur != null && AudioPlayer.isPlaying, url, t.id + "|" + t.title + "|" + t.artist)
     }
 
@@ -122,18 +123,18 @@ object LumeWidget {
         job = scope.launch {
             if (!hasWidgets(app)) return@launch
             val s = state()
-            if (assets.url != s.coverUrl) assets = Assets(s.coverUrl)   // outra capa: as imagens antigas saem
+            if (assets.url != s.coverUrl && s.coverUrl.isNotEmpty()) assets = Assets(s.coverUrl)   // outra capa: as imagens antigas saem
             push(app, s, assets)
-            if (s.coverUrl.isEmpty()) return@launch
             val a = assets
             val needVinyl = hasWidgets(app, Kind.VINYL) && a.vinylKey != vinylKey()
             val needTape = hasWidgets(app, Kind.TAPE) && a.tapeKey != tapeKey(s)
             val needCover = a.cover == null && hasWidgets(app, Kind.COVER)
             if (!needVinyl && !needTape && !needCover) return@launch
-            val src = loadCover(app, s.coverUrl) ?: return@launch
+            val src = (if (s.coverUrl.isNotEmpty()) loadCover(app, s.coverUrl) else null)
+                ?: com.adriano.lumemusic.audio.PlayerArtwork.drawDefault(s.title, s.artist, 512)
             try {
                 ensureActive()
-                if (needCover) a.cover = rounded(src, 256)
+                if (needCover) a.cover = rounded(src, 320)
                 if (a.bg1 == DEFAULT_BG1) {
                     val pal = try { ArtworkColors.palette(app, s.coverUrl) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { null }
                     if (pal != null) { a.bg1 = darken(pal.vibrant.toArgb(), 0.50f); a.bg2 = darken(pal.vibrant2.toArgb(), 0.38f) }

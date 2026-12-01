@@ -226,7 +226,7 @@ final class AppModel: ObservableObject {
     }
   }
 
-  // MARK: Casinha — subir a tela / voltar ao começo (5.4.0)
+  // MARK: Casinha e abas — subir a tela / voltar ao começo (5.5.0)
 
   private var lastHomeTap: Date?
 
@@ -237,8 +237,8 @@ final class AppModel: ObservableObject {
     let now = Date()
     let isDouble = lastHomeTap.map { now.timeIntervalSince($0) <= 0.4 } ?? false
     lastHomeTap = isDouble ? nil : now
-    if !isDouble, let visible = ScrollTopRegistry.shared.visibleItem(tab: tab), !visible.atTop {
-      visible.scroll()
+    if !isDouble, let visible = ScrollTopRegistry.shared.visibleItem(tab: tab), !visible.isAtTop {
+      visible.scrollToTop()
       return
     }
     goHomeRoot()
@@ -246,11 +246,16 @@ final class AppModel: ObservableObject {
 
   private func goHomeRoot() {
     let hadStack = !homePath.isEmpty
-    if tab != .home { tab = .home }
+    let switchedTab = tab != .home
+    if switchedTab { tab = .home }
     if hadStack { withAnimation(.snappy) { homePath = NavigationPath() } }
     Task { @MainActor in
-      try? await Task.sleep(for: .milliseconds(hadStack ? 380 : 120))
-      if let root = ScrollTopRegistry.shared.rootItem(tab: .home), !root.atTop { root.scroll() }
+      if hadStack || switchedTab {
+        try? await Task.sleep(for: .milliseconds(hadStack ? 320 : 80))
+      }
+      if let root = ScrollTopRegistry.shared.rootItem(tab: .home), !root.isAtTop {
+        root.scrollToTop()
+      }
     }
   }
 
@@ -258,13 +263,33 @@ final class AppModel: ObservableObject {
     if t == .home { homeTapped(); return }
     Haptics.selection()
     if tab == t {
-      withAnimation(.snappy) {
-        switch t {
-        case .home: homePath = NavigationPath()
-        case .explore: explorePath = NavigationPath()
-        case .library: libraryPath = NavigationPath()
-        case .search: searchPath = NavigationPath(); searchFocusToken += 1
+      // Na aba já ativa: se rolou para baixo, sobe suavemente primeiro; se já está no topo, volta à raiz.
+      if let visible = ScrollTopRegistry.shared.visibleItem(tab: t), !visible.isAtTop {
+        visible.scrollToTop()
+        return
+      }
+      let hadStack: Bool
+      switch t {
+      case .home: hadStack = !homePath.isEmpty
+      case .explore: hadStack = !explorePath.isEmpty
+      case .library: hadStack = !libraryPath.isEmpty
+      case .search: hadStack = !searchPath.isEmpty
+      }
+      if hadStack {
+        withAnimation(.snappy) {
+          switch t {
+          case .home: homePath = NavigationPath()
+          case .explore: explorePath = NavigationPath()
+          case .library: libraryPath = NavigationPath()
+          case .search: searchPath = NavigationPath()
+          }
         }
+        Task { @MainActor in
+          try? await Task.sleep(for: .milliseconds(320))
+          if let root = ScrollTopRegistry.shared.rootItem(tab: t), !root.isAtTop { root.scrollToTop() }
+        }
+      } else if t == .search {
+        searchFocusToken += 1
       }
     } else {
       tab = t

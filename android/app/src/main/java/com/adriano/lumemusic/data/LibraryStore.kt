@@ -110,10 +110,14 @@ object LibraryStore {
     /** Arte da tela de bloqueio: Automático (segue o palco), Capa, Vinil ou Fita K7. */
     var lockArtStyle by Saved(LockArtStyle.AUTOMATIC)
 
-    /** Estilo efetivo: no Automático, K7 se o palco preferido for a fita; senão vinil (igual ao iOS). */
+    /** Estilo efetivo: no Automático, segue o estilo escolhido no Tocando agora (Capa, Vinil ou Fita K7). */
     val resolvedLockArtStyle: LockArtStyle
         get() = if (lockArtStyle != LockArtStyle.AUTOMATIC) lockArtStyle
-        else if (playerSurface == PlayerSurfaceTab.CASSETTE) LockArtStyle.CASSETTE else LockArtStyle.VINYL
+        else when (playerSurface) {
+            PlayerSurfaceTab.CASSETTE -> LockArtStyle.CASSETTE
+            PlayerSurfaceTab.ARTWORK -> LockArtStyle.COVER
+            else -> LockArtStyle.VINYL
+        }
 
     private val storeFile get() = File(File(appContext.filesDir, "LumeMusic").also { it.mkdirs() }, "library_v1.json")
     val offlineDir: File get() = File(appContext.filesDir, "OfflineAudio").also { it.mkdirs() }

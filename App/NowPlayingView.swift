@@ -927,6 +927,24 @@ struct PlayerOptionsSheet: View {
           .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
         }
 
+        Section {
+          Picker(L("Tela de bloqueio"), selection: Binding(
+            get: { store.lockArtStyle },
+            set: { v in
+              Haptics.selection()
+              store.lockArtStyle = v
+              player.refreshLockScreenArtwork()
+            }
+          )) {
+            ForEach(LockArtStyle.allCases) { Text($0.title).tag($0) }
+          }
+          .pickerStyle(.segmented)
+        } header: {
+          Text(L("Tela de bloqueio"))
+        } footer: {
+          Text(L("Escolha entre Capa, Vinil ou Fita K7 na tela bloqueada."))
+        }
+
         Section(L("Temporizador")) {
           Picker(selection: Binding(get: { player.sleepTimerOption }, set: { player.setSleepTimer($0) })) {
             ForEach(SleepTimerOption.allCases) { Text($0.label).tag($0) }

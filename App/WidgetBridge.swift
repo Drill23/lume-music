@@ -18,6 +18,8 @@ enum LumeRemoteControl {
     case .previous:
       if player.currentTrack == nil { playLast() } else { player.previousTrack() }
     }
+    // Atualiza o JSON do widget e recarrega a timeline SINCRONAMENTE antes do AudioPlaybackIntent encerrar.
+    WidgetBridge.shared.pushStateImmediately()
   }
 
   /// App recém-aberto pelo widget, sem faixa na fila: toca a última que o widget mostra.
@@ -56,8 +58,9 @@ final class WidgetBridge {
       }
       .store(in: &cancellables)
     let p = AudioPlayer.shared
+    // Atualiza estado textual / play-pause rápido (120 ms) para o widget responder na hora.
     Publishers.CombineLatest3(p.$currentTrack, p.$isPlaying, p.$currentArtwork)
-      .debounce(for: .milliseconds(600), scheduler: RunLoop.main)
+      .debounce(for: .milliseconds(120), scheduler: RunLoop.main)
       .sink { [weak self] track, playing, art in
         MainActor.assumeIsolated { self?.push(track: track, playing: playing, artwork: art) }
       }
@@ -87,11 +90,55 @@ final class WidgetBridge {
     if reload { WidgetCenter.shared.reloadAllTimelines() }
   }
 
+  /// Grava estado imediato (título, artista, tocando/pausado) e dispara reloadAllTimelines sem esperar debounce.
+  /// Chamado pelos botões interativos do widget para resposta instantânea mesmo com o app em segundo plano.
+  func pushStateImmediately() {
+    guard LumeGroup.containerURL != nil else { return }
+    let p = AudioPlayer.shared
+    guard let t = p.currentTrack else { return }
+    let art = p.currentArtwork.isEmpty ? ArtworkStore.shared.url(for: t) : p.currentArtwork
+    let key = t.id + "|" + art
+    let base = lastWritten ?? WidgetStore.read()
+    let sameCover = (base?.coverKey == key)
+    let value = WidgetNowPlaying(
+      title: t.title,
+      artist: t.artist,
+      isPlaying: p.isPlaying,
+      videoId: t.videoId,
+      trackId: t.id,
+      artworkURL: art.isEmpty ? nil : art,
+      coverKey: sameCover ? base?.coverKey : nil,
+      colorA: base?.colorA,
+      colorB: base?.colorB,
+      vinylKey: sameCover ? base?.vinylKey : nil,
+      tapeKey: sameCover ? base?.tapeKey : nil,
+      tapeAspect: base?.tapeAspect
+    )
+    WidgetStore.write(value)
+    lastWritten = value
+    WidgetCenter.shared.reloadAllTimelines()
+    // Dispara também a renderização das artes novas (capa, vinil, K7) em segundo plano.
+    push(track: t, playing: p.isPlaying, artwork: art)
+  }
+
+  /// Chamado quando a pessoa troca a edição do Vinil ou estilo da Fita K7 nos Ajustes.
+  func refreshArtworkStyles() {
+    guard started, LumeGroup.containerURL != nil else { return }
+    let p = AudioPlayer.shared
+    if let tr = p.currentTrack {
+      push(track: tr, playing: p.isPlaying, artwork: p.currentArtwork)
+    }
+  }
+
   private func push(track: Track?, playing: Bool, artwork: String) {
     // Sem faixa: mantém a última que foi gravada ("ou a última tocada").
     guard let t = track else { return }
     let art = artwork.isEmpty ? ArtworkStore.shared.url(for: t) : artwork
+    let edition = LibraryStore.shared.vinylEdition
+    let style = LibraryStore.shared.cassetteStyle
     let key = t.id + "|" + art
+    let vExpected = key + "#" + edition.rawValue
+    let tExpected = key + "#" + style.rawValue
     pushTask?.cancel()
     pushTask = Task { [weak self] in
       guard let self else { return }
@@ -101,13 +148,22 @@ final class WidgetBridge {
       var tapeKey = self.lastWritten?.tapeKey
       var tapeAspect = self.lastWritten?.tapeAspect
       let needsArt = key != self.lastCoverKey
-        || (vinylKey != key && self.wantsVinyl) || (tapeKey != key && self.wantsTape)
+        || (vinylKey != vExpected && self.wantsVinyl) || (tapeKey != tExpected && self.wantsTape)
       if needsArt {
-        // Capa quadrada (a real, ou a arte padrão do Lume quando não há nenhuma).
+        // Capa quadrada em alta resolução (real, miniatura HD do vídeo ou arte padrão do Lume).
         var cover: UIImage?
-        if !art.isEmpty, let img = await ImagePipeline.shared.image(art, maxPixel: 800) {
-          let l = art.lowercased()
-          cover = (l.contains("ytimg.com") || l.contains("img.youtube.com")) ? NowPlayingArt.squareCrop(img, maxSide: 800) : img
+        var candidates: [String] = []
+        if !art.isEmpty { candidates.append(art) }
+        candidates += NowPlayingArt.thumbnailCandidates(videoId: t.videoId)
+        for u in candidates where !u.isEmpty {
+          if let img = await ImagePipeline.shared.image(u, maxPixel: 1024) {
+            let l = u.lowercased()
+            let isYT = l.contains("ytimg.com") || l.contains("img.youtube.com")
+            if isYT, let cg = img.cgImage, cg.width <= 160 { continue }
+            cover = isYT ? NowPlayingArt.squareCrop(img, maxSide: 1024) : img
+            break
+          }
+          if Task.isCancelled { return }
         }
         if Task.isCancelled { return }
         let base = cover ?? DefaultCoverArt.image(title: t.title, artist: t.artist)
@@ -128,25 +184,23 @@ final class WidgetBridge {
           }
         }
         let wantV = self.wantsVinyl, wantT = self.wantsTape
-        if (wantV && vinylKey != key) || (wantT && tapeKey != key) {
-          let edition = LibraryStore.shared.vinylEdition
-          let style = LibraryStore.shared.cassetteStyle
+        if (wantV && vinylKey != vExpected) || (wantT && tapeKey != tExpected) {
           let title = t.title, artist = t.artist
           let made = await Task.detached(priority: .utility) { () -> (Data?, Data?, Double?) in
             var v: Data?
             var tp: Data?
             var asp: Double?
-            if wantV { v = LockScreenArtwork.renderVinylWidget(cover: base, edition: edition, side: 600).pngData() }
+            if wantV { v = LockScreenArtwork.renderVinylWidget(cover: base, edition: edition, side: 720).pngData() }
             if wantT {
-              let img = LockScreenArtwork.renderTapeWidget(cover: base, title: title, artist: artist, style: style, side: 600)
+              let img = LockScreenArtwork.renderTapeWidget(cover: base, title: title, artist: artist, style: style, side: 720)
               tp = img.pngData()
               asp = Double(img.size.width / max(1, img.size.height))
             }
             return (v, tp, asp)
           }.value
           if Task.isCancelled { return }
-          if wantV, let d = made.0 { WidgetStore.writeVinyl(d); vinylKey = key }
-          if wantT, let d = made.1 { WidgetStore.writeTape(d); tapeKey = key; tapeAspect = made.2 }
+          if wantV, let d = made.0 { WidgetStore.writeVinyl(d); vinylKey = vExpected }
+          if wantT, let d = made.1 { WidgetStore.writeTape(d); tapeKey = tExpected; tapeAspect = made.2 }
         }
       }
       let value = WidgetNowPlaying(title: t.title, artist: t.artist, isPlaying: playing,
@@ -191,18 +245,18 @@ final class WidgetBridge {
     return String(format: "%02X%02X%02X", h(r), h(g), h(b))
   }
 
-  /// Capa em 600 px, JPEG.
+  /// Capa em 720 px, JPEG de alta qualidade.
   private static func coverData(_ img: UIImage) async -> Data? {
     await Task.detached(priority: .utility) {
-      let side: CGFloat = 600
+      let side: CGFloat = 720
       let longest = max(img.size.width, img.size.height)
-      guard longest > side else { return img.jpegData(compressionQuality: 0.85) }
+      guard longest > side else { return img.jpegData(compressionQuality: 0.90) }
       let k = side / longest
       let size = CGSize(width: img.size.width * k, height: img.size.height * k)
       let fmt = UIGraphicsImageRendererFormat.default()
       fmt.scale = 1
       let out = UIGraphicsImageRenderer(size: size, format: fmt).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
-      return out.jpegData(compressionQuality: 0.85)
+      return out.jpegData(compressionQuality: 0.90)
     }.value
   }
 }

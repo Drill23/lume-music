@@ -112,11 +112,29 @@ object AppModel {
         return false
     }
 
-    fun select(t: AppTab) {
+    private var scrollJob: kotlinx.coroutines.Job? = null
+
+    private fun runScroll(target: ScrollTopTarget?, animated: Boolean = true) {
+        if (target == null) return
+        scrollJob?.cancel()
+        scrollJob = scope.launch { runCatching { target.scrollToTop(animated) } }
+    }
+
+    fun select(t: AppTab, registry: ScrollTopRegistry? = null) {
         Haptics.selection()
         if (tab == t) {
-            stacks.getValue(t).clear()
-            if (t == AppTab.SEARCH) searchFocusToken++
+            val slot = ScrollSlot(t, currentStack.size)
+            if (registry != null && !registry.isAtTop(slot)) {
+                runScroll(registry.target(slot), true)
+                return
+            }
+            val hadStack = stacks.getValue(t).isNotEmpty()
+            if (hadStack) {
+                stacks.getValue(t).clear()
+                if (registry != null) runScroll(registry.target(ScrollSlot(t, 0)), true)
+            } else if (t == AppTab.SEARCH) {
+                searchFocusToken++
+            }
         } else {
             tab = t
             if (t == AppTab.SEARCH) searchFocusToken++
@@ -137,11 +155,11 @@ object AppModel {
         val slot = ScrollSlot(tab, currentStack.size)
         if (!double && !registry.isAtTop(slot)) {
             val target = registry.target(slot)
-            if (target != null) { scope.launch { target.scrollToTop(true) }; return }
+            if (target != null) { runScroll(target, true); return }
         }
         tab = AppTab.HOME
         stacks.getValue(AppTab.HOME).clear()
-        scope.launch { registry.target(ScrollSlot(AppTab.HOME, 0))?.scrollToTop(true) }
+        runScroll(registry.target(ScrollSlot(AppTab.HOME, 0)), true)
     }
 
     fun openLyricsSearch() { tab = AppTab.SEARCH; stacks.getValue(AppTab.SEARCH).clear(); searchLyricsToken++; searchFocusToken++ }

@@ -1098,7 +1098,9 @@ final class AudioPlayer: ObservableObject {
   /// Imagem já em cache (sem rede) para a lista de endereços, na ordem.
   private static func cachedCover(urls: [String]) -> (UIImage, String)? {
     for u in urls where !u.isEmpty {
-      if let img = ImagePipeline.shared.cached(u, maxPixel: 800) { return (Self.cropIfThumbnail(img, url: u), u) }
+      if let img = ImagePipeline.shared.cached(u, maxPixel: 1024) ?? ImagePipeline.shared.cached(u, maxPixel: 800) {
+        return (Self.cropIfThumbnail(img, url: u), u)
+      }
     }
     return nil
   }
@@ -1109,7 +1111,7 @@ final class AudioPlayer: ObservableObject {
   }
 
   private static func cropIfThumbnail(_ img: UIImage, url: String) -> UIImage {
-    isVideoThumbnail(url) ? NowPlayingArt.squareCrop(img, maxSide: 800) : img
+    isVideoThumbnail(url) ? NowPlayingArt.squareCrop(img, maxSide: 1024) : img
   }
 
   /// Capa → paleta → arte da tela de bloqueio → capa animada. Ordem da imagem para o sistema:
@@ -1151,11 +1153,14 @@ final class AudioPlayer: ObservableObject {
       }
       if shownURL == nil || shownURL != art {
         var candidates: [String] = []
-        for u in [art, track.artworkURL, NowPlayingArt.thumbnailURL(videoId: track.videoId ?? self.currentTrack?.videoId) ?? ""]
+        let thumbUrls = NowPlayingArt.thumbnailCandidates(videoId: track.videoId ?? self.currentTrack?.videoId)
+        for u in ([art, track.artworkURL] + thumbUrls)
         where !u.isEmpty && !candidates.contains(u) { candidates.append(u) }
         var chosen: UIImage?
         for u in candidates {
-          if let img = await ImagePipeline.shared.image(u, maxPixel: 800) {
+          if let img = await ImagePipeline.shared.image(u, maxPixel: 1024) {
+            // Rejeita placeholder minúsculo 120×90 do YouTube quando maxresdefault não existe.
+            if Self.isVideoThumbnail(u), let cg = img.cgImage, cg.width <= 160 { continue }
             chosen = Self.cropIfThumbnail(img, url: u)
             break
           }
@@ -1188,19 +1193,24 @@ final class AudioPlayer: ObservableObject {
     }
   }
 
-  /// O vídeo só é resolvido depois do início: se a faixa ainda está com a arte padrão, tenta a miniatura do vídeo.
+  /// O vídeo só é resolvido depois do início: se a faixa ainda está com a arte padrão, tenta a melhor miniatura HD do vídeo.
   private func retryCoverFromThumbnail(track: Track) {
-    guard !coverIsReal, currentTrack?.id == track.id,
-          let url = NowPlayingArt.thumbnailURL(videoId: track.videoId) else { return }
+    guard !coverIsReal, currentTrack?.id == track.id else { return }
+    let urls = NowPlayingArt.thumbnailCandidates(videoId: track.videoId)
+    guard !urls.isEmpty else { return }
     let gen = playGen
     Task {
-      guard let img = await ImagePipeline.shared.image(url, maxPixel: 800) else { return }
-      guard self.playGen == gen, self.currentTrack?.id == track.id, !self.coverIsReal else { return }
-      let sq = NowPlayingArt.squareCrop(img, maxSide: 800)
-      self.coverIsReal = true
-      self.lockCoverImage = sq
-      self.setNowPlayingImage(sq)
-      self.scheduleLockArtwork(for: track)
+      for url in urls {
+        guard let img = await ImagePipeline.shared.image(url, maxPixel: 1024) else { continue }
+        if let cg = img.cgImage, cg.width <= 160 { continue }
+        guard self.playGen == gen, self.currentTrack?.id == track.id, !self.coverIsReal else { return }
+        let sq = NowPlayingArt.squareCrop(img, maxSide: 1024)
+        self.coverIsReal = true
+        self.lockCoverImage = sq
+        self.setNowPlayingImage(sq)
+        self.scheduleLockArtwork(for: track)
+        return
+      }
     }
   }
 
@@ -1305,7 +1315,8 @@ final class AudioPlayer: ObservableObject {
     for t in LibraryStore.shared.recentTracks.prefix(200) { addKey(t) }
     for t in queue { addKey(t) }
     let local = (AppModel.shared.feed?.topArtists ?? []).map(\.name)
-    let more = await SmartRadio.shared.nextBatch(seed: track, anchor: radioAnchor, recent: recent, exclude: exclude, localArtists: local, limit: 15)
+    let tailArtists = queue.suffix(3).map { SmartRadio.primaryArtistKey(for: $0.artist) }
+    let more = await SmartRadio.shared.nextBatch(seed: track, anchor: radioAnchor, recent: recent, exclude: exclude, tailArtists: tailArtists, localArtists: local, limit: 15)
     guard playGen == expectedGen else { return }
     // A fila pode ter mudado durante a espera: confere de novo (id e título|artista).
     var ids = Set(queue.map(\.id))

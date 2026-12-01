@@ -74,7 +74,7 @@ struct LumeVinylWidget: Widget {
     }
     .configurationDisplayName(LocalizedStringResource("Vinil"))
     .description(LocalizedStringResource("A capa no selo de um disco de vinil, com os controles."))
-    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
     .contentMarginsDisabled()
   }
 }
@@ -86,7 +86,7 @@ struct LumeTapeWidget: Widget {
     }
     .configurationDisplayName(LocalizedStringResource("Fita K7"))
     .description(LocalizedStringResource("Uma fita K7 com a música atual e os controles."))
-    .supportedFamilies([.systemMedium, .systemLarge])
+    .supportedFamilies([.systemMedium, .systemLarge, .accessoryRectangular])
     .contentMarginsDisabled()
   }
 }
@@ -383,32 +383,114 @@ struct LumeWidgetView: View {
     .padding(18)
   }
 
-  // MARK: Tela de bloqueio
+  // MARK: Tela de bloqueio (Capa, Vinil ou Fita K7 + controles completos)
 
   private var accessory: some View {
     HStack(spacing: 8) {
-      VStack(alignment: .leading, spacing: 1) {
+      accessoryArt
+      VStack(alignment: .leading, spacing: 3) {
         if let d = entry.data {
-          Text(d.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-          Text(d.artist).font(.system(size: 12)).opacity(0.75).lineLimit(1)
+          VStack(alignment: .leading, spacing: 0.5) {
+            Text(d.title)
+              .font(.system(size: 12.5, weight: .bold, design: .rounded))
+              .lineLimit(1)
+              .widgetAccentable()
+            Text(d.artist)
+              .font(.system(size: 10.5, weight: .medium, design: .rounded))
+              .opacity(0.75)
+              .lineLimit(1)
+          }
+          HStack(spacing: 6) {
+            Button(intent: LumePreviousIntent()) {
+              Image(systemName: "backward.fill")
+                .font(.system(size: 11, weight: .bold))
+                .frame(width: 24, height: 22)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(entry.strings.previousLabel)
+
+            Button(intent: LumeTogglePlayIntent()) {
+              Image(systemName: playing ? "pause.fill" : "play.fill")
+                .font(.system(size: 12, weight: .bold))
+                .frame(width: 26, height: 22)
+                .background(Capsule().fill(.white.opacity(0.24)))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(entry.strings.toggleLabel)
+
+            Button(intent: LumeNextIntent()) {
+              Image(systemName: "forward.fill")
+                .font(.system(size: 11, weight: .bold))
+                .frame(width: 24, height: 22)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(entry.strings.nextLabel)
+          }
+          .environment(\.layoutDirection, .leftToRight)
         } else {
-          Text(entry.strings.nothingPlaying).font(.system(size: 14, weight: .semibold))
-          Text(entry.strings.openShort).font(.system(size: 12)).opacity(0.75)
+          Text(entry.strings.nothingPlaying)
+            .font(.system(size: 13, weight: .bold, design: .rounded))
+            .lineLimit(1)
+          Text(entry.strings.openShort)
+            .font(.system(size: 11, design: .rounded))
+            .opacity(0.75)
+            .lineLimit(1)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      if entry.data != nil {
-        Button(intent: LumeTogglePlayIntent()) {
-          Image(systemName: playing ? "pause.fill" : "play.fill")
-            .font(.system(size: 15, weight: .bold))
-            .frame(width: 32, height: 32)
-            .background(Circle().fill(.white.opacity(0.22)))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(entry.strings.toggleLabel)
+    }
+    .padding(.horizontal, 2)
+  }
+
+  @ViewBuilder
+  private var accessoryArt: some View {
+    switch style {
+    case .vinyl:
+      if let v = entry.vinyl {
+        Image(uiImage: v)
+          .resizable()
+          .widgetAccentedRenderingMode(.desaturated)
+          .scaledToFit()
+          .frame(width: 44, height: 44)
+          .clipShape(Circle())
+          .overlay(Circle().strokeBorder(.white.opacity(0.32), lineWidth: 0.7))
+      } else {
+        LumeDiscIcon(side: 44)
+      }
+    case .tape:
+      if let t = entry.tape {
+        Image(uiImage: t)
+          .resizable()
+          .widgetAccentedRenderingMode(.desaturated)
+          .scaledToFit()
+          .frame(width: 54, height: 36)
+          .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+          .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(.white.opacity(0.32), lineWidth: 0.7))
+      } else {
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+          .fill(.white.opacity(0.16))
+          .frame(width: 52, height: 36)
+          .overlay(Image(systemName: "recordingtape").font(.system(size: 18, weight: .semibold)))
+      }
+    case .cover:
+      if let c = entry.cover {
+        Image(uiImage: c)
+          .resizable()
+          .widgetAccentedRenderingMode(.desaturated)
+          .scaledToFill()
+          .frame(width: 44, height: 44)
+          .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+          .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.30), lineWidth: 0.7))
+      } else {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .fill(.white.opacity(0.16))
+          .frame(width: 44, height: 44)
+          .overlay(Image(systemName: "music.note").font(.system(size: 18, weight: .semibold)))
       }
     }
-    .padding(.horizontal, 4)
   }
 }
 

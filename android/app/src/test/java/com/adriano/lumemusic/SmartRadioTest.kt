@@ -176,6 +176,16 @@ class SmartRadioTest {
         assertEquals("Katy Perry", r.first().track.artist)
     }
 
+    @Test fun historyRelatedNeverExpandsOutsideCoreArtists() {
+        val primary = RadioLogic.primarySeeds(art(1, "Henrique & Juliano"), null)
+        val relCore = listOf(art(10, "Jorge & Mateus"), art(11, "Gusttavo Lima"))
+        val coherent = RadioLogic.coherentHistory(listOf(art(10, "Jorge & Mateus")), primary, listOf(relCore))
+        val relHist = listOf(art(11, "Gusttavo Lima"), art(99, "Artista Funk Aleatorio"))
+        val allowed = RadioLogic.buildAllowed(primary + coherent, listOf(relCore, relHist), primaryRelatedCount = 1)
+        assertTrue(allowed.none { it.id == 99L })
+        assertEquals(2, allowed.first { it.id == 11L }.score)
+    }
+
     @Test fun orderIsStableForEqualScores() {
         val cands = listOf(c("p1", "Banda Dois", 2), c("q1", "Banda Tres", 3), c("p2", "Banda Dois", 2))
         val ordered = RadioLogic.select(cands, listOf(RadioArtist(2, "Banda Dois", 2), RadioArtist(3, "Banda Tres", 2)), seed, emptySet())

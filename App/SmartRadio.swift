@@ -39,19 +39,24 @@ actor SmartRadio {
   private var topCache: [Int: Cached<[SuggestionsService.Item]>] = [:]
   private var mixCache: [String: Cached<[Track]>] = [:]
 
-  private static let badTitleWords = ["karaok", "playback", "instrumental", "8d audio", "slowed", "sped up", "nightcore"]
+  private static let badTitleWords = [
+    "karaok", "playback", "instrumental", "8d audio", "slowed", "sped up", "sped-up",
+    "nightcore", "parodia", "paródia", "reaction", "react ", "tutorial", "aula de ",
+    "backing track", "reverb"
+  ]
 
   // MARK: API
 
   /// Próximo lote (até `limit` faixas) coerente com o que a pessoa está ouvindo.
-  /// - seed: faixa ATUAL (5 pontos) · anchor: a música que ela escolheu para começar (4 pontos; só muda quando ela escolhe outra)
+  /// - seed: faixa ATUAL (6 pontos) · anchor: a música que ela escolheu para começar (5 pontos; só muda quando ela escolhe outra)
   /// - recent: últimas tocadas (mais recente primeiro): só viram semente (2 pontos) se forem RELACIONADAS à atual/âncora
   /// - exclude: chaves `título|artista` normalizadas já tocadas/na fila (ver `SmartRadio.key(for:)`)
+  /// - tailArtists: chaves dos últimos artistas no fim da fila para nunca repetir na emenda entre lotes
   /// - localArtists: artistas da parada do país; só desempatam DENTRO do conjunto permitido (+1).
-  func nextBatch(seed: Track, anchor: Track? = nil, recent: [Track], exclude: Set<String>, localArtists: [String] = [], limit: Int = 15) async -> [Track] {
+  func nextBatch(seed: Track, anchor: Track? = nil, recent: [Track], exclude: Set<String>, tailArtists: [String] = [], localArtists: [String] = [], limit: Int = 15) async -> [Track] {
     let svc = SuggestionsService.shared
     let seedMain = LibraryStore.mainArtist(seed.artist)
-    guard !seedMain.isEmpty else { return await youtubeOnly(seed: seed, exclude: exclude, limit: limit) }
+    guard !seedMain.isEmpty else { return await youtubeOnly(seed: seed, exclude: exclude, tailArtists: tailArtists, limit: limit) }
     let allowBad = Self.hasBadWord(seed.title)
 
     // Âncora: só conta como semente à parte se for de OUTRO artista que a atual.
@@ -77,7 +82,7 @@ actor SmartRadio {
 
     // Sem o artista da atual no Deezer, a âncora assume o papel de referência; sem nenhum dos dois: reserva do YouTube.
     guard let primaryIndex = coreIds.firstIndex(where: { $0 != nil }), let primaryId = coreIds[primaryIndex] else {
-      return await youtubeOnly(seed: seed, exclude: exclude, limit: limit)
+      return await youtubeOnly(seed: seed, exclude: exclude, tailArtists: tailArtists, limit: limit)
     }
     let primaryMain = core[primaryIndex].main
 
@@ -94,14 +99,14 @@ actor SmartRadio {
     }
     let coreIdList = coreIds.compactMap { $0 }
 
-    // Relacionados da atual e da âncora (+1 por ligação).
+    // Relacionados da atual e da âncora com peso por proximidade de ranking (top 6: +3, #7–14: +2, resto: +1).
     let coreRelated: [[(id: Int, name: String)]] = await withTaskGroup(of: [(id: Int, name: String)].self) { group in
       for id in coreIdList { group.addTask { await self.related(of: id) } }
       var out: [[(id: Int, name: String)]] = []
       for await l in group { out.append(l) }
       return out
     }
-    var coreRelatedIds = Set<Int>()
+    var coreRelatedIds = Set<Int>(coreIdList)
     for list in coreRelated {
       var seen = Set<Int>()
       for r in list where seen.insert(r.id).inserted {
@@ -112,6 +117,7 @@ actor SmartRadio {
     }
 
     // Histórico: só vira semente (2 pontos) o artista que é o MESMO ou está nos relacionados da atual/âncora.
+    // E seus relacionados SÓ reforçam artistas que já estão em `coreRelatedIds` (evita deriva de gênero em 2 saltos).
     var historySeeds: [(id: Int, name: String)] = []
     var seenHistory = Set<String>()
     var historyCands: [(track: Track, main: String)] = []
@@ -147,16 +153,17 @@ actor SmartRadio {
       for list in hRelated {
         var seen = Set<Int>()
         for r in list where seen.insert(r.id).inserted {
+          guard coreRelatedIds.contains(r.id) else { continue }   // reforça o núcleo, nunca puxa gênero alheio
           points[r.id, default: 0] += 1
-          if names[r.id] == nil { names[r.id] = r.name }
         }
       }
     }
     guard !Task.isCancelled else { return [] }
 
     // Candidatos.
-    // a) radio do Deezer do artista de referência (mais parecidas primeiro) e, se houver, a da âncora.
+    // a) radio do Deezer do artista de referência + top do próprio artista de referência + radio da âncora.
     async let radioTask = radio(of: primaryId, fallback: primaryMain)
+    async let primaryTopTask = top(of: primaryId, limit: 6)
     let otherIndex = coreIds.indices.first { coreIds[$0] != nil && $0 != primaryIndex }
     let otherRadioId: Int? = otherIndex.flatMap { coreIds[$0] }
     let otherMain = otherIndex.map { core[$0].main } ?? ""
@@ -164,21 +171,21 @@ actor SmartRadio {
       guard let id = otherRadioId else { return [] }
       return await self.radio(of: id, fallback: otherMain)
     }()
-    // b) top 4 dos 8 artistas de maior pontuação (exceto a referência).
+    // b) top 4 dos 8 artistas relacionados de maior pontuação (exceto a referência).
     let topArtists = points
       .filter { $0.key != primaryId }
       .sorted { ($0.value, -$0.key) > ($1.value, -$1.key) }
       .prefix(8)
       .map(\.key)
     async let topsTask: [(Int, [SuggestionsService.Item])] = withTaskGroup(of: (Int, [SuggestionsService.Item]).self) { group in
-      for id in topArtists { group.addTask { (id, await self.top(of: id)) } }
+      for id in topArtists { group.addTask { (id, await self.top(of: id, limit: 4)) } }
       var out: [(Int, [SuggestionsService.Item])] = []
       for await r in group { out.append(r) }
       return out
     }
     // c) mix do YouTube (só entra se o artista casa com alguém do conjunto permitido).
     async let mixTask = youtubeMix(for: seed.videoId, limit: 40)
-    let (radioItems, otherRadio, tops, mix) = await (radioTask, otherRadioTask, topsTask, mixTask)
+    let (radioItems, primaryTop, otherRadio, tops, mix) = await (radioTask, primaryTopTask, otherRadioTask, topsTask, mixTask)
     guard !Task.isCancelled else { return [] }
 
     var cands: [Candidate] = []
@@ -188,6 +195,7 @@ actor SmartRadio {
                              fromDeezerRadio: radio, fromYouTube: false))
     }
     for it in radioItems { add(it, radio: true) }
+    for it in primaryTop { add(it, radio: false) }
     for it in otherRadio { add(it, radio: true) }
     let topsOrdered = tops.sorted { (points[$0.0] ?? 0, -$0.0) > (points[$1.0] ?? 0, -$1.0) }
     for (_, items) in topsOrdered { for it in items { add(it, radio: false) } }
@@ -221,7 +229,7 @@ actor SmartRadio {
       accepted += pool.filter { $0.pts == nil && $0.c.fromDeezerRadio }
     }
     if accepted.isEmpty {
-      return await youtubeOnly(seed: seed, exclude: exclude, limit: limit)
+      return await youtubeOnly(seed: seed, exclude: exclude, tailArtists: tailArtists, limit: limit)
     }
 
     // Ordem final: pontuação do artista (desc; +1 se está na parada do país — só dentro do conjunto), ordem original no empate.
@@ -236,7 +244,8 @@ actor SmartRadio {
       return pa != pb ? pa > pb : a.order < b.order
     }
     let seedKey = Self.artistKey(id: coreIds[0], name: seedMain)
-    return Self.interleave(accepted.map { ($0.c.track, $0.c.artistKey) }, seedKey: seedKey, limit: limit)
+    let anchorKey: String? = anchorTrack != nil ? Self.artistKey(id: coreIds.count > 1 ? coreIds[1] : nil, name: anchorMain) : nil
+    return Self.interleave(accepted.map { ($0.c.track, $0.c.artistKey) }, seedKey: seedKey, anchorKey: anchorKey, tailArtists: tailArtists, limit: limit)
   }
 
   // MARK: Chaves de repetição
@@ -249,6 +258,10 @@ actor SmartRadio {
     return title + "|" + artist
   }
 
+  nonisolated static func primaryArtistKey(for artist: String) -> String {
+    "n:" + DiscText.normalize(LibraryStore.mainArtist(artist))
+  }
+
   private static func artistKey(id: Int?, name: String) -> String {
     if let id { return "id\(id)" }
     return "n:" + DiscText.normalize(LibraryStore.mainArtist(name))
@@ -259,36 +272,40 @@ actor SmartRadio {
     return badTitleWords.contains { t.contains($0) }
   }
 
-  // MARK: Intercalação (nunca o mesmo artista em sequência · máx. 2 por artista · semente no máx. 1 a cada 4)
+  // MARK: Intercalação (nunca o mesmo artista em sequência · máx. 2 por artista · semente/âncora no máx. 1 a cada 4)
 
-  private static func interleave(_ items: [(Track, String)], seedKey: String, limit: Int) -> [Track] {
+  private static func interleave(_ items: [(Track, String)], seedKey: String, anchorKey: String? = nil, tailArtists: [String] = [], limit: Int) -> [Track] {
     var rest = items
     var out: [Track] = []
-    var lastArtist: String?
+    var window: [String] = tailArtists
     var perArtist: [String: Int] = [:]
-    var lastSeedPos: Int?
+    let seedNorm = primaryArtistKey(for: items.first(where: { $0.1 == seedKey })?.0.artist ?? "")
     while out.count < limit, !rest.isEmpty {
       var pick: Int?
+      let lastArtist = window.last
       for (i, it) in rest.enumerated() {
-        if it.1 == lastArtist { continue }
+        let normKey = primaryArtistKey(for: it.0.artist)
+        if it.1 == lastArtist || normKey == lastArtist { continue }
         if perArtist[it.1, default: 0] >= 2 { continue }
-        if it.1 == seedKey, let p = lastSeedPos, out.count - p < 4 { continue }
+        let isSeedOrAnchor = it.1 == seedKey || (!seedNorm.isEmpty && normKey == seedNorm) || (anchorKey != nil && it.1 == anchorKey)
+        if isSeedOrAnchor && window.suffix(3).contains(where: { $0 == seedKey || $0 == seedNorm || (anchorKey != nil && $0 == anchorKey) }) {
+          continue
+        }
         pick = i
         break
       }
       guard let i = pick else { break }
       let it = rest.remove(at: i)
       out.append(it.0)
-      lastArtist = it.1
+      window.append(it.1)
       perArtist[it.1, default: 0] += 1
-      if it.1 == seedKey { lastSeedPos = out.count - 1 }
     }
     return out
   }
 
   // MARK: Reserva: mix do YouTube (só as 8 primeiras, as mais próximas da semente)
 
-  private func youtubeOnly(seed: Track, exclude: Set<String>, limit: Int) async -> [Track] {
+  private func youtubeOnly(seed: Track, exclude: Set<String>, tailArtists: [String] = [], limit: Int) async -> [Track] {
     let mix = await youtubeMix(for: seed.videoId, limit: 8)
     let allowBad = Self.hasBadWord(seed.title)
     var seen = exclude
@@ -300,14 +317,14 @@ actor SmartRadio {
       seen.insert(key)
       items.append((t, Self.artistKey(id: nil, name: t.artist)))
     }
-    return Self.interleave(items, seedKey: Self.artistKey(id: nil, name: LibraryStore.mainArtist(seed.artist)), limit: limit)
+    return Self.interleave(items, seedKey: Self.artistKey(id: nil, name: LibraryStore.mainArtist(seed.artist)), tailArtists: tailArtists, limit: limit)
   }
 
   // MARK: Rede com cache
 
   private func related(of id: Int) async -> [(id: Int, name: String)] {
     if let hit = relatedCache[id], Date().timeIntervalSince(hit.at) < relatedTTL { return hit.ids }
-    guard let obj = await DiscNet.json("https://api.deezer.com/artist/\(id)/related?limit=25", timeout: 8, retries: 1) as? [String: Any],
+    guard let obj = await DiscNet.json("https://api.deezer.com/artist/\(id)/related?limit=20", timeout: 8, retries: 1) as? [String: Any],
           let data = obj["data"] as? [[String: Any]] else { return relatedCache[id]?.ids ?? [] }
     let list: [(id: Int, name: String)] = data.compactMap { d in
       guard let rid = SuggestionsService.int(d["id"]), rid != id else { return nil }
@@ -324,11 +341,14 @@ actor SmartRadio {
     return items
   }
 
-  private func top(of id: Int) async -> [SuggestionsService.Item] {
-    if let hit = topCache[id], Date().timeIntervalSince(hit.at) < topTTL { return hit.value }
-    let items = await SuggestionsService.shared.fetchItems("https://api.deezer.com/artist/\(id)/top?limit=4", fallbackArtist: "")
+  private func top(of id: Int, limit: Int = 4) async -> [SuggestionsService.Item] {
+    if let hit = topCache[id], Date().timeIntervalSince(hit.at) < topTTL, hit.value.count >= limit {
+      return Array(hit.value.prefix(limit))
+    }
+    let fetchLimit = max(limit, 6)
+    let items = await SuggestionsService.shared.fetchItems("https://api.deezer.com/artist/\(id)/top?limit=\(fetchLimit)", fallbackArtist: "")
     if !items.isEmpty { topCache[id] = Cached(value: items, at: Date()) }
-    return items
+    return Array(items.prefix(limit))
   }
 
   private func youtubeMix(for videoId: String?, limit: Int) async -> [Track] {
