@@ -114,24 +114,25 @@ object AppModel {
 
     private var scrollJob: kotlinx.coroutines.Job? = null
 
-    private fun runScroll(target: ScrollTopTarget?, animated: Boolean = true) {
+    private fun runScroll(target: ScrollTopTarget?, uiScope: CoroutineScope? = null, animated: Boolean = true) {
         if (target == null) return
         scrollJob?.cancel()
-        scrollJob = scope.launch { runCatching { target.scrollToTop(animated) } }
+        val host = uiScope ?: scope
+        scrollJob = host.launch { runCatching { target.scrollToTop(animated) } }
     }
 
-    fun select(t: AppTab, registry: ScrollTopRegistry? = null) {
+    fun select(t: AppTab, registry: ScrollTopRegistry? = null, uiScope: CoroutineScope? = null) {
         Haptics.selection()
         if (tab == t) {
             val slot = ScrollSlot(t, currentStack.size)
             if (registry != null && !registry.isAtTop(slot)) {
-                runScroll(registry.target(slot), true)
+                runScroll(registry.target(slot), uiScope, true)
                 return
             }
             val hadStack = stacks.getValue(t).isNotEmpty()
             if (hadStack) {
                 stacks.getValue(t).clear()
-                if (registry != null) runScroll(registry.target(ScrollSlot(t, 0)), true)
+                if (registry != null) runScroll(registry.target(ScrollSlot(t, 0)), uiScope, true)
             } else if (t == AppTab.SEARCH) {
                 searchFocusToken++
             }
@@ -144,10 +145,10 @@ object AppModel {
     private var lastHomeTapAt = 0L
 
     /**
-     * Toque na casinha. 1 toque: se a tela visível NÃO está no topo, rola até o topo (animado); se já está, vai para a raiz do Início
-     * (troca de aba, zera a pilha do Início) e rola o Início ao topo. 2 toques em até 0,4 s: sempre raiz do Início, no topo.
+     * Toque na casinha. 1 toque: se a tela visível NÃO está no topo, rola até o topo (animado no uiScope do Compose);
+     * se já está, vai para a raiz do Início e rola o Início ao topo. 2 toques em até 0,4 s: sempre raiz do Início, no topo.
      */
-    fun homeTap(registry: ScrollTopRegistry) {
+    fun homeTap(registry: ScrollTopRegistry, uiScope: CoroutineScope? = null) {
         Haptics.selection()
         val now = android.os.SystemClock.elapsedRealtime()
         val double = lastHomeTapAt != 0L && now - lastHomeTapAt <= 400L
@@ -155,11 +156,11 @@ object AppModel {
         val slot = ScrollSlot(tab, currentStack.size)
         if (!double && !registry.isAtTop(slot)) {
             val target = registry.target(slot)
-            if (target != null) { runScroll(target, true); return }
+            if (target != null) { runScroll(target, uiScope, true); return }
         }
         tab = AppTab.HOME
         stacks.getValue(AppTab.HOME).clear()
-        runScroll(registry.target(ScrollSlot(AppTab.HOME, 0)), true)
+        runScroll(registry.target(ScrollSlot(AppTab.HOME, 0)), uiScope, true)
     }
 
     fun openLyricsSearch() { tab = AppTab.SEARCH; stacks.getValue(AppTab.SEARCH).clear(); searchLyricsToken++; searchFocusToken++ }

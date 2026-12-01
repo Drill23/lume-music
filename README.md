@@ -1,10 +1,22 @@
-# Lume Music 5.3.1
+# Lume Music 5.5.0
 
 **Site:** https://lume-music-enq.pages.dev/ (espelho: https://drill23.github.io/lume-music/)
 
 **Baixar:** [Android (APK)](https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk) · [iPhone (IPA para LiveContainer/SideStore)](https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa)
 
 Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass) e **Android** (Kotlin + Jetpack Compose + Media3, pasta `android/`), com os mesmos palcos analógicos, visualizadores em tempo real e experiência unificada nas duas plataformas.
+
+## Novidades da versão 5.5.0
+
+- **Tela de bloqueio em alta definição:** capas nítidas (HD), Vinil com braço metálico realista e Fita K7 de estúdio — troque com 1 toque pelo player ou Ajustes.
+- **Widgets (Capa, Vinil e Fita K7):** agora também na tela de bloqueio com botões interativos de resposta instantânea.
+- **Rolagem ao topo 100% fluida:** UIScrollView nativo 120Hz no iOS e salto suave no escopo de UI no Android em todas as abas.
+- **Busca corrigida:** sugestões ficam estáveis e clicáveis enquanto você digita.
+- **Rádio automática mais coerente:** sem deriva de gênero pelo histórico, com top faixas do artista atual e filtros ampliados.
+
+## Novidades da versão 5.4.2
+
+- **Casinha, Explorar e Biblioteca:** um toque sobe a tela, agora liso (Android e iPhone). Na casinha, dois toques voltam ao Início.
 
 ## Novidades da versão 5.3.x
 

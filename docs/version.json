@@ -1,17 +1,17 @@
 {
   "versionName": "5.5.0",
-  "build": 26,
+  "build": 27,
   "mandatory": false,
   "notes": "• Tela de bloqueio em alta definição: capa nítida, vinil com braço metálico realista e fita K7 de estúdio (troque direto pelo player ou Ajustes)\n• Widgets de Capa, Vinil e Fita K7 na tela inicial e na tela de bloqueio com botões instantâneos\n• Rolagem ao topo 100% fluida em todas as abas (casinha e toque na aba ativa sem travar)\n• Sugestões de busca fixas e fáceis de tocar enquanto você digita\n• Rádio automática ainda mais fiel ao seu estilo e ao artista atual",
   "android": {
-    "build": 26,
+    "build": 27,
     "versionName": "5.5.0",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
     "notes": "• Tela de bloqueio em alta definição: capa nítida, vinil com braço metálico realista e fita K7 de estúdio (troque direto pelo player ou Ajustes)\n• Widgets de Capa, Vinil e Fita K7 com botões instantâneos\n• Rolagem ao topo 100% fluida em todas as abas (casinha e toque na aba ativa sem travar)\n• Sugestões de busca fixas e fáceis de tocar enquanto você digita\n• Rádio automática ainda mais fiel ao seu estilo e ao artista atual",
     "mandatory": false
   },
   "ios": {
-    "build": 25,
+    "build": 26,
     "versionName": "5.5.0",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
     "notes": "• Tela de bloqueio em alta definição: capa nítida, vinil com braço metálico realista e fita K7 de estúdio (troque direto pelo player ou Ajustes)\n• Widgets de Capa, Vinil e Fita K7 na tela inicial e na tela de bloqueio com botões instantâneos\n• Rolagem ao topo 100% fluida em todas as abas (casinha e toque na aba ativa sem travar)\n• Sugestões de busca fixas e fáceis de tocar enquanto você digita\n• Rádio automática ainda mais fiel ao seu estilo e ao artista atual",

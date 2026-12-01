@@ -263,6 +263,7 @@ fun BottomBar() {
             if (track != null) MiniPlayer(track)
         }
         val scrollRegistry = LocalScrollTopRegistry.current
+        val tabScope = androidx.compose.runtime.rememberCoroutineScope()
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).height(Chrome.tabBarHeight).glass(RoundedCornerShape(50), blur = true, elevation = 10.dp).padding(4.dp)) {
                 for (t in AppTab.bar) {
@@ -271,7 +272,7 @@ fun BottomBar() {
                     Column(
                         Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(50))
                             .background(if (active) Theme.fillStrong else androidx.compose.ui.graphics.Color.Transparent)
-                            .pressable(0.92f) { if (t == AppTab.HOME && scrollRegistry != null) AppModel.homeTap(scrollRegistry) else AppModel.select(t, scrollRegistry) },
+                            .pressable(0.92f) { if (t == AppTab.HOME && scrollRegistry != null) AppModel.homeTap(scrollRegistry, tabScope) else AppModel.select(t, scrollRegistry, tabScope) },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                     ) {
                         Icon(sf(t.icon), L(t.title), tint = iconColor, modifier = Modifier.size(22.dp))
@@ -281,7 +282,7 @@ fun BottomBar() {
             }
             val searchActive = AppModel.tab == AppTab.SEARCH
             Box(
-                Modifier.size(Chrome.tabBarHeight).pressable(0.9f) { AppModel.select(AppTab.SEARCH, scrollRegistry) }.glass(CircleShape, blur = true, elevation = 10.dp),
+                Modifier.size(Chrome.tabBarHeight).pressable(0.9f) { AppModel.select(AppTab.SEARCH, scrollRegistry, tabScope) }.glass(CircleShape, blur = true, elevation = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (searchActive) Box(Modifier.size(52.dp).background(Theme.fillStrong, CircleShape))
