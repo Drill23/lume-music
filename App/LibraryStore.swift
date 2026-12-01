@@ -31,6 +31,7 @@ final class LibraryStore: ObservableObject {
   @Published var vinylEdition: VinylEdition = .classicBlack {
     didSet {
       save()
+      guard bookkeepingReady else { return }
       AudioPlayer.shared.refreshLockScreenArtwork()
       WidgetBridge.shared.refreshArtworkStyles()
     }
@@ -39,6 +40,7 @@ final class LibraryStore: ObservableObject {
   @Published var cassetteStyle: CassetteStyle = .smokedStudio {
     didSet {
       save()
+      guard bookkeepingReady else { return }
       AudioPlayer.shared.refreshLockScreenArtwork()
       WidgetBridge.shared.refreshArtworkStyles()
     }
