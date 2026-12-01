@@ -137,4 +137,163 @@ object SuggestionService {
         }
         return out
     }
+
+    fun normTrackKey(t: Track): String {
+        val title = DiscText.normalize(DiscText.searchTitle(t.title))
+        val artist = DiscText.normalize(CatalogExplorerService.primaryArtist(t.artist))
+        return if (title.isEmpty()) "" else "$title|$artist"
+    }
+
+    /**
+     * Recomendações no estilo Spotify ("Com base no que está nesta playlist"):
+     * mistura faixas populares dos artistas presentes na playlist + artistas semelhantes,
+     * removendo tudo o que já está na playlist.
+     */
+    suspend fun playlistRecommendations(
+        tracks: List<Track>,
+        playlistName: String,
+        fallbackSeeds: List<Track> = emptyList(),
+        excluding: Set<String> = emptySet(),
+        seedOffset: Int = 0,
+    ): List<Track> = coroutineScope {
+        try {
+            val excludedIds = tracks.map { it.id }.toHashSet()
+            val excludedNorm = HashSet<String>(excluding)
+            for (t in tracks) normTrackKey(t).takeIf { it.isNotEmpty() }?.let { excludedNorm.add(it) }
+
+            val seen = HashSet<String>()
+            fun accept(t: Track): Boolean {
+                if (t.id in excludedIds) return false
+                val k = normTrackKey(t)
+                if (k.isEmpty() || k in excludedNorm) return false
+                return seen.add(k)
+            }
+
+            if (tracks.isEmpty()) {
+                val cleanName = playlistName.trim()
+                val lowerName = DiscText.normalize(cleanName)
+                val generic = setOf("", "playlist", "nova playlist", "minha playlist", "sem titulo", "favoritas", "musicas")
+                if (cleanName.length >= 2 && lowerName !in generic) {
+                    val found = parseTracks(DiscNet.json("https://api.deezer.com/search?q=${DiscNet.enc(cleanName)}&limit=28"), "")
+                    var list = found.map { it.track }.filter { accept(it) }
+                    if (list.size >= 4) {
+                        if (seedOffset > 0 && list.size > 8) {
+                            val shift = (seedOffset * 4) % list.size
+                            list = list.drop(shift) + list.take(shift)
+                        }
+                        return@coroutineScope list.take(28)
+                    }
+                }
+                if (fallbackSeeds.isEmpty()) {
+                    val chart = parseTracks(DiscNet.json("https://api.deezer.com/chart/0/tracks?limit=28"), "")
+                    var list = chart.map { it.track }.filter { accept(it) }
+                    if (seedOffset > 0 && list.size > 8) {
+                        val shift = (seedOffset * 4) % list.size
+                        list = list.drop(shift) + list.take(shift)
+                    }
+                    return@coroutineScope list.take(28)
+                }
+            }
+
+            val sourceTracks = if (tracks.isEmpty()) fallbackSeeds.take(12) else tracks
+            data class ArtistGroup(val key: String, var count: Int, var latestIdx: Int, var sample: Track)
+            val groups = LinkedHashMap<String, ArtistGroup>()
+            sourceTracks.forEachIndexed { idx, t ->
+                val main = CatalogExplorerService.primaryArtist(t.artist)
+                val key = DiscText.normalize(main)
+                if (key.isEmpty()) return@forEachIndexed
+                val g = groups[key]
+                if (g != null) {
+                    g.count += 1; g.latestIdx = idx; g.sample = t
+                } else {
+                    groups[key] = ArtistGroup(key, 1, idx, t)
+                }
+            }
+            var ordered = groups.values.sortedWith(compareByDescending<ArtistGroup> { it.count }.thenByDescending { it.latestIdx })
+            if (ordered.size > 4 && seedOffset > 0) {
+                val shift = (seedOffset * 2) % ordered.size
+                ordered = ordered.drop(shift) + ordered.take(shift)
+            }
+            val seeds = ordered.take(4).map { it.sample }
+            if (seeds.isEmpty()) return@coroutineScope emptyList()
+
+            data class SeedRaw(val artistId: Long, val artistName: String, val raw: Raw)
+            val now = System.currentTimeMillis()
+            val fetched = seeds.map { seed ->
+                async {
+                    val artist = CatalogExplorerService.primaryArtist(seed.artist)
+                    if (artist.isEmpty() || seed.title.isEmpty()) return@async null
+                    val id = findArtistId(artist, seed.title) ?: return@async null
+                    val raw = cache[id]?.takeIf { now - it.at < TTL } ?: fetch(id, artist).also {
+                        if (it.top.isNotEmpty() || it.similar.isNotEmpty()) {
+                            trimMap(cache); cache[id] = it
+                        }
+                    }
+                    SeedRaw(id, artist, raw)
+                }
+            }.mapNotNull { it.await() }
+            if (fetched.isEmpty()) return@coroutineScope emptyList()
+
+            val seedArtistIds = fetched.map { it.artistId }.toHashSet()
+            val seedArtistMains = fetched.map { it.artistName }
+            val maxSamePerArtist = if (fetched.size == 1) 6 else 3
+
+            val samePool = ArrayList<Track>()
+            for (sr in fetched) {
+                var added = 0
+                var topTracks = sr.raw.top.map { it.track }
+                if (seedOffset > 0 && topTracks.size > 4) {
+                    val shift = (seedOffset * 2) % topTracks.size
+                    topTracks = topTracks.drop(shift) + topTracks.take(shift)
+                }
+                for (tr in topTracks) {
+                    if (!accept(tr)) continue
+                    samePool.add(tr)
+                    added += 1
+                    if (added >= maxSamePerArtist) break
+                }
+            }
+
+            val similarCounts = HashMap<String, Int>()
+            val rawSimilar = ArrayList<RawTrack>()
+            for (sr in fetched) {
+                var items = sr.raw.similar
+                if (seedOffset > 0 && items.size > 6) {
+                    val shift = (seedOffset * 4) % items.size
+                    items = items.drop(shift) + items.take(shift)
+                }
+                for (it in items) {
+                    if (it.artistId != null && it.artistId in seedArtistIds) continue
+                    if (seedArtistMains.any { m -> DiscText.artistMatches(it.track.artist, m) }) continue
+                    val k = normTrackKey(it.track)
+                    if (k.isNotEmpty()) similarCounts[k] = similarCounts.getOrDefault(k, 0) + 1
+                    rawSimilar.add(it)
+                }
+            }
+            val rankedSimilar = rawSimilar.sortedByDescending { similarCounts.getOrDefault(normTrackKey(it.track), 1) }
+            val perArtist = HashMap<String, Int>()
+            val similarPool = ArrayList<Track>()
+            for (it in rankedSimilar) {
+                val artistKey = it.artistId?.toString() ?: DiscText.normalize(it.track.artist)
+                if (artistKey.isEmpty() || perArtist.getOrDefault(artistKey, 0) >= 2) continue
+                if (!accept(it.track)) continue
+                perArtist[artistKey] = perArtist.getOrDefault(artistKey, 0) + 1
+                similarPool.add(it.track)
+                if (similarPool.size >= 24) break
+            }
+
+            val result = ArrayList<Track>(30)
+            var si = 0; var ri = 0
+            while (result.size < 30 && (si < samePool.size || ri < similarPool.size)) {
+                if (si < samePool.size) result.add(samePool[si++])
+                if (ri < similarPool.size && result.size < 30) result.add(similarPool[ri++])
+                if (ri < similarPool.size && result.size < 30) result.add(similarPool[ri++])
+            }
+            result
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
 }

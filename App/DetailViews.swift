@@ -754,6 +754,9 @@ struct PlaylistView: View {
           .padding(.horizontal, 20)
           .padding(.top, 14)
         }
+
+        PlaylistRecommendationsSection(playlistId: pl.id, playlistName: pl.name, tracks: tracks)
+          .padding(.top, 26)
       }
       .padding(.bottom, 20)
     }
@@ -764,6 +767,240 @@ struct PlaylistView: View {
     var parts = [DetailFormat.songCount(pl.trackIds.count)]
     if let d = DetailFormat.duration(tracks) { parts.append(d) }
     return parts.joined(separator: " · ")
+  }
+}
+
+/// Bloco "Recomendações — Com base no que está nesta playlist" (estilo Spotify) com botão Adicionar em 1 toque.
+private struct PlaylistRecommendationsSection: View {
+  let playlistId: String
+  let playlistName: String
+  let tracks: [Track]
+
+  @ObservedObject private var store = LibraryStore.shared
+  @ObservedObject private var player = AudioPlayer.shared
+  @ObservedObject private var app = AppModel.shared
+
+  @State private var pool: [Track] = []
+  @State private var visible: [Track] = []
+  @State private var dismissedKeys: Set<String> = []
+  @State private var loading = false
+  @State private var seedOffset = 0
+  @State private var refreshNonce = 0
+
+  private let pageSize = 8
+
+  private var loadTrigger: String {
+    "\(playlistId)|\(tracks.isEmpty ? "empty:\(playlistName)" : "tracks")|\(refreshNonce)"
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Divider()
+        .overlay(Theme.hairline)
+        .padding(.horizontal, 20)
+
+      HStack(alignment: .center, spacing: 12) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(L("Recomendações"))
+            .font(Theme.font(20, .bold))
+            .foregroundStyle(Theme.text)
+          Text(tracks.isEmpty ? L("Com base no título da playlist") : L("Com base no que está nesta playlist"))
+            .font(Theme.font(13))
+            .foregroundStyle(Theme.secondary)
+        }
+        Spacer(minLength: 8)
+        Button {
+          Haptics.light()
+          for t in visible {
+            let k = SuggestionsService.normTrackKey(t)
+            if !k.isEmpty { dismissedKeys.insert(k) }
+          }
+          seedOffset += 1
+          refreshNonce += 1
+        } label: {
+          HStack(spacing: 5) {
+            if loading {
+              ProgressView().controlSize(.mini)
+            } else {
+              Image(systemName: "arrow.clockwise")
+                .font(.system(size: 12, weight: .semibold))
+            }
+            Text(L("Atualizar"))
+              .font(Theme.font(12.5, .semibold))
+          }
+          .foregroundStyle(Theme.text)
+          .padding(.horizontal, 12)
+          .padding(.vertical, 7)
+          .background(Capsule().fill(Theme.fill))
+          .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
+          .frame(minHeight: 36)
+          .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(loading)
+      }
+      .padding(.horizontal, 20)
+
+      if loading && visible.isEmpty {
+        HStack(spacing: 10) {
+          ProgressView().controlSize(.small)
+          Text(L("Buscando recomendações…"))
+            .font(Theme.font(13.5))
+            .foregroundStyle(Theme.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .center)
+        .padding(.vertical, 22)
+      } else if !visible.isEmpty {
+        VStack(spacing: 0) {
+          ForEach(Array(visible.enumerated()), id: \.element.id) { idx, tr in
+            recRow(tr)
+            if idx < visible.count - 1 {
+              Divider().overlay(Theme.hairline).padding(.leading, 80)
+            }
+          }
+        }
+        .padding(.horizontal, 20)
+      }
+    }
+    .task(id: loadTrigger) {
+      await fetchBatch(replaceVisible: true)
+    }
+  }
+
+  private func recRow(_ tr: Track) -> some View {
+    let active = player.currentTrack?.id == tr.id
+    let albumClean = tr.album.trimmingCharacters(in: .whitespacesAndNewlines)
+    let subtitleText: String = {
+      if !albumClean.isEmpty && albumClean.caseInsensitiveCompare(tr.title) != .orderedSame {
+        return "\(tr.artist) · \(albumClean)"
+      }
+      return tr.artist
+    }()
+    return HStack(spacing: 12) {
+      Button {
+        Haptics.light()
+        AudioPlayer.shared.play(tr, in: visible, context: L("Recomendações"))
+      } label: {
+        HStack(spacing: 12) {
+          TrackArtwork(track: tr, cornerRadius: 8, maxPixel: 200)
+            .frame(width: 48, height: 48)
+            .overlay {
+              if active {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.black.opacity(0.35))
+                Image(systemName: "waveform")
+                  .font(.system(size: 15, weight: .bold))
+                  .foregroundStyle(.white)
+                  .symbolEffect(.variableColor.iterative, isActive: player.isPlaying)
+              }
+            }
+          VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+              Text(tr.title)
+                .font(Theme.font(15.5, .medium))
+                .foregroundStyle(active ? Theme.accent : Theme.text)
+                .lineLimit(1)
+              if tr.isExplicit {
+                Image(systemName: "e.square.fill")
+                  .font(.system(size: 11))
+                  .foregroundStyle(Theme.tertiary)
+              }
+            }
+            Text(subtitleText)
+              .font(Theme.font(13))
+              .foregroundStyle(Theme.secondary)
+              .lineLimit(1)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+
+      Button {
+        addTrack(tr)
+      } label: {
+        Text(L("Adicionar"))
+          .font(Theme.font(13, .semibold))
+          .foregroundStyle(Theme.text)
+          .padding(.horizontal, 14)
+          .padding(.vertical, 8)
+          .background(Capsule().fill(Theme.fill))
+          .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
+          .frame(minHeight: 40)
+          .contentShape(Capsule())
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(L("Adicionar {0} à playlist", tr.title))
+    }
+    .padding(.vertical, 7)
+  }
+
+  private func addTrack(_ tr: Track) {
+    Haptics.light()
+    store.addTrack(tr, toPlaylist: playlistId)
+    let key = SuggestionsService.normTrackKey(tr)
+    if !key.isEmpty { dismissedKeys.insert(key) }
+    app.showToast(L("Adicionada à playlist"))
+
+    withAnimation(.snappy(duration: 0.24)) {
+      visible.removeAll { $0.id == tr.id }
+      if let next = pool.first(where: { cand in
+        !visible.contains(where: { $0.id == cand.id }) && !tracks.contains(where: { $0.id == cand.id }) && cand.id != tr.id
+      }) {
+        pool.removeAll { $0.id == next.id }
+        visible.append(next)
+      }
+    }
+    if pool.count < 3 && !loading {
+      Task {
+        seedOffset += 1
+        await fetchBatch(replaceVisible: false)
+      }
+    }
+  }
+
+  private func fetchBatch(replaceVisible: Bool) async {
+    loading = true
+    defer { loading = false }
+    let fallback = Array((store.favoriteTracks + store.recentTracks).prefix(10))
+    var items = await SuggestionsService.shared.playlistRecommendations(
+      tracks: tracks,
+      playlistName: playlistName,
+      fallbackSeeds: fallback,
+      excluding: dismissedKeys,
+      seedOffset: seedOffset
+    )
+    if items.count < 4 && !dismissedKeys.isEmpty {
+      await MainActor.run { dismissedKeys = [] }
+      items = await SuggestionsService.shared.playlistRecommendations(
+        tracks: tracks,
+        playlistName: playlistName,
+        fallbackSeeds: fallback,
+        excluding: [],
+        seedOffset: seedOffset
+      )
+    }
+    guard !Task.isCancelled else { return }
+    let existingIds = Set(tracks.map(\.id))
+    let filtered = items.filter { !existingIds.contains($0.id) }
+    await MainActor.run {
+      if replaceVisible || visible.isEmpty {
+        withAnimation(.easeOut(duration: 0.2)) {
+          visible = Array(filtered.prefix(pageSize))
+          pool = Array(filtered.dropFirst(pageSize))
+        }
+      } else {
+        let visIds = Set(visible.map(\.id))
+        let extra = filtered.filter { !visIds.contains($0.id) }
+        let need = max(0, pageSize - visible.count)
+        if need > 0 {
+          visible.append(contentsOf: extra.prefix(need))
+          pool = Array(extra.dropFirst(need))
+        } else {
+          pool = extra
+        }
+      }
+    }
   }
 }
 

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,11 +43,15 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,12 +74,14 @@ import com.adriano.lumemusic.data.MusicPlaylist
 import com.adriano.lumemusic.data.Track
 import com.adriano.lumemusic.engine.ImportException
 import com.adriano.lumemusic.engine.ImportService
+import com.adriano.lumemusic.engine.SuggestionService
 import com.adriano.lumemusic.ui.AlbumTile
 import com.adriano.lumemusic.ui.AppModel
 import com.adriano.lumemusic.ui.ArtistAvatar
 import com.adriano.lumemusic.ui.ArtworkImage
 import com.adriano.lumemusic.ui.DetailHeader
 import com.adriano.lumemusic.ui.EmptyState
+import com.adriano.lumemusic.platform.Haptics
 import com.adriano.lumemusic.ui.GlassButton
 import com.adriano.lumemusic.ui.GlassIconButton
 import com.adriano.lumemusic.ui.HRow
@@ -272,6 +279,61 @@ fun PlaylistScreen(id: String, bottomInset: Dp) {
         }
         if (pl == null) { EmptyState("music.note.list", L("Playlist não encontrada"), ""); return@Column }
         val tracks = LibraryStore.tracks(pl)
+        val scope = rememberCoroutineScope()
+        var recPool by remember(pl.id) { mutableStateOf<List<Track>>(emptyList()) }
+        var recVisible by remember(pl.id) { mutableStateOf<List<Track>>(emptyList()) }
+        var recDismissed by remember(pl.id) { mutableStateOf<Set<String>>(emptySet()) }
+        var recLoading by remember(pl.id) { mutableStateOf(false) }
+        var recSeedOffset by remember(pl.id) { mutableIntStateOf(0) }
+        var recRefreshNonce by remember(pl.id) { mutableIntStateOf(0) }
+
+        suspend fun loadRecs(replaceVisible: Boolean) {
+            recLoading = true
+            try {
+                val fallback = (LibraryStore.favoriteTracks + LibraryStore.recentTracks).take(10)
+                var items = SuggestionService.playlistRecommendations(
+                    tracks = tracks,
+                    playlistName = pl.name,
+                    fallbackSeeds = fallback,
+                    excluding = recDismissed,
+                    seedOffset = recSeedOffset,
+                )
+                if (items.size < 4 && recDismissed.isNotEmpty()) {
+                    recDismissed = emptySet()
+                    items = SuggestionService.playlistRecommendations(
+                        tracks = tracks,
+                        playlistName = pl.name,
+                        fallbackSeeds = fallback,
+                        excluding = emptySet(),
+                        seedOffset = recSeedOffset,
+                    )
+                }
+                val existingIds = tracks.map { it.id }.toHashSet()
+                val filtered = items.filter { it.id !in existingIds }
+                if (replaceVisible || recVisible.isEmpty()) {
+                    recVisible = filtered.take(8)
+                    recPool = filtered.drop(8)
+                } else {
+                    val visIds = recVisible.map { it.id }.toHashSet()
+                    val extra = filtered.filter { it.id !in visIds }
+                    val need = (8 - recVisible.size).coerceAtLeast(0)
+                    if (need > 0) {
+                        recVisible = recVisible + extra.take(need)
+                        recPool = extra.drop(need)
+                    } else {
+                        recPool = extra
+                    }
+                }
+            } finally {
+                recLoading = false
+            }
+        }
+
+        val recTriggerKey = "${pl.id}|${if (tracks.isEmpty()) "empty:${pl.name}" else "tracks"}|$recRefreshNonce"
+        LaunchedEffect(recTriggerKey) {
+            loadRecs(replaceVisible = true)
+        }
+
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -291,12 +353,134 @@ fun PlaylistScreen(id: String, bottomInset: Dp) {
                     }
                 }
             }
-            if (tracks.isEmpty()) item { EmptyState("music.note", L("Playlist vazia"), L("Adicione músicas pelo menu ••• de qualquer faixa.")) }
+            if (tracks.isEmpty()) item { EmptyState("music.note", L("Playlist vazia"), L("Adicione músicas pelo menu ••• ou pelas recomendações abaixo.")) }
             items(tracks.distinctBy { it.id }, key = { "pl${it.id}" }) { t ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { TrackRow(t, queue = tracks, source = QueueLogic.QueueSource.USER_PLAYLIST) }
                     Box(Modifier.padding(end = 6.dp).size(width = 38.dp, height = Chrome.minTouch).pressable(0.85f) { LibraryStore.removeTrack(t.id, pl.id) }, contentAlignment = Alignment.Center) {
                         Icon(sf("minus.circle.fill"), L("Remover da playlist"), tint = Theme.tertiary, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+
+            // Bloco "Recomendações — Com base no que está nesta playlist" (estilo Spotify)
+            item(key = "rec_header") {
+                Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = Theme.hairline)
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(L("Recomendações"), style = Theme.font(20f, FontWeight.Bold, Theme.text))
+                            Text(
+                                if (tracks.isEmpty()) L("Com base no título da playlist") else L("Com base no que está nesta playlist"),
+                                style = Theme.font(13f, color = Theme.secondary),
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Row(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(Theme.fill)
+                                .border(1.dp, Theme.hairline, CircleShape)
+                                .pressable(0.95f) {
+                                    if (!recLoading) {
+                                        Haptics.light()
+                                        recDismissed = recDismissed + recVisible.mapNotNull { SuggestionService.normTrackKey(it).ifEmpty { null } }
+                                        recSeedOffset += 1
+                                        recRefreshNonce += 1
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (recLoading) {
+                                CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 2.dp, color = Theme.text)
+                            } else {
+                                Icon(sf("arrow.clockwise"), null, tint = Theme.text, modifier = Modifier.size(13.dp))
+                            }
+                            Text(L("Atualizar"), style = Theme.font(12.5f, FontWeight.SemiBold, Theme.text))
+                        }
+                    }
+                }
+            }
+            if (recLoading && recVisible.isEmpty()) {
+                item(key = "rec_loading") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Theme.accent)
+                        Spacer(Modifier.width(10.dp))
+                        Text(L("Buscando recomendações…"), style = Theme.font(13.5f, color = Theme.secondary))
+                    }
+                }
+            }
+            items(recVisible, key = { "rec_${it.id}" }) { tr ->
+                val active = AudioPlayer.currentTrack?.id == tr.id
+                val albumClean = tr.album.trim()
+                val sub = if (albumClean.isNotEmpty() && !albumClean.equals(tr.title, ignoreCase = true)) "${tr.artist} · $albumClean" else tr.artist
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .pressable(0.98f) {
+                                Haptics.light()
+                                AudioPlayer.play(tr, recVisible, L("Recomendações"))
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(Modifier.size(48.dp)) {
+                            com.adriano.lumemusic.ui.TrackArtwork(tr, Modifier.fillMaxSize(), 8.dp)
+                            if (active) {
+                                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(0.38f)), contentAlignment = Alignment.Center) {
+                                    Icon(sf("waveform"), null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(tr.title, style = Theme.font(15.5f, FontWeight.Medium, if (active) Theme.accent else Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(sub, style = Theme.font(13f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(Theme.fill)
+                            .border(1.dp, Theme.hairline, CircleShape)
+                            .pressable(0.93f) {
+                                Haptics.light()
+                                LibraryStore.addTrack(tr, pl.id)
+                                SuggestionService.normTrackKey(tr).takeIf { it.isNotEmpty() }?.let { recDismissed = recDismissed + it }
+                                AppModel.showToast(L("Adicionada à playlist"))
+                                val nextList = recVisible.filter { it.id != tr.id }.toMutableList()
+                                val currentIds = (tracks.map { it.id } + nextList.map { it.id } + tr.id).toHashSet()
+                                val nextCand = recPool.firstOrNull { it.id !in currentIds }
+                                if (nextCand != null) {
+                                    recPool = recPool.filter { it.id != nextCand.id }
+                                    nextList.add(nextCand)
+                                }
+                                recVisible = nextList
+                                if (recPool.size < 3 && !recLoading) {
+                                    recSeedOffset += 1
+                                    scope.launch { loadRecs(replaceVisible = false) }
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(L("Adicionar"), style = Theme.font(13f, FontWeight.SemiBold, Theme.text))
                     }
                 }
             }
