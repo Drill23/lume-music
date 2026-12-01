@@ -82,7 +82,7 @@ final class AudioPlayer: ObservableObject {
   private var artTask: Task<Void, Never>?
   private var prefetchTask: Task<Void, Never>?
   private var retriedTrackIds: Set<String> = []
-  private var nowPlayingArtImage: UIImage?
+  @Published private(set) var nowPlayingArtImage: UIImage?
   private var nowPlayingArtwork: MPMediaItemArtwork?
   /// Capa simples da faixa atual (base da arte composta da tela de bloqueio).
   private var lockCoverImage: UIImage?
@@ -255,6 +255,50 @@ final class AudioPlayer: ObservableObject {
   /// `-LMDebugOpenPlayer` abre o player. Sem argumentos, não faz nada.
   func runDebugHooksIfNeeded() {
     let args = ProcessInfo.processInfo.arguments
+    if args.contains("-LMDebugCarMode") {
+      let demo = Track(
+        id: "demo_car_mode",
+        title: "Blinding Lights",
+        artist: "The Weeknd",
+        album: "After Hours",
+        duration: 200,
+        artworkURL: "",
+        sourceService: "Lume"
+      )
+      queue = [demo]
+      currentIndex = 0
+      currentTrack = demo
+      duration = 200
+      PlaybackClock.shared.currentTime = 78
+      isPlaying = true
+      nowPlayingArtImage = DefaultCoverArt.image(title: demo.title, artist: demo.artist)
+      palette = ArtworkPalette(
+        quadrants: [Color(hex: 0xFF4F8B), Color(hex: 0x7C4DFF), Color(hex: 0x1E1538), Color(hex: 0x0B0B14)],
+        vibrant: Color(hex: 0xFF4F8B),
+        vibrant2: Color(hex: 0x7C4DFF)
+      )
+      lyrics = LyricsBundle(
+        trackKey: "demo_car_mode",
+        synced: true,
+        lines: [
+          LyricLine(id: 0, time: 70, text: "I said, ooh, I'm blinded by the lights", translated: nil),
+          LyricLine(id: 1, time: 85, text: "No, I can't sleep until I feel your touch", translated: nil)
+        ],
+        source: "Demo",
+        translatedToPT: false
+      )
+      Task {
+        if let realCover = await ArtworkResolver.shared.albumCover(title: demo.title, artist: demo.artist, album: demo.album) {
+          var updated = demo
+          updated.artworkURL = realCover
+          self.currentTrack = updated
+          self.currentArtwork = realCover
+          self.beginArtworkPipeline(for: updated)
+        }
+      }
+      AppModel.shared.showCarMode = true
+      return
+    }
     guard let i = args.firstIndex(of: "-LMDebugPlay"), i + 1 < args.count else { return }
     let vid = args[i + 1]
     let t = Track(id: vid, videoId: vid, title: "Teste de stream", artist: "Lume", artworkURL: "https://i.ytimg.com/vi/\(vid)/hqdefault.jpg", sourceService: "Debug")
@@ -737,7 +781,8 @@ final class AudioPlayer: ObservableObject {
     // 1. Real album cover (upgrade YouTube thumbnails) + ambient palette + lock-screen art + animated cover
     beginArtworkPipeline(for: track)
 
-      // 2. Synced Karaoke Lyrics (LRCLIB) + optional auto-translation
+      // 2. Synced Karaoke Lyrics (LRCLIB) + optional auto-translation (pula em rádios ao vivo)
+    if track.sourceService != "Radio" {
     lyricsTask = Task {
       self.isLoadingLyrics = true
       var fetched = await LyricsService.shared.fetchLyrics(for: track)
@@ -762,8 +807,9 @@ final class AudioPlayer: ObservableObject {
         await self.translateCurrentLyrics(bundle: fetched)
       }
     }
+    }
 
-    // 3. Resolve playable audio (offline local .m4a first -> live IOS AAC .m4a stream)
+    // 3. Resolve playable audio (offline local .m4a first -> live radio -> live IOS AAC .m4a stream)
     loadTask = Task {
       let store = LibraryStore.shared
       @MainActor func stale() -> Bool { if Task.isCancelled { return true }; return gen != self.playGen }
@@ -795,6 +841,16 @@ final class AudioPlayer: ObservableObject {
         self.isLoading = false
         self.isPlaying = false
         self.errorToast = L("Modo offline ativo. Baixe “{0}” para ouvir sem internet.", track.title)
+        return
+      }
+
+      // 6.0: Emissora de Rádio Ao Vivo (stream direto HTTPS via radio-browser.info)
+      if track.sourceService == "Radio", let raw = track.videoId, raw.hasPrefix("radio:"),
+         let streamURL = URL(string: String(raw.dropFirst(6))) {
+        let asset = AVURLAsset(url: streamURL)
+        self.currentBitrateLabel = track.album.isEmpty ? L("Ao vivo · Rádio") : track.album
+        self.currentLoudnessDb = nil
+        self.beginAVPlayback(asset: asset, track: track, resumeAt: 0)
         return
       }
 

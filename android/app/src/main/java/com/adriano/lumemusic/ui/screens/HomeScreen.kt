@@ -88,6 +88,7 @@ fun HomeScreen(bottomInset: Dp) {
             item { ContinueSection() }
             item { Showcase() }
             item { Shortcuts() }
+            item { WorldRadioHomeBanner() }
             item { MomentMixesSection() }
             item { ForYou() }
             item { TopTen() }

@@ -260,6 +260,9 @@ object LibraryStore {
         var e = existing
         if (e.videoId == null && track.videoId != null) e = e.copy(videoId = track.videoId)
         if (e.artworkURL.isEmpty() && track.artworkURL.isNotEmpty()) e = e.copy(artworkURL = track.artworkURL)
+        else if (track.artworkURL.isNotEmpty() && com.adriano.lumemusic.engine.ArtworkResolver.needsUpgrade(e.artworkURL) && !com.adriano.lumemusic.engine.ArtworkResolver.needsUpgrade(track.artworkURL)) {
+            e = e.copy(artworkURL = track.artworkURL)
+        }
         if (e.animatedArtworkURL == null && track.animatedArtworkURL != null) e = e.copy(animatedArtworkURL = track.animatedArtworkURL)
         if (e.duration <= 0 && track.duration > 0) e = e.copy(duration = track.duration)
         if (e.album.isEmpty() && track.album.isNotEmpty()) e = e.copy(album = track.album)

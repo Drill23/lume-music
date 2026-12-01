@@ -247,6 +247,7 @@ private fun RouteHost(route: LumeRoute, bottomInset: androidx.compose.ui.unit.Dp
         LumeRoute.Terms -> com.adriano.lumemusic.ui.screens.TermsScreen(bottomInset)
         LumeRoute.Language -> com.adriano.lumemusic.ui.screens.LanguageScreen(bottomInset)
         LumeRoute.Region -> com.adriano.lumemusic.ui.screens.RegionScreen(bottomInset)
+        LumeRoute.WorldRadio -> com.adriano.lumemusic.ui.screens.WorldRadioScreen(bottomInset)
         is LumeRoute.Tracks -> TrackListScreen(route.title, route.tracks, bottomInset, route.source)
         is LumeRoute.Albums -> AlbumGridScreen(route.title, route.albums, bottomInset)
         is LumeRoute.Artists -> ArtistGridScreen(route.title, route.artists, bottomInset)

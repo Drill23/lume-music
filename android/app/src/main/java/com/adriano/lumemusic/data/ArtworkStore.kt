@@ -21,6 +21,7 @@ object ArtworkStore {
     }
 
     suspend fun ensure(t: Track) {
+        if (t.sourceService == "Radio") return
         if (upgraded[t.id] != null || !ArtworkResolver.needsUpgrade(url(t))) return
         synchronized(pending) { if (!pending.add(t.id)) return }
         try {

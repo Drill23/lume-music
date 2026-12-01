@@ -19,6 +19,7 @@ final class ArtworkStore: ObservableObject {
   }
 
   func ensure(_ t: Track) async {
+    guard t.sourceService != "Radio" else { return }
     guard upgraded[t.id] == nil, ArtworkResolver.needsUpgrade(url(for: t)), !pending.contains(t.id) else { return }
     pending.insert(t.id)
     defer { pending.remove(t.id) }

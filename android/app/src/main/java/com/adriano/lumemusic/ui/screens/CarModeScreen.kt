@@ -25,7 +25,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -82,11 +82,8 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * 6.0 · Modo Carro (Cockpit automotivo completo — paridade total com o iOS).
- * • Tela sempre acesa (FLAG_KEEP_SCREEN_ON) + layout adaptativo Retrato & Paisagem;
- * • Relógio digital grande, saída de áudio Bluetooth/Carro ao vivo, opção Brilho Noturno OLED;
- * • Gestos cegos na capa: deslize ←/→ troca faixa, toque duplo pausa/toca, deslize ↑ abre gaveta rápida;
- * • Botões extragrandes (72–90 dp), letra sincronizada ao vivo, troca rápida de EQ, Karaokê e Rádio.
+ * 6.0 · Modo Carro (Cockpit automotivo completo e responsivo — paridade total com o iOS).
+ * Adapta botões, capa e tipografia dinamicamente de telas compactas (360 dp) até tablets (13").
  */
 @Composable
 fun CarModeScreen() {
@@ -112,11 +109,11 @@ fun CarModeScreen() {
         }
     }
 
-    // Mantém a tela sempre acesa enquanto o Modo Carro estiver aberto
     DisposableEffect(Unit) {
         val act = ctx as? Activity
         act?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         AudioRouteManager.refreshRoute(applyProfile = false)
+        RadioFavoritesStore.ensureLoaded(ctx)
         onDispose {
             act?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
@@ -130,7 +127,7 @@ fun CarModeScreen() {
     }
 
     LaunchedEffect(Unit) {
-        delay(5500)
+        delay(6000)
         showHint = false
     }
 
@@ -142,9 +139,13 @@ fun CarModeScreen() {
             .fillMaxSize()
             .background(Color(0xFF07080F)),
     ) {
-        val landscape = maxWidth > maxHeight
+        val w = maxWidth
+        val h = maxHeight
+        val landscape = w > h
+        val isTablet = minOf(w, h) >= 600.dp
+        val isCompactW = w < 390.dp
+        val isCompactH = h < 720.dp
 
-        // Fundo automotivo de baixo reflexo
         if (!nightSafe) {
             Box(
                 Modifier
@@ -152,8 +153,8 @@ fun CarModeScreen() {
                     .background(
                         Brush.linearGradient(
                             listOf(
-                                pal.vibrant.copy(0.42f),
-                                pal.vibrant2.copy(0.24f),
+                                pal.vibrant.copy(0.46f),
+                                pal.vibrant2.copy(0.26f),
                                 Color(0xFF06060C),
                             ),
                         ),
@@ -166,7 +167,7 @@ fun CarModeScreen() {
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color.Black.copy(if (nightSafe) 0.78f else 0.28f),
+                            Color.Black.copy(if (nightSafe) 0.78f else 0.24f),
                             Color.Black.copy(if (nightSafe) 0.92f else 0.74f),
                         ),
                     ),
@@ -178,31 +179,34 @@ fun CarModeScreen() {
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // Barra superior automotiva
+            val topBtn = if (isTablet) 50.dp else if (isCompactW) 40.dp else 44.dp
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = if (landscape) 28.dp else 20.dp, vertical = 10.dp),
+                    .padding(horizontal = if (landscape) 24.dp else if (isCompactW) 16.dp else 20.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompactW) 8.dp else 10.dp),
             ) {
-                Text(clockStr, style = Theme.font(26f, FontWeight.Bold, Color.White))
+                Text(clockStr, style = Theme.font(if (isTablet) 30f else if (isCompactW) 22f else 25f, FontWeight.Bold, Color.White))
 
                 Row(
                     Modifier
-                        .height(36.dp)
+                        .weight(1f, fill = false)
+                        .height(if (isTablet) 38.dp else 34.dp)
                         .clip(RoundedCornerShape(50))
                         .background(Color.White.copy(0.11f))
                         .border(1.dp, Color.White.copy(0.16f), RoundedCornerShape(50))
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(sf(AudioRouteManager.currentDeviceIcon), null, tint = Theme.lavender, modifier = Modifier.size(15.dp))
+                    Icon(sf(AudioRouteManager.currentDeviceIcon), null, tint = Theme.lavender, modifier = Modifier.size(14.dp))
                     Text(
                         AudioRouteManager.currentDeviceName,
-                        style = Theme.font(13.5f, FontWeight.SemiBold, Color.White.copy(0.92f)),
+                        style = Theme.font(if (isCompactW) 12f else 13.5f, FontWeight.SemiBold, Color.White.copy(0.92f)),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -210,10 +214,9 @@ fun CarModeScreen() {
 
                 Spacer(Modifier.weight(1f))
 
-                // Toggle brilho noturno OLED
                 Box(
                     Modifier
-                        .size(48.dp)
+                        .size(topBtn)
                         .clip(CircleShape)
                         .background(if (nightSafe) Theme.lavender.copy(0.26f) else Color.White.copy(0.11f))
                         .border(1.dp, Color.White.copy(0.18f), CircleShape)
@@ -224,13 +227,12 @@ fun CarModeScreen() {
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(sf("moon.stars.fill"), L("Brilho noturno"), tint = if (nightSafe) Theme.lavender else Color.White, modifier = Modifier.size(20.dp))
+                    Icon(sf("moon.stars.fill"), L("Brilho noturno"), tint = if (nightSafe) Theme.lavender else Color.White, modifier = Modifier.size(18.dp))
                 }
 
-                // Fechar Modo Carro
                 Box(
                     Modifier
-                        .size(48.dp)
+                        .size(topBtn)
                         .clip(CircleShape)
                         .background(Color.White.copy(0.15f))
                         .border(1.dp, Color.White.copy(0.20f), CircleShape)
@@ -240,22 +242,23 @@ fun CarModeScreen() {
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(sf("xmark"), L("Sair do Modo Carro"), tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(sf("xmark"), L("Sair do Modo Carro"), tint = Color.White, modifier = Modifier.size(18.dp))
                 }
             }
 
             if (landscape) {
-                val artSide = minOf(this@BoxWithConstraints.maxHeight * 0.58f, this@BoxWithConstraints.maxWidth * 0.32f, 230.dp)
+                val artSide = minOf(h * 0.54f, w * 0.30f, if (isTablet) 340.dp else 205.dp)
+                val compactLand = h < 420.dp
                 Row(
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 28.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(26.dp),
+                        .padding(horizontal = if (isTablet) 28.dp else 20.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isTablet) 30.dp else 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(
-                        Modifier.fillMaxHeight().weight(0.42f),
+                        Modifier.fillMaxHeight().weight(0.38f),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -273,37 +276,43 @@ fun CarModeScreen() {
                         if (showHint) {
                             Text(
                                 L("Deslize ←/→ · 2× pausa · ↑ Fila"),
-                                style = Theme.font(12f, color = Color.White.copy(0.55f)),
+                                style = Theme.font(11.5f, color = Color.White.copy(0.6f)),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(top = 8.dp),
                             )
                         }
                     }
 
                     Column(
-                        Modifier.weight(0.58f),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        Modifier.weight(0.62f),
+                        verticalArrangement = Arrangement.spacedBy(if (compactLand) 8.dp else 12.dp),
                     ) {
-                        CarTrackMeta(track, centered = false)
-                        CarLiveLyricLine()
-                        CarProgressBar()
-                        CarTransportControls(large = false, onFlash = ::flashHud)
-                        CarQuickStrip(
-                            onOpenDrawer = { showDrawer = true },
-                            onFlash = ::flashHud,
-                        )
+                        CarTrackMeta(track, centered = false, isTablet = isTablet, compact = compactLand)
+                        CarLiveLyricLine(compact = compactLand)
+                        CarProgressBar(compact = compactLand)
+                        CarTransportControls(isTablet = isTablet, compact = compactLand || isCompactW, onFlash = ::flashHud)
+                        CarQuickStrip(compact = compactLand, isTablet = isTablet, onOpenDrawer = { showDrawer = true }, onFlash = ::flashHud)
                     }
                 }
             } else {
-                val artSide = minOf(this@BoxWithConstraints.maxWidth - 68.dp, maxOf(180.dp, this@BoxWithConstraints.maxHeight * 0.30f))
+                val hPad = if (isCompactW) 16.dp else 20.dp
+                val colMax = if (isTablet) 600.dp else w
+                val artSide = when {
+                    isTablet -> minOf(colMax * 0.60f, h * 0.34f, 340.dp)
+                    isCompactH -> minOf((w - hPad * 2) * 0.56f, maxOf(138.dp, h * 0.24f))
+                    else -> minOf((w - hPad * 2) * 0.66f, maxOf(175.dp, h * 0.28f))
+                }
                 Column(
                     Modifier
                         .weight(1f)
+                        .widthIn(max = colMax)
                         .fillMaxWidth()
-                        .padding(horizontal = 22.dp, vertical = 6.dp),
+                        .padding(horizontal = hPad, vertical = if (isCompactH) 4.dp else 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         CarArtworkGestureBox(
                             track = track,
                             side = artSide,
@@ -317,31 +326,29 @@ fun CarModeScreen() {
                         )
                         if (showHint) {
                             Text(
-                                L("Deslize na capa para trocar · 2× toques pausa · ↑ Fila"),
-                                style = Theme.font(12f, color = Color.White.copy(0.55f)),
+                                if (isCompactW) L("Deslize capa · 2× pausa · ↑ Fila") else L("Deslize na capa para trocar · 2× toques pausa · ↑ Fila"),
+                                style = Theme.font(12f, color = Color.White.copy(0.62f)),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center,
                             )
                         }
                     }
 
-                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CarTrackMeta(track, centered = true)
-                        CarLiveLyricLine()
-                        CarProgressBar()
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (isCompactH) 7.dp else 10.dp)) {
+                        CarTrackMeta(track, centered = true, isTablet = isTablet, compact = isCompactH)
+                        CarLiveLyricLine(compact = isCompactH)
+                        CarProgressBar(compact = isCompactH)
                     }
 
-                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        CarTransportControls(large = true, onFlash = ::flashHud)
-                        CarQuickStrip(
-                            onOpenDrawer = { showDrawer = true },
-                            onFlash = ::flashHud,
-                        )
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (isCompactH) 10.dp else 14.dp)) {
+                        CarTransportControls(isTablet = isTablet, compact = isCompactW || isCompactH, onFlash = ::flashHud)
+                        CarQuickStrip(compact = isCompactW || isCompactH, isTablet = isTablet, onOpenDrawer = { showDrawer = true }, onFlash = ::flashHud)
                     }
                 }
             }
         }
 
-        // HUD tátil central para feedback de gestos cegos
         AnimatedVisibility(
             visible = hudIcon != null && hudLabel != null,
             enter = fadeIn() + scaleIn(initialScale = 0.85f),
@@ -383,12 +390,12 @@ private fun CarArtworkGestureBox(
 ) {
     var totalDx by remember { mutableFloatStateOf(0f) }
     var totalDy by remember { mutableFloatStateOf(0f) }
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(24.dp)
 
     Box(
         Modifier
             .size(side)
-            .shadow(24.dp, shape)
+            .shadow(22.dp, shape)
             .clip(shape)
             .background(Color.White.copy(0.08f))
             .border(1.2.dp, Color.White.copy(0.24f), shape)
@@ -420,18 +427,18 @@ private fun CarArtworkGestureBox(
         contentAlignment = Alignment.Center,
     ) {
         if (track != null) {
-            TrackArtwork(track, Modifier.fillMaxSize(), 28.dp)
+            TrackArtwork(track, Modifier.fillMaxSize(), 24.dp)
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(sf("car.fill"), null, tint = Theme.lavender, modifier = Modifier.size(46.dp))
-                Text(L("Escolha um Mix abaixo"), style = Theme.font(15f, FontWeight.SemiBold, Color.White.copy(0.8f)))
+                Icon(sf("car.fill"), null, tint = Theme.lavender, modifier = Modifier.size(42.dp))
+                Text(L("Escolha um Mix abaixo"), style = Theme.font(14f, FontWeight.SemiBold, Color.White.copy(0.8f)))
             }
         }
     }
 }
 
 @Composable
-private fun CarTrackMeta(track: Track?, centered: Boolean) {
+private fun CarTrackMeta(track: Track?, centered: Boolean, isTablet: Boolean, compact: Boolean) {
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
@@ -439,13 +446,13 @@ private fun CarTrackMeta(track: Track?, centered: Boolean) {
     ) {
         Text(
             track?.title ?: L("Modo Carro Lume"),
-            style = Theme.font(26f, FontWeight.Bold, Color.White),
+            style = Theme.font(if (isTablet) 32f else if (compact) 22f else 26f, FontWeight.Bold, Color.White),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             track?.artist ?: L("Pronto para dirigir"),
-            style = Theme.font(18f, FontWeight.SemiBold, Color.White.copy(0.74f)),
+            style = Theme.font(if (isTablet) 20f else if (compact) 15.5f else 18f, FontWeight.SemiBold, Color.White.copy(0.76f)),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -453,7 +460,7 @@ private fun CarTrackMeta(track: Track?, centered: Boolean) {
 }
 
 @Composable
-private fun CarLiveLyricLine() {
+private fun CarLiveLyricLine(compact: Boolean) {
     val lyr = AudioPlayer.lyrics
     val trId = AudioPlayer.currentTrack?.id.orEmpty()
     if (lyr == null || !lyr.synced || lyr.lines.isEmpty()) return
@@ -472,27 +479,29 @@ private fun CarLiveLyricLine() {
             .clip(RoundedCornerShape(50))
             .background(Color.White.copy(0.09f))
             .border(1.dp, Color.White.copy(0.14f), RoundedCornerShape(50))
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = if (compact) 6.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(sf(if (AudioPlayer.karaokeEnabled) "mic.slash.fill" else "quote.bubble.fill"), null, tint = Theme.lavender, modifier = Modifier.size(14.dp))
-        Text(line, style = Theme.font(14.5f, FontWeight.SemiBold, Color.White.copy(0.92f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(line, style = Theme.font(if (compact) 13f else 14.5f, FontWeight.SemiBold, Color.White.copy(0.92f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun CarProgressBar() {
+private fun CarProgressBar(compact: Boolean) {
+    val isLive = AudioPlayer.currentTrack?.sourceService == "Radio"
     val dur = maxOf(1.0, PlaybackClock.duration)
     val cur = PlaybackClock.currentTime.coerceIn(0.0, dur)
-    val frac = (cur / dur).toFloat().coerceIn(0f, 1f)
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val frac = if (isLive) 1f else (cur / dur).toFloat().coerceIn(0f, 1f)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(26.dp)
-                .pointerInput(dur) {
+                .height(if (compact) 22.dp else 26.dp)
+                .pointerInput(dur, isLive) {
                     detectTapGestures { offset ->
+                        if (isLive) return@detectTapGestures
                         val p = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                         Haptics.light()
                         AudioPlayer.seek(p * dur)
@@ -500,22 +509,31 @@ private fun CarProgressBar() {
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
-            Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(0.18f)))
-            Box(Modifier.fillMaxWidth(frac.coerceAtLeast(0.02f)).height(10.dp).clip(RoundedCornerShape(50)).background(Theme.prismDiagonal))
+            Box(Modifier.fillMaxWidth().height(if (compact) 8.dp else 10.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(0.18f)))
+            Box(Modifier.fillMaxWidth(frac.coerceAtLeast(0.02f)).height(if (compact) 8.dp else 10.dp).clip(RoundedCornerShape(50)).background(Theme.prismDiagonal))
         }
-        Row(Modifier.fillMaxWidth()) {
-            Text(formatSec(cur), style = Theme.font(13f, FontWeight.SemiBold, Color.White.copy(0.72f)))
-            Spacer(Modifier.weight(1f))
-            Text("-${formatSec(maxOf(0.0, dur - cur))}", style = Theme.font(13f, FontWeight.SemiBold, Color.White.copy(0.72f)))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (isLive) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(Theme.rose))
+                    Text(L("RÁDIO AO VIVO"), style = Theme.font(12f, FontWeight.Bold, Theme.rose))
+                }
+                Spacer(Modifier.weight(1f))
+                Text(AudioPlayer.currentBitrateLabel, style = Theme.font(12f, FontWeight.SemiBold, Color.White.copy(0.72f)))
+            } else {
+                Text(formatSec(cur), style = Theme.font(if (compact) 12f else 13f, FontWeight.SemiBold, Color.White.copy(0.72f)))
+                Spacer(Modifier.weight(1f))
+                Text("-${formatSec(maxOf(0.0, dur - cur))}", style = Theme.font(if (compact) 12f else 13f, FontWeight.SemiBold, Color.White.copy(0.72f)))
+            }
         }
     }
 }
 
 @Composable
-private fun CarTransportControls(large: Boolean, onFlash: (String, String) -> Unit) {
-    val playSize = if (large) 90.dp else 76.dp
-    val skipSize = if (large) 72.dp else 62.dp
-    val sideSize = if (large) 54.dp else 48.dp
+private fun CarTransportControls(isTablet: Boolean, compact: Boolean, onFlash: (String, String) -> Unit) {
+    val playSize = if (isTablet) 94.dp else if (compact) 72.dp else 82.dp
+    val skipSize = if (isTablet) 72.dp else if (compact) 54.dp else 62.dp
+    val sideSize = if (isTablet) 56.dp else if (compact) 42.dp else 48.dp
     val track = AudioPlayer.currentTrack
     val fav = track != null && track.id in LibraryStore.favoriteIds
 
@@ -539,7 +557,7 @@ private fun CarTransportControls(large: Boolean, onFlash: (String, String) -> Un
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(sf(if (fav) "heart.fill" else "heart"), L("Curtir"), tint = if (fav) Theme.rose else Color.White, modifier = Modifier.size(24.dp))
+            Icon(sf(if (fav) "heart.fill" else "heart"), L("Curtir"), tint = if (fav) Theme.rose else Color.White, modifier = Modifier.size(if (isTablet) 24.dp else 20.dp))
         }
 
         Box(
@@ -555,13 +573,13 @@ private fun CarTransportControls(large: Boolean, onFlash: (String, String) -> Un
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(sf("backward.end.fill"), L("Anterior"), tint = Color.White, modifier = Modifier.size(if (large) 30.dp else 26.dp))
+            Icon(sf("backward.end.fill"), L("Anterior"), tint = Color.White, modifier = Modifier.size(if (isTablet) 30.dp else if (compact) 22.dp else 26.dp))
         }
 
         Box(
             Modifier
                 .size(playSize)
-                .shadow(20.dp, CircleShape, ambientColor = Theme.lavender, spotColor = Theme.lavender)
+                .shadow(18.dp, CircleShape, ambientColor = Theme.lavender, spotColor = Theme.lavender)
                 .clip(CircleShape)
                 .background(Theme.prismDiagonal)
                 .pressable(0.93f) {
@@ -575,13 +593,13 @@ private fun CarTransportControls(large: Boolean, onFlash: (String, String) -> Un
             contentAlignment = Alignment.Center,
         ) {
             if (AudioPlayer.isLoading) {
-                CircularProgressIndicator(Modifier.size(30.dp), color = Color.White, strokeWidth = 3.dp)
+                CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
             } else {
                 Icon(
                     sf(if (AudioPlayer.isPlaying) "pause.fill" else "play.fill"),
                     L("Tocar ou pausar"),
                     tint = Theme.onPrism,
-                    modifier = Modifier.size(if (large) 40.dp else 34.dp),
+                    modifier = Modifier.size(if (isTablet) 40.dp else if (compact) 30.dp else 36.dp),
                 )
             }
         }
@@ -599,7 +617,7 @@ private fun CarTransportControls(large: Boolean, onFlash: (String, String) -> Un
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(sf("forward.end.fill"), L("Próxima"), tint = Color.White, modifier = Modifier.size(if (large) 30.dp else 26.dp))
+            Icon(sf("forward.end.fill"), L("Próxima"), tint = Color.White, modifier = Modifier.size(if (isTablet) 30.dp else if (compact) 22.dp else 26.dp))
         }
 
         Box(
@@ -614,13 +632,13 @@ private fun CarTransportControls(large: Boolean, onFlash: (String, String) -> Un
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(sf("shuffle"), L("Aleatório"), tint = if (AudioPlayer.shuffleEnabled) Theme.lavender else Color.White, modifier = Modifier.size(22.dp))
+            Icon(sf("shuffle"), L("Aleatório"), tint = if (AudioPlayer.shuffleEnabled) Theme.lavender else Color.White, modifier = Modifier.size(if (isTablet) 24.dp else 19.dp))
         }
     }
 }
 
 @Composable
-private fun CarQuickStrip(onOpenDrawer: () -> Unit, onFlash: (String, String) -> Unit) {
+private fun CarQuickStrip(compact: Boolean, isTablet: Boolean, onOpenDrawer: () -> Unit, onFlash: (String, String) -> Unit) {
     val profile = LibraryStore.soundProfile
     val eqLabel = when (profile) {
         SoundProfile.NATURAL -> L("EQ")
@@ -630,23 +648,24 @@ private fun CarQuickStrip(onOpenDrawer: () -> Unit, onFlash: (String, String) ->
         SoundProfile.NIGHT -> L("Noite")
         SoundProfile.CUSTOM -> L("Custom")
     }
-    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CarPill("list.bullet", L("Fila & Mixes"), false, Modifier.weight(1f)) {
+    val pillH = if (isTablet) 68.dp else if (compact) 52.dp else 58.dp
+    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 9.dp)) {
+        CarPill("list.bullet", L("Fila & Rádio"), false, pillH, isTablet, Modifier.weight(1f)) {
             Haptics.light()
             onOpenDrawer()
         }
-        CarPill("slider.horizontal.3", eqLabel, profile != SoundProfile.NATURAL, Modifier.weight(1f)) {
+        CarPill("slider.horizontal.3", eqLabel, profile != SoundProfile.NATURAL, pillH, isTablet, Modifier.weight(1f)) {
             val presets = listOf(SoundProfile.NATURAL, SoundProfile.BASS, SoundProfile.VOCAL, SoundProfile.CINEMA, SoundProfile.NIGHT)
             val idx = presets.indexOf(profile).takeIf { it >= 0 } ?: 0
             val next = presets[(idx + 1) % presets.size]
             AudioPlayer.applySoundProfile(next)
             onFlash("slider.horizontal.3", L(next.raw))
         }
-        CarPill("mic.slash.fill", L("Karaokê"), AudioPlayer.karaokeEnabled, Modifier.weight(1f)) {
+        CarPill("mic.slash.fill", L("Karaokê"), AudioPlayer.karaokeEnabled, pillH, isTablet, Modifier.weight(1f)) {
             AudioPlayer.toggleKaraoke()
             onFlash("mic.slash.fill", if (AudioPlayer.karaokeEnabled) L("Karaokê ligado") else L("Karaokê desligado"))
         }
-        CarPill("infinity", L("Rádio"), AudioPlayer.autoplayRadio, Modifier.weight(1f)) {
+        CarPill("infinity", L("Rádio Auto"), AudioPlayer.autoplayRadio, pillH, isTablet, Modifier.weight(1f)) {
             Haptics.selection()
             AudioPlayer.autoplayRadio = !AudioPlayer.autoplayRadio
             onFlash("infinity", if (AudioPlayer.autoplayRadio) L("Rádio ligada") else L("Rádio desligada"))
@@ -655,11 +674,11 @@ private fun CarQuickStrip(onOpenDrawer: () -> Unit, onFlash: (String, String) ->
 }
 
 @Composable
-private fun CarPill(icon: String, label: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+private fun CarPill(icon: String, label: String, active: Boolean, height: Dp, isTablet: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
     Column(
         modifier
-            .height(58.dp)
+            .height(height)
             .clip(shape)
             .then(if (active) Modifier.background(Theme.prismDiagonal) else Modifier.background(Color.White.copy(0.11f)))
             .border(1.dp, Color.White.copy(if (active) 0.35f else 0.16f), shape)
@@ -668,15 +687,24 @@ private fun CarPill(icon: String, label: String, active: Boolean, modifier: Modi
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(sf(icon), null, tint = if (active) Theme.onPrism else Color.White, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.height(4.dp))
-        Text(label, style = Theme.font(11.5f, FontWeight.Bold, if (active) Theme.onPrism else Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(sf(icon), null, tint = if (active) Theme.onPrism else Color.White, modifier = Modifier.size(if (isTablet) 21.dp else 17.dp))
+        Spacer(Modifier.height(3.dp))
+        Text(label, style = Theme.font(if (isTablet) 13f else 11f, FontWeight.Bold, if (active) Theme.onPrism else Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CarQuickDrawer(selectedTab: String, onSelectTab: (String) -> Unit, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var quickRadios by remember { mutableStateOf<List<RadioStation>>(emptyList()) }
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == "radios" && quickRadios.isEmpty() && RadioFavoritesStore.favorites.isEmpty()) {
+            quickRadios = RadioBrowserService.stations("BR", "", "", 15)
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
@@ -692,8 +720,8 @@ private fun CarQuickDrawer(selectedTab: String, onSelectTab: (String) -> Unit, o
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PrismChip(L("Fila"), selectedTab == "queue") { onSelectTab("queue") }
                 PrismChip(L("Mixes"), selectedTab == "mixes") { onSelectTab("mixes") }
+                PrismChip(L("Rádios"), selectedTab == "radios") { onSelectTab("radios") }
                 PrismChip(L("Curtidas"), selectedTab == "favorites") { onSelectTab("favorites") }
-                PrismChip(L("Recentes"), selectedTab == "recent") { onSelectTab("recent") }
             }
             LazyColumn(Modifier.height(380.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (selectedTab) {
@@ -740,18 +768,55 @@ private fun CarQuickDrawer(selectedTab: String, onSelectTab: (String) -> Unit, o
                             }
                         }
                     }
-                    "favorites" -> {
+                    "radios" -> {
+                        val list = if (RadioFavoritesStore.favorites.isNotEmpty()) RadioFavoritesStore.favorites.toList() else quickRadios
+                        if (list.isEmpty()) {
+                            item {
+                                Box(Modifier.fillMaxWidth().padding(vertical = 36.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(Modifier.size(26.dp), color = Theme.rose, strokeWidth = 2.5.dp)
+                                }
+                            }
+                        } else {
+                            items(list, key = { it.id }) { st ->
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(Color.White.copy(0.08f))
+                                        .pressable(0.97f) {
+                                            Haptics.medium()
+                                            scope.launch { RadioBrowserService.registerClick(st.id) }
+                                            AudioPlayer.play(st.asTrack(), list.map { it.asTrack() }, "Rádio · ${st.country}")
+                                            onDismiss()
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    Box(
+                                        Modifier.size(50.dp).clip(RoundedCornerShape(14.dp)).background(Theme.prismDiagonal),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(sf("dot.radiowaves.left.and.right"), null, tint = Theme.onPrism, modifier = Modifier.size(22.dp))
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(st.name, style = Theme.font(16.5f, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(st.displaySubtitle, style = Theme.font(13.5f, color = Color.White.copy(0.72f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Box(
+                                        Modifier.clip(RoundedCornerShape(50)).background(Theme.rose.copy(0.22f)).padding(horizontal = 8.dp, vertical = 4.dp),
+                                    ) {
+                                        Text(L("AO VIVO"), style = Theme.font(10f, FontWeight.ExtraBold, Theme.rose))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else -> {
                         val favs = LibraryStore.favoriteTracks.take(30)
                         if (favs.isEmpty()) item { DrawerEmpty(L("Você ainda não curtiu músicas")) }
                         else items(favs, key = { it.id }) { tr ->
                             CarTrackRow(tr) { AudioPlayer.play(tr, favs, L("Curtidas")); onDismiss() }
-                        }
-                    }
-                    else -> {
-                        val rec = LibraryStore.recentTracks.take(30)
-                        if (rec.isEmpty()) item { DrawerEmpty(L("Nenhuma música recente")) }
-                        else items(rec, key = { it.id }) { tr ->
-                            CarTrackRow(tr) { AudioPlayer.play(tr, rec, L("Recentes")); onDismiss() }
                         }
                     }
                 }

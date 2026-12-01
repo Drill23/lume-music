@@ -410,19 +410,48 @@ actor ImportService {
         guard let t = item["title"] as? String, !t.isEmpty else { continue }
         let artist = ((item["subtitle"] as? String) ?? "").replacingOccurrences(of: "\u{00A0}", with: " ")
         let ms = (item["duration"] as? Double) ?? 0
-        tracks.append(Track(title: t, artist: artist, album: title, duration: ms / 1000.0, artworkURL: cover, sourceService: "Spotify"))
+        // Nunca carimba a capa da playlist do Spotify nas faixas: cada música recebe sua própria capa HD atualizada.
+        tracks.append(Track(title: t, artist: artist, album: kind == "album" ? title : "", duration: ms / 1000.0, artworkURL: "", sourceService: "Spotify"))
         if n % 20 == 0 { progress?(ImportProgress(phase: title, done: tracks.count, total: list.count)) }
       }
       progress?(ImportProgress(phase: title, done: tracks.count, total: list.count))
     } else if kind == "track", let t = entity["name"] as? String {
       let artist = ((entity["artists"] as? [[String: Any]])?.compactMap { $0["name"] as? String }.joined(separator: ", ")) ?? ""
-      tracks.append(Track(title: t, artist: artist, artworkURL: cover, sourceService: "Spotify"))
+      tracks.append(Track(title: t, artist: artist, artworkURL: "", sourceService: "Spotify"))
     }
 
     guard !tracks.isEmpty else {
       throw fail(7, L("Nenhuma faixa encontrada nessa playlist do Spotify."))
     }
-    return ImportResult(playlistName: title, sourceBadge: "Spotify", artworkURL: cover, tracks: tracks)
+
+    // Atualiza as capas individuais das faixas (em paralelo, até 40 imediatas; o restante atualiza sob demanda pelo ArtworkStore).
+    let immediateCount = min(tracks.count, 40)
+    progress?(ImportProgress(phase: L("Atualizando capas das músicas"), done: 0, total: immediateCount))
+    var resolvedCovers: [Int: String] = [:]
+    let batchSize = 6
+    var offset = 0
+    while offset < immediateCount {
+      let end = min(immediateCount, offset + batchSize)
+      await withTaskGroup(of: (Int, String?).self) { group in
+        for i in offset..<end {
+          let tr = tracks[i]
+          group.addTask {
+            let art = await ArtworkResolver.shared.albumCover(title: tr.title, artist: LibraryStore.mainArtist(tr.artist), album: tr.album)
+            return (i, art)
+          }
+        }
+        for await (idx, art) in group {
+          if let art, !art.isEmpty { resolvedCovers[idx] = art }
+        }
+      }
+      offset = end
+      progress?(ImportProgress(phase: L("Atualizando capas das músicas"), done: offset, total: immediateCount))
+    }
+    for (idx, art) in resolvedCovers {
+      tracks[idx].artworkURL = art
+    }
+    let playlistCover = tracks.first(where: { !$0.artworkURL.isEmpty })?.artworkURL ?? cover
+    return ImportResult(playlistName: title, sourceBadge: "Spotify", artworkURL: playlistCover, tracks: tracks)
   }
 
   // MARK: - YouTube Music Playlist Parser

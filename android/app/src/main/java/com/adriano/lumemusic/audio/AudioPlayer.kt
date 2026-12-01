@@ -667,8 +667,13 @@ object AudioPlayer {
     }
 
     private fun buildItem(track: Track): MediaItem {
-        val local = LibraryStore.isDownloaded(track.id) && LibraryStore.localAudioFile(track.id).exists()
-        val uri = if (local) File(LibraryStore.localAudioFile(track.id).path).toUri() else StreamResolver.uriFor(track)
+        val liveRadioUrl = if (track.sourceService == "Radio" && track.videoId?.startsWith("radio:") == true) track.videoId.removePrefix("radio:") else null
+        val local = liveRadioUrl == null && LibraryStore.isDownloaded(track.id) && LibraryStore.localAudioFile(track.id).exists()
+        val uri = when {
+            liveRadioUrl != null -> android.net.Uri.parse(liveRadioUrl)
+            local -> File(LibraryStore.localAudioFile(track.id).path).toUri()
+            else -> StreamResolver.uriFor(track)
+        }
         return MediaItem.Builder().setMediaId(track.id).setUri(uri).setMediaMetadata(buildMetadata(track)).build()
     }
 
@@ -775,7 +780,7 @@ object AudioPlayer {
                 player.clearMediaItems()
                 return
             }
-            currentBitrateLabel = "AAC"
+            currentBitrateLabel = if (track.sourceService == "Radio") track.album.ifEmpty { L("Ao vivo · Rádio") } else "AAC"
         }
 
         // 1. Capa real + paleta ambiente + capa animada
@@ -800,7 +805,8 @@ object AudioPlayer {
             }
         }
 
-        // 2. Letras sincronizadas
+        // 2. Letras sincronizadas (pula em emissoras de rádio ao vivo)
+        if (track.sourceService != "Radio") {
         lyricsJob = scope.launch {
             isLoadingLyrics = true
             var fetched = LyricsService.fetchLyrics(track)
@@ -822,17 +828,20 @@ object AudioPlayer {
             isLoadingLyrics = false
             if (LibraryStore.autoTranslateLyrics && fetched != null) translateCurrentLyrics(fetched)
         }
+        }
 
         // 3. Áudio: arquivo offline ou stream (resolvido pela fonte de dados do ExoPlayer)
         ensureMediaSession()
-        beginPlayback(track, resumeMs)
+        beginPlayback(track, if (track.sourceService == "Radio") 0L else resumeMs)
         saveSession()
-        if (autoplayRadio && queue.size - currentIndex <= 3) {
-            val gen = playGeneration
-            radioJobGen = gen
-            radioJob = scope.launch { appendRadio(track, gen) }
+        if (track.sourceService != "Radio") {
+            if (autoplayRadio && queue.size - currentIndex <= 3) {
+                val gen = playGeneration
+                radioJobGen = gen
+                radioJob = scope.launch { appendRadio(track, gen) }
+            }
+            scheduleNextTrackPrefetch()
         }
-        scheduleNextTrackPrefetch()
     }
 
     private fun beginPlayback(track: Track, positionMs: Long) {

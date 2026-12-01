@@ -20,6 +20,7 @@ struct HomeView: View {
         continueSection
         showcase
         shortcuts
+        WorldRadioHomeBanner()
         MomentMixesSection()
         forYou
         topTen

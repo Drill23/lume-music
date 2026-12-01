@@ -2,19 +2,19 @@
   "versionName": "6.0.0",
   "build": 28,
   "mandatory": false,
-  "notes": "• Novo Modo Carro completo: painel automotivo em retrato e paisagem, tela sempre acesa, relógio digital, gestos cegos na tela inteira, botões gigantes e acesso rápido à fila, EQ e Karaokê\n• Modo Karaokê em tempo real (atenuador vocal preservando os graves) + ajuste fino de sincronia das letras (-0.5s / +0.5s por música)\n• Auto-EQ por dispositivo: lembra automaticamente o perfil de som de cada Bluetooth, fone, carro ou caixa\n• Mixes do momento no Início (Manhã Leve, Foco, Treino e Madrugada)\n• Cartão Stories 9:16 com Capa, Vinil ou Fita K7 + verso da letra\n• Fila colaborativa via QR Code e link (funciona entre iPhone e Android) + Crossfade Inteligente\n• Novo Vinil HD na tela de bloqueio do Android (capa + disco saindo sem cortes) e todas as melhorias da 5.5.0",
+  "notes": "• Novas Rádios Ao Vivo Mundiais (Radio Browser): mais de 55.000 emissoras FM e digitais em 220+ países, com busca, filtro por país/estilo e favoritas\n• Novo Modo Carro completo: painel automotivo responsivo em retrato e paisagem (testado de telas compactas a tablets), tela sempre acesa, relógio digital, gestos cegos, botões grandes e acesso rápido à fila, mixes, rádios, EQ e Karaokê\n• Modo Karaokê em tempo real (atenuador vocal preservando os graves) + ajuste fino de sincronia das letras (-0.5s / +0.5s por música)\n• Auto-EQ por dispositivo: lembra automaticamente o perfil de som de cada Bluetooth, fone, carro ou caixa\n• Mixes do momento no Início (Manhã Leve, Foco, Treino e Madrugada)\n• Cartão Stories 9:16 com Capa, Vinil ou Fita K7 + verso da letra\n• Fila colaborativa via QR Code e link (entre iPhone e Android) + Crossfade Inteligente\n• Importação do Spotify corrigida: agora atualiza as capas individuais em HD de cada música (sem repetir a capa da playlist do Spotify)\n• Novo Vinil HD na tela de bloqueio do Android (capa + disco saindo sem cortes) e todas as melhorias da 5.5.0",
   "android": {
     "build": 28,
     "versionName": "6.0.0",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
-    "notes": "• Novo Modo Carro completo: painel automotivo em retrato e paisagem, tela sempre acesa, relógio digital, gestos cegos, botões gigantes e acesso rápido à fila, EQ e Karaokê\n• Modo Karaokê em tempo real + ajuste fino de sincronia das letras (-0.5s / +0.5s)\n• Auto-EQ por dispositivo Bluetooth/fone/carro + Crossfade Inteligente\n• Mixes do momento, Cartão Stories 9:16 (Capa/Vinil/K7) e Fila via QR Code\n• Vinil HD redesenhado na tela de bloqueio (capa + disco sem corte) e widgets instantâneos",
+    "notes": "• Novas Rádios Ao Vivo Mundiais: mais de 55.000 emissoras em 220+ países (Brasil e mundo)\n• Novo Modo Carro responsivo (retrato e paisagem), tela sempre acesa, relógio digital, gestos cegos e botões grandes\n• Modo Karaokê em tempo real + ajuste fino de sincronia das letras (-0.5s / +0.5s)\n• Auto-EQ por Bluetooth/fone/carro, Crossfade Inteligente, Mixes do momento, Stories 9:16 e Fila via QR Code\n• Importação do Spotify corrigida: cada música recebe sua capa HD real atualizada\n• Vinil HD redesenhado na tela de bloqueio (capa + disco sem corte) e widgets instantâneos",
     "mandatory": false
   },
   "ios": {
     "build": 28,
     "versionName": "6.0.0",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
-    "notes": "• Novo Modo Carro completo: painel automotivo em retrato e paisagem, tela sempre acesa, relógio digital, gestos cegos, botões gigantes e acesso rápido à fila, EQ e Karaokê\n• Modo Karaokê em tempo real + ajuste fino de sincronia das letras (-0.5s / +0.5s)\n• Auto-EQ por dispositivo Bluetooth/AirPods/carro + Crossfade Inteligente\n• Mixes do momento, Cartão Stories 9:16 (Capa/Vinil/K7) e Fila via QR Code\n• Tela de bloqueio HD (Capa, Vinil e K7) + Widgets interativos na tela inicial e bloqueio",
+    "notes": "• Novas Rádios Ao Vivo Mundiais: mais de 55.000 emissoras em 220+ países (Brasil e mundo)\n• Novo Modo Carro responsivo (retrato e paisagem), tela sempre acesa, relógio digital, gestos cegos e botões grandes\n• Modo Karaokê em tempo real + ajuste fino de sincronia das letras (-0.5s / +0.5s)\n• Auto-EQ por Bluetooth/AirPods/carro, Crossfade Inteligente, Mixes do momento, Stories 9:16 e Fila via QR Code\n• Importação do Spotify corrigida: cada música recebe sua capa HD real atualizada\n• Tela de bloqueio HD (Capa, Vinil e K7) + Widgets interativos na tela inicial e bloqueio",
     "mandatory": false
   }
 }

@@ -192,7 +192,10 @@ final class LibraryStore: ObservableObject {
     if var existing = tracksById[track.id] {
       var changed = false
       if existing.videoId == nil, let v = track.videoId { existing.videoId = v; changed = true }
-      if existing.artworkURL.isEmpty, !track.artworkURL.isEmpty { existing.artworkURL = track.artworkURL; changed = true }
+      if !track.artworkURL.isEmpty && (existing.artworkURL.isEmpty || (ArtworkResolver.needsUpgrade(existing.artworkURL) && !ArtworkResolver.needsUpgrade(track.artworkURL))) {
+        existing.artworkURL = track.artworkURL
+        changed = true
+      }
       if existing.animatedArtworkURL == nil, let a = track.animatedArtworkURL { existing.animatedArtworkURL = a; changed = true }
       if existing.duration <= 0, track.duration > 0 { existing.duration = track.duration; changed = true }
       if existing.album.isEmpty, !track.album.isEmpty { existing.album = track.album; changed = true }

@@ -4,8 +4,8 @@ import SwiftUI
 struct LumeMusicApp: App {
   /// Controla a orientação do app (só retrato; o Cover Flow libera paisagem). Ver OrientationKit.swift.
   @UIApplicationDelegateAdaptor(OrientationAppDelegate.self) private var orientationDelegate
-  @State private var showOnboarding = !Onboarding.isDone || Onboarding.debugForced
-  @State private var showIntro = LibraryStore.shared.introEnabled && Onboarding.isDone && !Onboarding.debugForced
+  @State private var showOnboarding = !Onboarding.isDone && !ProcessInfo.processInfo.arguments.contains("-LMDebugCarMode") || Onboarding.debugForced
+  @State private var showIntro = LibraryStore.shared.introEnabled && Onboarding.isDone && !Onboarding.debugForced && !ProcessInfo.processInfo.arguments.contains("-LMDebugCarMode")
   @StateObject private var access = AccessService.shared
   @StateObject private var popups = Popups.shared
   @StateObject private var lang = LanguageManager.shared
@@ -20,7 +20,7 @@ struct LumeMusicApp: App {
           .id(lang.resolvedCode)
 
         // Código de acesso: usuário que perdeu o acesso (ou sem código) vê a tela de código; a biblioteca fica intacta.
-        if !showOnboarding && access.needsCode {
+        if !showOnboarding && access.needsCode && !ProcessInfo.processInfo.arguments.contains("-LMDebugCarMode") {
           AccessGateView()
             .zIndex(90)
             .transition(.opacity)

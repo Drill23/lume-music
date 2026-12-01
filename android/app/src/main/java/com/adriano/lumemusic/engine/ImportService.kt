@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.Request
+import kotlinx.coroutines.async
 import java.net.URI
 
 class ImportException(message: String) : Exception(message)
@@ -361,20 +362,42 @@ object ImportService {
             for (item in list) {
                 val t = item["title"].str()?.takeIf { it.isNotEmpty() } ?: continue
                 val artist = (item["subtitle"].str() ?: "").replace('\u00A0', ' ')
+                // Nunca carimba a capa da playlist do Spotify nas faixas: cada música recebe sua própria capa HD atualizada.
                 tracks.add(newTrack(
-                    title = t, artist = artist, album = title,
-                    duration = (item["duration"].dbl() ?: 0.0) / 1000.0, artworkURL = cover, sourceService = "Spotify",
+                    title = t, artist = artist, album = if (kind == "album") title else "",
+                    duration = (item["duration"].dbl() ?: 0.0) / 1000.0, artworkURL = "", sourceService = "Spotify",
                 ))
             }
         } else if (kind == "track") {
             val t = entity["name"].str()
             if (t != null) {
                 val artist = entity["artists"].objs().mapNotNull { it["name"].str() }.joinToString(", ")
-                tracks.add(newTrack(title = t, artist = artist, artworkURL = cover, sourceService = "Spotify"))
+                tracks.add(newTrack(title = t, artist = artist, artworkURL = "", sourceService = "Spotify"))
             }
         }
         if (tracks.isEmpty()) throw ImportException(L("Nenhuma faixa encontrada nessa playlist do Spotify."))
-        return ImportResult(title, "Spotify", cover, tracks)
+
+        // Atualiza as capas individuais das faixas (em paralelo, até 40 imediatas; o restante atualiza sob demanda pelo ArtworkStore).
+        val immediateCount = minOf(tracks.size, 40)
+        var offset = 0
+        while (offset < immediateCount) {
+            val end = minOf(immediateCount, offset + 6)
+            val resolved = kotlinx.coroutines.coroutineScope {
+                (offset until end).map { i ->
+                    val tr = tracks[i]
+                    async {
+                        val art = ArtworkResolver.albumCover(tr.title, com.adriano.lumemusic.data.LibraryStore.mainArtist(tr.artist), tr.album)
+                        i to art
+                    }
+                }.map { it.await() }
+            }
+            for ((idx, art) in resolved) {
+                if (!art.isNullOrEmpty()) tracks[idx] = tracks[idx].copy(artworkURL = art)
+            }
+            offset = end
+        }
+        val playlistCover = tracks.firstOrNull { it.artworkURL.isNotEmpty() }?.artworkURL ?: cover
+        return ImportResult(title, "Spotify", playlistCover, tracks)
     }
 
     // ---- YouTube ----

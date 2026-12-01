@@ -20,6 +20,7 @@ enum LumeRoute: Hashable {
   case settings
   case language
   case region
+  case worldRadio
   case tracks(String, [Track], showRank: Bool = true)
   case albums(String, [AlbumShowcase])
   case artists(String, [ArtistInfo])
@@ -567,6 +568,7 @@ struct RouteView: View {
       case .remotePlaylist(let pl): RemotePlaylistView(playlist: pl)
       case .artist(let name, let dz): ArtistView(name: name, deezerId: dz)
       case .importHub: ImportView()
+      case .worldRadio: WorldRadioView()
       case .mood(let m): MoodView(mood: m)
       case .country(let c): CountryChartView(country: c)
       case .genre(let g): GenreHubView(genre: g)

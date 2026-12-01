@@ -35,6 +35,8 @@ object ArtworkResolver {
         if (u.isEmpty()) return true
         val lower = u.lowercase()
         if (lower.contains("ytimg.com") || lower.contains("img.youtube.com")) return true
+        // Capas vindas de playlists/embeds do Spotify: sempre atualiza para a capa HD individual da música.
+        if (lower.contains("scdn.co") || lower.contains("spotifycdn.com")) return true
         reDims.find(lower)?.let { m ->
             val nums = Regex("""\d+""").findAll(m.value).mapNotNull { it.value.toIntOrNull() }.toList()
             return (nums.minOrNull() ?: 9999) < 500

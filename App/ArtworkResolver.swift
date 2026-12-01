@@ -202,6 +202,8 @@ actor ArtworkResolver {
     if u.isEmpty { return true }
     let lower = u.lowercased()
     if lower.contains("ytimg.com") || lower.contains("img.youtube.com") { return true }
+    // Capas vindas de playlists/embeds do Spotify (mosaic, image-cdn, i.scdn.co): sempre atualiza para a capa HD individual da música.
+    if lower.contains("scdn.co") || lower.contains("spotifycdn.com") { return true }
     // 100x100bb, 250x250-000000..., 60x60
     if let r = lower.range(of: #"/(\d{2,4})x(\d{2,4})(bb|cc|-|\.)"#, options: .regularExpression) {
       let nums = lower[r].split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
