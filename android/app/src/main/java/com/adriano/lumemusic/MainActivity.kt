@@ -17,6 +17,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        com.adriano.lumemusic.audio.AudioRouteManager.start(applicationContext)
         // A permissão de notificações NÃO é pedida aqui: só depois do onboarding, quando a primeira música começar (RootScreen).
 
         setContent {
@@ -60,6 +61,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         handleDebug(intent)
+        handleDeepLink(intent)
     }
 
     /** App foi para o fundo: envia o backup da biblioteca se houver mudança pendente (contrato 5.2 A). */
@@ -73,6 +75,23 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleDebug(intent)
+        handleDeepLink(intent)
+    }
+
+    private fun handleDeepLink(i: Intent?) {
+        val uri = i?.data ?: return
+        val shared = com.adriano.lumemusic.audio.QueueShareCodec.decode(uri)
+        if (shared != null && shared.second.isNotEmpty()) {
+            val (name, tracks) = shared
+            for (tr in tracks) com.adriano.lumemusic.data.LibraryStore.register(tr)
+            com.adriano.lumemusic.audio.AudioPlayer.play(tracks.first(), tracks, name)
+            com.adriano.lumemusic.ui.AppModel.showPlayer = true
+            com.adriano.lumemusic.ui.AppModel.showToast(com.adriano.lumemusic.i18n.L("Fila “{0}” carregada ({1} músicas)", name, tracks.size))
+            return
+        }
+        if (uri.scheme.equals("lumemusic", ignoreCase = true) && com.adriano.lumemusic.audio.AudioPlayer.currentTrack != null) {
+            com.adriano.lumemusic.ui.AppModel.showPlayer = true
+        }
     }
 
     /**

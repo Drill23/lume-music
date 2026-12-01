@@ -141,61 +141,107 @@ object LockArtRender {
         }
     }
 
-    // ---------------- Vinil ----------------
+    // ---------------- Vinil para tela de bloqueio (Capa + Disco saindo da capa — perfeito em banner largo e quadrado) ----------------
 
     fun vinyl(cover: Bitmap, edition: VinylEdition): Bitmap {
         val s = SIDE.toFloat()
         return bitmap(SIDE, SIDE) { c ->
             drawBackdrop(c, cover, s)
-            val cx = s * 0.445f; val cy = s * 0.515f
-            val rr = s * 0.405f                                 // raio do disco
-            val p = 2 * rr * PLATTER_D / RECORD_D               // diâmetro do prato
+            val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+
+            // Tudo centralizado na faixa horizontal segura (y: 22%..78%), assim o Android NUNCA corta
+            // nem a capa nem o disco no player largo da tela de bloqueio.
+            val cy = s * 0.50f
+            val discR = s * 0.275f
+            val discCx = s * 0.655f
+            val platterD = 2 * discR * PLATTER_D / RECORD_D
+            val discRect = RectF(discCx - discR, cy - discR, discCx + discR, cy + discR)
+            val platterRect = RectF(discCx - platterD / 2, cy - platterD / 2, discCx + platterD / 2, cy + platterD / 2)
+
+            // Halo luminoso atrás do conjunto capa + disco
+            c.drawCircle(s * 0.50f, cy, s * 0.44f, radial(s * 0.50f, cy, s * 0.44f, intArrayOf(rgb(1f, 0.55f, 0.72f, 0.22f), Color.TRANSPARENT)))
+
+            // 1) Disco de vinil saindo pela direita com sulcos fotorrealistas + reflexo anisotrópico
+            c.drawCircle(discCx, cy + s * 0.018f, discR * 0.99f, fillPaint(Color.BLACK).apply {
+                setShadowLayer(s * 0.045f, 0f, s * 0.012f, rgb(0f, 0f, 0f, 0.78f))
+            })
+            c.save()
+            c.clipPath(Path().apply { addOval(discRect, Path.Direction.CW) })
+            c.drawBitmap(record(edition, platterD.roundToInt()), null, platterRect, bmpPaint)
+            c.drawBitmap(sheen(edition == VinylEdition.PRISM_CRYSTAL, (2 * discR).roundToInt()), null, discRect, bmpPaint)
+            c.restore()
+            c.drawOval(discRect, strokePaint(g(1f, 0.22f), 2.5f))
+
+            // Selo central do vinil (capa recortada + anel prensado + eixo cromado)
+            val labelR = discR * 0.36f
+            val labelRect = RectF(discCx - labelR, cy - labelR, discCx + labelR, cy + labelR)
+            c.save()
+            c.clipPath(Path().apply { addOval(labelRect, Path.Direction.CW) })
+            drawCover(c, cover, labelRect)
+            c.drawCircle(labelRect.left + labelR * 0.55f, labelRect.top + labelR * 0.45f, labelR * 1.25f,
+                radial(labelRect.left + labelR * 0.55f, labelRect.top + labelR * 0.45f, labelR * 1.25f, intArrayOf(g(1f, 0.25f), g(1f, 0f))))
+            c.restore()
+            c.drawOval(labelRect, strokePaint(g(0f, 0.55f), 3.5f))
+            c.drawOval(RectF(labelRect.left + 3f, labelRect.top + 3f, labelRect.right - 3f, labelRect.bottom - 3f), strokePaint(g(1f, 0.24f), 1.5f))
+            val spindleR = discR * 0.042f
+            c.drawCircle(discCx, cy, spindleR, linear(discCx - spindleR, cy - spindleR, discCx + spindleR, cy + spindleR, intArrayOf(g(0.98f), g(0.55f), g(0.18f)), floatArrayOf(0f, 0.55f, 1f)))
+            c.drawCircle(discCx, cy, spindleR * 0.36f, fillPaint(g(0.12f)))
+
+            // 2) Capa do álbum em alta definição à esquerda (sobrepondo levemente a borda do vinil com sombra projetada)
+            val sleeveSide = s * 0.54f
+            val sleeveLeft = s * 0.085f
+            val sleeveTop = cy - sleeveSide / 2f
+            val sleeve = RectF(sleeveLeft, sleeveTop, sleeveLeft + sleeveSide, sleeveTop + sleeveSide)
+            val corner = s * 0.022f
+
+            // Sombra da capa projetada sobre o disco de vinil
+            c.drawRoundRect(sleeve, corner, corner, fillPaint(Color.BLACK).apply {
+                setShadowLayer(s * 0.055f, s * 0.024f, s * 0.018f, rgb(0f, 0f, 0f, 0.82f))
+            })
+            c.save()
+            c.clipPath(Path().apply { addRoundRect(sleeve, corner, corner, Path.Direction.CW) })
+            drawCover(c, cover, sleeve)
+            // Vinco sutil de lombada de LP na lateral esquerda
+            val spineW = sleeveSide * 0.055f
+            c.drawRect(sleeve.left, sleeve.top, sleeve.left + spineW, sleeve.bottom,
+                linear(sleeve.left, sleeve.top, sleeve.left + spineW, sleeve.top,
+                    intArrayOf(rgb(1f, 1f, 1f, 0.22f), rgb(0f, 0f, 0f, 0.28f), Color.TRANSPARENT), floatArrayOf(0f, 0.45f, 1f)))
+            // Brilho acetinado diagonal na capa
+            c.drawRect(sleeve, linear(sleeve.left, sleeve.top, sleeve.right, sleeve.bottom,
+                intArrayOf(g(1f, 0.16f), Color.TRANSPARENT, g(0f, 0.12f)), floatArrayOf(0f, 0.48f, 1f)))
+            c.restore()
+            // Borda especular fina de vidro
+            c.drawRoundRect(sleeve, corner, corner, strokePaint(g(1f, 0.28f), 2.5f))
+        }
+    }
+
+    /** Disco de vinil limpo e centralizado (para o widget da tela inicial — sem corte e com sulcos HD). */
+    fun vinylWidget(cover: Bitmap, edition: VinylEdition): Bitmap {
+        val s = SIDE.toFloat()
+        return bitmap(SIDE, SIDE) { c ->
+            val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            val cx = s * 0.50f; val cy = s * 0.50f
+            val rr = s * 0.455f
+            val p = 2 * rr * PLATTER_D / RECORD_D
             val platter = RectF(cx - p / 2, cy - p / 2, cx + p / 2, cy + p / 2)
             val disc = RectF(cx - rr, cy - rr, cx + rr, cy + rr)
-            val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-            // sombra profunda do prato
-            c.drawCircle(cx, cy + s * 0.025f, p / 2 * 0.99f, fillPaint(Color.BLACK).apply { setShadowLayer(s * 0.06f, 0f, 0f, rgb(0f, 0f, 0f, 0.78f)) })
+            c.save()
+            c.clipPath(Path().apply { addOval(disc, Path.Direction.CW) })
             c.drawBitmap(record(edition, p.roundToInt()), null, platter, bmpPaint)
             c.drawBitmap(sheen(edition == VinylEdition.PRISM_CRYSTAL, (2 * rr).roundToInt()), null, disc, bmpPaint)
-
-            // selo = capa em alta resolução + anel prensado
-            val l = rr * LABEL_D / RECORD_D
+            c.restore()
+            c.drawOval(disc, strokePaint(g(1f, 0.22f), 3f))
+            val l = rr * 0.36f
             val label = RectF(cx - l, cy - l, cx + l, cy + l)
             c.save()
             c.clipPath(Path().apply { addOval(label, Path.Direction.CW) })
             drawCover(c, cover, label)
-            val gx = label.left + l * 0.55f; val gy = label.top + l * 0.45f
-            c.drawCircle(gx, gy, l * 1.25f, radial(gx, gy, l * 1.25f, intArrayOf(g(1f, 0.24f), g(1f, 0f))))
             c.restore()
-            c.drawOval(label, strokePaint(g(0f, 0.58f), 4f))
-            c.drawOval(RectF(label.left + 3.5f, label.top + 3.5f, label.right - 3.5f, label.bottom - 3.5f), strokePaint(g(1f, 0.22f), 1.5f))
-
-            // eixo central cromado 3D
-            val h = rr * 0.036f
+            c.drawOval(label, strokePaint(g(0f, 0.55f), 4f))
+            c.drawOval(RectF(label.left + 3.5f, label.top + 3.5f, label.right - 3.5f, label.bottom - 3.5f), strokePaint(g(1f, 0.24f), 1.5f))
+            val h = rr * 0.042f
             c.drawCircle(cx, cy, h, linear(cx - h, cy - h, cx + h, cy + h, intArrayOf(g(0.98f), g(0.58f), g(0.20f)), floatArrayOf(0f, 0.55f, 1f)))
-            c.drawCircle(cx, cy, h * 0.34f, fillPaint(g(0.14f)))
-
-            // braço metálico fotorrealista (mesma textura do palco Vinil) com sombra projetada
-            val armImgs = StageTextures.arm()
-            val deckH = p / PLATTER_D
-            val aw = StageTextures.armCanvasW * deckH
-            val ah = StageTextures.armCanvasH * deckH
-            val pivX = StageTextures.armPivotX * deckH
-            val pivY = StageTextures.armPivotY * deckH
-            val pvx = s * 0.89f; val pvy = s * 0.19f
-            val deg = DeckGeo.angle(0.32).toFloat()
-
-            c.save()
-            c.translate(pvx + deckH * 0.016f, pvy + deckH * 0.022f)
-            c.rotate(deg)
-            c.drawBitmap(armImgs.shadow, null, RectF(-pivX, -pivY, aw - pivX, ah - pivY), Paint(bmpPaint).apply { alpha = 140 })
-            c.restore()
-
-            c.save()
-            c.translate(pvx, pvy)
-            c.rotate(deg)
-            c.drawBitmap(armImgs.arm, null, RectF(-pivX, -pivY, aw - pivX, ah - pivY), bmpPaint)
-            c.restore()
+            c.drawCircle(cx, cy, h * 0.36f, fillPaint(g(0.14f)))
         }
     }
 

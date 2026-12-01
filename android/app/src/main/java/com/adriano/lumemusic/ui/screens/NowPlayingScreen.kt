@@ -143,7 +143,10 @@ fun NowPlayingScreen() {
                         Text(L("TOCANDO AGORA"), style = Theme.font(10.5f, FontWeight.SemiBold, Color.White.copy(0.62f), letterSpacing = TextUnit(1.2f, TextUnitType.Sp)))
                         Text(AudioPlayer.contextLabel().ifEmpty { "Lume Music" }, style = Theme.font(13f, FontWeight.SemiBold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    GlassIconButton("ellipsis", 44.dp, foreground = Color.White, desc = L("Mais opções")) { AppModel.showTrackMenu(track, AudioPlayer.queue, com.adriano.lumemusic.audio.QueueLogic.QueueSource.EXISTING_QUEUE) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        GlassIconButton("car.fill", 42.dp, foreground = Color.White, desc = L("Modo Carro")) { AppModel.openCarMode() }
+                        GlassIconButton("ellipsis", 42.dp, foreground = Color.White, desc = L("Mais opções")) { AppModel.showTrackMenu(track, AudioPlayer.queue, com.adriano.lumemusic.audio.QueueLogic.QueueSource.EXISTING_QUEUE) }
+                    }
                 }
             }
 

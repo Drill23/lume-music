@@ -33,6 +33,13 @@ import com.adriano.lumemusic.ui.theme.sf
 fun AudioExtrasRows() {
     AudioDivider()
     AudioToggleRow(
+        com.adriano.lumemusic.audio.AudioRouteManager.currentDeviceIcon,
+        L("Auto-EQ por dispositivo"),
+        L("Saída atual: {0}", com.adriano.lumemusic.audio.AudioRouteManager.currentDeviceName),
+        com.adriano.lumemusic.audio.AudioRouteManager.autoEQEnabled,
+    ) { com.adriano.lumemusic.audio.AudioRouteManager.setAutoEQ(it) }
+    AudioDivider()
+    AudioToggleRow(
         "speaker.wave.3.fill", L("Volume igual entre as músicas"),
         L("Ajusta cada faixa para o mesmo nível, sem sustos entre uma música e outra"),
         AudioPrefs.normalize,

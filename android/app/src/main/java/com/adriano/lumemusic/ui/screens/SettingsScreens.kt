@@ -168,13 +168,15 @@ fun SettingsScreen(bottomInset: Dp) {
             }
             run {
                 Card(L("Áudio")) {
+                    LinkRow("car.fill", L("Abrir Modo Carro")) { AppModel.openCarMode() }
+                    CardDivider()
                     ToggleRow("infinity", L("Rádio automática"), L("Continua tocando músicas parecidas quando a fila acaba"), AudioPlayer.autoplayRadio) { AudioPlayer.autoplayRadio = it }
                     CardDivider()
                     LinkRow("slider.vertical.3", L("Equalizador (5 bandas)"), L(s.soundProfile.raw)) { AppModel.push(LumeRoute.Equalizer) }
                     AudioExtrasRows()
                     CardDivider()
                     Section(L("Crossfade entre faixas")) {
-                        ChipsRow(listOf(N("Desligado") to 0.0, N("3 segundos") to 3.0, N("6 segundos") to 6.0, N("9 segundos") to 9.0), s.crossfadeSeconds) { s.crossfadeSeconds = it }
+                        ChipsRow(listOf(N("Desligado") to 0.0, N("Inteligente") to -1.0, N("3 segundos") to 3.0, N("6 segundos") to 6.0, N("9 segundos") to 9.0), s.crossfadeSeconds) { s.crossfadeSeconds = it; AudioPlayer.refreshAudioPrefs() }
                     }
                     CardDivider(false)
                     LinkRow("moon.zzz.fill", L("Timer de dormir"), AudioPlayer.sleepTimerOption.takeIf { it != SleepTimerOption.OFF }?.label?.let { L(it) }) { AppModel.tabletSheet = "sleep" }

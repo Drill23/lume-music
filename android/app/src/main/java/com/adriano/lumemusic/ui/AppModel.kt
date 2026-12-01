@@ -70,6 +70,9 @@ object AppModel {
     var showSuggestions by mutableStateOf(false)
     var suggestionsTrack by mutableStateOf<Track?>(null)
     var showCoverFlow by mutableStateOf(false)
+    var showCarMode by mutableStateOf(false)
+    var showQueueShare by mutableStateOf(false)
+    var shareStoryTrack by mutableStateOf<Track?>(null)
     var playlistPickerTrack by mutableStateOf<Track?>(null)
     var menuTrack by mutableStateOf<Track?>(null)
     var menuQueue by mutableStateOf<List<Track>?>(null)
@@ -103,6 +106,13 @@ object AppModel {
         set(v) { LibraryStore.playerSurface = if (v == PlayerSurfaceTab.LYRICS) PlayerSurfaceTab.ARTWORK else v; if (playerTab != PlayerSurfaceTab.LYRICS) playerTab = LibraryStore.playerSurface; AudioPlayer.refreshLockScreenArtwork() }
 
     val currentStack get() = stacks.getValue(tab)
+
+    fun openCarMode() {
+        Haptics.medium()
+        showPlayer = false
+        showCoverFlow = false
+        showCarMode = true
+    }
 
     fun push(route: LumeRoute) { navDirection = 1; currentStack.add(route) }
 

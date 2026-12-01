@@ -239,10 +239,10 @@ object LumeWidget {
         return c or (0xFF shl 24)
     }
 
-    /** Disco desenhado como na tela de bloqueio (1024 px) e reduzido para 512 px com cantos arredondados. */
+    /** Disco limpo e centralizado em HD (1024 px → 512 px transparente) para o widget Vinil. */
     private fun renderVinyl(cover: Bitmap): Bitmap {
-        val full = LockArtRender.vinyl(cover, LibraryStore.vinylEdition)
-        try { return scaledRounded(full, Rect(0, 0, full.width, full.height), 512, 512, 0.10f) } finally { full.recycle() }
+        val full = LockArtRender.vinylWidget(cover, LibraryStore.vinylEdition)
+        try { return Bitmap.createScaledBitmap(full, 512, 512, true) } finally { full.recycle() }
     }
 
     /** Fita K7 desenhada como na tela de bloqueio; recorta a faixa da fita (sem o quadrado inteiro) e reduz a ~560 px de largura. */

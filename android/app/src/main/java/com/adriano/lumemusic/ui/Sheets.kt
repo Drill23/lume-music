@@ -69,6 +69,8 @@ fun SheetsHost() {
     if (AppModel.showSuggestions) SuggestionsSheet { AppModel.showSuggestions = false; AppModel.suggestionsTrack = null }
     if (AppModel.tabletSheet == "sleep") SleepTimerSheet { AppModel.tabletSheet = null }
     if (AppModel.tabletSheet == "styles") StylesSheet { AppModel.tabletSheet = null }
+    if (AppModel.showQueueShare) com.adriano.lumemusic.ui.screens.QueueShareSheet { AppModel.showQueueShare = false }
+    AppModel.shareStoryTrack?.let { tr -> com.adriano.lumemusic.ui.screens.ShareStorySheet(tr) { AppModel.shareStoryTrack = null } }
 }
 
 @Composable
@@ -164,6 +166,8 @@ fun TrackMenuSheet(track: Track, queue: List<Track>?, onDismiss: () -> Unit) {
                 MenuRow("sparkles", L("Sugestões")) { onDismiss(); AppModel.suggestionsTrack = track; AppModel.showSuggestions = true }
                 SheetDivider()
                 MenuRow(if (fav) "heart.slash" else "heart", if (fav) L("Remover das curtidas") else L("Curtir")) { LibraryStore.toggleFavorite(track); onDismiss() }
+                SheetDivider()
+                MenuRow("photo.on.rectangle.angled", L("Cartão Stories 9:16")) { onDismiss(); AppModel.shareStoryTrack = track }
                 SheetDivider()
                 MenuRow("square.and.arrow.up", L("Compartilhar música")) {
                     val share = Intent(Intent.ACTION_SEND).apply {
@@ -289,6 +293,9 @@ fun QueueSheet(onDismiss: () -> Unit) {
                 ) { AudioPlayer.repeatMode = AudioPlayer.repeatMode.next }
             }
             item { PrismChip(L("Rádio"), AudioPlayer.autoplayRadio, "infinity") { AudioPlayer.autoplayRadio = !AudioPlayer.autoplayRadio } }
+            if (q.isNotEmpty()) {
+                item { PrismChip(L("QR / Jam"), false, "qrcode") { onDismiss(); AppModel.showQueueShare = true } }
+            }
         }
         Spacer(Modifier.height(8.dp))
         SheetCard(Modifier.padding(bottom = 16.dp)) {

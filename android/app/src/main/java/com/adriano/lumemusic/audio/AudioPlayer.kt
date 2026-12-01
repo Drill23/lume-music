@@ -177,6 +177,8 @@ object AudioPlayer {
 
     // ---------------- Volume igual / limitador / pular silêncio ----------------
 
+    var karaokeEnabled by mutableStateOf(false); private set
+
     private var currentLoudnessDb: Double? = null
     private var silenceJob: Job? = null
     private var silenceEpoch = -1
@@ -188,9 +190,18 @@ object AudioPlayer {
 
     fun setSkipSilence(on: Boolean) { AudioPrefs.updateSkipSilence(on); applyAudioPrefs() }
 
+    fun refreshAudioPrefs() { applyAudioPrefs() }
+
+    fun toggleKaraoke() {
+        karaokeEnabled = !karaokeEnabled
+        PlayerHolder.processor.setKaraoke(karaokeEnabled)
+        Haptics.selection()
+    }
+
     private fun applyAudioPrefs() {
         updateGain()
-        PlayerHolder.processor.setSilenceWatch(AudioPrefs.skipSilence)
+        val smartXf = LibraryStore.crossfadeSeconds < 0.0
+        PlayerHolder.processor.setSilenceWatch(AudioPrefs.skipSilence || smartXf)
         if (AudioPrefs.skipSilence) {
             if (silenceJob?.isActive != true) {
                 silenceEpoch = -1; silencePendingEpoch = -1
@@ -300,14 +311,22 @@ object AudioPlayer {
         if (sleepTimerOption == SleepTimerOption.END_OF_TRACK) {
             sleepRemainingSeconds = maxOf(0, (PlaybackClock.duration - PlaybackClock.currentTime).toInt())
         }
-        val xf = LibraryStore.crossfadeSeconds
+        val rawXf = LibraryStore.crossfadeSeconds
+        val smartXf = rawXf < 0.0
+        val xf = if (smartXf) 4.5 else rawXf
         val dur = PlaybackClock.duration
         if (xf > 0 && repeatMode != RepeatMode.ONE && sleepTimerOption != SleepTimerOption.END_OF_TRACK && dur > xf + 2 && isPlaying) {
             val rem = dur - PlaybackClock.currentTime
             val base = baseVolume()
-            if (rem <= xf && rem > 0) {
+            val canAdvance = (currentIndex + 1 < queue.size || repeatMode == RepeatMode.ALL || autoplayRadio)
+            val m = PlayerHolder.processor.silence
+            if (smartXf && rem <= 16.0 && rem > xf && !crossfadeTriggered && canAdvance && m.silentRunSec >= 0.85) {
+                crossfadeTriggered = true
+                shouldFadeInNext = true
+                advance(QueueLogic.Origin.AUTO)
+            } else if (rem <= xf && rem > 0) {
                 p.volume = base * (rem / xf).toFloat().coerceIn(0.05f, 1f)
-                if (rem <= 0.65 && !crossfadeTriggered && (currentIndex + 1 < queue.size || repeatMode == RepeatMode.ALL || autoplayRadio)) {
+                if (rem <= 0.65 && !crossfadeTriggered && canAdvance) {
                     crossfadeTriggered = true
                     shouldFadeInNext = true
                     advance(QueueLogic.Origin.AUTO)
@@ -584,11 +603,14 @@ object AudioPlayer {
 
     fun jumpToQueueIndex(i: Int) { if (i in queue.indices) { currentIndex = i; startCurrentTrack(QueueLogic.Origin.EXPLICIT) } }
 
-    fun applySoundProfile(profile: SoundProfile) {
+    fun applySoundProfile(profile: SoundProfile, fromAutoRoute: Boolean = false) {
         LibraryStore.soundProfile = profile
         AudioSpectrum.setEQGains(LibraryStore.effectiveEQGains)
         applyVolume()
-        Haptics.selection()
+        if (!fromAutoRoute) {
+            AudioRouteManager.recordProfile(profile)
+            Haptics.selection()
+        }
     }
 
     fun applyCustomEQ(gains: List<Float>) {

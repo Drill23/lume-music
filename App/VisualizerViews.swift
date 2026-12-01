@@ -444,16 +444,37 @@ struct SpectrumVisualizer: View {
 
 struct LyricsStage: View {
   @ObservedObject private var player = AudioPlayer.shared
+  @ObservedObject private var store = LibraryStore.shared
   @ObservedObject private var clock = PlaybackClock.shared
   @State private var lastUserScroll = Date.distantPast
   @State private var shareSnippet: String?
 
+  private var trackId: String { player.currentTrack?.id ?? "" }
+  private var syncOffset: Double { store.lyricsOffset(for: trackId) }
+
   var body: some View {
     VStack(spacing: 6) {
       HStack(spacing: 8) {
-        if let lyr = player.lyrics, !lyr.source.isEmpty {
-          Text(lyr.synced ? L("Letra sincronizada") : L("Letra")).font(Theme.font(12, .medium)).foregroundStyle(Theme.tertiary)
+        // Botão 1 toque: Modo Karaokê (atenuador vocal em tempo real)
+        Button {
+          player.toggleKaraoke()
+          AppModel.shared.showToast(player.karaokeEnabled ? L("Karaokê ligado · voz atenuada") : L("Karaokê desligado"))
+        } label: {
+          HStack(spacing: 5) {
+            Image(systemName: player.karaokeEnabled ? "mic.slash.fill" : "mic.slash")
+              .font(.system(size: 11.5, weight: .bold))
+            Text(L("Karaokê"))
+              .font(Theme.font(12, .semibold))
+          }
+          .foregroundStyle(player.karaokeEnabled ? Theme.onPrism : Theme.text)
+          .padding(.horizontal, 10)
+          .frame(height: 30)
+          .background { if player.karaokeEnabled { Capsule().fill(Theme.prismDiagonal) } }
+          .modifier(ConditionalGlassCapsule(enabled: !player.karaokeEnabled))
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L("Alternar Modo Karaokê"))
+
         Spacer()
         if let lyr = player.lyrics, !lyr.lines.isEmpty {
           Button {
@@ -497,6 +518,61 @@ struct LyricsStage: View {
         }
       }
       .padding(.horizontal, 26)
+
+      // Ajuste fino de sincronia da letra (-0.5s / +0.5s, salvo por faixa)
+      if let lyr = player.lyrics, lyr.synced, !lyr.lines.isEmpty {
+        HStack(spacing: 8) {
+          Text(L("Sincronia"))
+            .font(Theme.font(11.5, .medium))
+            .foregroundStyle(Theme.tertiary)
+          Spacer()
+          HStack(spacing: 2) {
+            Button {
+              Haptics.selection()
+              store.setLyricsOffset(syncOffset - 0.5, for: trackId)
+            } label: {
+              Text("-0.5s")
+                .font(Theme.font(11.5, .semibold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, 9)
+                .frame(height: 26)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+              guard abs(syncOffset) >= 0.05 else { return }
+              Haptics.light()
+              store.setLyricsOffset(0, for: trackId)
+            } label: {
+              Text(syncOffset == 0 ? "0.0s" : String(format: "%+.1fs", syncOffset))
+                .font(Theme.font(11.5, .bold))
+                .monospacedDigit()
+                .foregroundStyle(abs(syncOffset) >= 0.05 ? Theme.accent : Theme.secondary)
+                .padding(.horizontal, 6)
+                .frame(height: 26)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+              Haptics.selection()
+              store.setLyricsOffset(syncOffset + 0.5, for: trackId)
+            } label: {
+              Text("+0.5s")
+                .font(Theme.font(11.5, .semibold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, 9)
+                .frame(height: 26)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+          }
+          .glassCapsule(interactive: true)
+        }
+        .padding(.horizontal, 26)
+      }
 
       if player.isLoadingLyrics {
         VStack(alignment: .leading, spacing: 18) {
@@ -556,7 +632,7 @@ struct LyricsStage: View {
             .onTapGesture {
               guard bundle.synced else { return }
               Haptics.light()
-              player.seek(to: line.time)
+              player.seek(to: max(0, line.time - syncOffset))
               lastUserScroll = .distantPast
             }
           }
@@ -589,7 +665,7 @@ struct LyricsStage: View {
 
   private func activeIndex(_ bundle: LyricsBundle) -> Int {
     guard bundle.synced else { return -1 }
-    let t = clock.currentTime + 0.3
+    let t = clock.currentTime + 0.3 + syncOffset
     var best = -1
     for (i, l) in bundle.lines.enumerated() {
       if l.time <= t { best = i } else { break }

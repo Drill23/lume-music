@@ -20,6 +20,7 @@ struct HomeView: View {
         continueSection
         showcase
         shortcuts
+        MomentMixesSection()
         forYou
         topTen
         releases
@@ -81,6 +82,8 @@ struct HomeView: View {
             .glassCapsule()
         }
         Spacer()
+        GlassIconButton(systemName: "car.fill", size: 44) { app.openCarMode() }
+          .accessibilityLabel(L("Modo Carro"))
         GlassIconButton(systemName: "sparkles", size: 44) { app.push(.replay) }
           .accessibilityLabel(L("Lume Replay"))
         GlassIconButton(systemName: "bell", size: 44, badge: app.hasUnseenReleases) { app.push(.releases) }

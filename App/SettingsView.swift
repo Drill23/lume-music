@@ -78,6 +78,15 @@ struct SettingsView: View {
       .listRowBackground(Theme.canvasRaised)
 
       Section(L("Reprodução")) {
+        Button {
+          app.openCarMode()
+        } label: {
+          Label(L("Abrir Modo Carro"), systemImage: "car.fill")
+            .foregroundStyle(Theme.text)
+            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
         Toggle(isOn: $player.autoplayRadio) {
           Label(L("Rádio automática"), systemImage: "dot.radiowaves.left.and.right")
         }
@@ -98,11 +107,15 @@ struct SettingsView: View {
         }
         Picker(selection: $store.crossfadeSeconds) {
           Text(L("Desligado")).tag(0.0)
+          Text(L("Inteligente")).tag(-1.0)
           Text(L("3 segundos")).tag(3.0)
           Text(L("6 segundos")).tag(6.0)
           Text(L("9 segundos")).tag(9.0)
         } label: {
           Label(L("Crossfade entre faixas"), systemImage: "waveform.path")
+        }
+        .onChange(of: store.crossfadeSeconds) { _, _ in
+          player.audioPrefsChanged()
         }
         Toggle(isOn: $store.animatedArtEnabled) {
           Label(L("Capas animadas"), systemImage: "sparkles.tv")

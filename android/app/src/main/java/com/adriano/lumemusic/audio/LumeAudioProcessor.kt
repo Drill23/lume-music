@@ -88,6 +88,10 @@ class LumeAudioProcessor : BaseAudioProcessor() {
     private var pubTimeNs = 0L
     private var pubHasData = false
     @Volatile private var analysisActive = false
+    @Volatile private var karaokeEnabled = false
+    private var karaokeLpL = 0f
+    private var karaokeLpR = 0f
+    private var karaokeLpAlpha = 0.025f
 
     class Snapshot(val level: Float, val timeNs: Long, val hasData: Boolean)
 
@@ -105,6 +109,9 @@ class LumeAudioProcessor : BaseAudioProcessor() {
 
     /** Liga/desliga a medição de silêncio (só gasta CPU enquanto "Pular silêncio" estiver ligado). */
     fun setSilenceWatch(on: Boolean) { watchSilence = on }
+
+    /** Liga/desliga o Modo Karaokê (atenuador vocal Mid-Side com preservação de graves <180 Hz). */
+    fun setKaraoke(on: Boolean) { karaokeEnabled = on }
 
     fun snapshot(out: FloatArray): Snapshot {
         synchronized(pubLock) {
@@ -125,6 +132,8 @@ class LumeAudioProcessor : BaseAudioProcessor() {
         computeBands()
         for (c in 0 until 8) { z1[c].fill(0.0); z2[c].fill(0.0) }
         writeCount = 0; sinceLast = 0
+        karaokeLpL = 0f; karaokeLpR = 0f
+        karaokeLpAlpha = (1.0 - kotlin.math.exp(-2.0 * PI * 180.0 / max(8000.0, sampleRate.toDouble()))).toFloat()
         limiter = PeakLimiter(sampleRate, channels)
         silence.configure(sampleRate)
         return inputAudioFormat
@@ -133,6 +142,7 @@ class LumeAudioProcessor : BaseAudioProcessor() {
     override fun onFlush() {
         for (c in 0 until 8) { z1[c].fill(0.0); z2[c].fill(0.0) }
         sinceLast = 0
+        karaokeLpL = 0f; karaokeLpR = 0f
         limiter?.reset()
         silence.reset()
     }
@@ -179,6 +189,30 @@ class LumeAudioProcessor : BaseAudioProcessor() {
             }
         }
 
+        // 2.5. Modo Karaokê (Vocal Remover Mid-Side preservando sub-graves <180 Hz)
+        val karaokeOn = karaokeEnabled && ch >= 2
+        if (karaokeOn) {
+            val alpha = karaokeLpAlpha
+            var lpL = karaokeLpL
+            var lpR = karaokeLpR
+            var p = 0
+            for (f in 0 until frames) {
+                val l = w[p]
+                val r = w[p + 1]
+                lpL += alpha * (l - lpL)
+                lpR += alpha * (r - lpR)
+                val hiL = l - lpL
+                val hiR = r - lpR
+                val side = 0.5f * (hiL - hiR)
+                val mid = 0.5f * (hiL + hiR)
+                w[p] = lpL + side * 1.15f + mid * 0.14f
+                w[p + 1] = lpR - side * 1.15f + mid * 0.14f
+                p += ch
+            }
+            karaokeLpL = lpL
+            karaokeLpR = lpR
+        }
+
         // 3. equalizador
         if (!eqBypass) {
             for (f in 0 until frames) {
@@ -212,7 +246,7 @@ class LumeAudioProcessor : BaseAudioProcessor() {
 
         // 5. ganho do volume igual (com rampa) + limitador
         ramp.setTarget(gainTarget, sampleRate)
-        lim.ceiling = if (eqBoost || max(ramp.current, ramp.target) > 1.0 + 1e-4) ceilingLimited else 1f
+        lim.ceiling = if (eqBoost || karaokeOn || max(ramp.current, ramp.target) > 1.0 + 1e-4) ceilingLimited else 1f
         if (ramp.isSettled) {
             val g = ramp.current.toFloat()
             if (g != 1f) for (i in 0 until n) w[i] *= g

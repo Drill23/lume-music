@@ -124,8 +124,9 @@ fun RootScreen() {
     val closeKeyboard = rememberKeyboardCloser()
     LaunchedEffect(AppModel.tab, AppModel.currentStack.size) { if (AppModel.tab != AppTab.SEARCH || AppModel.currentStack.isNotEmpty()) closeKeyboard() }
 
-    BackHandler(enabled = AppModel.showCoverFlow || AppModel.showPlayer || AppModel.showQueue || AppModel.currentStack.isNotEmpty() || AppModel.tab != AppTab.HOME) {
+    BackHandler(enabled = AppModel.showCarMode || AppModel.showCoverFlow || AppModel.showPlayer || AppModel.showQueue || AppModel.currentStack.isNotEmpty() || AppModel.tab != AppTab.HOME) {
         when {
+            AppModel.showCarMode -> AppModel.showCarMode = false
             AppModel.showCoverFlow -> AppModel.showCoverFlow = false
             AppModel.showQueue -> AppModel.showQueue = false
             AppModel.showPlayer -> AppModel.showPlayer = false
@@ -177,6 +178,8 @@ fun RootScreen() {
             SheetsHost()
 
             AnimatedVisibility(AppModel.showCoverFlow, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) { com.adriano.lumemusic.ui.screens.CoverFlowScreen() }
+
+            AnimatedVisibility(AppModel.showCarMode, enter = fadeIn(tween(240)), exit = fadeOut(tween(200))) { com.adriano.lumemusic.ui.screens.CarModeScreen() }
 
             Toast(Modifier.align(Alignment.TopCenter).zIndex(50f))
 

@@ -5,9 +5,18 @@ import SwiftUI
 struct SettingsAudioExtras: View {
   @AppStorage(AudioPrefs.normalizeKey) private var normalize = true
   @AppStorage(AudioPrefs.skipSilenceKey) private var skipSilence = false
+  @ObservedObject private var route = AudioRouteManager.shared
 
   var body: some View {
     Section {
+      Toggle(isOn: $route.autoEQEnabled) {
+        VStack(alignment: .leading, spacing: 2) {
+          Label(L("Auto-EQ por dispositivo"), systemImage: route.currentDeviceIcon)
+          Text(L("Saída atual: {0}", route.currentDeviceName))
+            .font(Theme.font(12))
+            .foregroundStyle(Theme.secondary)
+        }
+      }
       Toggle(isOn: $normalize) {
         Label(L("Volume igual entre as músicas"), systemImage: "speaker.wave.2.circle")
       }

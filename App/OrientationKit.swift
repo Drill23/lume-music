@@ -28,6 +28,23 @@ final class OrientationLock {
     refresh(rotateTo: interface)
   }
 
+  /// Libera retrato e paisagem (Modo Carro: adapta-se automaticamente ao suporte veicular).
+  @MainActor
+  func allowAllOrientations() {
+    guard isPhone else { return }
+    mask = .allButUpsideDown
+    guard let scene = UIApplication.shared.connectedScenes
+      .compactMap({ $0 as? UIWindowScene })
+      .first(where: { $0.activationState == .foregroundActive }) ??
+      UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
+    else { return }
+    var vc = scene.keyWindow?.rootViewController
+    while let current = vc {
+      current.setNeedsUpdateOfSupportedInterfaceOrientations()
+      vc = current.presentedViewController
+    }
+  }
+
   /// Volta a travar em retrato e gira a interface de volta.
   @MainActor
   func lockPortrait() {

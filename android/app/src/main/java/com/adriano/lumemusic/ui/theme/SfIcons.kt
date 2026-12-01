@@ -47,6 +47,8 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
@@ -220,5 +222,7 @@ fun sf(name: String): ImageVector = when (name) {
     "square.grid.2x2.fill" -> Icons.Rounded.GridView
     "sparkles.rectangle.stack.fill" -> Icons.Rounded.NewReleases
     "square.stack.3d.down.right.fill" -> Icons.Rounded.ViewCarousel
+    "qrcode" -> Icons.Rounded.QrCode2
+    "mic.slash.fill", "mic.slash" -> Icons.Rounded.MicOff
     else -> Icons.Rounded.MusicNote
 }

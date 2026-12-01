@@ -110,6 +110,23 @@ object LibraryStore {
     /** Arte da tela de bloqueio: Automático (segue o palco), Capa, Vinil ou Fita K7. */
     var lockArtStyle by Saved(LockArtStyle.AUTOMATIC)
 
+    /** 6.0: ajuste fino de sincronia das letras por faixa (em segundos). */
+    val lyricsOffsets = androidx.compose.runtime.mutableStateMapOf<String, Double>()
+
+    fun lyricsOffset(trackId: String): Double = if (trackId.isEmpty()) 0.0 else (lyricsOffsets[trackId] ?: 0.0)
+
+    fun setLyricsOffset(trackId: String, offset: Double) {
+        if (trackId.isEmpty()) return
+        val snapped = kotlin.math.round(offset.coerceIn(-10.0, 10.0) * 2.0) / 2.0
+        if (kotlin.math.abs(snapped) < 0.05) lyricsOffsets.remove(trackId) else lyricsOffsets[trackId] = snapped
+        if (ready) {
+            val prefs = appContext.getSharedPreferences("lume_lyrics_offsets", Context.MODE_PRIVATE)
+            prefs.edit().apply {
+                if (kotlin.math.abs(snapped) < 0.05) remove(trackId) else putFloat(trackId, snapped.toFloat())
+            }.apply()
+        }
+    }
+
     /** Estilo efetivo: no Automático, segue o estilo escolhido no Tocando agora (Capa, Vinil ou Fita K7). */
     val resolvedLockArtStyle: LockArtStyle
         get() = if (lockArtStyle != LockArtStyle.AUTOMATIC) lockArtStyle
@@ -127,6 +144,12 @@ object LibraryStore {
         appContext = context.applicationContext
         load()
         reconcileOfflineFiles()
+        runCatching {
+            val prefs = appContext.getSharedPreferences("lume_lyrics_offsets", Context.MODE_PRIVATE)
+            for ((k, v) in prefs.all) {
+                if (v is Float) lyricsOffsets[k] = v.toDouble()
+            }
+        }
         ready = true
     }
 

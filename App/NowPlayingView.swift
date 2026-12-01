@@ -127,7 +127,14 @@ struct NowPlayingView: View {
             .lineLimit(1)
         }
         Spacer()
-        GlassIconButton(systemName: "ellipsis", size: 44) { showOptions = true }
+        HStack(spacing: 8) {
+          GlassIconButton(systemName: "car.fill", size: 42) {
+            dismiss()
+            app.openCarMode()
+          }
+          .accessibilityLabel(L("Modo Carro"))
+          GlassIconButton(systemName: "ellipsis", size: 42) { showOptions = true }
+        }
       }
     }
   }
@@ -702,6 +709,7 @@ struct SuggestionsSheet: View {
 struct QueueSheet: View {
   @ObservedObject private var player = AudioPlayer.shared
   @State private var tab: QueueTab = .upNext
+  @State private var showShareQueue = false
 
   enum QueueTab: String, CaseIterable, Identifiable {
     case upNext = "Fila"
@@ -796,6 +804,25 @@ struct QueueSheet: View {
       .environment(\.editMode, .constant(tab == .upNext ? .active : .inactive))
       .navigationTitle(tab.label)
       .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        if !player.queue.isEmpty {
+          ToolbarItem(placement: .topBarTrailing) {
+            Button {
+              Haptics.light()
+              showShareQueue = true
+            } label: {
+              Image(systemName: "qrcode")
+                .font(.system(size: 16, weight: .semibold))
+            }
+            .accessibilityLabel(L("Compartilhar fila via QR Code"))
+          }
+        }
+      }
+      .sheet(isPresented: $showShareQueue) {
+        QueueShareSheet()
+          .presentationDetents([.medium, .large])
+          .presentationDragIndicator(.visible)
+      }
     }
   }
 
@@ -978,11 +1005,15 @@ struct PlayerOptionsSheet: View {
           }
           Picker(selection: $store.crossfadeSeconds) {
             Text(L("Desligado")).tag(0.0)
+            Text(L("Inteligente")).tag(-1.0)
             Text(L("3 segundos")).tag(3.0)
             Text(L("6 segundos")).tag(6.0)
             Text(L("9 segundos")).tag(9.0)
           } label: {
             Label(L("Crossfade"), systemImage: "waveform.path")
+          }
+          .onChange(of: store.crossfadeSeconds) { _, _ in
+            player.audioPrefsChanged()
           }
         }
 
@@ -1033,89 +1064,224 @@ private struct TrackShareCardSheet: View {
   let track: Track
   let artworkURL: String
   let palette: ArtworkPalette
+  @ObservedObject private var player = AudioPlayer.shared
+  @ObservedObject private var store = LibraryStore.shared
   @Environment(\.dismiss) private var dismiss
+
+  enum ArtStyle: String, CaseIterable, Identifiable {
+    case cover = "Capa"
+    case vinyl = "Vinil"
+    case cassette = "K7"
+    var id: String { rawValue }
+    var label: String { L(rawValue) }
+  }
+
+  enum CardFormat: String, CaseIterable, Identifiable {
+    case story = "Stories 9:16"
+    case card = "Cartão"
+    var id: String { rawValue }
+    var label: String { L(rawValue) }
+  }
+
+  @State private var style: ArtStyle = .vinyl
+  @State private var format: CardFormat = .story
+  @State private var includeLyric = true
   @State private var coverImage: UIImage?
+  @State private var stageImage: UIImage?
   @State private var rendered: UIImage?
+
+  private var lyricVerse: String? {
+    guard includeLyric, let lyr = player.lyrics, !lyr.lines.isEmpty else { return nil }
+    let t = PlaybackClock.shared.currentTime + 0.3 + store.lyricsOffset(for: track.id)
+    var idx = 0
+    if lyr.synced {
+      for (i, l) in lyr.lines.enumerated() {
+        if l.time <= t { idx = i } else { break }
+      }
+    }
+    let l1 = lyr.lines.indices.contains(idx) ? lyr.lines[idx].text : ""
+    let l2 = lyr.lines.indices.contains(idx + 1) ? lyr.lines[idx + 1].text : ""
+    let joined = [l1, l2].filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty && $0 != "♪" }.joined(separator: "\n")
+    return joined.isEmpty ? nil : joined
+  }
 
   var body: some View {
     NavigationStack {
       ScrollView {
-      VStack(spacing: 20) {
-        cardView
-          .shadow(color: .black.opacity(0.4), radius: 24, y: 12)
-        if let rendered {
-          ShareLink(item: Image(uiImage: rendered), preview: SharePreview("\(track.title) — \(track.artist)", image: Image(uiImage: rendered))) {
-            Label(L("Compartilhar imagem"), systemImage: "square.and.arrow.up")
-              .font(Theme.font(16, .bold))
-              .foregroundStyle(Theme.onPrism)
-              .frame(maxWidth: .infinity)
-              .frame(height: 50)
-              .background(Capsule().fill(Theme.prismDiagonal))
+        VStack(spacing: 16) {
+          Picker(L("Formato"), selection: $format) {
+            ForEach(CardFormat.allCases) { Text($0.label).tag($0) }
           }
-          .padding(.horizontal, 24)
+          .pickerStyle(.segmented)
+          .padding(.horizontal, 16)
+
+          Picker(L("Arte"), selection: $style) {
+            ForEach(ArtStyle.allCases) { Text($0.label).tag($0) }
+          }
+          .pickerStyle(.segmented)
+          .padding(.horizontal, 16)
+
+          if player.lyrics?.lines.isEmpty == false {
+            Toggle(L("Incluir verso da letra"), isOn: $includeLyric)
+              .font(Theme.font(14, .semibold))
+              .padding(.horizontal, 20)
+          }
+
+          cardView
+            .scaleEffect(format == .story ? 0.72 : 1.0)
+            .frame(height: format == .story ? 415 : 370)
+            .shadow(color: .black.opacity(0.42), radius: 24, y: 12)
+
+          if let rendered {
+            ShareLink(item: Image(uiImage: rendered), preview: SharePreview("\(track.title) — \(track.artist)", image: Image(uiImage: rendered))) {
+              Label(format == .story ? L("Compartilhar nos Stories") : L("Compartilhar imagem"), systemImage: "square.and.arrow.up")
+                .font(Theme.font(16, .bold))
+                .foregroundStyle(Theme.onPrism)
+                .frame(maxWidth: .infinity)
+                .frame(height: 50)
+                .background(Capsule().fill(Theme.prismDiagonal))
+            }
+            .padding(.horizontal, 24)
+          }
         }
-      }
-      .padding()
-      .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
       }
       .lumeSheetScroll()
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(Theme.canvas.ignoresSafeArea())
-      .navigationTitle(L("Cartão da música"))
+      .navigationTitle(L("Cartão Stories"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("Fechar")) { dismiss() } } }
-      .task {
-        if !artworkURL.isEmpty {
-          coverImage = await ImagePipeline.shared.image(artworkURL, maxPixel: 600)
-        }
-        let renderer = ImageRenderer(content: cardView.padding(16))
-        renderer.scale = 3.0
-        rendered = renderer.uiImage
+      .task(id: "\(style.rawValue)|\(format.rawValue)|\(includeLyric)") {
+        await rebuildAsset()
       }
     }
   }
 
-  private var cardView: some View {
-    VStack(spacing: 16) {
-      Group {
-        if let coverImage {
-          Image(uiImage: coverImage)
-            .resizable()
-            .scaledToFill()
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        } else {
-          ArtworkImage(url: artworkURL, cornerRadius: 16, maxPixel: 600)
-        }
+  private func rebuildAsset() async {
+    if coverImage == nil {
+      if !artworkURL.isEmpty {
+        coverImage = await ImagePipeline.shared.image(artworkURL, maxPixel: 800)
       }
-        .frame(width: 210, height: 210)
-        .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
-      VStack(spacing: 4) {
-        Text(track.title)
-          .font(.system(size: 20, weight: .bold))
-          .foregroundStyle(.white)
-          .multilineTextAlignment(.center)
-          .lineLimit(2)
-        Text(track.artist)
-          .font(Theme.font(14.5, .medium))
-          .foregroundStyle(.white.opacity(0.82))
-          .lineLimit(1)
-      }
-      HStack {
-        Text(L("Ouvindo no Lume Music"))
-          .font(Theme.font(11.5, .bold))
-          .foregroundStyle(.white.opacity(0.8))
-        Spacer()
-        Image(systemName: "waveform")
-          .foregroundStyle(.white.opacity(0.85))
+      if coverImage == nil {
+        coverImage = DefaultCoverArt.image(title: track.title, artist: track.artist)
       }
     }
-    .padding(22)
-    .frame(width: 300)
-    .background(
-      RoundedRectangle(cornerRadius: 28, style: .continuous)
-        .fill(LinearGradient(colors: [palette.vibrant, palette.vibrant2, Theme.lavender], startPoint: .topLeading, endPoint: .bottomTrailing))
-    )
-    .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(.white.opacity(0.35), lineWidth: 1))
+    guard let base = coverImage else { return }
+    let ed = store.vinylEdition
+    let cs = store.cassetteStyle
+    let title = track.title
+    let artist = track.artist
+    switch style {
+    case .cover:
+      stageImage = base
+    case .vinyl:
+      stageImage = await Task.detached(priority: .userInitiated) {
+        LockScreenArtwork.renderVinylWidget(cover: base, edition: ed, side: 760)
+      }.value
+    case .cassette:
+      stageImage = await Task.detached(priority: .userInitiated) {
+        LockScreenArtwork.renderTapeWidget(cover: base, title: title, artist: artist, style: cs, side: 760)
+      }.value
+    }
+    let renderer = ImageRenderer(content: cardView)
+    renderer.scale = 3.0
+    rendered = renderer.uiImage
+  }
+
+  private var cardView: some View {
+    let isStory = format == .story
+    let w: CGFloat = isStory ? 360 : 310
+    let h: CGFloat = isStory ? 640 : 390
+    let artSize: CGFloat = isStory ? 256 : 206
+
+    return ZStack {
+      LinearGradient(
+        colors: [palette.vibrant, palette.vibrant2, Color(red: 0.06, green: 0.05, blue: 0.12)],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+      )
+      RadialGradient(
+        colors: [.white.opacity(0.22), .clear],
+        center: .topTrailing,
+        startRadius: 10,
+        endRadius: 280
+      )
+
+      VStack(spacing: isStory ? 22 : 14) {
+        if isStory {
+          HStack {
+            Text("LUME MUSIC")
+              .font(Theme.font(11, .heavy))
+              .tracking(2.0)
+              .foregroundStyle(.white.opacity(0.85))
+            Spacer()
+            Image(systemName: "waveform")
+              .font(.system(size: 14, weight: .bold))
+              .foregroundStyle(.white.opacity(0.88))
+          }
+          Spacer(minLength: 4)
+        }
+
+        Group {
+          if let img = stageImage ?? coverImage {
+            Image(uiImage: img)
+              .resizable()
+              .scaledToFit()
+              .clipShape(RoundedRectangle(cornerRadius: style == .cover ? 22 : 12, style: .continuous))
+          } else {
+            ArtworkImage(url: artworkURL, cornerRadius: 22, maxPixel: 600)
+          }
+        }
+        .frame(width: artSize, height: artSize)
+        .shadow(color: .black.opacity(0.45), radius: 22, y: 12)
+
+        VStack(spacing: 4) {
+          Text(track.title)
+            .font(.system(size: isStory ? 24 : 20, weight: .bold, design: .rounded))
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+          Text(track.artist)
+            .font(Theme.font(isStory ? 16 : 14.5, .semibold))
+            .foregroundStyle(.white.opacity(0.82))
+            .lineLimit(1)
+        }
+
+        if let verse = lyricVerse {
+          Text("“\(verse)”")
+            .font(Theme.font(isStory ? 15.5 : 13, .semibold))
+            .foregroundStyle(.white.opacity(0.94))
+            .multilineTextAlignment(.center)
+            .lineLimit(3)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity)
+            .background(.black.opacity(0.26), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(.white.opacity(0.2), lineWidth: 1))
+        }
+
+        if isStory { Spacer(minLength: 6) }
+
+        HStack {
+          Label(L("Ouvindo no Lume Music"), systemImage: "music.note")
+            .font(Theme.font(12, .bold))
+            .foregroundStyle(.white.opacity(0.86))
+          Spacer()
+          Text("6.0")
+            .font(Theme.font(11, .heavy))
+            .foregroundStyle(.white.opacity(0.75))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(.white.opacity(0.18), in: Capsule())
+        }
+      }
+      .padding(isStory ? 26 : 20)
+    }
+    .frame(width: w, height: h)
+    .clipShape(RoundedRectangle(cornerRadius: isStory ? 30 : 26, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: isStory ? 30 : 26, style: .continuous).stroke(.white.opacity(0.28), lineWidth: 1))
   }
 }
 

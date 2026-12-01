@@ -88,6 +88,7 @@ fun HomeScreen(bottomInset: Dp) {
             item { ContinueSection() }
             item { Showcase() }
             item { Shortcuts() }
+            item { MomentMixesSection() }
             item { ForYou() }
             item { TopTen() }
             item { Releases() }
@@ -111,6 +112,7 @@ private fun Header() {
             }
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                GlassIconButton("car.fill", size = 40.dp, desc = L("Modo Carro")) { AppModel.openCarMode() }
                 GlassIconButton("sparkles", size = 40.dp, desc = L("Lume Replay")) { AppModel.push(LumeRoute.Replay) }
                 GlassIconButton("bell", size = 40.dp, badge = AppModel.hasUnseenReleases, desc = L("Novidades dos seus artistas")) { AppModel.push(LumeRoute.Releases) }
                 GlassIconButton("gearshape", size = 40.dp, desc = L("Ajustes")) { AppModel.push(LumeRoute.Settings) }

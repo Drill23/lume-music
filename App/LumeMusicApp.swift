@@ -53,6 +53,7 @@ struct LumeMusicApp: App {
       .animation(.easeInOut(duration: 0.3), value: access.needsCode)
       .task {
         LumeExtras.start()
+        AudioRouteManager.shared.start()
         LumeTextures.shared.prewarmInBackground()
         access.startMonitoring()
         UpdateService.shared.start()
@@ -73,7 +74,14 @@ struct LumeMusicApp: App {
         withAnimation(.easeInOut(duration: 0.3)) { showOnboarding = true }
       }
       .onOpenURL { url in
-        guard url.scheme == "lumemusic" else { return }
+        guard url.scheme?.lowercased() == "lumemusic" else { return }
+        if let shared = QueueShareCodec.decode(url: url), let first = shared.tracks.first {
+          for tr in shared.tracks { LibraryStore.shared.register(tr) }
+          AudioPlayer.shared.play(first, in: shared.tracks, context: shared.name)
+          AppModel.shared.showPlayer = true
+          AppModel.shared.showToast(L("Fila “{0}” carregada ({1} músicas)", shared.name, shared.tracks.count))
+          return
+        }
         if AudioPlayer.shared.currentTrack != nil {
           AppModel.shared.showPlayer = true
         }

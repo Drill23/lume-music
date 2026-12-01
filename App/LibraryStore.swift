@@ -57,6 +57,26 @@ final class LibraryStore: ObservableObject {
   @Published var lockArtStyle: LockArtStyle = LockArtStyle(rawValue: UserDefaults.standard.string(forKey: "lume.lockArtStyle") ?? "") ?? .automatic {
     didSet { UserDefaults.standard.set(lockArtStyle.rawValue, forKey: "lume.lockArtStyle") }
   }
+  /// 6.0: ajuste fino de sincronia das letras por faixa (em segundos, ex.: -0.5, +1.0).
+  @Published var lyricsOffsets: [String: Double] = {
+    (UserDefaults.standard.dictionary(forKey: "lume.lyricsOffsets") as? [String: Double]) ?? [:]
+  }()
+
+  func lyricsOffset(for trackId: String) -> Double {
+    guard !trackId.isEmpty else { return 0 }
+    return lyricsOffsets[trackId] ?? 0
+  }
+
+  func setLyricsOffset(_ offset: Double, for trackId: String) {
+    guard !trackId.isEmpty else { return }
+    let snapped = (min(10.0, max(-10.0, offset)) * 2.0).rounded() / 2.0
+    if abs(snapped) < 0.05 {
+      lyricsOffsets.removeValue(forKey: trackId)
+    } else {
+      lyricsOffsets[trackId] = snapped
+    }
+    UserDefaults.standard.set(lyricsOffsets, forKey: "lume.lyricsOffsets")
+  }
 
   /// Estilo efetivo: no Automático, segue o estilo escolhido no Tocando agora (Capa, Vinil ou Fita K7).
   var resolvedLockArtStyle: LockArtStyle {

@@ -131,6 +131,8 @@ final class AudioPlayer: ObservableObject {
   private var lastSessionSaveWall: CFTimeInterval = 0
   private var resumeTask: Task<Void, Never>?
 
+  @Published var karaokeEnabled: Bool = false
+
   // Áudio 5.2: volume igual entre as músicas + pular silêncio
   /// Sonoridade da faixa atual (loudnessDb do YouTube; nil = sem dado → 0 dB).
   private var currentLoudnessDb: Double?
@@ -239,7 +241,14 @@ final class AudioPlayer: ObservableObject {
     let db = AudioPrefs.normalizeEnabled ? LoudnessMath.gainDb(forLoudnessDb: currentLoudnessDb) : 0
     AudioSpectrum.shared.setOutputGain(db: db, immediate: immediate)
     skipSilenceOn = AudioPrefs.skipSilenceEnabled
-    AudioSpectrum.shared.setSilenceMeasuring(skipSilenceOn)
+    let smartXf = LibraryStore.shared.crossfadeSeconds < 0
+    AudioSpectrum.shared.setSilenceMeasuring(skipSilenceOn || smartXf)
+  }
+
+  func toggleKaraoke() {
+    karaokeEnabled.toggle()
+    AudioSpectrum.shared.setKaraoke(karaokeEnabled)
+    Haptics.selection()
   }
 
   /// Ganchos de depuração para o simulador: `-LMDebugPlay <videoId>` toca direto e
@@ -584,13 +593,16 @@ final class AudioPlayer: ObservableObject {
     updateNowPlaying()
   }
 
-  func applySoundProfile(_ profile: SoundProfile) {
+  func applySoundProfile(_ profile: SoundProfile, fromAutoRoute: Bool = false) {
     LibraryStore.shared.soundProfile = profile
     AudioSpectrum.shared.setEQGains(LibraryStore.shared.effectiveEQGains)
     if let player {
       player.volume = profile == .night ? 0.72 : 1.0
     }
-    Haptics.selection()
+    if !fromAutoRoute {
+      AudioRouteManager.shared.recordProfile(profile)
+      Haptics.selection()
+    }
   }
 
   func applyCustomEQ(_ gains: [Float]) {
@@ -1056,14 +1068,24 @@ final class AudioPlayer: ObservableObject {
       let rem = max(0, Int(dur - now))
       if sleepRemainingSeconds != rem { sleepRemainingSeconds = rem }
     }
-    let xf = LibraryStore.shared.crossfadeSeconds
+    let rawXf = LibraryStore.shared.crossfadeSeconds
+    let smartXf = rawXf < 0
+    let xf = smartXf ? 4.5 : rawXf
     if xf > 0, repeatMode != .one, sleepTimerOption != .endOfTrack, dur > xf + 2, isPlaying {
       let rem = dur - now
       let baseVol: Float = LibraryStore.shared.soundProfile == .night ? 0.72 : 1.0
-      if rem <= xf && rem > 0 {
+      let canAdvance = (currentIndex + 1 < queue.count || repeatMode == .all || autoplayRadio)
+      // Crossfade Inteligente: se detectar silêncio no final dos últimos 16s, antecipa a transição suave sem vazio.
+      if smartXf, rem <= 16, rem > xf, !crossfadeTriggered, canAdvance,
+         let s = AudioSpectrum.shared.silenceSnapshot(), s.age < 0.8, s.run >= 0.85, s.levelDb < -44 {
+        crossfadeTriggered = true
+        shouldFadeInNext = true
+        clock.currentTime = now
+        nextTrack(fromCrossfade: true)
+      } else if rem <= xf && rem > 0 {
         let ratio = max(0.05, min(1.0, Float(rem / xf)))
         pl.volume = baseVol * ratio
-        if rem <= 0.65 && !crossfadeTriggered && (currentIndex + 1 < queue.count || repeatMode == .all || autoplayRadio) {
+        if rem <= 0.65 && !crossfadeTriggered && canAdvance {
           crossfadeTriggered = true
           shouldFadeInNext = true
           // O relógio pode estar congelado em segundo plano: sincroniza antes de trocar.

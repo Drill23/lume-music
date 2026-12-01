@@ -1,10 +1,22 @@
-# Lume Music 5.5.0
+# Lume Music 6.0.0
 
 **Site:** https://lume-music-enq.pages.dev/ (espelho: https://drill23.github.io/lume-music/)
 
 **Baixar:** [Android (APK)](https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk) · [iPhone (IPA para LiveContainer/SideStore)](https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa)
 
 Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass) e **Android** (Kotlin + Jetpack Compose + Media3, pasta `android/`), com os mesmos palcos analógicos, visualizadores em tempo real e experiência unificada nas duas plataformas.
+
+## Novidades da versão 6.0.0
+
+- **Modo Carro completo:** painel automotivo adaptativo em retrato e paisagem, tela sempre acesa, relógio digital, indicador de saída Bluetooth/Carro, modo noturno de baixo brilho, botões extragrandes, letra ao vivo, gestos cegos na tela inteira (deslizar ←/→, toque duplo, deslizar ↑) e gaveta rápida de Fila, Mixes, Curtidas e Recentes.
+- **Modo Karaokê em tempo real (DSP):** atenuador vocal Mid-Side com preservação dos sub-graves (<180 Hz) em 1 toque no palco de Letras e no Modo Carro.
+- **Sincronização fina de letras:** ajuste `-0.5s / +0.5s` (e reset) salvo individualmente por música.
+- **Auto-EQ por dispositivo de áudio:** lembra e aplica automaticamente o perfil de som escolhido para cada fone Bluetooth, carro, caixa ou alto-falante.
+- **Mixes do momento:** carrossel inteligente no Início com *Manhã Leve*, *Foco*, *Treino* e *Madrugada*, destacando o clima do horário atual.
+- **Cartão Stories 9:16:** compartilhe a música tocando com Capa, Vinil ou Fita K7 + verso da letra em 1080×1920.
+- **Fila colaborativa via QR Code & Link (`lumemusic://queue`):** gere um QR Code da fila atual e abra instantaneamente em qualquer iPhone ou Android com Lume Music.
+- **Crossfade Inteligente:** detecta o silêncio final da faixa e antecipa a transição suave sem vazios.
+- **Vinil HD redesenhado na tela de bloqueio do Android:** capa do álbum + disco de vinil saindo pela direita, centralizado na zona segura sem cortes.
 
 ## Novidades da versão 5.5.0
 

@@ -53,6 +53,7 @@ final class AppModel: ObservableObject {
     }
   }
   @Published var showCoverFlow = false
+  @Published var showCarMode = false
   @Published var playlistPickerTrack: Track?
   @Published var toast: String?
   @Published var hasActiveTrack = false
@@ -101,6 +102,20 @@ final class AppModel: ObservableObject {
     searchPath = NavigationPath()
     searchLyricsToken += 1
     searchFocusToken += 1
+  }
+
+  /// Abre o Modo Carro sem conflitar com o fullScreenCover do player ou Cover Flow.
+  func openCarMode() {
+    Haptics.medium()
+    if showPlayer || showCoverFlow {
+      showPlayer = false
+      showCoverFlow = false
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) { [weak self] in
+        self?.showCarMode = true
+      }
+    } else {
+      showCarMode = true
+    }
   }
 
   private var lastFeedLoad: Date?
@@ -477,12 +492,19 @@ struct RootView: View {
     .fullScreenCover(isPresented: $app.showPlayer) {
       NowPlayingView()
     }
-    // Separa os dois fullScreenCover em nós distintos para o SwiftUI nunca conflitar no dismiss do Cover Flow.
+    // Separa os fullScreenCovers em nós distintos para o SwiftUI nunca conflitar no dismiss.
     .background(
       Color.clear
         .allowsHitTesting(false)
         .fullScreenCover(isPresented: $app.showCoverFlow) {
           CoverFlowScreen()
+        }
+    )
+    .background(
+      Color.clear
+        .allowsHitTesting(false)
+        .fullScreenCover(isPresented: $app.showCarMode) {
+          CarModeView()
         }
     )
     .sheet(item: $app.playlistPickerTrack) { tr in

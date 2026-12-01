@@ -67,6 +67,7 @@ final class AudioSpectrum: ObservableObject {
   /// Ganho de saída em dB (volume igual entre as músicas). Reaplicado a cada tap novo.
   private var outputGainDb: Double = 0
   private var measureSilence = false
+  private var karaokeEnabled = false
 
   // batida real
   private var seenBeatCount = -1
@@ -155,6 +156,12 @@ final class AudioSpectrum: ObservableObject {
     context?.setMeasureSilence(on)
   }
 
+  /// Liga/desliga o Modo Karaokê (atenuador vocal Mid-Side em tempo real com preservação de graves <180 Hz).
+  func setKaraoke(_ on: Bool) {
+    karaokeEnabled = on
+    context?.setKaraoke(on)
+  }
+
   /// Último estado de silêncio medido pelo tap (nil se não há tap ou nunca mediu).
   func silenceSnapshot() -> SilenceSnapshot? {
     guard let ctx = context else { return nil }
@@ -233,6 +240,7 @@ final class AudioSpectrum: ObservableObject {
     ctx.setEQGains(currentEQGains)
     ctx.setGain(LoudnessMath.linear(fromDb: outputGainDb), immediate: true)
     ctx.setMeasureSilence(measureSilence)
+    ctx.setKaraoke(karaokeEnabled)
     context = ctx
     seenBeatCount = -1
     if !inBackground { startStatusTimer() }
@@ -445,10 +453,13 @@ private final class SpectrumTapContext: @unchecked Sendable {
   private let eqLocal: UnsafeMutablePointer<Float>     // cópia dos coeficientes (sem alocar na thread de áudio)
   private var eqBypass = true
 
-  // Ganho + limitador (flags simples: a main escreve, a thread de áudio lê — sem lock no caminho quente)
-  private let dspFlags: UnsafeMutablePointer<Float>          // [0]=ganho alvo (linear) [1]=medir silêncio [2]=pular rampa
+  // Ganho + limitador + karaokê (flags simples: a main escreve, a thread de áudio lê — sem lock no caminho quente)
+  private let dspFlags: UnsafeMutablePointer<Float>          // [0]=ganho alvo (linear) [1]=medir silêncio [2]=pular rampa [3]=karaokê
   private let chPtr: UnsafeMutablePointer<UnsafeMutablePointer<Float>>   // até 8 canais, preenchido por callback
   private var proc = LoudnessProcessor()
+  private var karaokeLpL: Float = 0
+  private var karaokeLpR: Float = 0
+  private var karaokeLpAlpha: Float = 0.025
 
   // Medição de silêncio (estado da thread de áudio; publicado sob `lock`)
   private var silentRun = 0.0
@@ -545,6 +556,8 @@ private final class SpectrumTapContext: @unchecked Sendable {
     eqStates.update(repeating: 0, count: 40)
     proc.configure(sampleRate: sampleRate)
     proc.snap(to: dspFlags[0])
+    karaokeLpL = 0; karaokeLpR = 0
+    karaokeLpAlpha = Float(1.0 - exp(-2.0 * Double.pi * 180.0 / max(8000.0, sampleRate)))
     silentRun = 0; silentSince = .nan; silentEnd = .nan; lastSourceEnd = .nan
     computeBands()
     recomputeEQCoeffs()
@@ -556,6 +569,8 @@ private final class SpectrumTapContext: @unchecked Sendable {
   }
 
   func setMeasureSilence(_ on: Bool) { dspFlags[1] = on ? 1 : 0 }
+
+  func setKaraoke(_ on: Bool) { dspFlags[3] = on ? 1 : 0 }
 
   func silence(now: UInt64) -> SilenceSnapshot? {
     os_unfair_lock_lock(lock)
@@ -660,8 +675,9 @@ private final class SpectrumTapContext: @unchecked Sendable {
 
     if kind == .float32 {
       measureSilenceIfNeeded(abl, n, start: start, now: now)   // nível da fonte, antes de EQ/ganho
+      let karaokeApplied = applyKaraokeIfNeeded(abl, n)
       let eqApplied = applyEQIfNeeded(abl, n)
-      applyLoudness(abl, n, eqApplied: eqApplied)
+      applyLoudness(abl, n, eqApplied: eqApplied || karaokeApplied)
     }
     // Ninguém olhando (tela bloqueada, outro palco, app no fundo): nada de FFT.
     guard wanted else {
@@ -704,6 +720,37 @@ private final class SpectrumTapContext: @unchecked Sendable {
     os_unfair_lock_lock(lock)
     defer { os_unfair_lock_unlock(lock) }
     return Status(supported: kind != .unsupported && active, lastProcess: lastProcess)
+  }
+
+  /// Modo Karaokê (Vocal Remover): remove a voz centralizada acima de 180 Hz via Mid-Side preservando sub-graves e estéreo.
+  /// Sem alocação e sem lock na thread de áudio.
+  @inline(__always)
+  private func applyKaraokeIfNeeded(_ abl: UnsafeMutableAudioBufferListPointer, _ n: Int) -> Bool {
+    guard dspFlags[3] != 0 else { return false }
+    let (c, stride) = bindChannels(abl)
+    guard c >= 2 else { return false }
+    let pL = chPtr[0]
+    let pR = chPtr[1]
+    let alpha = karaokeLpAlpha
+    var lpL = karaokeLpL
+    var lpR = karaokeLpR
+    var idx = 0
+    for _ in 0..<n {
+      let l = pL[idx]
+      let r = pR[idx]
+      lpL += alpha * (l - lpL)
+      lpR += alpha * (r - lpR)
+      let hiL = l - lpL
+      let hiR = r - lpR
+      let side = 0.5 * (hiL - hiR)
+      let mid = 0.5 * (hiL + hiR)
+      pL[idx] = lpL + side * 1.15 + mid * 0.14
+      pR[idx] = lpR - side * 1.15 + mid * 0.14
+      idx += stride
+    }
+    karaokeLpL = lpL
+    karaokeLpR = lpR
+    return true
   }
 
   @inline(__always)

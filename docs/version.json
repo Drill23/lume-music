@@ -1,20 +1,20 @@
 {
-  "versionName": "5.5.0",
-  "build": 27,
+  "versionName": "6.0.0",
+  "build": 28,
   "mandatory": false,
-  "notes": "• Tela de bloqueio em alta definição: capa nítida, vinil com braço metálico realista e fita K7 de estúdio (troque direto pelo player ou Ajustes)\n• Widgets de Capa, Vinil e Fita K7 na tela inicial e na tela de bloqueio com botões instantâneos\n• Rolagem ao topo 100% fluida em todas as abas (casinha e toque na aba ativa sem travar)\n• Sugestões de busca fixas e fáceis de tocar enquanto você digita\n• Rádio automática ainda mais fiel ao seu estilo e ao artista atual",
+  "notes": "• Novo Modo Carro completo: painel automotivo em retrato e paisagem, tela sempre acesa, relógio digital, gestos cegos na tela inteira, botões gigantes e acesso rápido à fila, EQ e Karaokê\n• Modo Karaokê em tempo real (atenuador vocal preservando os graves) + ajuste fino de sincronia das letras (-0.5s / +0.5s por música)\n• Auto-EQ por dispositivo: lembra automaticamente o perfil de som de cada Bluetooth, fone, carro ou caixa\n• Mixes do momento no Início (Manhã Leve, Foco, Treino e Madrugada)\n• Cartão Stories 9:16 com Capa, Vinil ou Fita K7 + verso da letra\n• Fila colaborativa via QR Code e link (funciona entre iPhone e Android) + Crossfade Inteligente\n• Novo Vinil HD na tela de bloqueio do Android (capa + disco saindo sem cortes) e todas as melhorias da 5.5.0",
   "android": {
-    "build": 27,
-    "versionName": "5.5.0",
+    "build": 28,
+    "versionName": "6.0.0",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
-    "notes": "• Tela de bloqueio em alta definição: capa nítida, vinil com braço metálico realista e fita K7 de estúdio (troque direto pelo player ou Ajustes)\n• Widgets de Capa, Vinil e Fita K7 com botões instantâneos\n• Rolagem ao topo 100% fluida em todas as abas (casinha e toque na aba ativa sem travar)\n• Sugestões de busca fixas e fáceis de tocar enquanto você digita\n• Rádio automática ainda mais fiel ao seu estilo e ao artista atual",
+    "notes": "• Novo Modo Carro completo: painel automotivo em retrato e paisagem, tela sempre acesa, relógio digital, gestos cegos, botões gigantes e acesso rápido à fila, EQ e Karaokê\n• Modo Karaokê em tempo real + ajuste fino de sincronia das letras (-0.5s / +0.5s)\n• Auto-EQ por dispositivo Bluetooth/fone/carro + Crossfade Inteligente\n• Mixes do momento, Cartão Stories 9:16 (Capa/Vinil/K7) e Fila via QR Code\n• Vinil HD redesenhado na tela de bloqueio (capa + disco sem corte) e widgets instantâneos",
     "mandatory": false
   },
   "ios": {
-    "build": 27,
-    "versionName": "5.5.0",
+    "build": 28,
+    "versionName": "6.0.0",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
-    "notes": "• Tela de bloqueio em alta definição: capa nítida, vinil com braço metálico realista e fita K7 de estúdio (troque direto pelo player ou Ajustes)\n• Widgets de Capa, Vinil e Fita K7 na tela inicial e na tela de bloqueio com botões instantâneos\n• Rolagem ao topo 100% fluida em todas as abas (casinha e toque na aba ativa sem travar)\n• Sugestões de busca fixas e fáceis de tocar enquanto você digita\n• Rádio automática ainda mais fiel ao seu estilo e ao artista atual",
+    "notes": "• Novo Modo Carro completo: painel automotivo em retrato e paisagem, tela sempre acesa, relógio digital, gestos cegos, botões gigantes e acesso rápido à fila, EQ e Karaokê\n• Modo Karaokê em tempo real + ajuste fino de sincronia das letras (-0.5s / +0.5s)\n• Auto-EQ por dispositivo Bluetooth/AirPods/carro + Crossfade Inteligente\n• Mixes do momento, Cartão Stories 9:16 (Capa/Vinil/K7) e Fila via QR Code\n• Tela de bloqueio HD (Capa, Vinil e K7) + Widgets interativos na tela inicial e bloqueio",
     "mandatory": false
   }
 }
