@@ -182,6 +182,57 @@ final class DownloadManager: ObservableObject {
       }
 
       var working = track
+      // 6.1: Download direto de episódio de Podcast (áudio MP3/M4A do feed RSS)
+      if track.sourceService == "Podcast", let raw = track.videoId, raw.hasPrefix("podcast:"),
+         let podURL = URL(string: String(raw.dropFirst(8))) {
+        await MainActor.run {
+          self?.statesById[track.id] = .downloading(0.15)
+          self?.progressById[track.id] = 0.15
+        }
+        var req = URLRequest(url: podURL)
+        req.timeoutInterval = 120
+        req.setValue("LumeMusic/6.1 (iOS)", forHTTPHeaderField: "User-Agent")
+        let destBase = await MainActor.run { LibraryStore.shared.localAudioURL(for: track.id).deletingPathExtension() }
+        let ext = podURL.pathExtension.lowercased() == "m4a" ? "m4a" : "mp3"
+        let partURL = destBase.appendingPathExtension("part")
+        let finalURL = destBase.appendingPathExtension(ext)
+        do {
+          let bytesWritten = try await NativeFileDownloader.download(
+            request: req,
+            destination: partURL,
+            onProgress: { fraction in
+              let p = min(0.98, 0.15 + 0.83 * fraction)
+              Task { @MainActor [weak self] in
+                guard let self, self.statesById[track.id]?.isActive == true else { return }
+                self.statesById[track.id] = .downloading(p)
+                self.progressById[track.id] = p
+              }
+            }
+          )
+          if Task.isCancelled { try? FileManager.default.removeItem(at: partURL); return }
+          guard bytesWritten > 32768 else {
+            try? FileManager.default.removeItem(at: partURL)
+            await MainActor.run { self?.markFailed(working, reason: N("Arquivo incompleto")) }
+            return
+          }
+          try? FileManager.default.removeItem(at: finalURL)
+          try FileManager.default.moveItem(at: partURL, to: finalURL)
+          await MainActor.run {
+            guard let self else { return }
+            LibraryStore.shared.markDownloaded(working, fileSize: bytesWritten)
+            self.statesById.removeValue(forKey: track.id)
+            self.progressById.removeValue(forKey: track.id)
+            self.failedTracks.removeValue(forKey: track.id)
+            Haptics.success()
+            self.lastMessage = L("Baixado offline: {0}", track.title)
+          }
+        } catch {
+          try? FileManager.default.removeItem(at: partURL)
+          await MainActor.run { self?.markFailed(working, reason: N("Falha de rede")) }
+        }
+        return
+      }
+
       guard let vid = await MusicEngine.shared.resolveVideoId(for: working) else {
         await MainActor.run {
           self?.markFailed(working, reason: N("Áudio não localizado"))

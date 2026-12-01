@@ -163,6 +163,8 @@ object LibraryStore {
         if (m4a.exists()) return m4a
         val mp4 = File(offlineDir, "$base.mp4")
         if (mp4.exists()) return mp4
+        val mp3 = File(offlineDir, "$base.mp3")
+        if (mp3.exists()) return mp3
         return m4a
     }
 
@@ -176,6 +178,7 @@ object LibraryStore {
         scope.launch {
             File(offlineDir, "$base.m4a").delete()
             File(offlineDir, "$base.mp4").delete()
+            File(offlineDir, "$base.mp3").delete()
             File(offlineDir, "$base.part").delete()
         }
     }

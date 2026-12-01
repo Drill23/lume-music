@@ -47,6 +47,8 @@ sealed interface LumeRoute {
     data object Language : LumeRoute
     data object Region : LumeRoute
     data object WorldRadio : LumeRoute
+    data object Podcasts : LumeRoute
+    data class PodcastDetail(val show: com.adriano.lumemusic.ui.screens.PodcastShow) : LumeRoute
     data class Tracks(val title: String, val tracks: List<Track>, val source: com.adriano.lumemusic.audio.QueueLogic.QueueSource = com.adriano.lumemusic.audio.QueueLogic.QueueSource.SINGLE) : LumeRoute
     data class Albums(val title: String, val albums: List<AlbumShowcase>) : LumeRoute
     data class Artists(val title: String, val artists: List<ArtistInfo>) : LumeRoute

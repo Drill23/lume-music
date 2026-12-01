@@ -162,6 +162,8 @@ final class LibraryStore: ObservableObject {
     if FileManager.default.fileExists(atPath: m4a.path) { return m4a }
     let mp4 = offlineDir.appendingPathComponent("\(base).mp4")
     if FileManager.default.fileExists(atPath: mp4.path) { return mp4 }
+    let mp3 = offlineDir.appendingPathComponent("\(base).mp3")
+    if FileManager.default.fileExists(atPath: mp3.path) { return mp3 }
     return m4a
   }
 
@@ -178,6 +180,7 @@ final class LibraryStore: ObservableObject {
       let fm = FileManager.default
       try? fm.removeItem(at: dir.appendingPathComponent("\(base).m4a"))
       try? fm.removeItem(at: dir.appendingPathComponent("\(base).mp4"))
+      try? fm.removeItem(at: dir.appendingPathComponent("\(base).mp3"))
       try? fm.removeItem(at: dir.appendingPathComponent("\(base).part"))
       try? fm.removeItem(at: dir.appendingPathComponent("\(base).dl.mp4"))
     }

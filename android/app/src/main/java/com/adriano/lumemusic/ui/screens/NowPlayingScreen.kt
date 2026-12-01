@@ -222,7 +222,15 @@ private fun Transport(lyrics: Boolean) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             TransportIcon("shuffle", L("Aleatório"), 48.dp, 20.dp, if (AudioPlayer.shuffleEnabled) Theme.rose else Color.White.copy(0.62f)) { Haptics.selection(); AudioPlayer.shuffleEnabled = !AudioPlayer.shuffleEnabled }
-            TransportIcon("backward.fill", L("Anterior"), 60.dp, 34.dp, Color.White, 0.82f) { AudioPlayer.previousTrack() }
+            val isPodcast = AudioPlayer.currentTrack?.sourceService == "Podcast"
+            TransportIcon(if (isPodcast) "gobackward.15" else "backward.fill", if (isPodcast) L("Voltar 15s") else L("Anterior"), 60.dp, if (isPodcast) 30.dp else 34.dp, Color.White, 0.82f) {
+                if (isPodcast) {
+                    Haptics.light()
+                    AudioPlayer.seek((com.adriano.lumemusic.audio.PlaybackClock.currentTime - 15.0).coerceAtLeast(0.0))
+                } else {
+                    AudioPlayer.previousTrack()
+                }
+            }
             Box(Modifier.size(playSize).pressable(0.9f) { AudioPlayer.togglePlayPause() }.glass(CircleShape), contentAlignment = Alignment.Center) {
                 if (AudioPlayer.isLoading) CircularProgressIndicator(Modifier.size(32.dp), color = Color.White, strokeWidth = 3.dp)
                 else Icon(
@@ -232,7 +240,16 @@ private fun Transport(lyrics: Boolean) {
                     modifier = Modifier.size(38.dp).offset(x = if (AudioPlayer.isPlaying) 0.dp else 2.dp),
                 )
             }
-            TransportIcon("forward.fill", L("Próxima"), 60.dp, 34.dp, Color.White, 0.82f) { AudioPlayer.nextTrack() }
+            TransportIcon(if (isPodcast) "goforward.30" else "forward.fill", if (isPodcast) L("Avançar 30s") else L("Próxima"), 60.dp, if (isPodcast) 30.dp else 34.dp, Color.White, 0.82f) {
+                if (isPodcast) {
+                    Haptics.light()
+                    val dur = com.adriano.lumemusic.audio.PlaybackClock.duration
+                    val target = com.adriano.lumemusic.audio.PlaybackClock.currentTime + 30.0
+                    AudioPlayer.seek(if (dur > 0) target.coerceAtMost(dur) else target)
+                } else {
+                    AudioPlayer.nextTrack()
+                }
+            }
             TransportIcon(if (AudioPlayer.repeatMode == RepeatMode.ONE) "repeat.1" else "repeat", L("Repetir"), 48.dp, 20.dp, if (AudioPlayer.repeatMode != RepeatMode.OFF) Theme.rose else Color.White.copy(0.62f)) { Haptics.selection(); AudioPlayer.repeatMode = AudioPlayer.repeatMode.next }
         }
     }

@@ -818,10 +818,13 @@ final class AudioPlayer: ObservableObject {
         let localURL = store.localAudioURL(for: track.id)
         if FileManager.default.fileExists(atPath: localURL.path) {
           let asset = AVURLAsset(url: localURL)
-          self.currentBitrateLabel = L("Offline · AAC")
+          self.currentBitrateLabel = track.sourceService == "Podcast" ? L("Offline · Podcast") : L("Offline · AAC")
           self.currentLoudnessDb = LoudnessStore.shared.db(for: track.videoId, track.id)
-          self.beginAVPlayback(asset: asset, track: track, resumeAt: resumeAt)
-          if !store.offlineMode {
+          let effectiveResume = (resumeAt == 0 && track.sourceService == "Podcast")
+            ? PodcastStore.shared.savedPosition(for: track.id)
+            : resumeAt
+          self.beginAVPlayback(asset: asset, track: track, resumeAt: effectiveResume)
+          if !store.offlineMode && track.sourceService != "Podcast" {
             if self.autoplayRadio && self.queue.count - self.currentIndex - 1 <= 3 {
               Task { await self.appendRadio(for: track, expectedGen: gen) }
             }
@@ -851,6 +854,17 @@ final class AudioPlayer: ObservableObject {
         self.currentBitrateLabel = track.album.isEmpty ? L("Ao vivo · Rádio") : track.album
         self.currentLoudnessDb = nil
         self.beginAVPlayback(asset: asset, track: track, resumeAt: 0)
+        return
+      }
+
+      // 6.1: Episódio de Podcast (áudio direto HTTPS do feed RSS aberto, com retomada automática)
+      if track.sourceService == "Podcast", let raw = track.videoId, raw.hasPrefix("podcast:"),
+         let streamURL = URL(string: String(raw.dropFirst(8))) {
+        let asset = AVURLAsset(url: streamURL)
+        self.currentBitrateLabel = L("Podcast · RSS")
+        self.currentLoudnessDb = nil
+        let saved = resumeAt > 0 ? resumeAt : PodcastStore.shared.savedPosition(for: track.id)
+        self.beginAVPlayback(asset: asset, track: track, resumeAt: saved)
         return
       }
 
@@ -1106,6 +1120,9 @@ final class AudioPlayer: ObservableObject {
     }
     // Tempo REAL ouvido (só avanços pequenos do relógio de mídia enquanto toca; saltos de seek não contam).
     if pl.timeControlStatus == .playing, sec.isFinite, sec >= 0 {
+      if let tr = currentTrack, tr.sourceService == "Podcast", dur > 15 {
+        PodcastStore.shared.recordProgress(episodeId: tr.id, position: now, duration: dur)
+      }
       if let last = lastTickMedia, sec > last, sec - last < 1.0 { realPlayedSeconds += sec - last }
       lastTickMedia = sec
       if !recordedCurrent, let tr = currentTrack {

@@ -8,6 +8,10 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddLink
+import androidx.compose.material.icons.rounded.Forward30
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Key
@@ -224,5 +228,9 @@ fun sf(name: String): ImageVector = when (name) {
     "square.stack.3d.down.right.fill" -> Icons.Rounded.ViewCarousel
     "qrcode" -> Icons.Rounded.QrCode2
     "mic.slash.fill", "mic.slash" -> Icons.Rounded.MicOff
+    "mic.fill", "mic" -> Icons.Rounded.Mic
+    "gobackward.15" -> Icons.Rounded.Replay10
+    "goforward.30" -> Icons.Rounded.Forward30
+    "link.badge.plus" -> Icons.Rounded.AddLink
     else -> Icons.Rounded.MusicNote
 }

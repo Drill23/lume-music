@@ -227,9 +227,17 @@ struct NowPlayingView: View {
           .frame(width: 44, height: 44)
       }
       Spacer()
-      Button { player.previousTrack() } label: {
-        Image(systemName: "backward.fill")
-          .font(.system(size: 30, weight: .semibold))
+      let isPodcast = player.currentTrack?.sourceService == "Podcast"
+      Button {
+        if isPodcast {
+          Haptics.light()
+          player.seek(to: max(0, PlaybackClock.shared.currentTime - 15))
+        } else {
+          player.previousTrack()
+        }
+      } label: {
+        Image(systemName: isPodcast ? "gobackward.15" : "backward.fill")
+          .font(.system(size: isPodcast ? 28 : 30, weight: .semibold))
           .foregroundStyle(Theme.text)
           .frame(width: 60, height: 60)
       }
@@ -252,9 +260,17 @@ struct NowPlayingView: View {
       }
       .buttonStyle(PressableStyle(scale: 0.9))
       Spacer()
-      Button { player.nextTrack() } label: {
-        Image(systemName: "forward.fill")
-          .font(.system(size: 30, weight: .semibold))
+      Button {
+        if isPodcast {
+          Haptics.light()
+          let target = PlaybackClock.shared.currentTime + 30
+          player.seek(to: PlaybackClock.shared.duration > 0 ? min(PlaybackClock.shared.duration, target) : target)
+        } else {
+          player.nextTrack()
+        }
+      } label: {
+        Image(systemName: isPodcast ? "goforward.30" : "forward.fill")
+          .font(.system(size: isPodcast ? 28 : 30, weight: .semibold))
           .foregroundStyle(Theme.text)
           .frame(width: 60, height: 60)
       }
@@ -979,7 +995,7 @@ struct PlayerOptionsSheet: View {
 
         Section(L("Velocidade")) {
           Picker(L("Velocidade"), selection: Binding(get: { player.playbackRate }, set: { player.setRate($0) })) {
-            ForEach([Float(0.75), 0.85, 1.0, 1.15, 1.25, 1.5], id: \.self) { rate in
+            ForEach([Float(0.75), 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
               Text(Self.formatRate(rate)).tag(rate)
             }
           }

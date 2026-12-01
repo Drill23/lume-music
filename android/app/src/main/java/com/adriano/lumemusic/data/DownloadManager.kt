@@ -158,6 +158,37 @@ object DownloadManager {
         progressById[track.id] = 0.08
         val job = scope.launch {
             try {
+                // 6.1: Download direto de episódio de Podcast (MP3/M4A do RSS)
+                val podcastDirectUrl = if (track.sourceService == "Podcast" && track.videoId?.startsWith("podcast:") == true) track.videoId.removePrefix("podcast:") else null
+                if (podcastDirectUrl != null) {
+                    statesById[track.id] = DownloadState.Downloading(0.15); progressById[track.id] = 0.15
+                    val baseDest = LibraryStore.localAudioFile(track.id)
+                    val ext = if (podcastDirectUrl.lowercase().substringBefore("?").endsWith(".m4a")) "m4a" else "mp3"
+                    val dest = File(baseDest.parentFile, "${baseDest.nameWithoutExtension}.$ext")
+                    val part = File(baseDest.parentFile, "${baseDest.nameWithoutExtension}.part")
+                    val bytes = try {
+                        withContext(Dispatchers.IO) { fetchToFile(podcastDirectUrl, mapOf("User-Agent" to "LumeMusic/6.1 (Android)"), part) { f ->
+                            val p = minOf(0.98, 0.15 + 0.83 * f)
+                            scope.launch { if (statesById[track.id]?.isActive == true) { statesById[track.id] = DownloadState.Downloading(p); progressById[track.id] = p } }
+                        } }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        withContext(Dispatchers.IO) { part.delete() }
+                        throw e
+                    } catch (_: Exception) {
+                        withContext(Dispatchers.IO) { part.delete() }
+                        markFailed(track, N("Falha de rede")); return@launch
+                    }
+                    if (bytes <= 32768) {
+                        withContext(Dispatchers.IO) { part.delete() }
+                        markFailed(track, N("Arquivo incompleto")); return@launch
+                    }
+                    withContext(Dispatchers.IO) { if (dest.exists()) dest.delete(); part.renameTo(dest) }
+                    LibraryStore.markDownloaded(track, bytes)
+                    statesById.remove(track.id); progressById.remove(track.id); failed.remove(track.id)
+                    Haptics.success()
+                    return@launch
+                }
+
                 val vid = MusicEngine.resolveVideoId(track)
                 if (vid == null) { markFailed(track, N("Áudio não localizado")); return@launch }
                 ensureActive()

@@ -307,6 +307,11 @@ object AudioPlayer {
         if (sec.isFinite() && sec >= 0) PlaybackClock.currentTime = sec
         val d = p.duration
         if (d > 1000) PlaybackClock.duration = d / 1000.0
+        currentTrack?.let { tr ->
+            if (tr.sourceService == "Podcast" && isPlaying && PlaybackClock.duration > 15.0) {
+                com.adriano.lumemusic.ui.screens.PodcastStore.recordProgress(tr.id, PlaybackClock.currentTime, PlaybackClock.duration)
+            }
+        }
         creditListening(p)
         if (sleepTimerOption == SleepTimerOption.END_OF_TRACK) {
             sleepRemainingSeconds = maxOf(0, (PlaybackClock.duration - PlaybackClock.currentTime).toInt())
@@ -668,10 +673,12 @@ object AudioPlayer {
 
     private fun buildItem(track: Track): MediaItem {
         val liveRadioUrl = if (track.sourceService == "Radio" && track.videoId?.startsWith("radio:") == true) track.videoId.removePrefix("radio:") else null
+        val podcastUrl = if (track.sourceService == "Podcast" && track.videoId?.startsWith("podcast:") == true) track.videoId.removePrefix("podcast:") else null
         val local = liveRadioUrl == null && LibraryStore.isDownloaded(track.id) && LibraryStore.localAudioFile(track.id).exists()
         val uri = when {
             liveRadioUrl != null -> android.net.Uri.parse(liveRadioUrl)
             local -> File(LibraryStore.localAudioFile(track.id).path).toUri()
+            podcastUrl != null -> android.net.Uri.parse(podcastUrl)
             else -> StreamResolver.uriFor(track)
         }
         return MediaItem.Builder().setMediaId(track.id).setUri(uri).setMediaMetadata(buildMetadata(track)).build()
@@ -832,9 +839,14 @@ object AudioPlayer {
 
         // 3. Áudio: arquivo offline ou stream (resolvido pela fonte de dados do ExoPlayer)
         ensureMediaSession()
-        beginPlayback(track, if (track.sourceService == "Radio") 0L else resumeMs)
+        val effectiveResumeMs = when {
+            track.sourceService == "Radio" -> 0L
+            track.sourceService == "Podcast" && resumeMs == 0L -> com.adriano.lumemusic.ui.screens.PodcastStore.savedPositionMs(track.id)
+            else -> resumeMs
+        }
+        beginPlayback(track, effectiveResumeMs)
         saveSession()
-        if (track.sourceService != "Radio") {
+        if (track.sourceService != "Radio" && track.sourceService != "Podcast") {
             if (autoplayRadio && queue.size - currentIndex <= 3) {
                 val gen = playGeneration
                 radioJobGen = gen

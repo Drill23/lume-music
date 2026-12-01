@@ -1,20 +1,20 @@
 {
-  "versionName": "6.0.3",
-  "build": 31,
+  "versionName": "6.1.0",
+  "build": 32,
   "mandatory": false,
-  "notes": "• Novo: Recomendações inteligentes dentro das Playlists (com base no que está na playlist + botão Adicionar em 1 toque e Atualizar, igual ao Spotify!)\n• Leitor de QR Code embutido (Biblioteca e Fila → ícone QR): leia o QR do amigo direto pela câmera do app e escolha Tocar agora, Salvar como playlist ou Adicionar à fila\n• Cartão Stories 9:16 corrigido + filtro de letras limpas + botão \"Outro verso\"\n• Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Modo Karaokê, Auto-EQ, Mixes do momento e capas HD reais nas playlists do Spotify",
+  "notes": "• Novo: Podcasts Mundiais por idioma (Português, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano e mais) — milhões de programas via RSS aberto, categorias, busca, seguir, retomada automática de onde parou, botões -15s/+30s, velocidade até 2x e download offline!\n• Recomendações inteligentes dentro das Playlists (com base no que está na playlist + botão Adicionar em 1 toque e Atualizar)\n• Leitor de QR Code embutido (Fila Jam), Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê em tempo real, Auto-EQ e Cartão Stories 9:16",
   "android": {
-    "build": 31,
-    "versionName": "6.0.3",
+    "build": 32,
+    "versionName": "6.1.0",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
-    "notes": "• Novo: Recomendações dentro de cada Playlist — sugere músicas com base nos artistas da playlist, com pré-escuta, botão \"Adicionar\" em 1 toque (já repõe com nova sugestão) e botão \"Atualizar\"\n• Leitor de QR Code embutido (Biblioteca e Fila → QR / Jam): leia o QR do amigo direto no app e escolha Tocar agora, Salvar como playlist ou Adicionar à fila\n• Correção nas letras do Cartão Stories + botão \"Outro verso\"\n• Novas Rádios Ao Vivo Mundiais: mais de 55.000 emissoras em 220+ países (Brasil e mundo)\n• Novo Modo Carro responsivo (retrato e paisagem), Karaokê em tempo real, Sincronia de letras, Auto-EQ, Crossfade Inteligente e Mixes do momento\n• Importação do Spotify corrigida: cada música recebe sua capa HD real atualizada",
+    "notes": "• Novo: Podcasts Mundiais no Início (ao lado de Rádios Ao Vivo) — filtre por idioma (Português BR/PT, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano), categorias, busca global, seguir programas e colar link RSS\n• Player adaptado para Podcasts: salva automaticamente onde você parou, marca como Ouvido, botões -15s / +30s, velocidade até 2x e download offline direto do episódio\n• Recomendações dentro de cada Playlist com botão Adicionar em 1 toque e Atualizar\n• Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê em tempo real, Auto-EQ e capas HD reais nas playlists do Spotify",
     "mandatory": false
   },
   "ios": {
-    "build": 31,
-    "versionName": "6.0.3",
+    "build": 32,
+    "versionName": "6.1.0",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
-    "notes": "• Novo: Recomendações dentro de cada Playlist — sugere músicas com base nos artistas da playlist, com pré-escuta, botão \"Adicionar\" em 1 toque (já repõe com nova sugestão) e botão \"Atualizar\"\n• Leitor de QR Code embutido (Biblioteca e Fila → ícone QR): leia o QR do amigo direto no app (funciona até no LiveContainer) e escolha Tocar agora, Salvar como playlist ou Adicionar à fila\n• Cartão Stories 9:16 corrigido + filtro de letras limpas + botão \"Outro verso\"\n• Novas Rádios Ao Vivo Mundiais: mais de 55.000 emissoras em 220+ países (Brasil e mundo)\n• Novo Modo Carro responsivo (retrato e paisagem), Karaokê em tempo real, Sincronia de letras, Auto-EQ, Crossfade Inteligente e Mixes do momento\n• Importação do Spotify corrigida: cada música recebe sua capa HD real atualizada",
+    "notes": "• Novo: Podcasts Mundiais no Início (ao lado de Rádios Ao Vivo) — filtre por idioma (Português BR/PT, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano), categorias, busca global, seguir programas e colar link RSS\n• Player adaptado para Podcasts: salva automaticamente onde você parou, marca como Ouvido, botões -15s / +30s, velocidade até 2x e download offline direto do episódio\n• Recomendações dentro de cada Playlist com botão Adicionar em 1 toque e Atualizar\n• Leitor de QR Code embutido (funciona até no LiveContainer), Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê em tempo real, Auto-EQ e Cartão Stories 9:16",
     "mandatory": false
   }
 }
