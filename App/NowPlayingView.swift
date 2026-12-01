@@ -129,7 +129,6 @@ struct NowPlayingView: View {
         Spacer()
         HStack(spacing: 8) {
           GlassIconButton(systemName: "car.fill", size: 42) {
-            dismiss()
             app.openCarMode()
           }
           .accessibilityLabel(L("Modo Carro"))

@@ -9,6 +9,7 @@ struct LumeMusicApp: App {
   @StateObject private var access = AccessService.shared
   @StateObject private var popups = Popups.shared
   @StateObject private var lang = LanguageManager.shared
+  @ObservedObject private var app = AppModel.shared
   @Environment(\.scenePhase) private var scenePhase
   @AppStorage("lume.appearance") private var appearance = "system"
 
@@ -18,6 +19,14 @@ struct LumeMusicApp: App {
         // .id(idioma): a interface inteira se redesenha na troca (abaixo do estado da abertura/onboarding, que não reinicia).
         RootView()
           .id(lang.resolvedCode)
+
+        // Modo Carro em camada direta (sem conflito de fullScreenCover do UIKit: abre sempre no 1º toque,
+        // tanto do Início/Ajustes quanto de dentro do Tocando Agora).
+        if app.showCarMode {
+          CarModeView()
+            .zIndex(85)
+            .transition(.opacity)
+        }
 
         // Código de acesso: usuário que perdeu o acesso (ou sem código) vê a tela de código; a biblioteca fica intacta.
         if !showOnboarding && access.needsCode && !ProcessInfo.processInfo.arguments.contains("-LMDebugCarMode") {

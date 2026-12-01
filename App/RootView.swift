@@ -105,18 +105,14 @@ final class AppModel: ObservableObject {
     searchFocusToken += 1
   }
 
-  /// Abre o Modo Carro sem conflitar com o fullScreenCover do player ou Cover Flow.
+  /// Abre o Modo Carro instantaneamente no 1º toque (sem corrida de fullScreenCover do UIKit).
   func openCarMode() {
     Haptics.medium()
-    if showPlayer || showCoverFlow {
-      showPlayer = false
-      showCoverFlow = false
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) { [weak self] in
-        self?.showCarMode = true
-      }
-    } else {
+    withAnimation(.easeInOut(duration: 0.22)) {
       showCarMode = true
     }
+    if showPlayer { showPlayer = false }
+    if showCoverFlow { showCoverFlow = false }
   }
 
   private var lastFeedLoad: Date?
@@ -499,13 +495,6 @@ struct RootView: View {
         .allowsHitTesting(false)
         .fullScreenCover(isPresented: $app.showCoverFlow) {
           CoverFlowScreen()
-        }
-    )
-    .background(
-      Color.clear
-        .allowsHitTesting(false)
-        .fullScreenCover(isPresented: $app.showCarMode) {
-          CarModeView()
         }
     )
     .sheet(item: $app.playlistPickerTrack) { tr in
