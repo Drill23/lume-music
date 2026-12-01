@@ -99,8 +99,12 @@ fun LibraryScreen(bottomInset: Dp) {
     val failed = DownloadManager.failedItems
     LazyColumn(Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyListState(), contentPadding = PaddingValues(top = 8.dp, bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         item {
-            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(L("Biblioteca"), style = Theme.font(34f, FontWeight.Bold, Theme.text), modifier = Modifier.weight(1f))
+                GlassIconButton("qrcode", size = 42.dp, desc = L("Ler QR Code de um amigo")) {
+                    AppModel.queueShareInitialTab = "scan"
+                    AppModel.showQueueShare = true
+                }
                 GlassIconButton("plus", size = 42.dp, desc = L("Nova playlist")) { showNew = true }
             }
         }

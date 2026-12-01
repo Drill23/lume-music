@@ -1,20 +1,20 @@
 {
-  "versionName": "6.0.1",
-  "build": 29,
+  "versionName": "6.0.2",
+  "build": 30,
   "mandatory": false,
-  "notes": "• Correção: a Fila por QR Code agora funciona com a fila cheia (até 15 músicas), entre iPhone e Android\n• Novas Rádios Ao Vivo Mundiais (Radio Browser): mais de 55.000 emissoras FM e digitais em 220+ países, com busca, filtro por país/estilo e favoritas\n• Novo Modo Carro completo: painel automotivo responsivo em retrato e paisagem (testado de telas compactas a tablets), tela sempre acesa, relógio digital, gestos cegos, botões grandes e acesso rápido à fila, mixes, rádios, EQ e Karaokê\n• Modo Karaokê em tempo real (atenuador vocal preservando os graves) + ajuste fino de sincronia das letras (-0.5s / +0.5s por música)\n• Auto-EQ por dispositivo: lembra automaticamente o perfil de som de cada Bluetooth, fone, carro ou caixa\n• Mixes do momento no Início (Manhã Leve, Foco, Treino e Madrugada)\n• Cartão Stories 9:16 com Capa, Vinil ou Fita K7 + verso da letra\n• Fila colaborativa via QR Code e link (entre iPhone e Android) + Crossfade Inteligente\n• Importação do Spotify corrigida: agora atualiza as capas individuais em HD de cada música (sem repetir a capa da playlist do Spotify)\n• Novo Vinil HD na tela de bloqueio do Android (capa + disco saindo sem cortes) e todas as melhorias da 5.5.0",
+  "notes": "• Novo leitor de QR Code embutido (Biblioteca e Fila → ícone QR): aponte a câmera pro celular de um amigo e escolha Tocar agora, Salvar como playlist ou Adicionar à fila\n• Correção no Cartão Stories 9:16: sem sobreposição de botões, filtro de CSS/código nas letras e novo botão \"Outro verso\"\n• Novas Rádios Ao Vivo Mundiais (Radio Browser): mais de 55.000 emissoras FM e digitais em 220+ países\n• Novo Modo Carro completo, Modo Karaokê em tempo real, Sincronia de letras, Auto-EQ por dispositivo, Mixes do momento e capas HD reais nas playlists do Spotify",
   "android": {
-    "build": 29,
-    "versionName": "6.0.1",
+    "build": 30,
+    "versionName": "6.0.2",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
-    "notes": "• Correção: a Fila por QR Code agora funciona com a fila cheia (até 15 músicas), entre iPhone e Android\n• Novas Rádios Ao Vivo Mundiais: mais de 55.000 emissoras em 220+ países (Brasil e mundo)\n• Novo Modo Carro responsivo (retrato e paisagem), tela sempre acesa, relógio digital, gestos cegos e botões grandes\n• Modo Karaokê em tempo real + ajuste fino de sincronia das letras (-0.5s / +0.5s)\n• Auto-EQ por Bluetooth/fone/carro, Crossfade Inteligente, Mixes do momento, Stories 9:16 e Fila via QR Code\n• Importação do Spotify corrigida: cada música recebe sua capa HD real atualizada\n• Vinil HD redesenhado na tela de bloqueio (capa + disco sem corte) e widgets instantâneos",
+    "notes": "• Novo leitor de QR Code embutido (Biblioteca e Fila → QR / Jam): leia o QR do amigo direto no app e escolha Tocar agora, Salvar como playlist ou Adicionar à fila\n• Correção nas letras do Cartão Stories: filtro de código/CSS removido na fonte + botão \"Outro verso\"\n• Novas Rádios Ao Vivo Mundiais: mais de 55.000 emissoras em 220+ países (Brasil e mundo)\n• Novo Modo Carro responsivo (retrato e paisagem), tela sempre acesa, relógio digital, gestos cegos e botões grandes\n• Modo Karaokê em tempo real + ajuste fino de sincronia das letras (-0.5s / +0.5s)\n• Auto-EQ por Bluetooth/fone/carro, Crossfade Inteligente, Mixes do momento, Stories 9:16 e Fila via QR Code\n• Importação do Spotify corrigida: cada música recebe sua capa HD real atualizada\n• Vinil HD redesenhado na tela de bloqueio (capa + disco sem corte) e widgets instantâneos",
     "mandatory": false
   },
   "ios": {
-    "build": 29,
-    "versionName": "6.0.1",
+    "build": 30,
+    "versionName": "6.0.2",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
-    "notes": "• Correção: a Fila por QR Code agora funciona com a fila cheia (até 15 músicas), entre iPhone e Android\n• Novas Rádios Ao Vivo Mundiais: mais de 55.000 emissoras em 220+ países (Brasil e mundo)\n• Novo Modo Carro responsivo (retrato e paisagem), tela sempre acesa, relógio digital, gestos cegos e botões grandes\n• Modo Karaokê em tempo real + ajuste fino de sincronia das letras (-0.5s / +0.5s)\n• Auto-EQ por Bluetooth/AirPods/carro, Crossfade Inteligente, Mixes do momento, Stories 9:16 e Fila via QR Code\n• Importação do Spotify corrigida: cada música recebe sua capa HD real atualizada\n• Tela de bloqueio HD (Capa, Vinil e K7) + Widgets interativos na tela inicial e bloqueio",
+    "notes": "• Novo leitor de QR Code embutido (Biblioteca e Fila → ícone QR): leia o QR do amigo direto no app (funciona até no LiveContainer) e escolha Tocar agora, Salvar como playlist ou Adicionar à fila\n• Correção no Cartão Stories 9:16 do iPhone: espaçamento corrigido sem sobrepor botões, filtro de CSS nas letras + botão \"Outro verso\"\n• Novas Rádios Ao Vivo Mundiais: mais de 55.000 emissoras em 220+ países (Brasil e mundo)\n• Novo Modo Carro responsivo (retrato e paisagem), tela sempre acesa, relógio digital, gestos cegos e botões grandes\n• Modo Karaokê em tempo real + ajuste fino de sincronia das letras (-0.5s / +0.5s)\n• Auto-EQ por Bluetooth/AirPods/carro, Crossfade Inteligente, Mixes do momento, Stories 9:16 e Fila via QR Code\n• Importação do Spotify corrigida: cada música recebe sua capa HD real atualizada\n• Tela de bloqueio HD (Capa, Vinil e K7) + Widgets interativos na tela inicial e bloqueio",
     "mandatory": false
   }
 }

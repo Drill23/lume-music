@@ -5,6 +5,7 @@ struct LibraryView: View {
   @ObservedObject private var app = AppModel.shared
   @ObservedObject private var store = LibraryStore.shared
   @State private var showNewPlaylist = false
+  @State private var showQRScanner = false
   @State private var newName = ""
   @State private var filterText = ""
   @State private var category: LibraryFilter = .all
@@ -75,6 +76,11 @@ struct LibraryView: View {
     } message: {
       Text(L("Dê um nome para a sua nova playlist."))
     }
+    .sheet(isPresented: $showQRScanner) {
+      QueueShareSheet(initialTab: .scan)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+    }
   }
 
   private var backdrop: some View {
@@ -98,6 +104,8 @@ struct LibraryView: View {
         .font(Theme.font(34, .bold))
         .foregroundStyle(Theme.text)
       Spacer()
+      GlassIconButton(systemName: "qrcode.viewfinder", size: 44) { showQRScanner = true }
+        .accessibilityLabel(L("Ler QR Code de um amigo"))
       Menu {
         ForEach(SortMode.allCases) { m in
           Button {

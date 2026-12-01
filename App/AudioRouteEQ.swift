@@ -228,20 +228,38 @@ enum QueueShareCodec {
 }
 
 struct QueueShareSheet: View {
+  enum ShareTab: String, CaseIterable, Identifiable {
+    case show = "Mostrar QR"
+    case scan = "Ler QR / Link"
+    var id: String { rawValue }
+    var label: String { L(rawValue) }
+  }
+
+  let initialTab: ShareTab
   @ObservedObject private var player = AudioPlayer.shared
+  @ObservedObject private var store = LibraryStore.shared
+  @ObservedObject private var app = AppModel.shared
   @Environment(\.dismiss) private var dismiss
+
+  @State private var tab: ShareTab
   @State private var copied = false
+  @State private var link: (url: URL, count: Int)?
+  @State private var qr: UIImage?
+  @State private var ready = false
+  @State private var scannedPayload: (name: String, tracks: [Track])?
+  @State private var scanError: String?
+  @State private var cameraPermission: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .video)
+
+  init(initialTab: ShareTab = .show) {
+    self.initialTab = initialTab
+    _tab = State(initialValue: initialTab)
+  }
 
   private var shareTracks: [Track] {
     guard !player.queue.isEmpty else { return player.currentTrack.map { [$0] } ?? [] }
     let start = max(0, min(player.currentIndex, player.queue.count - 1))
     return Array(player.queue[start...].prefix(15))
   }
-
-  /// Calculado uma vez por abertura da folha (o QR não muda enquanto ela está aberta).
-  @State private var link: (url: URL, count: Int)?
-  @State private var qr: UIImage?
-  @State private var ready = false
 
   private func prepare() {
     link = QueueShareCodec.shareLink(
@@ -254,86 +272,381 @@ struct QueueShareSheet: View {
 
   private var shareURL: URL? { link?.url }
 
+  private func handleIncomingText(_ raw: String) {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let range = trimmed.range(of: "lumemusic://queue", options: .caseInsensitive) {
+      let candidate = String(trimmed[range.lowerBound...]).components(separatedBy: .whitespacesAndNewlines).first ?? trimmed
+      if let url = URL(string: candidate), let decoded = QueueShareCodec.decode(url: url) {
+        Haptics.success()
+        scanError = nil
+        scannedPayload = decoded
+        return
+      }
+    }
+    if let url = URL(string: trimmed), let decoded = QueueShareCodec.decode(url: url) {
+      Haptics.success()
+      scanError = nil
+      scannedPayload = decoded
+      return
+    }
+    scanError = L("QR Code ou link não é uma fila válida do Lume Music.")
+  }
+
   var body: some View {
     NavigationStack {
       ScrollView {
-        VStack(spacing: 20) {
-          if !ready {
-            ProgressView().padding(.top, 60)
-          } else if let url = shareURL {
-            VStack(spacing: 14) {
-              // Sem QR (não deveria acontecer com o link compacto), o link continua valendo pelos botões abaixo.
-              if let qr {
-                Image(uiImage: qr)
-                  .interpolation(.none)
-                  .resizable()
-                  .scaledToFit()
-                  .frame(width: 230, height: 230)
-                  .padding(18)
-                  .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.white))
-                  .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
-              }
+        VStack(spacing: 18) {
+          Picker(L("Modo"), selection: $tab) {
+            ForEach(ShareTab.allCases) { Text($0.label).tag($0) }
+          }
+          .pickerStyle(.segmented)
 
-              Text(L("Jam Rápida · {0} músicas", link?.count ?? shareTracks.count))
-                .font(Theme.font(18, .bold))
-                .foregroundStyle(Theme.text)
-
-              Text(L("Aponte a câmera de outro celular com Lume Music para abrir esta fila na hora — ou compartilhe o link."))
-                .font(Theme.font(13.5))
-                .foregroundStyle(Theme.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 12)
-            }
-            .padding(22)
-            .frame(maxWidth: .infinity)
-            .glass(28)
-
-            HStack(spacing: 12) {
-              Button {
-                UIPasteboard.general.string = url.absoluteString
-                Haptics.success()
-                copied = true
-                AppModel.shared.showToast(L("Link da fila copiado"))
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
-              } label: {
-                Label(copied ? L("Copiado!") : L("Copiar link"), systemImage: copied ? "checkmark" : "doc.on.doc")
-                  .font(Theme.font(15, .semibold))
-                  .foregroundStyle(Theme.text)
-                  .frame(maxWidth: .infinity)
-                  .frame(height: 50)
-                  .glassCapsule(interactive: true)
-              }
-              .buttonStyle(.plain)
-
-              ShareLink(item: url) {
-                Label(L("Enviar"), systemImage: "square.and.arrow.up")
-                  .font(Theme.font(15, .bold))
-                  .foregroundStyle(Theme.onPrism)
-                  .frame(maxWidth: .infinity)
-                  .frame(height: 50)
-                  .background(Capsule().fill(Theme.prismDiagonal))
-              }
-            }
+          if tab == .show {
+            showQRSection
           } else {
-            EmptyStateView(
-              icon: "qrcode",
-              title: L("Fila vazia"),
-              message: L("Comece a tocar uma música para compartilhar sua fila via QR Code.")
-            )
+            scanQRSection
           }
         }
         .padding(20)
       }
       .lumeSheetScroll()
-      .onAppear { if !ready { prepare() } }
+      .onAppear {
+        if !ready { prepare() }
+        cameraPermission = AVCaptureDevice.authorizationStatus(for: .video)
+      }
       .background(Theme.canvas.ignoresSafeArea())
-      .navigationTitle(L("Compartilhar fila"))
+      .navigationTitle(L("Jam por QR Code"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .confirmationAction) {
           Button(L("Fechar")) { dismiss() }
         }
       }
+    }
+  }
+
+  @ViewBuilder
+  private var showQRSection: some View {
+    if !ready {
+      ProgressView().padding(.top, 60)
+    } else if let url = shareURL {
+      VStack(spacing: 14) {
+        if let qr {
+          Image(uiImage: qr)
+            .interpolation(.none)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 230, height: 230)
+            .padding(18)
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.white))
+            .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
+        }
+
+        Text(L("Jam Rápida · {0} músicas", link?.count ?? shareTracks.count))
+          .font(Theme.font(18, .bold))
+          .foregroundStyle(Theme.text)
+
+        Text(L("No outro celular, abra o Lume Music → Biblioteca (ou Fila) → ícone QR → Ler QR e aponte a câmera para cá."))
+          .font(Theme.font(13.5))
+          .foregroundStyle(Theme.secondary)
+          .multilineTextAlignment(.center)
+          .padding(.horizontal, 10)
+      }
+      .padding(22)
+      .frame(maxWidth: .infinity)
+      .glass(28)
+
+      HStack(spacing: 12) {
+        Button {
+          UIPasteboard.general.string = url.absoluteString
+          Haptics.success()
+          copied = true
+          app.showToast(L("Link da fila copiado"))
+          DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
+        } label: {
+          Label(copied ? L("Copiado!") : L("Copiar link"), systemImage: copied ? "checkmark" : "doc.on.doc")
+            .font(Theme.font(15, .semibold))
+            .foregroundStyle(Theme.text)
+            .frame(maxWidth: .infinity)
+            .frame(height: 50)
+            .glassCapsule(interactive: true)
+        }
+        .buttonStyle(.plain)
+
+        ShareLink(item: url) {
+          Label(L("Enviar"), systemImage: "square.and.arrow.up")
+            .font(Theme.font(15, .bold))
+            .foregroundStyle(Theme.onPrism)
+            .frame(maxWidth: .infinity)
+            .frame(height: 50)
+            .background(Capsule().fill(Theme.prismDiagonal))
+        }
+      }
+    } else {
+      EmptyStateView(
+        icon: "qrcode",
+        title: L("Fila vazia"),
+        message: L("Comece a tocar uma música para mostrar seu QR Code, ou troque para “Ler QR / Link” acima para importar de um amigo.")
+      )
+    }
+  }
+
+  @ViewBuilder
+  private var scanQRSection: some View {
+    if let received = scannedPayload {
+      VStack(spacing: 16) {
+        VStack(spacing: 6) {
+          Image(systemName: "checkmark.circle.fill")
+            .font(.system(size: 38, weight: .bold))
+            .foregroundStyle(Theme.ok)
+          Text(received.name)
+            .font(Theme.font(20, .bold))
+            .foregroundStyle(Theme.text)
+            .multilineTextAlignment(.center)
+          Text(L("{0} músicas recebidas", received.tracks.count))
+            .font(Theme.font(14, .semibold))
+            .foregroundStyle(Theme.secondary)
+        }
+
+        VStack(alignment: .leading, spacing: 8) {
+          ForEach(Array(received.tracks.prefix(6))) { tr in
+            HStack(spacing: 10) {
+              Image(systemName: "music.note")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+              VStack(alignment: .leading, spacing: 1) {
+                Text(tr.title).font(Theme.font(14, .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                Text(tr.artist).font(Theme.font(12)).foregroundStyle(Theme.secondary).lineLimit(1)
+              }
+              Spacer()
+            }
+          }
+          if received.tracks.count > 6 {
+            Text(L("+ {0} outras músicas", received.tracks.count - 6))
+              .font(Theme.font(12, .semibold))
+              .foregroundStyle(Theme.tertiary)
+          }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+        VStack(spacing: 10) {
+          Button {
+            for tr in received.tracks { store.register(tr) }
+            if let first = received.tracks.first {
+              player.play(first, in: received.tracks, context: received.name)
+            }
+            Haptics.success()
+            app.showToast(L("Tocando “{0}” ({1} músicas)", received.name, received.tracks.count))
+            dismiss()
+            app.showPlayer = true
+          } label: {
+            Label(L("Tocar fila agora"), systemImage: "play.fill")
+              .font(Theme.font(16, .bold))
+              .foregroundStyle(Theme.onPrism)
+              .frame(maxWidth: .infinity)
+              .frame(height: 50)
+              .background(Capsule().fill(Theme.prismDiagonal))
+          }
+          .buttonStyle(.plain)
+
+          Button {
+            let pl = store.createPlaylist(name: received.name, sourceBadge: "QR Jam", tracks: received.tracks)
+            Haptics.success()
+            app.showToast(L("Playlist “{0}” salva na Biblioteca!", pl.name))
+            dismiss()
+            app.select(.library)
+            app.push(.playlist(pl.id))
+          } label: {
+            Label(L("Salvar como playlist"), systemImage: "music.note.list")
+              .font(Theme.font(15, .bold))
+              .foregroundStyle(Theme.text)
+              .frame(maxWidth: .infinity)
+              .frame(height: 48)
+              .glassCapsule(interactive: true)
+          }
+          .buttonStyle(.plain)
+
+          Button {
+            for tr in received.tracks {
+              store.register(tr)
+              player.addToQueue(tr)
+            }
+            Haptics.success()
+            app.showToast(L("{0} músicas adicionadas à sua fila", received.tracks.count))
+            dismiss()
+          } label: {
+            Label(L("Adicionar à minha fila"), systemImage: "text.badge.plus")
+              .font(Theme.font(15, .semibold))
+              .foregroundStyle(Theme.text)
+              .frame(maxWidth: .infinity)
+              .frame(height: 46)
+              .glassCapsule(interactive: true)
+          }
+          .buttonStyle(.plain)
+
+          Button(L("Ler outro QR Code")) {
+            scannedPayload = nil
+            scanError = nil
+          }
+          .font(Theme.font(13.5, .semibold))
+          .foregroundStyle(Theme.secondary)
+          .padding(.top, 4)
+        }
+      }
+      .padding(20)
+      .frame(maxWidth: .infinity)
+      .glass(28)
+    } else {
+      VStack(spacing: 14) {
+        ZStack {
+          if cameraPermission == .authorized {
+            QRCodeCameraView { code in
+              if scannedPayload == nil { handleIncomingText(code) }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(
+              RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Theme.prismDiagonal, lineWidth: 2)
+            )
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+              .stroke(.white.opacity(0.85), lineWidth: 2.5)
+              .frame(width: 180, height: 180)
+          } else {
+            VStack(spacing: 12) {
+              Image(systemName: "qrcode.viewfinder")
+                .font(.system(size: 46, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+              Text(cameraPermission == .denied || cameraPermission == .restricted
+                   ? L("Permissão da câmera bloqueada nos Ajustes do iPhone.")
+                   : L("Aponte a câmera para o QR Code do celular do seu amigo"))
+                .font(Theme.font(14, .medium))
+                .foregroundStyle(Theme.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
+              Button {
+                if cameraPermission == .notDetermined {
+                  AVCaptureDevice.requestAccess(for: .video) { granted in
+                    DispatchQueue.main.async {
+                      cameraPermission = granted ? .authorized : .denied
+                    }
+                  }
+                } else if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+                  UIApplication.shared.open(settingsURL)
+                }
+              } label: {
+                Label(cameraPermission == .notDetermined ? L("Ativar câmera") : L("Abrir Ajustes"), systemImage: "camera.fill")
+                  .font(Theme.font(15, .bold))
+                  .foregroundStyle(Theme.onPrism)
+                  .padding(.horizontal, 22)
+                  .frame(height: 44)
+                  .background(Capsule().fill(Theme.prismDiagonal))
+              }
+              .buttonStyle(.plain)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .glass(24)
+          }
+        }
+        .frame(height: 290)
+
+        if let err = scanError {
+          Text(err)
+            .font(Theme.font(13, .semibold))
+            .foregroundStyle(Theme.danger)
+            .multilineTextAlignment(.center)
+        }
+
+        Button {
+          if let text = UIPasteboard.general.string, !text.isEmpty {
+            handleIncomingText(text)
+          } else {
+            scanError = L("Copie um link lumemusic://queue primeiro para colar aqui.")
+          }
+        } label: {
+          Label(L("Colar link da fila"), systemImage: "doc.on.clipboard")
+            .font(Theme.font(15, .semibold))
+            .foregroundStyle(Theme.text)
+            .frame(maxWidth: .infinity)
+            .frame(height: 48)
+            .glassCapsule(interactive: true)
+        }
+        .buttonStyle(.plain)
+
+        Text(L("Funciona entre iPhone e Android — depois de ler, você escolhe se quer tocar na hora ou salvar como playlist."))
+          .font(Theme.font(12.5))
+          .foregroundStyle(Theme.secondary)
+          .multilineTextAlignment(.center)
+          .padding(.horizontal, 8)
+      }
+    }
+  }
+}
+
+/// Leitor nativo de QR Code via AVFoundation (funciona inclusive dentro do LiveContainer).
+private struct QRCodeCameraView: UIViewRepresentable {
+  let onCode: (String) -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator(onCode: onCode) }
+
+  func makeUIView(context: Context) -> PreviewUIView {
+    let view = PreviewUIView()
+    context.coordinator.start(in: view)
+    return view
+  }
+
+  func updateUIView(_ uiView: PreviewUIView, context: Context) {}
+
+  static func dismantleUIView(_ uiView: PreviewUIView, coordinator: Coordinator) {
+    coordinator.stop()
+  }
+
+  final class PreviewUIView: UIView {
+    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+    var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+  }
+
+  final class Coordinator: NSObject, AVCaptureMetadataOutputObjectsDelegate {
+    private let onCode: (String) -> Void
+    private let session = AVCaptureSession()
+    private var lastFired = Date.distantPast
+
+    init(onCode: @escaping (String) -> Void) { self.onCode = onCode }
+
+    func start(in view: PreviewUIView) {
+      guard let device = AVCaptureDevice.default(for: .video),
+            let input = try? AVCaptureDeviceInput(device: device),
+            session.canAddInput(input)
+      else { return }
+      session.addInput(input)
+      let output = AVCaptureMetadataOutput()
+      guard session.canAddOutput(output) else { return }
+      session.addOutput(output)
+      output.setMetadataObjectsDelegate(self, queue: .main)
+      if output.availableMetadataObjectTypes.contains(.qr) {
+        output.metadataObjectTypes = [.qr]
+      }
+      view.previewLayer.session = session
+      view.previewLayer.videoGravity = .resizeAspectFill
+      DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        self?.session.startRunning()
+      }
+    }
+
+    func stop() {
+      DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        if self?.session.isRunning == true { self?.session.stopRunning() }
+      }
+    }
+
+    func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {
+      guard Date().timeIntervalSince(lastFired) > 1.2,
+            let obj = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
+            let str = obj.stringValue, !str.isEmpty
+      else { return }
+      lastFired = Date()
+      onCode(str)
     }
   }
 }

@@ -804,22 +804,20 @@ struct QueueSheet: View {
       .navigationTitle(tab.label)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        if !player.queue.isEmpty {
-          ToolbarItem(placement: .topBarTrailing) {
-            Button {
-              Haptics.light()
-              showShareQueue = true
-            } label: {
-              Image(systemName: "qrcode")
-                .font(.system(size: 16, weight: .semibold))
-            }
-            .accessibilityLabel(L("Compartilhar fila via QR Code"))
+        ToolbarItem(placement: .topBarTrailing) {
+          Button {
+            Haptics.light()
+            showShareQueue = true
+          } label: {
+            Image(systemName: "qrcode")
+              .font(.system(size: 16, weight: .semibold))
           }
+          .accessibilityLabel(L("Compartilhar ou ler QR Code da fila"))
         }
       }
       .sheet(isPresented: $showShareQueue) {
-        QueueShareSheet()
-          .presentationDetents([.medium, .large])
+        QueueShareSheet(initialTab: player.queue.isEmpty && player.currentTrack == nil ? .scan : .show)
+          .presentationDetents([.large])
           .presentationDragIndicator(.visible)
       }
     }
@@ -1085,22 +1083,34 @@ private struct TrackShareCardSheet: View {
   @State private var style: ArtStyle = .vinyl
   @State private var format: CardFormat = .story
   @State private var includeLyric = true
+  @State private var verseOffset = 0
   @State private var coverImage: UIImage?
   @State private var stageImage: UIImage?
   @State private var rendered: UIImage?
 
+  private var cleanLyricLines: [LyricLine] {
+    guard let lyr = player.lyrics else { return [] }
+    return lyr.lines.filter { line in
+      let s = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+      return !s.isEmpty && s != "♪" && !LyricsService.looksLikeCodeOrCSS(s)
+    }
+  }
+
   private var lyricVerse: String? {
-    guard includeLyric, let lyr = player.lyrics, !lyr.lines.isEmpty else { return nil }
+    guard includeLyric, let lyr = player.lyrics else { return nil }
+    let lines = cleanLyricLines
+    guard !lines.isEmpty else { return nil }
     let t = PlaybackClock.shared.currentTime + 0.3 + store.lyricsOffset(for: track.id)
-    var idx = 0
+    var baseIdx = 0
     if lyr.synced {
-      for (i, l) in lyr.lines.enumerated() {
-        if l.time <= t { idx = i } else { break }
+      for (i, l) in lines.enumerated() {
+        if l.time <= t { baseIdx = i } else { break }
       }
     }
-    let l1 = lyr.lines.indices.contains(idx) ? lyr.lines[idx].text : ""
-    let l2 = lyr.lines.indices.contains(idx + 1) ? lyr.lines[idx + 1].text : ""
-    let joined = [l1, l2].filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty && $0 != "♪" }.joined(separator: "\n")
+    let idx = (baseIdx + verseOffset) % lines.count
+    let l1 = lines[idx].text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let l2 = (idx + 1 < lines.count) ? lines[idx + 1].text.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    let joined = [l1, l2].filter { !$0.isEmpty }.joined(separator: "\n")
     return joined.isEmpty ? nil : joined
   }
 
@@ -1120,16 +1130,37 @@ private struct TrackShareCardSheet: View {
           .pickerStyle(.segmented)
           .padding(.horizontal, 16)
 
-          if player.lyrics?.lines.isEmpty == false {
-            Toggle(L("Incluir verso da letra"), isOn: $includeLyric)
-              .font(Theme.font(14, .semibold))
-              .padding(.horizontal, 20)
+          if !cleanLyricLines.isEmpty {
+            HStack(spacing: 10) {
+              Toggle(L("Incluir verso da letra"), isOn: $includeLyric)
+                .font(Theme.font(14, .semibold))
+              if includeLyric && cleanLyricLines.count > 2 {
+                Button {
+                  Haptics.selection()
+                  verseOffset = (verseOffset + 2) % cleanLyricLines.count
+                } label: {
+                  Label(L("Outro verso"), systemImage: "arrow.triangle.2.circlepath")
+                    .font(Theme.font(12, .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
+                    .glassCapsule(interactive: true)
+                }
+                .buttonStyle(.plain)
+              }
+            }
+            .padding(.horizontal, 20)
           }
 
+          let previewScale: CGFloat = format == .story ? 0.68 : 0.94
+          let previewW: CGFloat = (format == .story ? 360 : 310) * previewScale
+          let previewH: CGFloat = (format == .story ? 640 : 390) * previewScale
+
           cardView
-            .scaleEffect(format == .story ? 0.72 : 1.0)
-            .frame(height: format == .story ? 415 : 370)
-            .shadow(color: .black.opacity(0.42), radius: 24, y: 12)
+            .scaleEffect(previewScale)
+            .frame(width: previewW, height: previewH)
+            .padding(.vertical, 8)
+            .shadow(color: .black.opacity(0.42), radius: 22, y: 10)
 
           if let rendered {
             ShareLink(item: Image(uiImage: rendered), preview: SharePreview("\(track.title) — \(track.artist)", image: Image(uiImage: rendered))) {
@@ -1141,6 +1172,7 @@ private struct TrackShareCardSheet: View {
                 .background(Capsule().fill(Theme.prismDiagonal))
             }
             .padding(.horizontal, 24)
+            .padding(.bottom, 12)
           }
         }
         .padding(.vertical, 12)
@@ -1152,7 +1184,7 @@ private struct TrackShareCardSheet: View {
       .navigationTitle(L("Cartão Stories"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("Fechar")) { dismiss() } } }
-      .task(id: "\(style.rawValue)|\(format.rawValue)|\(includeLyric)") {
+      .task(id: "\(style.rawValue)|\(format.rawValue)|\(includeLyric)|\(verseOffset)") {
         await rebuildAsset()
       }
     }

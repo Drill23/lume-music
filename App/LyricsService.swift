@@ -29,9 +29,20 @@ actor LyricsService {
     let key = Track.stableId(title: track.title, artist: track.artist)
     if let mem = memCache[key] { return mem }
     if let data = try? Data(contentsOf: diskURL(for: key)),
-       let saved = try? JSONDecoder().decode(LyricsBundle.self, from: data) {
-      memCache[key] = saved
-      return saved
+       var saved = try? JSONDecoder().decode(LyricsBundle.self, from: data) {
+      let cleaned = saved.lines.filter { !Self.looksLikeCodeOrCSS($0.text) }
+      if cleaned.count != saved.lines.count {
+        if cleaned.count >= 4 {
+          saved.lines = cleaned
+          save(saved)
+          return saved
+        } else {
+          try? FileManager.default.removeItem(at: diskURL(for: key))
+        }
+      } else {
+        memCache[key] = saved
+        return saved
+      }
     }
     if let t = negCache[key], Date().timeIntervalSince(t) < 24 * 3600 { return nil }
     if let running = inflight[key] { return await running.value }
@@ -399,6 +410,8 @@ actor LyricsService {
     let body = rest[rest.index(after: start)...]
     let end = body.range(of: "</div>")?.lowerBound ?? body.endIndex
     var chunk = String(body[..<end])
+    // Remove blocos <style>, <script> e <noscript> ANTES de tirar as tags HTML (evita vazar CSS na letra).
+    chunk = chunk.replacingOccurrences(of: #"(?is)<(style|script|noscript)\b[^>]*>.*?</\1>"#, with: "", options: .regularExpression)
     chunk = chunk.replacingOccurrences(of: #"<br\s*/?>"#, with: "\n", options: .regularExpression)
     chunk = chunk.replacingOccurrences(of: #"</p>"#, with: "\n\n", options: .regularExpression)
     chunk = chunk.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
@@ -445,11 +458,23 @@ actor LyricsService {
     return true
   }
 
+  nonisolated static func looksLikeCodeOrCSS(_ line: String) -> Bool {
+    let l = line.lowercased()
+    if l.contains("{") && (l.contains(":") || l.contains(";") || l.contains("}")) { return true }
+    if l.contains("cubic-bezier") || l.contains("animation:") || l.contains("padding:")
+      || l.contains("margin:") || l.contains("font-size:") || l.contains("display:")
+      || l.contains("@media") || l.contains("@keyframes") || l.contains("floattext")
+      || l.contains("function(") || l.contains("document.") || l.contains("background:")
+    { return true }
+    return false
+  }
+
   private static func plainLines(_ text: String) -> [LyricLine]? {
     let raw = text.components(separatedBy: .newlines)
       .map { $0.trimmingCharacters(in: .whitespaces) }
       .filter { !$0.isEmpty }
       .filter { !($0.hasPrefix("[") && $0.hasSuffix("]")) }
+      .filter { !looksLikeCodeOrCSS($0) }
     guard usable(raw) else { return nil }
     return raw.enumerated().map { LyricLine(id: $0.offset, time: Double($0.offset) * 3.5, text: $0.element, translated: nil) }
   }

@@ -1,4 +1,4 @@
-# Lume Music 6.0.0
+# Lume Music 6.0.2
 
 **Site:** https://lume-music-enq.pages.dev/ (espelho: https://drill23.github.io/lume-music/)
 
@@ -6,7 +6,11 @@
 
 Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass) e **Android** (Kotlin + Jetpack Compose + Media3, pasta `android/`), com os mesmos palcos analógicos, visualizadores em tempo real e experiência unificada nas duas plataformas.
 
-## Novidades da versão 6.0.0
+## Novidades da versão 6.0.2
+
+- **Leitor de QR Code embutido (Biblioteca e Fila):** leia o QR da fila do amigo direto pela câmera dentro do Lume Music (funciona no Android e no iPhone, inclusive dentro do LiveContainer) ou cole o link, escolhendo em 1 toque entre **Tocar fila agora**, **Salvar como playlist** ou **Adicionar à minha fila**.
+- **Cartão Stories 9:16 corrigido:** ajuste de escala no iPhone (sem sobrepor os botões), remoção de CSS/código vazado das letras do Letras.mus.br (inclusive em letras já em cache) e novo botão **"Outro verso"** para escolher exatamente qual frase vai para o Story.
+- **Rádios Ao Vivo Mundiais (Radio Browser):** mais de 55.000 emissoras FM e digitais em 220+ países integradas no Início e no Modo Carro.
 
 - **Modo Carro completo:** painel automotivo adaptativo em retrato e paisagem, tela sempre acesa, relógio digital, indicador de saída Bluetooth/Carro, modo noturno de baixo brilho, botões extragrandes, letra ao vivo, gestos cegos na tela inteira (deslizar ←/→, toque duplo, deslizar ↑) e gaveta rápida de Fila, Mixes, Curtidas e Recentes.
 - **Modo Karaokê em tempo real (DSP):** atenuador vocal Mid-Side com preservação dos sub-graves (<180 Hz) em 1 toque no palco de Letras e no Modo Carro.

@@ -73,6 +73,7 @@ object AppModel {
     var showCoverFlow by mutableStateOf(false)
     var showCarMode by mutableStateOf(false)
     var showQueueShare by mutableStateOf(false)
+    var queueShareInitialTab by mutableStateOf("show")
     var shareStoryTrack by mutableStateOf<Track?>(null)
     var playlistPickerTrack by mutableStateOf<Track?>(null)
     var menuTrack by mutableStateOf<Track?>(null)

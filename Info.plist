@@ -69,6 +69,8 @@
 	</dict>
 	<key>NSAppleMusicUsageDescription</key>
 	<string>O Lume Music acessa sua biblioteca do Apple Music apenas quando você toca em Importar para trazer suas playlists e faixas em 1 clique.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>O Lume Music usa a câmera apenas quando você toca em Ler QR Code para importar músicas e filas de outro aparelho.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

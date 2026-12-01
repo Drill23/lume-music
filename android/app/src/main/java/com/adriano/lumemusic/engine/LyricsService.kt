@@ -48,7 +48,20 @@ object LyricsService {
                 if (f.exists()) LumeJson.decodeFromString(LyricsBundle.serializer(), f.readText()) else null
             } catch (_: Exception) { null }
         }
-        if (fromDisk != null) { trimMap(memCache); memCache[key] = fromDisk; return fromDisk }
+        if (fromDisk != null) {
+            val cleaned = fromDisk.lines.filter { !looksLikeCodeOrCss(it.text) }
+            if (cleaned.size != fromDisk.lines.size) {
+                if (cleaned.size >= 4) {
+                    val fixed = fromDisk.copy(lines = cleaned)
+                    save(fixed)
+                    return fixed
+                } else {
+                    withContext(Dispatchers.IO) { try { diskFile(key).delete() } catch (_: Exception) {} }
+                }
+            } else {
+                trimMap(memCache); memCache[key] = fromDisk; return fromDisk
+            }
+        }
         negCache[key]?.let { if (System.currentTimeMillis() - it < 24 * 3600_000L) return null }
 
         val fresh = CompletableDeferred<LyricsBundle?>()
@@ -359,6 +372,8 @@ object LyricsService {
         val body = rest.substring(start + 1)
         val end = body.indexOf("</div>").let { if (it < 0) body.length else it }
         var chunk = body.substring(0, end)
+        // Remove blocos <style>, <script> e <noscript> ANTES de tirar as tags HTML (evita vazar CSS na letra).
+        chunk = chunk.replace(Regex("""<(style|script|noscript)\b[^>]*>[\s\S]*?</\1>""", RegexOption.IGNORE_CASE), "")
         chunk = chunk.replace(Regex("""<br\s*/?>"""), "\n").replace(Regex("""</p>"""), "\n\n").replace(Regex("""<[^>]+>"""), "")
         for ((k, v) in listOf("&amp;" to "&", "&quot;" to "\"", "&#39;" to "'", "&lt;" to "<", "&gt;" to ">", "&nbsp;" to " ")) chunk = chunk.replace(k, v)
         val lines = plainLines(chunk) ?: return null
@@ -397,9 +412,19 @@ object LyricsService {
         return true
     }
 
+    fun looksLikeCodeOrCss(line: String): Boolean {
+        val l = line.lowercase()
+        if (l.contains("{") && (l.contains(":") || l.contains(";") || l.contains("}"))) return true
+        return l.contains("cubic-bezier") || l.contains("animation:") || l.contains("padding:")
+            || l.contains("margin:") || l.contains("font-size:") || l.contains("display:")
+            || l.contains("@media") || l.contains("@keyframes") || l.contains("floattext")
+            || l.contains("function(") || l.contains("document.") || l.contains("background:")
+    }
+
     fun plainLines(text: String): List<LyricLine>? {
         val raw = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
             .filter { !(it.startsWith("[") && it.endsWith("]")) }
+            .filter { !looksLikeCodeOrCss(it) }
         if (!usable(raw)) return null
         return raw.mapIndexed { i, s -> LyricLine(i, i * 3.5, s, null) }
     }

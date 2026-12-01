@@ -262,19 +262,44 @@ fun MomentMixesSection() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QueueShareSheet(onDismiss: () -> Unit) {
+fun QueueShareSheet(initialTab: String = "show", onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val q = AudioPlayer.queue
     val cur = AudioPlayer.currentIndex.coerceIn(0, (q.size - 1).coerceAtLeast(0))
     val now = AudioPlayer.currentTrack
     val slice = remember(q, cur, now) { if (q.isEmpty()) listOfNotNull(now) else q.drop(cur).take(15) }
-    // Link compacto que sempre cabe no QR (antes, 15 faixas com capa passavam do limite e aparecia "fila vazia").
     val link = remember(slice) {
         QueueShareCodec.shareLink(slice, AudioPlayer.contextLabel().ifEmpty { L("Jam no Lume Music") })
     }
     val shareUrl = link?.first
     val matrix = remember(shareUrl) { shareUrl?.let { QrMatrix.build(it) } }
+    var tab by remember(initialTab) { mutableStateOf(initialTab) }
     var copied by remember { mutableStateOf(false) }
+    var scanned by remember { mutableStateOf<Pair<String, List<Track>>?>(null) }
+    var scanError by remember { mutableStateOf<String?>(null) }
+    var hasCamera by remember {
+        mutableStateOf(
+            androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val camLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted -> hasCamera = granted }
+
+    fun handleIncoming(raw: String) {
+        val trimmed = raw.trim()
+        val idx = trimmed.indexOf("lumemusic://queue", ignoreCase = true)
+        val candidate = if (idx >= 0) trimmed.substring(idx).split(Regex("\\s+")).firstOrNull() ?: trimmed else trimmed
+        val decoded = QueueShareCodec.decode(android.net.Uri.parse(candidate))
+        if (decoded != null && decoded.second.isNotEmpty()) {
+            Haptics.success()
+            scanError = null
+            scanned = decoded
+        } else {
+            scanError = L("QR Code ou link não é uma fila válida do Lume Music.")
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -284,92 +309,246 @@ fun QueueShareSheet(onDismiss: () -> Unit) {
         contentColor = Theme.text,
     ) {
         Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp).padding(bottom = 20.dp),
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(bottom = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(L("Compartilhar fila · Jam Rápida"), style = Theme.font(20f, FontWeight.Bold, Theme.text))
-            if (shareUrl != null) {
-                if (matrix != null) Box(
-                    Modifier
-                        .size(230.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color.White)
-                        .padding(16.dp),
-                ) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val rows = matrix.size
-                        val cols = matrix.firstOrNull()?.size ?: 0
-                        if (rows > 0 && cols > 0) {
-                            val cell = minOf(size.width / cols, size.height / rows)
-                            val ox = (size.width - cell * cols) / 2f
-                            val oy = (size.height - cell * rows) / 2f
-                            for (y in 0 until rows) {
-                                for (x in 0 until cols) {
-                                    if (matrix[y][x]) {
-                                        drawRect(
-                                            Color.Black,
-                                            topLeft = Offset(ox + x * cell, oy + y * cell),
-                                            size = Size(cell + 0.5f, cell + 0.5f),
-                                        )
+            Text(L("Jam por QR Code"), style = Theme.font(20f, FontWeight.Bold, Theme.text))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrismChip(L("Mostrar QR"), tab == "show") { tab = "show" }
+                PrismChip(L("Ler QR / Link"), tab == "scan") { tab = "scan" }
+            }
+
+            if (tab == "show") {
+                if (shareUrl != null) {
+                    if (matrix != null) Box(
+                        Modifier
+                            .size(230.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color.White)
+                            .padding(16.dp),
+                    ) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val rows = matrix.size
+                            val cols = matrix.firstOrNull()?.size ?: 0
+                            if (rows > 0 && cols > 0) {
+                                val cell = minOf(size.width / cols, size.height / rows)
+                                val ox = (size.width - cell * cols) / 2f
+                                val oy = (size.height - cell * rows) / 2f
+                                for (y in 0 until rows) {
+                                    for (x in 0 until cols) {
+                                        if (matrix[y][x]) {
+                                            drawRect(
+                                                Color.Black,
+                                                topLeft = Offset(ox + x * cell, oy + y * cell),
+                                                size = Size(cell + 0.5f, cell + 0.5f),
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
-                Text(
-                    L("Jam Rápida · {0} músicas", link?.second ?: slice.size),
-                    style = Theme.font(17f, FontWeight.Bold, Theme.text),
-                )
-                Text(
-                    L("Aponte a câmera de outro celular (iPhone ou Android) com Lume Music para abrir esta fila na hora."),
-                    style = Theme.font(13.5f, color = Theme.secondary),
-                    textAlign = TextAlign.Center,
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .glass(RoundedCornerShape(50))
-                            .pressable(0.95f) {
-                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("Lume Music Queue", shareUrl))
-                                Haptics.success()
-                                copied = true
-                                AppModel.showToast(L("Link da fila copiado"))
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(sf(if (copied) "checkmark" else "doc.on.doc"), null, tint = Theme.text, modifier = Modifier.size(17.dp))
-                            Text(if (copied) L("Copiado!") else L("Copiar link"), style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text))
+                    Text(
+                        L("Jam Rápida · {0} músicas", link?.second ?: slice.size),
+                        style = Theme.font(17f, FontWeight.Bold, Theme.text),
+                    )
+                    Text(
+                        L("No outro celular, abra o Lume Music → Biblioteca (ou Fila) → ícone QR → Ler QR e aponte a câmera para cá."),
+                        style = Theme.font(13.5f, color = Theme.secondary),
+                        textAlign = TextAlign.Center,
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                                .glass(RoundedCornerShape(50))
+                                .pressable(0.95f) {
+                                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    cm?.setPrimaryClip(ClipData.newPlainText("Lume Music Queue", shareUrl))
+                                    Haptics.success()
+                                    copied = true
+                                    AppModel.showToast(L("Link da fila copiado"))
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(sf(if (copied) "checkmark" else "doc.on.doc"), null, tint = Theme.text, modifier = Modifier.size(17.dp))
+                                Text(if (copied) L("Copiado!") else L("Copiar link"), style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text))
+                            }
+                        }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Theme.prismDiagonal)
+                                .pressable(0.95f) {
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, L("Ouça minha fila no Lume Music:\n{0}", shareUrl))
+                                    }
+                                    runCatching { ctx.startActivity(Intent.createChooser(intent, L("Compartilhar fila"))) }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(sf("square.and.arrow.up"), null, tint = Theme.onPrism, modifier = Modifier.size(17.dp))
+                                Text(L("Enviar"), style = Theme.font(14.5f, FontWeight.Bold, Theme.onPrism))
+                            }
                         }
                     }
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(Theme.prismDiagonal)
-                            .pressable(0.95f) {
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, L("Ouça minha fila no Lume Music:\n{0}", shareUrl))
-                                }
-                                runCatching { ctx.startActivity(Intent.createChooser(intent, L("Compartilhar fila"))) }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(sf("square.and.arrow.up"), null, tint = Theme.onPrism, modifier = Modifier.size(17.dp))
-                            Text(L("Enviar"), style = Theme.font(14.5f, FontWeight.Bold, Theme.onPrism))
-                        }
-                    }
+                } else {
+                    Text(
+                        L("Comece a tocar uma música para mostrar seu QR Code, ou toque em “Ler QR / Link” acima para importar de um amigo."),
+                        style = Theme.font(14f, color = Theme.secondary),
+                        textAlign = TextAlign.Center,
+                    )
                 }
             } else {
-                Text(L("Comece a tocar uma música para compartilhar sua fila via QR Code."), style = Theme.font(14f, color = Theme.secondary), textAlign = TextAlign.Center)
+                val rec = scanned
+                if (rec != null) {
+                    val (jamName, jamTracks) = rec
+                    Column(
+                        Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp)).padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(sf("checkmark"), null, tint = Theme.ok, modifier = Modifier.size(34.dp))
+                        Text(jamName, style = Theme.font(19f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center)
+                        Text(L("{0} músicas recebidas", jamTracks.size), style = Theme.font(13.5f, FontWeight.SemiBold, Theme.secondary))
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Theme.fill).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            jamTracks.take(6).forEach { tr ->
+                                Text("${tr.title} — ${tr.artist}", style = Theme.font(13.5f, FontWeight.Medium, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (jamTracks.size > 6) {
+                                Text(L("+ {0} outras músicas", jamTracks.size - 6), style = Theme.font(12f, FontWeight.SemiBold, Theme.tertiary))
+                            }
+                        }
+                        Box(
+                            Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(50)).background(Theme.prismDiagonal)
+                                .pressable(0.95f) {
+                                    for (tr in jamTracks) LibraryStore.register(tr)
+                                    AudioPlayer.play(jamTracks.first(), jamTracks, jamName)
+                                    Haptics.success()
+                                    AppModel.showToast(L("Tocando “{0}” ({1} músicas)", jamName, jamTracks.size))
+                                    onDismiss()
+                                    AppModel.showPlayer = true
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(L("Tocar fila agora"), style = Theme.font(15.5f, FontWeight.Bold, Theme.onPrism))
+                        }
+                        Box(
+                            Modifier.fillMaxWidth().height(48.dp).glass(RoundedCornerShape(50))
+                                .pressable(0.95f) {
+                                    val pl = LibraryStore.createPlaylist(jamName, sourceBadge = "QR Jam", tracks = jamTracks)
+                                    Haptics.success()
+                                    AppModel.showToast(L("Playlist “{0}” salva na Biblioteca!", pl.name))
+                                    onDismiss()
+                                    AppModel.select(com.adriano.lumemusic.data.AppTab.LIBRARY)
+                                    AppModel.push(com.adriano.lumemusic.ui.LumeRoute.Playlist(pl.id))
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(L("Salvar como playlist"), style = Theme.font(15f, FontWeight.Bold, Theme.text))
+                        }
+                        Box(
+                            Modifier.fillMaxWidth().height(46.dp).glass(RoundedCornerShape(50))
+                                .pressable(0.95f) {
+                                    for (tr in jamTracks) {
+                                        LibraryStore.register(tr)
+                                        AudioPlayer.addToQueue(tr)
+                                    }
+                                    Haptics.success()
+                                    AppModel.showToast(L("{0} músicas adicionadas à sua fila", jamTracks.size))
+                                    onDismiss()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(L("Adicionar à minha fila"), style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text))
+                        }
+                        Box(Modifier.pressable(0.94f) { scanned = null; scanError = null }.padding(6.dp)) {
+                            Text(L("Ler outro QR Code"), style = Theme.font(13.5f, FontWeight.SemiBold, Theme.secondary))
+                        }
+                    }
+                } else {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(270.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color.Black.copy(0.35f))
+                            .border(1.5.dp, Theme.hairline, RoundedCornerShape(24.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (hasCamera) {
+                            QrCameraScannerView(Modifier.fillMaxSize()) { code ->
+                                if (scanned == null) handleIncoming(code)
+                            }
+                            Box(
+                                Modifier.size(175.dp).border(2.5.dp, Color.White.copy(0.85f), RoundedCornerShape(18.dp)),
+                            )
+                        } else {
+                            Column(
+                                Modifier.padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(sf("qrcode"), null, tint = Theme.accent, modifier = Modifier.size(44.dp))
+                                Text(
+                                    L("Aponte a câmera para o QR Code do celular do seu amigo"),
+                                    style = Theme.font(14f, FontWeight.Medium, Theme.secondary),
+                                    textAlign = TextAlign.Center,
+                                )
+                                Box(
+                                    Modifier.height(44.dp).clip(RoundedCornerShape(50)).background(Theme.prismDiagonal)
+                                        .pressable(0.95f) { camLauncher.launch(android.Manifest.permission.CAMERA) }
+                                        .padding(horizontal = 22.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(L("Ativar câmera"), style = Theme.font(14.5f, FontWeight.Bold, Theme.onPrism))
+                                }
+                            }
+                        }
+                    }
+
+                    scanError?.let { err ->
+                        Text(err, style = Theme.font(13f, FontWeight.SemiBold, Theme.danger), textAlign = TextAlign.Center)
+                    }
+
+                    Box(
+                        Modifier.fillMaxWidth().height(48.dp).glass(RoundedCornerShape(50))
+                            .pressable(0.95f) {
+                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+                                if (clip.isNotBlank()) handleIncoming(clip)
+                                else scanError = L("Copie um link lumemusic://queue primeiro para colar aqui.")
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(sf("doc.on.doc"), null, tint = Theme.text, modifier = Modifier.size(17.dp))
+                            Text(L("Colar link da fila"), style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text))
+                        }
+                    }
+
+                    Text(
+                        L("Funciona entre iPhone e Android — depois de ler, você escolhe se quer tocar na hora ou salvar como playlist."),
+                        style = Theme.font(12.5f, color = Theme.secondary),
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
     }
@@ -384,25 +563,32 @@ fun ShareStorySheet(track: Track, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var style by remember { mutableStateOf("vinyl") } // cover, vinyl, cassette
     var includeLyric by remember { mutableStateOf(true) }
+    var verseOffset by remember { mutableStateOf(0) }
     var previewBmp by remember { mutableStateOf<Bitmap?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    val lyricVerse = remember(track.id, AudioPlayer.lyrics, includeLyric) {
-        if (!includeLyric) null else {
+    val cleanLines = remember(AudioPlayer.lyrics) {
+        AudioPlayer.lyrics?.lines?.filter {
+            val s = it.text.trim()
+            s.isNotEmpty() && s != "♪" && !com.adriano.lumemusic.engine.LyricsService.looksLikeCodeOrCss(s)
+        } ?: emptyList()
+    }
+
+    val lyricVerse = remember(track.id, cleanLines, includeLyric, verseOffset) {
+        if (!includeLyric || cleanLines.isEmpty()) null else {
             val lyr = AudioPlayer.lyrics
-            if (lyr == null || lyr.lines.isEmpty()) null else {
-                val off = LibraryStore.lyricsOffset(track.id)
-                val t = PlaybackClock.currentTime + 0.3 + off
-                var idx = 0
-                if (lyr.synced) {
-                    for (i in lyr.lines.indices) {
-                        if (lyr.lines[i].time <= t) idx = i else break
-                    }
+            val off = LibraryStore.lyricsOffset(track.id)
+            val t = PlaybackClock.currentTime + 0.3 + off
+            var baseIdx = 0
+            if (lyr?.synced == true) {
+                for (i in cleanLines.indices) {
+                    if (cleanLines[i].time <= t) baseIdx = i else break
                 }
-                val l1 = lyr.lines.getOrNull(idx)?.text.orEmpty()
-                val l2 = lyr.lines.getOrNull(idx + 1)?.text.orEmpty()
-                listOf(l1, l2).filter { it.isNotBlank() && it != "♪" }.joinToString("\n").takeIf { it.isNotEmpty() }
             }
+            val idx = (baseIdx + verseOffset) % cleanLines.size
+            val l1 = cleanLines.getOrNull(idx)?.text?.trim().orEmpty()
+            val l2 = cleanLines.getOrNull(idx + 1)?.text?.trim().orEmpty()
+            listOf(l1, l2).filter { it.isNotBlank() }.joinToString("\n").takeIf { it.isNotEmpty() }
         }
     }
 
@@ -439,12 +625,16 @@ fun ShareStorySheet(track: Track, onDismiss: () -> Unit) {
                 PrismChip(L("Fita K7"), style == "cassette") { style = "cassette" }
             }
 
-            if (AudioPlayer.lyrics?.lines?.isNotEmpty() == true) {
+            if (cleanLines.isNotEmpty()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(L("Incluir verso da letra"), style = Theme.font(14.5f, FontWeight.Medium, Theme.text), modifier = Modifier.weight(1f))
+                    if (includeLyric && cleanLines.size > 2) {
+                        PrismChip(L("Outro verso"), false) { verseOffset = (verseOffset + 2) % cleanLines.size }
+                    }
                     Switch(
                         checked = includeLyric,
                         onCheckedChange = { includeLyric = it },

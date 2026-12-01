@@ -69,7 +69,7 @@ fun SheetsHost() {
     if (AppModel.showSuggestions) SuggestionsSheet { AppModel.showSuggestions = false; AppModel.suggestionsTrack = null }
     if (AppModel.tabletSheet == "sleep") SleepTimerSheet { AppModel.tabletSheet = null }
     if (AppModel.tabletSheet == "styles") StylesSheet { AppModel.tabletSheet = null }
-    if (AppModel.showQueueShare) com.adriano.lumemusic.ui.screens.QueueShareSheet { AppModel.showQueueShare = false }
+    if (AppModel.showQueueShare) com.adriano.lumemusic.ui.screens.QueueShareSheet(AppModel.queueShareInitialTab) { AppModel.showQueueShare = false }
     AppModel.shareStoryTrack?.let { tr -> com.adriano.lumemusic.ui.screens.ShareStorySheet(tr) { AppModel.shareStoryTrack = null } }
 }
 
@@ -293,8 +293,12 @@ fun QueueSheet(onDismiss: () -> Unit) {
                 ) { AudioPlayer.repeatMode = AudioPlayer.repeatMode.next }
             }
             item { PrismChip(L("Rádio"), AudioPlayer.autoplayRadio, "infinity") { AudioPlayer.autoplayRadio = !AudioPlayer.autoplayRadio } }
-            if (q.isNotEmpty()) {
-                item { PrismChip(L("QR / Jam"), false, "qrcode") { onDismiss(); AppModel.showQueueShare = true } }
+            item {
+                PrismChip(L("QR / Jam"), false, "qrcode") {
+                    onDismiss()
+                    AppModel.queueShareInitialTab = if (q.isEmpty() && AudioPlayer.currentTrack == null) "scan" else "show"
+                    AppModel.showQueueShare = true
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
