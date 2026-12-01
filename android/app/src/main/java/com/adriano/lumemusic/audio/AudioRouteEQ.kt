@@ -167,17 +167,41 @@ object AudioRouteManager {
  * Formato 100% compatível com o iOS — iPhone e Android leem os QR Codes um do outro.
  */
 object QueueShareCodec {
-    fun shareUrl(tracks: List<Track>, name: String? = null): String? {
+    /**
+     * Tamanho máximo do link para o QR Code. 15 faixas com capa davam ~5.000 caracteres, acima do limite do QR
+     * (2.331 bytes no nível M): o zxing falhava e a tela mostrava "Fila vazia". Com até 1.400 o QR fica num
+     * tamanho que a câmera lê fácil na tela de outro celular.
+     */
+    const val QR_MAX_CHARS = 1400
+
+    fun shareUrl(tracks: List<Track>, name: String? = null): String? = shareLink(tracks, name)?.first
+
+    /**
+     * Link que sempre cabe no QR + quantas faixas foram nele. Tenta todas as faixas com capa; se não couber, tira as
+     * capas (o app que recebe busca a capa sozinho) e, se ainda for grande, diminui o número de faixas.
+     * Mesmo formato da 6.0.0: quem não atualizou continua lendo.
+     */
+    fun shareLink(tracks: List<Track>, name: String? = null): Pair<String, Int>? {
         val slice = tracks.take(15)
         if (slice.isEmpty()) return null
+        build(slice, name, compact = false).takeIf { it.length <= QR_MAX_CHARS }?.let { return it to slice.size }
+        for (count in slice.size downTo 1) {
+            build(slice.take(count), name, compact = true).takeIf { it.length <= QR_MAX_CHARS }?.let { return it to count }
+        }
+        return build(slice.take(1), null, compact = true) to 1
+    }
+
+    private fun build(slice: List<Track>, name: String?, compact: Boolean): String {
         val rows = JSONArray()
         for (tr in slice) {
             val row = JSONArray()
-            row.put(tr.id)
+            // id vazio = o app que recebe recria (pelo videoId ou pelo id estável de título + artista).
+            val derivable = tr.id == tr.videoId || tr.id == Track.stableId(tr.title, tr.artist)
+            row.put(if (compact && (derivable || tr.id.length > 24)) "" else tr.id)
             row.put(tr.videoId ?: "")
-            row.put(tr.title.take(64))
-            row.put(tr.artist.take(48))
-            row.put(if (tr.artworkURL.length <= 140) tr.artworkURL else "")
+            row.put(tr.title.take(if (compact) 48 else 64))
+            row.put(tr.artist.take(if (compact) 32 else 48))
+            row.put(if (!compact && tr.artworkURL.length <= 140) tr.artworkURL else "")
             rows.put(row)
         }
         val payload = JSONObject()

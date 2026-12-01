@@ -266,10 +266,13 @@ fun QueueShareSheet(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val q = AudioPlayer.queue
     val cur = AudioPlayer.currentIndex.coerceIn(0, (q.size - 1).coerceAtLeast(0))
-    val slice = remember(q, cur) { if (q.isEmpty()) emptyList() else q.drop(cur).take(15) }
-    val shareUrl = remember(slice) {
-        QueueShareCodec.shareUrl(slice, AudioPlayer.contextLabel().ifEmpty { L("Jam no Lume Music") })
+    val now = AudioPlayer.currentTrack
+    val slice = remember(q, cur, now) { if (q.isEmpty()) listOfNotNull(now) else q.drop(cur).take(15) }
+    // Link compacto que sempre cabe no QR (antes, 15 faixas com capa passavam do limite e aparecia "fila vazia").
+    val link = remember(slice) {
+        QueueShareCodec.shareLink(slice, AudioPlayer.contextLabel().ifEmpty { L("Jam no Lume Music") })
     }
+    val shareUrl = link?.first
     val matrix = remember(shareUrl) { shareUrl?.let { QrMatrix.build(it) } }
     var copied by remember { mutableStateOf(false) }
 
@@ -286,8 +289,8 @@ fun QueueShareSheet(onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(L("Compartilhar fila · Jam Rápida"), style = Theme.font(20f, FontWeight.Bold, Theme.text))
-            if (shareUrl != null && matrix != null) {
-                Box(
+            if (shareUrl != null) {
+                if (matrix != null) Box(
                     Modifier
                         .size(230.dp)
                         .clip(RoundedCornerShape(24.dp))
@@ -316,7 +319,7 @@ fun QueueShareSheet(onDismiss: () -> Unit) {
                     }
                 }
                 Text(
-                    L("Jam Rápida · {0} músicas", slice.size),
+                    L("Jam Rápida · {0} músicas", link?.second ?: slice.size),
                     style = Theme.font(17f, FontWeight.Bold, Theme.text),
                 )
                 Text(

@@ -128,22 +128,48 @@ enum QueueShareCodec {
     let t: [[String]] // [id, videoId, title, artist, artworkURL]
   }
 
+  /// Tamanho máximo do link para o QR Code. 15 faixas com capa davam ~5.000 caracteres, acima do limite do QR
+  /// (2.331 bytes no nível M): o gerador falhava e a tela mostrava "Fila vazia". Com até 1.400 o QR fica
+  /// num tamanho que a câmera lê fácil na tela de outro celular.
+  static let qrMaxChars = 1400
+
   /// Gera link `lumemusic://queue?d=<base64url>` com até 15 faixas da fila atual (compacto para leitura rápida no QR).
   static func shareURL(tracks: [Track], name: String? = nil) -> URL? {
+    shareLink(tracks: tracks, name: name)?.url
+  }
+
+  /// Link que sempre cabe no QR + quantas faixas foram nele. Tenta primeiro todas as faixas com capa; se não couber,
+  /// tira as capas (o app que recebe busca a capa sozinho) e, se ainda for grande, diminui o número de faixas.
+  /// O formato é o mesmo da 6.0.0: quem ainda não atualizou continua lendo.
+  static func shareLink(tracks: [Track], name: String? = nil) -> (url: URL, count: Int)? {
     let slice = Array(tracks.prefix(15))
     guard !slice.isEmpty else { return nil }
+    if let u = build(slice, name: name, compact: false), u.absoluteString.count <= qrMaxChars { return (u, slice.count) }
+    for count in stride(from: slice.count, through: 1, by: -1) {
+      if let u = build(Array(slice.prefix(count)), name: name, compact: true), u.absoluteString.count <= qrMaxChars {
+        return (u, count)
+      }
+    }
+    return build([slice[0]], name: nil, compact: true).map { ($0, 1) }
+  }
+
+  private static func build(_ slice: [Track], name: String?, compact: Bool) -> URL? {
     let rows = slice.map { tr -> [String] in
-      [
-        tr.id,
+      // id vazio = o app que recebe recria (pelo videoId ou pelo id estável de título + artista).
+      let derivable = tr.id == tr.videoId || tr.id == Track.stableId(title: tr.title, artist: tr.artist)
+      return [
+        compact && (derivable || tr.id.count > 24) ? "" : tr.id,
         tr.videoId ?? "",
-        String(tr.title.prefix(64)),
-        String(tr.artist.prefix(48)),
-        tr.artworkURL.count <= 140 ? tr.artworkURL : ""
+        String(tr.title.prefix(compact ? 48 : 64)),
+        String(tr.artist.prefix(compact ? 32 : 48)),
+        !compact && tr.artworkURL.count <= 140 ? tr.artworkURL : ""
       ]
     }
     let cleanName = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     let payload = CompactPayload(n: cleanName.isEmpty ? nil : String(cleanName.prefix(40)), t: rows)
-    guard let data = try? JSONEncoder().encode(payload) else { return nil }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.withoutEscapingSlashes]
+    guard let data = try? encoder.encode(payload) else { return nil }
     let b64 = data.base64EncodedString()
       .replacingOccurrences(of: "+", with: "-")
       .replacingOccurrences(of: "/", with: "_")
@@ -207,34 +233,48 @@ struct QueueShareSheet: View {
   @State private var copied = false
 
   private var shareTracks: [Track] {
-    guard !player.queue.isEmpty else { return [] }
+    guard !player.queue.isEmpty else { return player.currentTrack.map { [$0] } ?? [] }
     let start = max(0, min(player.currentIndex, player.queue.count - 1))
     return Array(player.queue[start...].prefix(15))
   }
 
-  private var shareURL: URL? {
-    QueueShareCodec.shareURL(
+  /// Calculado uma vez por abertura da folha (o QR não muda enquanto ela está aberta).
+  @State private var link: (url: URL, count: Int)?
+  @State private var qr: UIImage?
+  @State private var ready = false
+
+  private func prepare() {
+    link = QueueShareCodec.shareLink(
       tracks: shareTracks,
       name: player.contextTitle.isEmpty ? L("Jam no Lume Music") : player.contextDisplay
     )
+    qr = link.flatMap { QueueShareCodec.qrImage(for: $0.url.absoluteString) }
+    ready = true
   }
+
+  private var shareURL: URL? { link?.url }
 
   var body: some View {
     NavigationStack {
       ScrollView {
         VStack(spacing: 20) {
-          if let url = shareURL, let qr = QueueShareCodec.qrImage(for: url.absoluteString) {
+          if !ready {
+            ProgressView().padding(.top, 60)
+          } else if let url = shareURL {
             VStack(spacing: 14) {
-              Image(uiImage: qr)
-                .interpolation(.none)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 230, height: 230)
-                .padding(18)
-                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.white))
-                .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
+              // Sem QR (não deveria acontecer com o link compacto), o link continua valendo pelos botões abaixo.
+              if let qr {
+                Image(uiImage: qr)
+                  .interpolation(.none)
+                  .resizable()
+                  .scaledToFit()
+                  .frame(width: 230, height: 230)
+                  .padding(18)
+                  .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.white))
+                  .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
+              }
 
-              Text(L("Jam Rápida · {0} músicas", shareTracks.count))
+              Text(L("Jam Rápida · {0} músicas", link?.count ?? shareTracks.count))
                 .font(Theme.font(18, .bold))
                 .foregroundStyle(Theme.text)
 
@@ -285,6 +325,7 @@ struct QueueShareSheet: View {
         .padding(20)
       }
       .lumeSheetScroll()
+      .onAppear { if !ready { prepare() } }
       .background(Theme.canvas.ignoresSafeArea())
       .navigationTitle(L("Compartilhar fila"))
       .navigationBarTitleDisplayMode(.inline)
