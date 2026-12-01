@@ -6,9 +6,12 @@ import com.adriano.lumemusic.data.AlbumShowcase
 import com.adriano.lumemusic.data.HomeFeed
 import com.adriano.lumemusic.data.Track
 import com.adriano.lumemusic.data.newTrack
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -194,18 +197,215 @@ object MusicEngine {
 
     fun invalidateStream(videoId: String) { streamCache.remove(videoId) }
 
+    data class StreamClientProfile(
+        val id: String,
+        val clientName: String,
+        val clientVersion: String,
+        val userAgent: String,
+        val deviceMake: String? = null,
+        val deviceModel: String? = null,
+        val osName: String? = null,
+        val osVersion: String? = null,
+        val androidSdkVersion: Int? = null,
+    ) {
+        fun clientPayload(): Map<String, Any> {
+            val m = LinkedHashMap<String, Any>()
+            m["clientName"] = clientName
+            m["clientVersion"] = clientVersion
+            m["hl"] = YTContext.hl()
+            m["gl"] = YTContext.gl()
+            deviceMake?.takeIf { it.isNotEmpty() }?.let { m["deviceMake"] = it }
+            deviceModel?.takeIf { it.isNotEmpty() }?.let { m["deviceModel"] = it }
+            osName?.takeIf { it.isNotEmpty() }?.let { m["osName"] = it }
+            osVersion?.takeIf { it.isNotEmpty() }?.let { m["osVersion"] = it }
+            androidSdkVersion?.let { m["androidSdkVersion"] = it }
+            return m
+        }
+    }
+
+    private val defaultStreamClients: List<StreamClientProfile> = listOf(
+        StreamClientProfile(
+            id = "android_vr",
+            clientName = "ANDROID_VR",
+            clientVersion = "1.61.48",
+            userAgent = "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+            deviceMake = "Oculus",
+            deviceModel = "Quest 3",
+            osName = "Android",
+            osVersion = "12L",
+            androidSdkVersion = 32,
+        ),
+        StreamClientProfile(
+            id = "ios",
+            clientName = "IOS",
+            clientVersion = "21.02.3",
+            userAgent = InnerTube.IOS_UA,
+            deviceMake = "Apple",
+            deviceModel = "iPhone16,2",
+            osName = "iPhone",
+            osVersion = "18.3.2.22D82",
+        ),
+        StreamClientProfile(
+            id = "android",
+            clientName = "ANDROID",
+            clientVersion = "20.10.38",
+            userAgent = InnerTube.ANDROID_UA,
+            osName = "Android",
+            osVersion = "14",
+            androidSdkVersion = 34,
+        ),
+        StreamClientProfile(
+            id = "ios_v2",
+            clientName = "IOS",
+            clientVersion = "21.26.4",
+            userAgent = "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+            deviceMake = "Apple",
+            deviceModel = "iPhone16,2",
+            osName = "iPhone",
+            osVersion = "18.3.2.22D82",
+        ),
+        StreamClientProfile(
+            id = "android_v2",
+            clientName = "ANDROID",
+            clientVersion = "21.26.364",
+            userAgent = "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+            osName = "Android",
+            osVersion = "11",
+            androidSdkVersion = 30,
+        ),
+    )
+
+    private val streamConfigUrls = listOf(
+        "https://raw.githubusercontent.com/Drill23/lume-music/main/docs/stream-config.json",
+        "https://lume-music-enq.pages.dev/stream-config.json",
+        "https://drill23.github.io/lume-music/stream-config.json",
+    )
+
+    @Volatile private var streamClients: List<StreamClientProfile> = defaultStreamClients
+    @Volatile private var streamConfigLoaded = false
+    @Volatile private var streamConfigFetchedAt = 0L
+    @Volatile private var streamConfigTtlMs = 6 * 3600_000L
+    @Volatile private var lastForceRefreshAt = 0L
+    @Volatile private var preferredClientId: String? = null
+
+    private val streamConfigFile get() = DiscNet.caches("lume_stream_config_v1.json")
+    private val streamWinnerFile get() = DiscNet.caches("lume_stream_winner_v1.txt")
+
+    fun parseStreamConfig(rawJson: String): Pair<List<StreamClientProfile>, Long>? {
+        return try {
+            val root = LumeJson.parseToJsonElement(rawJson)
+            val ttlMin = root["ttlMinutes"].int()?.coerceAtLeast(30) ?: 360
+            val list = root["clients"].objs().mapNotNull { o ->
+                val id = o["id"].str()?.trim().orEmpty()
+                val name = o["clientName"].str()?.trim().orEmpty()
+                val ver = o["clientVersion"].str()?.trim().orEmpty()
+                val ua = o["userAgent"].str()?.trim().orEmpty()
+                if (id.isEmpty() || name.isEmpty() || ver.isEmpty() || ua.isEmpty()) return@mapNotNull null
+                StreamClientProfile(
+                    id = id,
+                    clientName = name,
+                    clientVersion = ver,
+                    userAgent = ua,
+                    deviceMake = o["deviceMake"].str(),
+                    deviceModel = o["deviceModel"].str(),
+                    osName = o["osName"].str(),
+                    osVersion = o["osVersion"].str(),
+                    androidSdkVersion = o["androidSdkVersion"].int(),
+                )
+            }
+            if (list.isEmpty()) null else list to (ttlMin * 60_000L)
+        } catch (_: Throwable) { null }
+    }
+
+    private fun ensureStreamConfigLoaded() {
+        if (streamConfigLoaded) return
+        streamConfigLoaded = true
+        runCatching {
+            if (streamWinnerFile.exists()) {
+                preferredClientId = streamWinnerFile.readText().trim().ifEmpty { null }
+            }
+        }
+        runCatching {
+            if (streamConfigFile.exists()) {
+                val parsed = parseStreamConfig(streamConfigFile.readText())
+                if (parsed != null) {
+                    streamClients = parsed.first
+                    streamConfigTtlMs = parsed.second
+                    streamConfigFetchedAt = streamConfigFile.lastModified()
+                }
+            }
+        }
+    }
+
+    suspend fun refreshRemoteStreamConfig(force: Boolean): Boolean {
+        ensureStreamConfigLoaded()
+        val now = System.currentTimeMillis()
+        if (force) {
+            if (now - lastForceRefreshAt < 120_000L) return false
+            lastForceRefreshAt = now
+        } else if (now - streamConfigFetchedAt < streamConfigTtlMs) {
+            return false
+        }
+        for (url in streamConfigUrls) {
+            val raw = DiscNet.text(url, 6, mapOf("User-Agent" to "LumeMusic/6.1 (Android)")) ?: continue
+            val parsed = parseStreamConfig(raw) ?: continue
+            val changed = parsed.first != streamClients
+            streamClients = parsed.first
+            streamConfigTtlMs = parsed.second
+            streamConfigFetchedAt = System.currentTimeMillis()
+            withContext(Dispatchers.IO) { runCatching { streamConfigFile.writeText(raw) } }
+            return changed || force
+        }
+        return false
+    }
+
+    fun orderedClients(): List<StreamClientProfile> {
+        ensureStreamConfigLoaded()
+        val base = streamClients.ifEmpty { defaultStreamClients }
+        val winner = preferredClientId ?: return base
+        val idx = base.indexOfFirst { it.id == winner }
+        if (idx <= 0) return base
+        return listOf(base[idx]) + base.filterIndexed { i, _ -> i != idx }
+    }
+
+    fun recordWinnerClient(id: String) {
+        if (preferredClientId == id) return
+        preferredClientId = id
+        runCatching { streamWinnerFile.writeText(id) }
+    }
+
+    private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     suspend fun resolveStream(videoId: String): ResolvedStream? {
         streamCache[videoId]?.let { if (it.expiresAt > System.currentTimeMillis() + 60_000) return it }
-        val androidClient = mapOf(
-            "clientName" to "ANDROID", "clientVersion" to "20.10.38", "osName" to "Android", "osVersion" to "14",
-            "androidSdkVersion" to 34, "hl" to YTContext.hl(), "gl" to YTContext.gl(),
-        )
-        requestPlayerStream(videoId, androidClient, InnerTube.ANDROID_UA)?.let { trimMap(streamCache); streamCache[videoId] = it; return it }
-        val iosClient = mapOf(
-            "clientName" to "IOS", "clientVersion" to "21.02.3", "deviceMake" to "Apple", "deviceModel" to "iPhone16,2",
-            "osName" to "iPhone", "osVersion" to "18.3.2.22D82", "hl" to YTContext.hl(), "gl" to YTContext.gl(),
-        )
-        requestPlayerStream(videoId, iosClient, InnerTube.IOS_UA)?.let { trimMap(streamCache); streamCache[videoId] = it; return it }
+        ensureStreamConfigLoaded()
+        if (System.currentTimeMillis() - streamConfigFetchedAt >= streamConfigTtlMs) {
+            // Atualiza silenciosamente em background sem atrasar o play atual
+            bgScope.launch { runCatching { refreshRemoteStreamConfig(false) } }
+        }
+
+        val tried = HashSet<String>()
+        for (profile in orderedClients()) {
+            tried.add("${profile.clientName}|${profile.clientVersion}")
+            requestPlayerStream(videoId, profile.clientPayload(), profile.userAgent)?.let {
+                recordWinnerClient(profile.id)
+                trimMap(streamCache); streamCache[videoId] = it
+                return it
+            }
+        }
+
+        // Auto-cura imediata: se todos os clientes em cache falharam, baixa o stream-config.json mais recente do robô e tenta na hora!
+        if (refreshRemoteStreamConfig(force = true)) {
+            for (profile in orderedClients()) {
+                val k = "${profile.clientName}|${profile.clientVersion}"
+                if (k in tried) continue
+                requestPlayerStream(videoId, profile.clientPayload(), profile.userAgent)?.let {
+                    recordWinnerClient(profile.id)
+                    trimMap(streamCache); streamCache[videoId] = it
+                    return it
+                }
+            }
+        }
         return null
     }
 
@@ -229,6 +429,8 @@ object MusicEngine {
             m.startsWith("audio/mp4") && m.contains("mp4a.40.2") && url(it) != null
         } ?: adaptive.firstOrNull { (it["mimeType"].str() ?: "").startsWith("audio/mp4") && url(it) != null }
         if (anyAudio != null) return Triple(url(anyAudio)!!, anyAudio["bitrate"].int() ?: 128000, anyAudio["itag"].int() ?: 0)
+        val hls = sd["hlsManifestUrl"].str()
+        if (!hls.isNullOrEmpty()) return Triple(hls, 128000, 95)
         return null
     }
 

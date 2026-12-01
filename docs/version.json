@@ -1,20 +1,20 @@
 {
-  "versionName": "6.1.0",
-  "build": 32,
+  "versionName": "6.1.1",
+  "build": 33,
   "mandatory": false,
-  "notes": "• Novo: Podcasts Mundiais por idioma (Português, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano e mais) — milhões de programas via RSS aberto, categorias, busca, seguir, retomada automática de onde parou, botões -15s/+30s, velocidade até 2x e download offline!\n• Recomendações inteligentes dentro das Playlists (com base no que está na playlist + botão Adicionar em 1 toque e Atualizar)\n• Leitor de QR Code embutido (Fila Jam), Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê em tempo real, Auto-EQ e Cartão Stories 9:16",
+  "notes": "• Novo: Sistema de Auto-Cura de Áudio automático — cascata inteligente com 5+ clientes, memória do cliente mais rápido e sincronização automática com o robô de saúde do Lume Music caso o YouTube mude versões\n• Podcasts Mundiais por idioma (Português, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano) com RSS aberto, retomada automática, -15s/+30s, velocidade até 2x e download offline\n• Recomendações dentro das Playlists, Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê em tempo real e Auto-EQ",
   "android": {
-    "build": 32,
-    "versionName": "6.1.0",
+    "build": 33,
+    "versionName": "6.1.1",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
-    "notes": "• Novo: Podcasts Mundiais no Início (ao lado de Rádios Ao Vivo) — filtre por idioma (Português BR/PT, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano), categorias, busca global, seguir programas e colar link RSS\n• Player adaptado para Podcasts: salva automaticamente onde você parou, marca como Ouvido, botões -15s / +30s, velocidade até 2x e download offline direto do episódio\n• Recomendações dentro de cada Playlist com botão Adicionar em 1 toque e Atualizar\n• Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê em tempo real, Auto-EQ e capas HD reais nas playlists do Spotify",
+    "notes": "• Novo: Sistema de Auto-Cura de Áudio automático — se algum cliente do YouTube cair ou mudar de versão, o app troca instantaneamente para outro perfil ativo e puxa a configuração mais nova em segundo plano sem você perceber\n• Podcasts Mundiais por idioma (Português BR/PT, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano), categorias, busca, seguir, RSS, retomada automática, -15s/+30s, 2x e download offline\n• Recomendações dentro de cada Playlist, Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê e Auto-EQ",
     "mandatory": false
   },
   "ios": {
-    "build": 32,
-    "versionName": "6.1.0",
+    "build": 33,
+    "versionName": "6.1.1",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
-    "notes": "• Novo: Podcasts Mundiais no Início (ao lado de Rádios Ao Vivo) — filtre por idioma (Português BR/PT, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano), categorias, busca global, seguir programas e colar link RSS\n• Player adaptado para Podcasts: salva automaticamente onde você parou, marca como Ouvido, botões -15s / +30s, velocidade até 2x e download offline direto do episódio\n• Recomendações dentro de cada Playlist com botão Adicionar em 1 toque e Atualizar\n• Leitor de QR Code embutido (funciona até no LiveContainer), Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê em tempo real, Auto-EQ e Cartão Stories 9:16",
+    "notes": "• Novo: Sistema de Auto-Cura de Áudio automático — se algum cliente do YouTube cair ou mudar de versão, o app troca instantaneamente para outro perfil ativo e puxa a configuração mais nova em segundo plano sem você perceber\n• Podcasts Mundiais por idioma (Português BR/PT, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano), categorias, busca, seguir, RSS, retomada automática, -15s/+30s, 2x e download offline\n• Recomendações dentro de cada Playlist, Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê e Auto-EQ",
     "mandatory": false
   }
 }

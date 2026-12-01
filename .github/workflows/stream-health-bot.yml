@@ -1,0 +1,37 @@
+name: Stream Health Bot (Auto-Cura)
+
+on:
+  schedule:
+    # Roda automaticamente a cada 6 horas, todos os dias, sem intervenção humana
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-stream-config:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Probe YouTube clients & sync latest yt-dlp versions
+        run: python3 scripts/update-stream-config.py
+
+      - name: Commit and push if stream-config.json changed
+        run: |
+          if git diff --quiet docs/stream-config.json; then
+            echo "Nenhuma alteração necessária em docs/stream-config.json."
+            exit 0
+          fi
+          git config user.name "Lume Stream Bot"
+          git config user.email "bot@lume-music.local"
+          git add docs/stream-config.json
+          git commit -m "chore(bot): atualizar docs/stream-config.json automaticamente"
+          git push origin HEAD:main

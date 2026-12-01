@@ -1,10 +1,14 @@
-# Lume Music 6.1.0
+# Lume Music 6.1.1
 
 **Site:** https://lume-music-enq.pages.dev/ (espelho: https://drill23.github.io/lume-music/)
 
 **Baixar:** [Android (APK)](https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk) · [iPhone (IPA para LiveContainer/SideStore)](https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa)
 
 Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass) e **Android** (Kotlin + Jetpack Compose + Media3, pasta `android/`), com os mesmos palcos analógicos, visualizadores em tempo real e experiência unificada nas duas plataformas.
+
+## Novidades da versão 6.1.1
+
+- **Auto-Cura de Áudio + Robô Automático:** cascata inteligente com múltiplos perfis validados, memória do cliente mais rápido e sincronização automática em segundo plano com `docs/stream-config.json` (atualizado automaticamente a cada 6 horas via GitHub Actions).
 
 ## Novidades da versão 6.1.0
 

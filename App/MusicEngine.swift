@@ -315,46 +315,209 @@ actor MusicEngine {
     streamCache.removeValue(forKey: videoId)
   }
 
+  struct StreamClientProfile: Codable, Sendable, Equatable {
+    let id: String
+    let clientName: String
+    let clientVersion: String
+    let userAgent: String
+    var deviceMake: String? = nil
+    var deviceModel: String? = nil
+    var osName: String? = nil
+    var osVersion: String? = nil
+    var androidSdkVersion: Int? = nil
+
+    func clientPayload() -> [String: Any] {
+      var dict: [String: Any] = [
+        "clientName": clientName,
+        "clientVersion": clientVersion,
+        "hl": RegionService.hl,
+        "gl": RegionService.gl,
+      ]
+      if let deviceMake, !deviceMake.isEmpty { dict["deviceMake"] = deviceMake }
+      if let deviceModel, !deviceModel.isEmpty { dict["deviceModel"] = deviceModel }
+      if let osName, !osName.isEmpty { dict["osName"] = osName }
+      if let osVersion, !osVersion.isEmpty { dict["osVersion"] = osVersion }
+      if let androidSdkVersion { dict["androidSdkVersion"] = androidSdkVersion }
+      return dict
+    }
+  }
+
+  private struct RemoteStreamConfig: Codable {
+    let schema: Int?
+    let ttlMinutes: Int?
+    let clients: [StreamClientProfile]
+  }
+
+  private static let defaultStreamClients: [StreamClientProfile] = [
+    StreamClientProfile(
+      id: "android_vr",
+      clientName: "ANDROID_VR",
+      clientVersion: "1.61.48",
+      userAgent: "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+      deviceMake: "Oculus",
+      deviceModel: "Quest 3",
+      osName: "Android",
+      osVersion: "12L",
+      androidSdkVersion: 32
+    ),
+    StreamClientProfile(
+      id: "ios",
+      clientName: "IOS",
+      clientVersion: "21.02.3",
+      userAgent: iosUserAgent,
+      deviceMake: "Apple",
+      deviceModel: "iPhone16,2",
+      osName: "iPhone",
+      osVersion: "18.3.2.22D82"
+    ),
+    StreamClientProfile(
+      id: "android",
+      clientName: "ANDROID",
+      clientVersion: "20.10.38",
+      userAgent: androidUserAgent,
+      osName: "Android",
+      osVersion: "14",
+      androidSdkVersion: 34
+    ),
+    StreamClientProfile(
+      id: "ios_v2",
+      clientName: "IOS",
+      clientVersion: "21.26.4",
+      userAgent: "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+      deviceMake: "Apple",
+      deviceModel: "iPhone16,2",
+      osName: "iPhone",
+      osVersion: "18.3.2.22D82"
+    ),
+    StreamClientProfile(
+      id: "android_v2",
+      clientName: "ANDROID",
+      clientVersion: "21.26.364",
+      userAgent: "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+      osName: "Android",
+      osVersion: "11",
+      androidSdkVersion: 30
+    ),
+  ]
+
+  private static let streamConfigURLs = [
+    "https://raw.githubusercontent.com/Drill23/lume-music/main/docs/stream-config.json",
+    "https://lume-music-enq.pages.dev/stream-config.json",
+    "https://drill23.github.io/lume-music/stream-config.json",
+  ]
+
+  private var streamClients: [StreamClientProfile] = defaultStreamClients
+  private var streamConfigLoaded = false
+  private var streamConfigFetchedAt: Date = .distantPast
+  private var streamConfigTTL: TimeInterval = 6 * 3600
+  private var lastForceRefreshAt: Date = .distantPast
+  private var preferredClientId: String? = UserDefaults.standard.string(forKey: "lume.stream.winner.v1")
+
+  private var streamConfigCacheURL: URL {
+    FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("lume_stream_config_v1.json")
+  }
+
+  private func ensureStreamConfigLoaded() {
+    guard !streamConfigLoaded else { return }
+    streamConfigLoaded = true
+    if let data = try? Data(contentsOf: streamConfigCacheURL),
+       let cfg = try? JSONDecoder().decode(RemoteStreamConfig.self, from: data),
+       !cfg.clients.isEmpty {
+      streamClients = cfg.clients
+      if let ttl = cfg.ttlMinutes, ttl >= 30 { streamConfigTTL = TimeInterval(ttl * 60) }
+      if let mod = (try? FileManager.default.attributesOfItem(atPath: streamConfigCacheURL.path)[.modificationDate]) as? Date {
+        streamConfigFetchedAt = mod
+      }
+    }
+  }
+
+  private func refreshRemoteStreamConfig(force: Bool) async -> Bool {
+    ensureStreamConfigLoaded()
+    let now = Date()
+    if force {
+      if now.timeIntervalSince(lastForceRefreshAt) < 120 { return false }
+      lastForceRefreshAt = now
+    } else if now.timeIntervalSince(streamConfigFetchedAt) < streamConfigTTL {
+      return false
+    }
+    for raw in Self.streamConfigURLs {
+      guard let url = URL(string: raw) else { continue }
+      var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6)
+      req.setValue("LumeMusic/6.1 (iOS)", forHTTPHeaderField: "User-Agent")
+      if let (data, resp) = try? await session.data(for: req),
+         let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+         let cfg = try? JSONDecoder().decode(RemoteStreamConfig.self, from: data),
+         !cfg.clients.isEmpty {
+        let changed = cfg.clients != streamClients
+        streamClients = cfg.clients
+        streamConfigFetchedAt = Date()
+        if let ttl = cfg.ttlMinutes, ttl >= 30 { streamConfigTTL = TimeInterval(ttl * 60) }
+        try? data.write(to: streamConfigCacheURL, options: .atomic)
+        return changed || force
+      }
+    }
+    return false
+  }
+
+  private func orderedClients() -> [StreamClientProfile] {
+    ensureStreamConfigLoaded()
+    let base = streamClients.isEmpty ? Self.defaultStreamClients : streamClients
+    guard let winner = preferredClientId, let idx = base.firstIndex(where: { $0.id == winner }), idx > 0 else {
+      return base
+    }
+    var copy = base
+    let best = copy.remove(at: idx)
+    copy.insert(best, at: 0)
+    return copy
+  }
+
+  private func recordWinnerClient(_ id: String) {
+    guard preferredClientId != id else { return }
+    preferredClientId = id
+    UserDefaults.standard.set(id, forKey: "lume.stream.winner.v1")
+  }
+
   func resolveStream(videoId: String) async -> ResolvedStream? {
     if let cached = streamCache[videoId], cached.expiresAt > Date().addingTimeInterval(60) {
       return cached
     }
-    // Primário: cliente ANDROID. Preferimos o áudio puro itag 140 (AAC-LC 128k, m4a) — testado com
-    // HTTP 206 além de 1 MB e tocando no AVPlayer (com o tap de FFT). O MP4 itag 18 (vídeo 360p + áudio,
-    // ~444 kbps) fica só como reserva: baixá-lo era desperdício de rede, decodificação e bateria.
-    if let resolved = await requestPlayerStream(
-      videoId: videoId,
-      client: [
-        "clientName": "ANDROID",
-        "clientVersion": "20.10.38",
-        "osName": "Android",
-        "osVersion": "14",
-        "androidSdkVersion": 34,
-        "hl": RegionService.hl,
-        "gl": RegionService.gl
-      ],
-      userAgent: Self.androidUserAgent
-    ) {
-      streamCache[videoId] = resolved
-      return resolved
+    ensureStreamConfigLoaded()
+    // Atualização silenciosa em segundo plano se o config remoto passou de 6h
+    if Date().timeIntervalSince(streamConfigFetchedAt) >= streamConfigTTL {
+      Task { _ = await self.refreshRemoteStreamConfig(force: false) }
     }
-    // Fallback: IOS client progressive formats / HLS
-    if let resolved = await requestPlayerStream(
-      videoId: videoId,
-      client: [
-        "clientName": "IOS",
-        "clientVersion": "21.02.3",
-        "deviceMake": "Apple",
-        "deviceModel": "iPhone16,2",
-        "osName": "iPhone",
-        "osVersion": "18.3.2.22D82",
-        "hl": RegionService.hl,
-        "gl": RegionService.gl
-      ],
-      userAgent: Self.iosUserAgent
-    ) {
-      streamCache[videoId] = resolved
-      return resolved
+
+    var triedKeys = Set<String>()
+    for profile in orderedClients() {
+      let key = "\(profile.clientName)|\(profile.clientVersion)"
+      triedKeys.insert(key)
+      if let resolved = await requestPlayerStream(
+        videoId: videoId,
+        client: profile.clientPayload(),
+        userAgent: profile.userAgent
+      ) {
+        recordWinnerClient(profile.id)
+        streamCache[videoId] = resolved
+        return resolved
+      }
+    }
+
+    // Auto-cura imediata: se TODOS os clientes atuais falharam, baixa o stream-config.json mais novo do robô e tenta na hora!
+    if await refreshRemoteStreamConfig(force: true) {
+      for profile in orderedClients() {
+        let key = "\(profile.clientName)|\(profile.clientVersion)"
+        if triedKeys.contains(key) { continue }
+        if let resolved = await requestPlayerStream(
+          videoId: videoId,
+          client: profile.clientPayload(),
+          userAgent: profile.userAgent
+        ) {
+          recordWinnerClient(profile.id)
+          streamCache[videoId] = resolved
+          return resolved
+        }
+      }
     }
     return nil
   }
