@@ -214,6 +214,8 @@ class AccessService(
     // ---------------- Identidade ----------------
 
     /** UUID gerado uma vez; mistura o hash do Android ID (seed) apenas como reforço de identidade. */
+    fun hardwareHash(): String = hw()
+
     fun deviceId(): String {
         store.get(K_DEVICE)?.let { if (it.length in 8..128) return it }
         val seed = deviceSeed()

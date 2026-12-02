@@ -110,35 +110,51 @@ enum class MomentMixKind(
     val icon: String,
     val colors: List<Color>,
     val queries: List<String>,
+    val blockedTerms: List<String>,
 ) {
     MORNING(
         "Manhã Leve",
         "Acústico e energia suave",
         "sun.max.fill",
         listOf(Color(0xFFF59E0B), Color(0xFFF97316), Color(0xFF7C2D12)),
-        listOf("mpb acustico manha leve", "acoustic morning chill"),
+        listOf("mpb acustico leve", "acoustic morning indie chill", "bossa nova cafe morning", "soft acoustic pop"),
+        listOf("heavy metal", "phonk", "hardstyle", "brega", "funk proibid", "treino", "academia"),
     ),
     FOCUS(
         "Foco",
         "Fluxo contínuo sem distração",
         "brain.head.profile",
         listOf(Color(0xFF38BDF8), Color(0xFF6366F1), Color(0xFF1E1B4B)),
-        listOf("lofi beats study focus", "instrumental chill piano focus"),
+        listOf("lofi hip hop study beats", "instrumental piano focus", "ambient chill study music", "deep focus instrumental"),
+        listOf("sertanejo", "sofrencia", "funk", "forro", "piseiro", "arrocha", "pagode", "brega", "heavy metal", "workout", "treino", "academia"),
     ),
     WORKOUT(
         "Treino",
         "Ritmo alto para acelerar",
         "flame.fill",
         listOf(Color(0xFFF43F5E), Color(0xFFD946EF), Color(0xFF4C0519)),
-        listOf("treino academia energia hits", "workout motivation pop hip hop"),
+        listOf("gym workout motivation songs", "workout pop dance hits", "phonk gym workout", "hip hop workout energy"),
+        listOf("sertanejo", "sofrencia", "modao", "pagode", "samba", "gospel", "louvor", "adoracao", "arrocha", "brega", "forro", "piseiro", "bossa nova", "dormir", "ninar", "meditacao", "relaxar", "calmo", "acustico", "lofi", "lo-fi", "piano solo", "chuva"),
     ),
     LATE_NIGHT(
         "Madrugada",
         "Clima calmo e envolvente",
         "moon.stars.fill",
         listOf(Color(0xFF8B5CF6), Color(0xFF312E81), Color(0xFF09090F)),
-        listOf("r&b chill madrugada acustico", "late night chill vibes"),
+        listOf("r&b slow jam late night", "chill midnight indie", "soft jazz late night", "acoustic chill night"),
+        listOf("heavy metal", "phonk", "hardstyle", "treino", "academia", "workout", "forro", "piseiro", "arrocha"),
     );
+
+    fun accepts(track: Track): Boolean {
+        if (track.duration > 600.0) return false
+        if (track.duration > 0.0 && track.duration < 75.0) return false
+        val hay = java.text.Normalizer.normalize("${track.title} ${track.artist} ${track.album}", java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "").lowercase()
+        val commonLong = listOf("1 hour", "2 hour", "3 hour", "full album", "megamix", "nonstop", "non-stop", "dj set", "playlist completa", "ao vivo completo", "podcast", "entrevista", "audiobook")
+        for (term in commonLong) if (hay.contains(term)) return false
+        for (term in blockedTerms) if (hay.contains(term)) return false
+        return true
+    }
 
     companion object {
         fun current(): MomentMixKind {
@@ -171,31 +187,28 @@ object MomentMixLauncher {
             try {
                 val fresh = mutableListOf<Track>()
                 for (q in kind.queries) {
-                    val found = withContext(Dispatchers.IO) { MusicEngine.searchSongs(q, 12) }
-                    fresh += found
-                    if (fresh.size >= 16) break
+                    val found = withContext(Dispatchers.IO) { MusicEngine.searchSongs(q, 14) }
+                    fresh += found.filter { kind.accepts(it) }
+                    if (fresh.size >= 40) break
                 }
-                val personal = (LibraryStore.favoriteTracks + LibraryStore.mostPlayedTracks)
-                    .distinctBy { it.id }.take(8).shuffled()
                 val queue = mutableListOf<Track>()
                 val seen = HashSet<String>()
+                val perArtist = HashMap<String, Int>()
                 fun add(tr: Track) {
                     val k = "${tr.title.lowercase().trim()}|${tr.artist.lowercase().trim()}"
-                    if (k.length > 1 && seen.add(k)) queue += tr
+                    if (k.length <= 1 || !seen.add(k)) return
+                    val ak = LibraryStore.mainArtist(tr.artist).lowercase()
+                    if (ak.isNotEmpty() && (perArtist[ak] ?: 0) >= 2) return
+                    if (ak.isNotEmpty()) perArtist[ak] = (perArtist[ak] ?: 0) + 1
+                    queue += tr
                 }
-                if (kind == MomentMixKind.WORKOUT || kind == MomentMixKind.MORNING) {
-                    val maxN = maxOf(fresh.size, personal.size)
-                    for (i in 0 until maxN) {
-                        if (i < fresh.size) add(fresh[i])
-                        if (i < personal.size && i % 2 == 0) add(personal[i])
-                    }
-                } else {
-                    for (tr in fresh) add(tr)
-                    if (queue.size < 8) for (tr in personal) add(tr)
+                for (tr in fresh.shuffled()) {
+                    add(tr)
+                    if (queue.size >= 32) break
                 }
                 if (queue.isEmpty()) {
                     queue += (LibraryStore.recentTracks + LibraryStore.favoriteTracks + (AppModel.feed?.topBrazil ?: emptyList()))
-                        .distinctBy { it.id }.take(20).shuffled()
+                        .distinctBy { it.id }.filter { kind.accepts(it) }.take(24).shuffled()
                 }
                 val first = queue.firstOrNull()
                 if (first == null) {

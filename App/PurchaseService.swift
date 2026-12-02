@@ -37,8 +37,10 @@ final class PurchaseService: ObservableObject {
   @Published private(set) var loading = false
   @Published private(set) var claiming = false
   @Published var errorText: String?
-  /// Último preço conhecido do painel ("R$ 5"). Antes de saber, os botões ficam sem preço.
+  /// Último preço conhecido do painel ("R$ 10"). Antes de saber, os botões ficam sem preço.
   @Published private(set) var priceText: String?
+  @Published private(set) var betaOffer: BetaOfferInfo?
+  @Published private(set) var decliningBetaOffer = false
 
   private let access: AccessService
   private let defaults: UserDefaults
@@ -114,16 +116,86 @@ final class PurchaseService: ObservableObject {
     await fetchConfig()
   }
 
-  /// GET /api/purchase/config: consulta preço sem criar pedido no painel.
+  /// GET /api/purchase/config: consulta preço e oferta beta do aparelho sem criar pedido no painel.
   func fetchConfig() async {
     guard !debugUpgrade else { return }
     await access.ensureConfig()
-    guard let (status, json) = try? await access.send("GET", "/api/purchase/config", timeout: 8),
-          status == 200, (json["ok"] as? Bool) == true,
-          let text = json["amountText"] as? String, !text.isEmpty else { return }
-    let short = Self.shortPrice(text)
-    priceText = short
-    defaults.set(short, forKey: "lume.purchase.priceText")
+    guard let (status, json) = try? await access.send(
+      "GET",
+      "/api/purchase/config",
+      query: ["device": access.deviceId, "hw": access.hardwareFingerprint],
+      timeout: 8
+    ), status == 200, (json["ok"] as? Bool) == true else { return }
+    if let text = json["amountText"] as? String, !text.isEmpty {
+      let short = Self.shortPrice(text)
+      priceText = short
+      defaults.set(short, forKey: "lume.purchase.priceText")
+    }
+    if access.isLifetime {
+      betaOffer = nil
+      return
+    }
+    if let bo = json["betaOffer"] as? [String: Any], (bo["eligible"] as? Bool) == true {
+      var parsed = BetaOfferInfo(
+        noticeId: ((bo["noticeId"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+        priceCents: (bo["priceCents"] as? Int) ?? 500,
+        priceText: ((bo["priceText"] as? String) ?? "R$ 5,00").trimmingCharacters(in: .whitespacesAndNewlines),
+        regularPriceText: ((bo["regularPriceText"] as? String) ?? "R$ 10,00").trimmingCharacters(in: .whitespacesAndNewlines),
+        title: ((bo["title"] as? String) ?? L("Oferta especial para testadores beta")).trimmingCharacters(in: .whitespacesAndNewlines),
+        noticeMessage: ((bo["noticeMessage"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+        expiryMessage: ((bo["expiryMessage"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+        trialExpired: (bo["trialExpired"] as? Bool) ?? false,
+        expiresAt: (bo["expiresAt"] as? Double) ?? (bo["expiresAt"] as? Int).map(Double.init)
+      )
+      if LumeI18n.currentCode != "pt-BR" {
+        if !parsed.title.isEmpty { parsed.title = await LyricsService.shared.translatePlainText(parsed.title) }
+        if !parsed.noticeMessage.isEmpty { parsed.noticeMessage = await LyricsService.shared.translatePlainText(parsed.noticeMessage) }
+        if !parsed.expiryMessage.isEmpty { parsed.expiryMessage = await LyricsService.shared.translatePlainText(parsed.expiryMessage) }
+      }
+      betaOffer = parsed
+    } else {
+      betaOffer = nil
+    }
+  }
+
+  func hasSeenBetaNotice(_ noticeId: String) -> Bool {
+    guard !noticeId.isEmpty else { return true }
+    return defaults.string(forKey: "lume.betaNotice.seenId") == noticeId
+  }
+
+  func markBetaNoticeSeen(_ noticeId: String) {
+    guard !noticeId.isEmpty else { return }
+    defaults.set(noticeId, forKey: "lume.betaNotice.seenId")
+  }
+
+  /// Recusa definitivamente a oferta de R$ 5 no painel; a partir daqui o aparelho passa a pagar o valor normal (R$ 10).
+  func declineBetaOffer() async -> Bool {
+    guard !decliningBetaOffer else { return false }
+    decliningBetaOffer = true
+    errorText = nil
+    defer { decliningBetaOffer = false }
+    await access.ensureConfig()
+    do {
+      let body: [String: Any] = ["device": access.deviceId, "hw": access.hardwareFingerprint]
+      let (status, json) = try await access.send("POST", "/api/purchase/beta-offer/decline", body: body, timeout: 10)
+      guard status == 200, (json["ok"] as? Bool) == true else {
+        errorText = (json["message"] as? String) ?? AccessService.defaultMessage(status)
+        return false
+      }
+      if let id = betaOffer?.noticeId, !id.isEmpty { markBetaNoticeSeen(id) }
+      betaOffer = nil
+      order = nil
+      savePending(nil)
+      if let text = json["amountText"] as? String, !text.isEmpty {
+        let short = Self.shortPrice(text)
+        priceText = short
+        defaults.set(short, forKey: "lume.purchase.priceText")
+      }
+      return true
+    } catch {
+      errorText = AccessError.display(error)
+      return false
+    }
   }
 
   func create() async {
@@ -133,7 +205,7 @@ final class PurchaseService: ObservableObject {
     errorText = nil
     defer { loading = false }
     await access.ensureConfig()
-    let body: [String: Any] = ["device": access.deviceId, "platform": AccessConfig.platform, "app": AccessConfig.appVersion, "method": "pix"]
+    let body: [String: Any] = ["device": access.deviceId, "hw": access.hardwareFingerprint, "platform": AccessConfig.platform, "app": AccessConfig.appVersion, "method": "pix"]
     do {
       let (status, json) = try await access.send("POST", "/api/purchase/create", body: body)
       if status == 200, (json["ok"] as? Bool) == true,
@@ -479,6 +551,18 @@ final class PurchaseService: ObservableObject {
     status = .pending
     priceText = o.shortPrice
   }
+}
+
+struct BetaOfferInfo: Equatable {
+  var noticeId: String
+  var priceCents: Int
+  var priceText: String
+  var regularPriceText: String
+  var title: String
+  var noticeMessage: String
+  var expiryMessage: String
+  var trialExpired: Bool
+  var expiresAt: Double?
 }
 
 // MARK: - QR Code nítido (CoreImage)

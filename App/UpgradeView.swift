@@ -13,6 +13,8 @@ final class Popups: ObservableObject {
     case transferDemo
     /// Aviso legal da primeira abertura (uma única vez; só some ao tocar em "Entendi, estou ciente").
     case legalNotice
+    /// Aviso ou decisão da oferta especial de testador beta (R$ 5 → R$ 10).
+    case betaOffer(isExpiry: Bool)
   }
 
   @Published private(set) var current: Kind?
@@ -115,7 +117,7 @@ struct PopupHost: View {
     guard let cur = popups.current else { return nil }
     if blocked {
       switch cur {
-      case .legalNotice, .welcome: return nil
+      case .legalNotice, .welcome, .betaOffer(isExpiry: false): return nil
       default: return cur
       }
     }
@@ -139,6 +141,7 @@ struct PopupHost: View {
           case .paid(let code, let order, let debug): PaidPopupCard(code: code, order: order, debug: debug)
           case .transferDemo: TransferDemoCard()
           case .legalNotice: LegalNoticeCard()
+          case .betaOffer(let isExpiry): BetaOfferPopupCard(isExpiry: isExpiry)
           default:
             if let offer = update.offer { UpdatePopupCard(offer: offer) }
           }
@@ -182,10 +185,128 @@ struct PopupHost: View {
     }
     // Verifica pedido pendente mesmo no portão (teste expirado): quem pagou no banco e voltou recebe o código na hora.
     await purchase.resumeIfPending()
+    if !access.isLifetime {
+      await purchase.fetchConfig()
+      if let bo = purchase.betaOffer {
+        if bo.trialExpired || !access.hasValidAccess {
+          popups.present(.betaOffer(isExpiry: true))
+        } else if !blocked, !bo.noticeId.isEmpty, !purchase.hasSeenBetaNotice(bo.noticeId) {
+          popups.present(.betaOffer(isExpiry: false))
+        }
+      }
+    }
     guard !blocked else { return }
     // Aviso legal: aparece só depois da interface principal estar visível (sem onboarding/abertura/código por cima).
     if !LegalText.accepted { popups.present(.legalNotice) }
     popups.checkReminders(access)
+  }
+}
+
+// MARK: - Pop-up de oferta especial para Testador Beta (R$ 5 → R$ 10)
+
+private struct BetaOfferPopupCard: View {
+  let isExpiry: Bool
+  @ObservedObject private var purchase = PurchaseService.shared
+  @ObservedObject private var popups = Popups.shared
+  @State private var confirmDecline = false
+
+  var body: some View {
+    if let offer = purchase.betaOffer {
+      let specialPrice = PurchaseService.localizedPrice(PurchaseService.shortPrice(offer.priceText))
+      let regularPrice = PurchaseService.localizedPrice(PurchaseService.shortPrice(offer.regularPriceText))
+      let bodyText: String = {
+        if isExpiry {
+          return offer.expiryMessage.isEmpty
+            ? L("O Lume Music agora custa {0}, mas para você que é testador beta o Vitalício ainda sai por apenas {1} (pagamento único). Se você clicar em Não, o valor será atualizado para {0} e não será mais possível pagar {1}.", regularPrice, specialPrice)
+            : offer.expiryMessage
+        }
+        return offer.noticeMessage.isEmpty
+          ? L("O Lume Music agora custa {0}, mas como você já estava testando antes da mudança, mantivemos o valor especial de {1} até o fim do seu período de teste. Se recusar quando o teste acabar, o valor passará para {0}.", regularPrice, specialPrice)
+          : offer.noticeMessage
+      }()
+
+      GlassPopup {
+        ZStack {
+          Circle().fill(Color.clear).frame(width: 72, height: 72).glassCircle(tint: Theme.rose.opacity(0.32))
+          Image(systemName: "sparkles").font(.system(size: 30, weight: .bold)).foregroundStyle(Theme.prismDiagonal)
+        }
+
+        VStack(spacing: 8) {
+          Text(isExpiry ? L("ÚLTIMA CHANCE · TESTADOR BETA") : L("TESTADOR BETA"))
+            .font(Theme.font(10.5, .heavy))
+            .tracking(0.8)
+            .foregroundStyle(Theme.rose)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Theme.rose.opacity(0.16), in: Capsule())
+
+          Text(offer.title.isEmpty ? L("Oferta especial para testadores beta") : offer.title)
+            .font(.system(size: 21, weight: .bold, design: .rounded))
+            .foregroundStyle(Theme.text)
+            .multilineTextAlignment(.center)
+
+          HStack(spacing: 10) {
+            Text(regularPrice)
+              .font(Theme.font(15, .semibold))
+              .strikethrough()
+              .foregroundStyle(Theme.tertiary)
+            Text(specialPrice)
+              .font(.system(size: 24, weight: .heavy, design: .rounded))
+              .foregroundStyle(Theme.prismDiagonal)
+          }
+          .padding(.vertical, 2)
+
+          Text(bodyText)
+            .font(Theme.font(14))
+            .foregroundStyle(Theme.secondary)
+            .multilineTextAlignment(.center)
+        }
+
+        if let err = purchase.errorText, !err.isEmpty {
+          Text(err)
+            .font(Theme.font(13, .semibold))
+            .foregroundStyle(Theme.rose)
+            .multilineTextAlignment(.center)
+        }
+
+        if confirmDecline && isExpiry {
+          VStack(spacing: 10) {
+            Text(L("Tem certeza? Ao confirmar, o valor muda definitivamente para {0} e não será mais possível pagar {1}.", regularPrice, specialPrice))
+              .font(Theme.font(13, .semibold))
+              .foregroundStyle(Theme.rose)
+              .multilineTextAlignment(.center)
+            PrismButton(title: L("Voltar e manter {0}", specialPrice), height: 48) {
+              confirmDecline = false
+            }
+            GlassButton(title: purchase.decliningBetaOffer ? L("Atualizando…") : L("Sim, mudar para {0}", regularPrice), height: 46) {
+              Task {
+                if await purchase.declineBetaOffer() {
+                  popups.dismiss()
+                }
+              }
+            }
+            .disabled(purchase.decliningBetaOffer)
+          }
+        } else {
+          VStack(spacing: 10) {
+            PrismButton(title: L("Garantir Vitalício por {0}", specialPrice), systemImage: "sparkles", height: 50) {
+              if !offer.noticeId.isEmpty { purchase.markBetaNoticeSeen(offer.noticeId) }
+              popups.openUpgrade()
+            }
+            if isExpiry {
+              GlassButton(title: L("Não, atualizar para {0}", regularPrice), height: 46) {
+                confirmDecline = true
+              }
+            } else {
+              GlassButton(title: L("Entendi, decidir depois"), height: 46) {
+                if !offer.noticeId.isEmpty { purchase.markBetaNoticeSeen(offer.noticeId) }
+                popups.dismiss()
+              }
+            }
+          }
+        }
+      }
+    }
   }
 }
 

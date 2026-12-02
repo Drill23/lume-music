@@ -37,6 +37,23 @@ data class PurchaseOrder(
 data class PurchaseStatus(val orderId: String, val status: String, val code: String?, val message: String)
 data class TransferCode(val code: String, val expiresAt: Long)
 
+data class BetaOfferInfo(
+    val noticeId: String,
+    val priceCents: Int,
+    val priceText: String,
+    val regularPriceText: String,
+    val title: String,
+    val noticeMessage: String,
+    val expiryMessage: String,
+    val trialExpired: Boolean,
+    val expiresAt: Long = 0L,
+)
+
+data class PurchaseConfigResult(
+    val priceText: String,
+    val betaOffer: BetaOfferInfo? = null,
+)
+
 sealed class PurchaseResult<out T> {
     data class Ok<T>(val value: T) : PurchaseResult<T>()
     data class Err(val error: String, val message: String) : PurchaseResult<Nothing>()
@@ -61,6 +78,7 @@ class PurchaseService(
         const val K_REC_FAILS = "lume.purchase.recoveryFails"
         const val K_REC_LOCK = "lume.purchase.recoveryLockUntil"
         const val K_REC_PROMPTED = "lume.purchase.recoveryPrompted"
+        const val K_BETA_SEEN = "lume.betaNotice.seenId"
         const val MAX_RECOVERY_FAILS = 5
         const val RECOVERY_LOCK_MS = 15 * 60_000L
 
@@ -316,24 +334,66 @@ class PurchaseService(
 
     // ---------------- API ----------------
 
-    /** GET /api/purchase/config: lê preço atual sem criar pedido pendente no painel. */
-    suspend fun fetchConfig(): PurchaseResult<String> {
+    fun hasSeenBetaNotice(noticeId: String): Boolean = noticeId.isBlank() || store.get(K_BETA_SEEN) == noticeId
+    fun markBetaNoticeSeen(noticeId: String) { if (noticeId.isNotBlank()) store.put(K_BETA_SEEN, noticeId) }
+
+    /** GET /api/purchase/config: lê preço atual e oferta beta do aparelho sem criar pedido pendente no painel. */
+    suspend fun fetchConfigWithOffer(): PurchaseResult<PurchaseConfigResult> {
         val b = base(); if (b.isEmpty()) return noPanel
-        val r = try { http.get("$b/api/purchase/config", 8_000) } catch (_: IOException) { return noNet }
+        val dev = java.net.URLEncoder.encode(access.deviceId(), "UTF-8")
+        val hw = java.net.URLEncoder.encode(access.hardwareHash(), "UTF-8")
+        val r = try { http.get("$b/api/purchase/config?device=$dev&hw=$hw", 8_000) } catch (_: IOException) { return noNet }
         if (r.code == 200 && r.body != null) {
             val o = try { Json.parseToJsonElement(r.body) as? JsonObject } catch (_: Exception) { null }
             val text = o?.s("amountText")?.takeIf { it.isNotBlank() }
             if (o?.b("ok") == true && text != null) {
                 store.put(K_PRICE, text)
-                return PurchaseResult.Ok(text)
+                val bo = (o["betaOffer"] as? JsonObject)?.takeIf { it.b("eligible") == true }?.let { j ->
+                    BetaOfferInfo(
+                        noticeId = j.s("noticeId")?.trim().orEmpty(),
+                        priceCents = j.l("priceCents")?.toInt() ?: 500,
+                        priceText = j.s("priceText")?.trim().takeIf { !it.isNullOrBlank() } ?: "R$ 5,00",
+                        regularPriceText = j.s("regularPriceText")?.trim().takeIf { !it.isNullOrBlank() } ?: "R$ 10,00",
+                        title = j.s("title")?.trim().orEmpty(),
+                        noticeMessage = j.s("noticeMessage")?.trim().orEmpty(),
+                        expiryMessage = j.s("expiryMessage")?.trim().orEmpty(),
+                        trialExpired = j.b("trialExpired") == true,
+                        expiresAt = j.l("expiresAt") ?: 0L,
+                    )
+                }
+                return PurchaseResult.Ok(PurchaseConfigResult(text, bo))
             }
         }
         return err(r.code, r.body, L("Não foi possível consultar o preço agora."))
     }
 
+    suspend fun fetchConfig(): PurchaseResult<String> = when (val r = fetchConfigWithOffer()) {
+        is PurchaseResult.Ok -> PurchaseResult.Ok(r.value.priceText)
+        is PurchaseResult.Err -> r
+    }
+
+    /** Recusa definitivamente a oferta beta de R$ 5 no painel; aparelho passa para o preço normal (R$ 10). */
+    suspend fun declineBetaOffer(): PurchaseResult<String> {
+        val b = base(); if (b.isEmpty()) return noPanel
+        val hw = access.hardwareHash()
+        val body = "{\"device\":\"${access.deviceId()}\",\"hw\":\"$hw\"}"
+        val r = try { http.post("$b/api/purchase/beta-offer/decline", body, null, 10_000) } catch (_: IOException) { return noNet }
+        if (r.code == 200 && r.body != null) {
+            val o = try { Json.parseToJsonElement(r.body) as? JsonObject } catch (_: Exception) { null }
+            if (o?.b("ok") == true) {
+                val text = o.s("amountText")?.takeIf { it.isNotBlank() } ?: "R$ 10,00"
+                store.put(K_PRICE, text)
+                clearPending()
+                return PurchaseResult.Ok(text)
+            }
+        }
+        return err(r.code, r.body, L("Não foi possível atualizar a oferta agora."))
+    }
+
     suspend fun create(method: String = "pix"): PurchaseResult<PurchaseOrder> {
         val b = base(); if (b.isEmpty()) return noPanel
-        val body = "{\"device\":\"${access.deviceId()}\",\"platform\":\"${AccessConfig.PLATFORM}\",\"app\":\"${AccessConfig.APP_VERSION}\",\"method\":\"$method\"}"
+        val hw = access.hardwareHash()
+        val body = "{\"device\":\"${access.deviceId()}\",\"hw\":\"$hw\",\"platform\":\"${AccessConfig.PLATFORM}\",\"app\":\"${AccessConfig.APP_VERSION}\",\"method\":\"$method\"}"
         val r = try { http.post("$b/api/purchase/create", body, null, 12_000) } catch (_: IOException) { return noNet }
         if (r.code == 200 && r.body != null) {
             val o = parseOrder(r.body) ?: return PurchaseResult.Err("bad_response", L("Resposta inesperada do servidor."))

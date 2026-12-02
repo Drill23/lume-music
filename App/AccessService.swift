@@ -288,8 +288,8 @@ final class AccessService: ObservableObject {
     return v
   }
 
-  /// Hash SHA-256 de hardware no iOS (identifierForVendor) enviado apenas ao iniciar teste grátis novo.
-  private var hardwareFingerprint: String {
+  /// Hash SHA-256 de hardware no iOS (identifierForVendor) enviado no teste grátis e na oferta beta.
+  var hardwareFingerprint: String {
     let base = UIDevice.current.identifierForVendor?.uuidString ?? deviceId
     let digest = SHA256.hash(data: Data("lume.ios.hw|\(base)".utf8))
     return digest.map { String(format: "%02x", $0) }.joined()

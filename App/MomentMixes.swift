@@ -48,11 +48,38 @@ enum MomentMixKind: String, CaseIterable, Identifiable {
 
   var searchQueries: [String] {
     switch self {
-    case .morning: return ["mpb acustico manha leve", "acoustic morning chill"]
-    case .focus: return ["lofi beats study focus", "instrumental chill piano focus"]
-    case .workout: return ["treino academia energia hits", "workout motivation pop hip hop"]
-    case .lateNight: return ["r&b chill madrugada acustico", "late night chill vibes"]
+    case .morning: return ["mpb acustico leve", "acoustic morning indie chill", "bossa nova cafe morning", "soft acoustic pop"]
+    case .focus: return ["lofi hip hop study beats", "instrumental piano focus", "ambient chill study music", "deep focus instrumental"]
+    case .workout: return ["gym workout motivation songs", "workout pop dance hits", "phonk gym workout", "hip hop workout energy"]
+    case .lateNight: return ["r&b slow jam late night", "chill midnight indie", "soft jazz late night", "acoustic chill night"]
     }
+  }
+
+  /// Termos bloqueados para impedir que gêneros fora do clima (ex.: sertanejo no Treino) ou mixes de 1h invadam a fila.
+  var blockedTerms: [String] {
+    let commonLong = ["1 hour", "2 hour", "3 hour", "full album", "megamix", "nonstop", "non-stop", "dj set", "playlist completa", "ao vivo completo", "podcast", "entrevista", "audiobook"]
+    switch self {
+    case .workout:
+      return commonLong + ["sertanejo", "sofrencia", "modao", "pagode", "samba", "gospel", "louvor", "adoracao", "arrocha", "brega", "forro", "piseiro", "bossa nova", "dormir", "ninar", "meditacao", "relaxar", "calmo", "acustico", "lofi", "lo-fi", "piano solo", "chuva"]
+    case .focus:
+      return commonLong + ["sertanejo", "sofrencia", "funk", "forro", "piseiro", "arrocha", "pagode", "brega", "heavy metal", "workout", "treino", "academia"]
+    case .morning:
+      return commonLong + ["heavy metal", "phonk", "hardstyle", "brega", "funk proibid", "treino", "academia"]
+    case .lateNight:
+      return commonLong + ["heavy metal", "phonk", "hardstyle", "treino", "academia", "workout", "forro", "piseiro", "arrocha"]
+    }
+  }
+
+  func accepts(_ track: Track) -> Bool {
+    // Evita vídeos gigantes (45-60 min de compilação) e vinhetas curtas demais
+    if track.duration > 600 { return false }
+    if track.duration > 0 && track.duration < 75 { return false }
+    let hay = "\(track.title) \(track.artist) \(track.album)"
+      .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+    for term in blockedTerms {
+      if hay.contains(term) { return false }
+    }
+    return true
   }
 
   /// Mix sugerido automaticamente para o horário atual.
@@ -86,40 +113,33 @@ enum MomentMixLauncher {
       let store = LibraryStore.shared
       let player = AudioPlayer.shared
 
-      // Busca faixas alinhadas ao clima/horário + combina com o gosto pessoal do usuário.
+      // Busca faixas puras do clima selecionado (sem misturar favoritas de outros gêneros na fila)
       var fresh: [Track] = []
       for q in kind.searchQueries {
-        let found = await MusicEngine.shared.searchSongs(query: q, limit: 12)
-        fresh.append(contentsOf: found)
-        if fresh.count >= 16 { break }
+        let found = await MusicEngine.shared.searchSongs(query: q, limit: 14)
+        fresh.append(contentsOf: found.filter { kind.accepts($0) })
+        if fresh.count >= 40 { break }
       }
 
-      // Mistura de forma inteligente com faixas da biblioteca quando o clima combina
-      let personal = Array((store.favoriteTracks + store.mostPlayedTracks).uniqueById().prefix(8)).shuffled()
       var queue: [Track] = []
       var seen = Set<String>()
+      var perArtist: [String: Int] = [:]
       func add(_ tr: Track) {
         let k = SmartRadio.key(for: tr)
         guard !k.isEmpty, seen.insert(k).inserted else { return }
+        let artistKey = LibraryStore.mainArtist(tr.artist).lowercased()
+        if !artistKey.isEmpty, (perArtist[artistKey] ?? 0) >= 2 { return }
+        if !artistKey.isEmpty { perArtist[artistKey, default: 0] += 1 }
         queue.append(tr)
       }
 
-      if kind == .workout || kind == .morning {
-        // Intercala descobertas do clima com favoritas do usuário
-        let maxCount = max(fresh.count, personal.count)
-        for i in 0..<maxCount {
-          if i < fresh.count { add(fresh[i]) }
-          if i < personal.count && i % 2 == 0 { add(personal[i]) }
-        }
-      } else {
-        for tr in fresh { add(tr) }
-        if queue.count < 8 {
-          for tr in personal { add(tr) }
-        }
+      for tr in fresh.shuffled() {
+        add(tr)
+        if queue.count >= 32 { break }
       }
 
       if queue.isEmpty {
-        queue = Array((store.recentTracks + store.favoriteTracks + (AppModel.shared.feed?.topBrazil ?? [])).uniqueById().prefix(20)).shuffled()
+        queue = Array((store.recentTracks + store.favoriteTracks + (AppModel.shared.feed?.topBrazil ?? [])).uniqueById().filter { kind.accepts($0) }.prefix(24)).shuffled()
       }
 
       guard let first = queue.first else {

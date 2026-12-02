@@ -1,20 +1,20 @@
 {
-  "versionName": "6.2.0",
-  "build": 37,
+  "versionName": "6.2.1",
+  "build": 38,
   "mandatory": false,
-  "notes": "• Tradução 100% completa em todos os 24 idiomas do app (iPhone, Android e Widget)\n• Rádios Ao Vivo turbinadas (100.000+ emissoras): busca global em 200+ países, filtro Todos os países / Todos os gêneros, gêneros dinâmicos por país, leitura ao vivo de ID3/ICY (nome da música ou programa tocando agora) e novas emissoras como 98 FM Presidente Prudente e 1.FM\n• Melhorias de estabilidade e experiência geral no player, MiniPlayer e Modo Carro",
+  "notes": "• Mixes de Momento corrigidos (Treino, Foco, Manhã Leve e Madrugada): fim das músicas fora do estilo (como sertanejo no meio do treino) e dos vídeos longos de compilação de 45–50 minutos — agora com filas coesas de até 32 faixas reais do gênero\n• Tradução automática dos avisos de atualização e comunicados do painel para o idioma escolhido no aplicativo\n• Suporte a ofertas e comunicados especiais de testador beta diretamente no app",
   "android": {
-    "build": 37,
-    "versionName": "6.2.0",
+    "build": 38,
+    "versionName": "6.2.1",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
-    "notes": "• Tradução 100% completa em todos os 24 idiomas do aplicativo\n• Rádios Ao Vivo turbinadas (100.000+ emissoras): busca global em 200+ países, gêneros dinâmicos por país, suporte a streams HTTP e HTTPS, segundo diretório público e leitura ao vivo de ID3/ICY (nome da música ou programa tocando na hora)\n• Novas emissoras disponíveis na busca, incluindo 98 FM Presidente Prudente (98.1 FM) e 1.FM Alternative Rock X Hits",
+    "notes": "• Mixes de Momento corrigidos (Treino, Foco, Manhã Leve e Madrugada): fim das músicas fora do estilo (como sertanejo no meio do treino) e dos compilados longos de 45–50 min — agora com filas coesas de até 32 faixas reais do gênero\n• Tradução automática dos avisos de atualização e comunicados para o idioma ativo no app\n• Suporte a ofertas e avisos especiais para testadores beta",
     "mandatory": false
   },
   "ios": {
-    "build": 37,
-    "versionName": "6.2.0",
+    "build": 38,
+    "versionName": "6.2.1",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
-    "notes": "• Tradução 100% completa em todos os 24 idiomas do aplicativo e do Widget\n• Rádios Ao Vivo turbinadas (100.000+ emissoras): busca global em 200+ países, gêneros dinâmicos por país, segundo diretório público e leitura ao vivo de ID3/ICY (nome da música ou programa tocando agora no Player, MiniPlayer, Modo Carro e Tela de Bloqueio)\n• Novas emissoras disponíveis na busca, incluindo 98 FM Presidente Prudente (98.1 FM) e 1.FM Alternative Rock X Hits",
+    "notes": "• Mixes de Momento corrigidos (Treino, Foco, Manhã Leve e Madrugada): fim das músicas fora do estilo (como sertanejo no meio do treino) e dos compilados longos de 45–50 min — agora com filas coesas de até 32 faixas reais do gênero\n• Tradução automática dos avisos de atualização e comunicados para o idioma ativo no app\n• Suporte a ofertas e avisos especiais para testadores beta",
     "mandatory": false
   }
 }

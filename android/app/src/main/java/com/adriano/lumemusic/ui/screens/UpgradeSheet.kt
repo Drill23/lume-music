@@ -1151,10 +1151,20 @@ fun UpgradeHost(onboarding: Boolean) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { (state as? AccessState.Active)?.info?.let { UpgradeModel.checkMilestones(it) } }
     }
 
+    // Verifica oferta especial de testador beta (tanto durante o teste quanto no portão expirado).
+    LaunchedEffect(onboarding, state) {
+        if (onboarding) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            UpgradeModel.checkBetaOffer(state is AccessState.Locked)
+        }
+    }
+
     val anyOther = UpgradeModel.welcomeDays != null || UpgradeModel.showUpgrade || UpgradeModel.paidCode != null || UpgradeModel.pinMode != null ||
-        UpgradeModel.showReveal || UpgradeModel.showForgotPin || UpgradeModel.showTransfer || UpgradeModel.showRecover || UpgradeModel.showRestore || UpgradeModel.showCodeEntry
+        UpgradeModel.showReveal || UpgradeModel.showForgotPin || UpgradeModel.showTransfer || UpgradeModel.showRecover || UpgradeModel.showRestore || UpgradeModel.showCodeEntry ||
+        UpgradeModel.showBetaPopup
     if (!blocked && !anyOther && UpdateController.available != null) UpdateDialog()
     UpgradeModel.welcomeDays?.let { if (!blocked) WelcomeDialog(it, UpgradeModel.welcomeReminder) }
+    if (!onboarding && UpgradeModel.showBetaPopup && (!blocked || UpgradeModel.betaPopupIsExpiry)) BetaOfferDialog()
     if (UpgradeModel.showUpgrade) UpgradeSheet()
     if (UpgradeModel.showCodeEntry) CodeEntryDialog()
     if (UpgradeModel.showRestore) RestoreDialog()
@@ -1164,4 +1174,65 @@ fun UpgradeHost(onboarding: Boolean) {
     if (UpgradeModel.showTransfer) TransferDialog()
     if (UpgradeModel.paidCode != null) PaidDialog()
     if (UpgradeModel.pinMode != null) PinScreen()
+}
+
+@Composable
+private fun BetaOfferDialog() {
+    val offer = UpgradeModel.betaOffer ?: return
+    val isExpiry = UpgradeModel.betaPopupIsExpiry
+    var confirmDecline by remember(offer.noticeId, isExpiry) { mutableStateOf(false) }
+    val specialPrice = PurchaseService.localizedPrice(PurchaseService.shortPrice(offer.priceText), short = true)
+    val regularPrice = PurchaseService.localizedPrice(PurchaseService.shortPrice(offer.regularPriceText), short = true)
+    val bodyText = if (isExpiry) {
+        offer.expiryMessage.ifBlank {
+            L("O Lume Music agora custa {0}, mas para você que é testador beta o Vitalício ainda sai por apenas {1} (pagamento único). Se você clicar em Não, o valor será atualizado para {0} e não será mais possível pagar {1}.", regularPrice, specialPrice)
+        }
+    } else {
+        offer.noticeMessage.ifBlank {
+            L("O Lume Music agora custa {0}, mas como você já estava testando antes da mudança, mantivemos o valor especial de {1} até o fim do seu período de teste. Se recusar quando o teste acabar, o valor passará para {0}.", regularPrice, specialPrice)
+        }
+    }
+
+    GlassOverlay(onDismiss = if (isExpiry) null else ({ UpgradeModel.dismissBetaNotice() })) {
+        HeaderIcon("sparkles")
+        Box(
+            Modifier.clip(RoundedCornerShape(50)).background(Theme.rose.copy(0.16f)).padding(horizontal = 12.dp, vertical = 4.dp),
+        ) {
+            Text(
+                if (isExpiry) L("ÚLTIMA CHANCE · TESTADOR BETA") else L("TESTADOR BETA"),
+                style = Theme.font(10.5f, FontWeight.ExtraBold, Theme.rose),
+            )
+        }
+        Title(offer.title.ifBlank { L("Oferta especial para testadores beta") })
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                regularPrice,
+                style = Theme.font(15f, FontWeight.SemiBold, Theme.tertiary).copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough),
+            )
+            Text(specialPrice, style = Theme.rounded(24f, FontWeight.ExtraBold, Theme.rose))
+        }
+        Body(bodyText, Theme.secondary, 14f)
+        ErrorText(UpgradeModel.betaError)
+
+        if (confirmDecline && isExpiry) {
+            Body(
+                L("Tem certeza? Ao confirmar, o valor muda definitivamente para {0} e não será mais possível pagar {1}.", regularPrice, specialPrice),
+                Theme.rose,
+                13.5f,
+            )
+            PrismButton(L("Voltar e manter {0}", specialPrice)) { confirmDecline = false }
+            if (UpgradeModel.decliningBeta) {
+                Busy()
+            } else {
+                GlassButton(L("Sim, mudar para {0}", regularPrice)) { UpgradeModel.declineBetaOffer() }
+            }
+        } else {
+            PrismButton(L("Garantir Vitalício por {0}", specialPrice), "sparkles") { UpgradeModel.acceptBetaOffer() }
+            if (isExpiry) {
+                GlassButton(L("Não, atualizar para {0}", regularPrice)) { confirmDecline = true }
+            } else {
+                GlassButton(L("Entendi, decidir depois")) { UpgradeModel.dismissBetaNotice() }
+            }
+        }
+    }
 }

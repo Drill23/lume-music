@@ -63,6 +63,13 @@ object UpgradeModel {
     val shortPrice get() = PurchaseService.localizedPrice(priceText, short = true)
     val priceDisplay get() = PurchaseService.localizedPrice(priceText)
 
+    // ---- oferta testador beta (R$ 5 → R$ 10) ----
+    var betaOffer by mutableStateOf<com.adriano.lumemusic.access.BetaOfferInfo?>(null); private set
+    var showBetaPopup by mutableStateOf(false); private set
+    var betaPopupIsExpiry by mutableStateOf(false); private set
+    var decliningBeta by mutableStateOf(false); private set
+    var betaError by mutableStateOf<String?>(null); private set
+
     // ---- teste grátis automático (v2.3) ----
     /** null (não rodou) | "running" | "ok" | "disabled" | "used" | "nopanel" | "offline" | "error". */
     var trialOutcome by mutableStateOf<String?>(null); private set
@@ -144,6 +151,9 @@ object UpgradeModel {
 
     fun closeUpgrade() { showUpgrade = false }
 
+    private fun isLifetime(): Boolean =
+        (Access.service.state.value as? AccessState.Active)?.info?.lifetime == true
+
     /** Ao abrir a tela: se já há pedido pendente, consulta se foi pago; senão só atualiza o preço (sem gerar pedido pendente no painel). */
     suspend fun prepareUpgrade() {
         if (debugFake) { order = fakeOrder(); loading = false; return }
@@ -151,9 +161,75 @@ object UpgradeModel {
             pollOnce()
             return
         }
-        when (val r = svc.fetchConfig()) {
-            is PurchaseResult.Ok -> priceText = r.value
+        when (val r = svc.fetchConfigWithOffer()) {
+            is PurchaseResult.Ok -> {
+                priceText = r.value.priceText
+                if (isLifetime()) betaOffer = null else betaOffer = r.value.betaOffer
+            }
             is PurchaseResult.Err -> {}
+        }
+    }
+
+    /** Verifica no painel se este aparelho tem oferta beta (R$ 5) ativa ou pendente de decisão no fim do teste. */
+    suspend fun checkBetaOffer(isExpired: Boolean) {
+        if (debugFake || isLifetime()) {
+            betaOffer = null
+            showBetaPopup = false
+            return
+        }
+        val res = svc.fetchConfigWithOffer()
+        if (res !is PurchaseResult.Ok) return
+        priceText = res.value.priceText
+        var bo = res.value.betaOffer
+        if (bo == null) {
+            betaOffer = null
+            showBetaPopup = false
+            return
+        }
+        if (com.adriano.lumemusic.i18n.Lang.resolved != com.adriano.lumemusic.i18n.Lang.SOURCE) {
+            val tTitle = if (bo.title.isNotBlank()) com.adriano.lumemusic.engine.LyricsService.translatePlainText(bo.title) else bo.title
+            val tNotice = if (bo.noticeMessage.isNotBlank()) com.adriano.lumemusic.engine.LyricsService.translatePlainText(bo.noticeMessage) else bo.noticeMessage
+            val tExpiry = if (bo.expiryMessage.isNotBlank()) com.adriano.lumemusic.engine.LyricsService.translatePlainText(bo.expiryMessage) else bo.expiryMessage
+            bo = bo.copy(title = tTitle, noticeMessage = tNotice, expiryMessage = tExpiry)
+        }
+        betaOffer = bo
+        betaError = null
+        if (bo.trialExpired || isExpired) {
+            betaPopupIsExpiry = true
+            showBetaPopup = true
+        } else if (bo.noticeId.isNotBlank() && !svc.hasSeenBetaNotice(bo.noticeId)) {
+            betaPopupIsExpiry = false
+            showBetaPopup = true
+        }
+    }
+
+    fun dismissBetaNotice() {
+        betaOffer?.noticeId?.takeIf { it.isNotBlank() }?.let { svc.markBetaNoticeSeen(it) }
+        showBetaPopup = false
+    }
+
+    fun acceptBetaOffer() {
+        betaOffer?.noticeId?.takeIf { it.isNotBlank() }?.let { svc.markBetaNoticeSeen(it) }
+        showBetaPopup = false
+        openUpgrade()
+    }
+
+    fun declineBetaOffer() {
+        if (decliningBeta) return
+        decliningBeta = true
+        betaError = null
+        scope.launch {
+            when (val r = svc.declineBetaOffer()) {
+                is PurchaseResult.Ok -> {
+                    betaOffer?.noticeId?.takeIf { it.isNotBlank() }?.let { svc.markBetaNoticeSeen(it) }
+                    priceText = r.value
+                    order = null
+                    betaOffer = null
+                    showBetaPopup = false
+                }
+                is PurchaseResult.Err -> betaError = r.message
+            }
+            decliningBeta = false
         }
     }
 
