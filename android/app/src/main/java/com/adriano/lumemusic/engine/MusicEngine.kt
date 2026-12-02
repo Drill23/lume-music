@@ -451,12 +451,14 @@ object MusicEngine {
 
     private suspend fun probeStreamAccessible(url: String, userAgent: String): Boolean = withContext(Dispatchers.IO) {
         try {
+            // Testa além de 1 MB: sem PO token, o itag 140 libera o byte 0 mas devolve 403 após ~1 MB.
+            // 416 significa faixa curta (< 1 MB) acessível; 403 significa bloqueado.
             val req = okhttp3.Request.Builder()
                 .url(url)
                 .header("User-Agent", userAgent)
-                .header("Range", "bytes=0-1023")
+                .header("Range", "bytes=1100000-1101023")
                 .build()
-            DiscNet.client.newCall(req).execute().use { resp -> resp.code == 200 || resp.code == 206 }
+            DiscNet.client.newCall(req).execute().use { resp -> resp.code == 200 || resp.code == 206 || resp.code == 416 }
         } catch (_: Throwable) { false }
     }
 

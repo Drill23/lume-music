@@ -1,20 +1,20 @@
 {
-  "versionName": "6.1.2",
-  "build": 34,
+  "versionName": "6.1.3",
+  "build": 35,
   "mandatory": false,
-  "notes": "• Correção urgente de reprodução (Android e iPhone): corrigido erro \"Não foi possível tocar esta música agora\" causado por cliente sem PO token em faixas oficiais do YouTube Music — agora com validação real anti-403 e rebaixamento automático de cliente\n• Podcasts Mundiais por idioma (Português, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano) com RSS aberto, retomada automática, -15s/+30s, velocidade até 2x e download offline\n• Recomendações dentro das Playlists, Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê em tempo real e Auto-EQ",
+  "notes": "• Segurança reforçada no Teste Grátis: proteção contra retrocesso de relógio, limite de 48h offline para confirmação do teste (Vitalício continua 100% ilimitado offline!) e identificação de hardware reforçada no iPhone\n• Correção de reprodução anti-403 em faixas oficiais do YouTube Music + Auto-Cura automática de áudio\n• Podcasts Mundiais por idioma (Português, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano), Recomendações nas Playlists, Leitor de QR Code embutido, Rádios Ao Vivo (55.000+ emissoras) e Modo Carro",
   "android": {
-    "build": 34,
-    "versionName": "6.1.2",
+    "build": 35,
+    "versionName": "6.1.3",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
-    "notes": "• Correção urgente de reprodução: resolvido o erro \"Não foi possível tocar esta música agora\" em faixas oficiais do YouTube Music (validação anti-403 antes de tocar, rebaixamento automático de cliente com falha e envio do User-Agent correto no ExoPlayer)\n• Podcasts Mundiais por idioma (Português BR/PT, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano), categorias, busca, seguir, RSS, retomada automática, -15s/+30s, 2x e download offline\n• Recomendações dentro de cada Playlist, Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê e Auto-EQ",
+    "notes": "• Segurança reforçada no Teste Grátis: proteção contra alteração manual de relógio e confirmação online a cada 48h durante o período de teste (quem tem Vitalício continua 100% livre offline para sempre)\n• Reprodução anti-403 em faixas oficiais do YouTube Music + Auto-Cura automática de áudio\n• Podcasts Mundiais por idioma, Recomendações dentro das Playlists, Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê e Auto-EQ",
     "mandatory": false
   },
   "ios": {
-    "build": 34,
-    "versionName": "6.1.2",
+    "build": 35,
+    "versionName": "6.1.3",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
-    "notes": "• Correção urgente de reprodução: resolvido o erro em faixas oficiais do YouTube Music (validação anti-403 antes de tocar, rebaixamento automático de cliente com falha e prioridade ANDROID progressivo)\n• Podcasts Mundiais por idioma (Português BR/PT, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano), categorias, busca, seguir, RSS, retomada automática, -15s/+30s, 2x e download offline\n• Recomendações dentro de cada Playlist, Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê e Auto-EQ",
+    "notes": "• Segurança reforçada no Teste Grátis: proteção contra alteração manual de relógio, confirmação online a cada 48h durante o teste e identificação de hardware reforçada (quem tem Vitalício continua 100% livre offline para sempre)\n• Reprodução anti-403 em faixas oficiais do YouTube Music + Auto-Cura automática de áudio\n• Podcasts Mundiais por idioma, Recomendações dentro das Playlists, Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê e Auto-EQ",
     "mandatory": false
   }
 }

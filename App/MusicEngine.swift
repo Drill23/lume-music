@@ -594,11 +594,13 @@ actor MusicEngine {
   private func probeStreamAccessible(url: URL, userAgent: String) async -> Bool {
     var req = URLRequest(url: url, timeoutInterval: 4)
     req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-    req.setValue("bytes=0-1023", forHTTPHeaderField: "Range")
+    // Testa além de 1 MB: sem PO token, o itag 140 libera o byte 0 mas devolve 403 após ~1 MB.
+    // 416 significa faixa curta (< 1 MB) acessível; 403 significa bloqueado.
+    req.setValue("bytes=1100000-1101023", forHTTPHeaderField: "Range")
     do {
       let (_, resp) = try await session.data(for: req)
       if let http = resp as? HTTPURLResponse {
-        return http.statusCode == 200 || http.statusCode == 206
+        return http.statusCode == 200 || http.statusCode == 206 || http.statusCode == 416
       }
     } catch {}
     return false

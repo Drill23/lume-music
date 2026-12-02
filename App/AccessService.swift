@@ -1,5 +1,6 @@
 import SwiftUI
 import Security
+import CryptoKit
 
 // MARK: - Configuração
 
@@ -25,6 +26,8 @@ enum AccessKeys {
   static let pinHash = "lume.purchase.pinHash"
   /// 5.3: hash (SHA-256) da resposta da pergunta de recuperação do PIN. Só acrescenta; nada acima mudou.
   static let recoveryHash = "lume.purchase.recoveryHash"
+  /// 6.1.3: maior relógio já visto (anti-retrocesso de data no teste grátis; nunca afeta Vitalício).
+  static let maxClock = "lume.access.maxClock"
 }
 
 struct AccessInfo: Codable, Equatable {
@@ -41,7 +44,8 @@ struct AccessInfo: Codable, Equatable {
   var purchase: String?
 
   var expiresDate: Date? { expires.map { Date(timeIntervalSince1970: $0 / 1000) } }
-  var stillValid: Bool { lifetime || (expiresDate.map { $0 > Date() } ?? false) }
+  var stillValid: Bool { stillValid(at: Date()) }
+  func stillValid(at now: Date) -> Bool { lifetime || (expiresDate.map { $0 > now } ?? false) }
 
   /// Dias que faltam (arredonda para cima, com 5 min de tolerância). nil se vitalício/sem prazo.
   var daysLeft: Int? {
@@ -164,6 +168,7 @@ final class AccessService: ObservableObject {
     self.debugTrialDays = isShared ? Onboarding.debugValue("-LMDebugTrial").flatMap { Int($0) } : nil
     if let data = defaults.data(forKey: "lume.access.info"), let saved = try? JSONDecoder().decode(AccessInfo.self, from: data) {
       info = saved
+      if !saved.lifetime && lastCheck == nil { lastCheck = Date() }
     }
     migrateIntoSecrets()
     trialUsedMessage = defaults.string(forKey: "lume.trial.usedMessage")
@@ -203,9 +208,44 @@ final class AccessService: ObservableObject {
 
   // MARK: Estado derivado
 
+  private static let trialMaxOfflineSeconds: TimeInterval = 48 * 3600
+
+  /// Maior relógio já observado (Keychain + UserDefaults): impedir voltar a data do aparelho para esticar o teste grátis.
+  private var effectiveNow: Date {
+    let raw = Date().timeIntervalSince1970
+    let savedSec = Double(secrets.get(AccessKeys.maxClock) ?? "") ?? defaults.double(forKey: AccessKeys.maxClock)
+    if raw > savedSec {
+      if savedSec == 0 || raw - savedSec < 30 * 86400 {
+        let s = String(Int64(raw))
+        secrets.set(s, for: AccessKeys.maxClock)
+        defaults.set(raw, forKey: AccessKeys.maxClock)
+      }
+      return Date(timeIntervalSince1970: raw)
+    }
+    return Date(timeIntervalSince1970: savedSec)
+  }
+
+  private func advanceMaxClock(_ date: Date = Date()) {
+    let ts = date.timeIntervalSince1970
+    let savedSec = Double(secrets.get(AccessKeys.maxClock) ?? "") ?? defaults.double(forKey: AccessKeys.maxClock)
+    let best = max(ts, savedSec)
+    secrets.set(String(Int64(best)), for: AccessKeys.maxClock)
+    defaults.set(best, forKey: AccessKeys.maxClock)
+  }
+
+  /// Apenas para Teste Grátis/acesso temporário (NUNCA para Vitalício): se ficar >48h sem conseguir falar com o painel (ex.: DNS bloqueado).
+  private var trialOfflineExpired: Bool {
+    guard let i = info, !i.lifetime, let lc = lastCheck else { return false }
+    return effectiveNow.timeIntervalSince(lc) > Self.trialMaxOfflineSeconds
+  }
+
   /// O portão só liga com URL do painel (ou mock) e `required != false`.
   var gateEnabled: Bool { mock || debugTrialUsed || debugTrialDays != nil || (!apiBase.isEmpty && required) }
-  var hasValidAccess: Bool { (info?.stillValid ?? false) && lockedMessage == nil }
+  var hasValidAccess: Bool {
+    guard let i = info else { return false }
+    if i.lifetime { return lockedMessage == nil }
+    return i.stillValid(at: effectiveNow) && !trialOfflineExpired && lockedMessage == nil
+  }
   /// Precisa mostrar a tela de código agora.
   var needsCode: Bool { gateEnabled && (!(hasValidAccess || inGrace || trialBusy) || gateHold) }
 
@@ -246,6 +286,13 @@ final class AccessService: ObservableObject {
     secrets.set(v, for: AccessKeys.device)
     defaults.set(v, forKey: AccessKeys.device)
     return v
+  }
+
+  /// Hash SHA-256 de hardware no iOS (identifierForVendor) enviado apenas ao iniciar teste grátis novo.
+  private var hardwareFingerprint: String {
+    let base = UIDevice.current.identifierForVendor?.uuidString ?? deviceId
+    let digest = SHA256.hash(data: Data("lume.ios.hw|\(base)".utf8))
+    return digest.map { String(format: "%02x", $0) }.joined()
   }
 
   var token: String? {
@@ -403,6 +450,7 @@ final class AccessService: ObservableObject {
     store(parsed)
     if trialUsedMessage != nil { trialUsedMessage = nil; defaults.removeObject(forKey: "lume.trial.usedMessage") }
     lastCheck = Date()
+    advanceMaxClock()
     startMonitoring()
     // Contrato 5.2 (A): vitalício ativado/transferido/restaurado → o backup da biblioteca é restaurado (mesclando, sem apagar nada).
     if parsed.lifetime && isShared { NotificationCenter.default.post(name: .lumeLifetimeAdopted, object: nil) }
@@ -479,7 +527,7 @@ final class AccessService: ObservableObject {
     }
     await ensureConfig()
     guard gateEnabled, !mock else { return .disabled }
-    let body: [String: Any] = ["device": deviceId, "hw": deviceId, "platform": AccessConfig.platform, "app": AccessConfig.appVersion]
+    let body: [String: Any] = ["device": deviceId, "hw": hardwareFingerprint, "platform": AccessConfig.platform, "app": AccessConfig.appVersion]
     do {
       let (status, json) = try await send("POST", "/api/trial/start", body: body, timeout: 8)
       let err = (json["error"] as? String) ?? ""
@@ -589,6 +637,7 @@ final class AccessService: ObservableObject {
         store(updated)
         lockedMessage = nil
         lastCheck = Date()
+        advanceMaxClock()
       } else if status == 401 || status == 403 {
         let msg = (json["message"] as? String) ?? N("Seu acesso não está mais ativo. Digite um código válido.")
         let err = (json["error"] as? String) ?? ""
@@ -601,7 +650,10 @@ final class AccessService: ObservableObject {
       }
       // outros status (404, 429, 5xx, corpo estranho): tolerância
     } catch {
-      // rede/timeout: tolerância offline
+      // rede/timeout: Vitalício sempre continua livre; teste grátis tem tolerância de 48h offline
+      if trialOfflineExpired {
+        lockedMessage = L("Conecte-se à internet para confirmar seu acesso.")
+      }
     }
   }
 

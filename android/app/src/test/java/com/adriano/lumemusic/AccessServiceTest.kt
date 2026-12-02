@@ -163,4 +163,54 @@ class AccessServiceTest {
         assertTrue(s.state.value is AccessState.Locked)
         assertEquals(AccessConfig.CODE_ALPHABET.length, 31)
     }
+
+    @Test fun clockRollbackCannotExtendTrial() = runBlocking {
+        val http = FakeHttp().apply { activateResp = HttpResult(200, okBody) } // expires = 2_000_000
+        val store = MemStore()
+        var clock = 1_500_000L
+        val s = AccessService(store, http, now = { clock })
+        s.refreshConfig(); s.activate("AB12CD")
+        // Avança para depois da expiração
+        clock = 2_500_000L
+        http.checkResp = null
+        assertTrue("Deveria travar após expirar", s.check() is AccessState.Locked)
+        // Usuário tenta voltar o relógio do celular para antes da expiração!
+        clock = 1_100_000L
+        assertTrue("Voltar o relógio NÃO pode reabrir teste expirado", s.loadInitialState() is AccessState.Locked)
+    }
+
+    @Test fun trialRequiresOnlineCheckAfter48hOfflineAndUnlocksOnReconnect() = runBlocking {
+        val farExp = 10_000_000_000L // expira bem no futuro
+        val trialBody = """{"ok":true,"token":"tok_${"y".repeat(43)}","code":"TR1234","lifetime":false,"expires":$farExp,
+            "plan":{"kind":"days","value":7},"activatedAt":1000,"message":"7 dias grátis."}"""
+        val http = FakeHttp().apply { activateResp = HttpResult(200, trialBody) }
+        val store = MemStore()
+        var clock = 1_000_000L
+        val s = AccessService(store, http, now = { clock })
+        s.refreshConfig(); s.activate("TR1234")
+        // 24h offline (dentro da tolerância de 48h): segue liberado
+        clock += 24 * 3600_000L
+        http.checkResp = null
+        assertTrue("24h offline deve continuar liberado", s.check() is AccessState.Active)
+        // 50h offline (ex.: DNS do painel bloqueado): pede conexão
+        clock += 26 * 3600_000L
+        assertTrue("Mais de 48h offline no teste deve exigir confirmação", s.check() is AccessState.Locked)
+        // Reconectou no servidor -> libera imediatamente!
+        http.checkResp = HttpResult(200, trialBody)
+        assertTrue("Ao reconectar deve desbloquear imediatamente", s.check() is AccessState.Active)
+    }
+
+    @Test fun lifetimeWorksOfflineForeverEvenAfterMonths() = runBlocking {
+        val ltBody = """{"ok":true,"token":"tok_${"z".repeat(43)}","code":"LT9999","lifetime":true,"expires":null,
+            "plan":{"kind":"lifetime"},"activatedAt":1000,"message":"Vitalício"}"""
+        val http = FakeHttp().apply { activateResp = HttpResult(200, ltBody) }
+        val store = MemStore()
+        var clock = 1_000_000L
+        val s = AccessService(store, http, now = { clock })
+        s.refreshConfig(); s.activate("LT9999")
+        // 90 dias completamente offline: Vitalício NUNCA bloqueia!
+        clock += 90L * 86_400_000L
+        http.checkResp = null
+        assertTrue("Vitalício deve funcionar offline para sempre", s.check() is AccessState.Active)
+    }
 }

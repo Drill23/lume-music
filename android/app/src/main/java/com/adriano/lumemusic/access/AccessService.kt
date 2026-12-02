@@ -132,7 +132,9 @@ class AccessService(
         private const val K_DENIED = "lume.access.lifetimeDenied"
         private const val K_FIRST_OPEN = "lume.trial.firstOpen"
         private const val K_TRIAL_USED = "lume.trial.used"
+        private const val K_MAX_CLOCK = "lume.access.maxClock"
         const val TRIAL_GRACE_MS = 24 * 3600_000L
+        const val TRIAL_MAX_OFFLINE_MS = 48 * 3600_000L
         const val K_LT_CODE = "lume.lifetime.code"
         const val K_LT_ORDER = "lume.lifetime.order"
         private val ORDER_RE = Regex("^LM-?[A-Z0-9]{6}$")
@@ -285,15 +287,46 @@ class AccessService(
         if (clearCode) { lifetimeStore.put(K_LT_CODE, null); lifetimeStore.put(K_LT_ORDER, null) }
     }
 
+    /** Maior relógio já observado (impede voltar a data do aparelho para esticar o teste grátis; nunca afeta Vitalício). */
+    private fun effectiveNow(): Long {
+        val raw = now()
+        val saved = store.get(K_MAX_CLOCK)?.toLongOrNull() ?: 0L
+        if (raw > saved) {
+            if (saved == 0L || raw - saved < 30L * 86_400_000L) {
+                store.put(K_MAX_CLOCK, raw.toString())
+            }
+            return raw
+        }
+        return saved
+    }
+
+    private fun advanceClockFromServer(ts: Long = now()) {
+        val saved = store.get(K_MAX_CLOCK)?.toLongOrNull() ?: 0L
+        store.put(K_MAX_CLOCK, maxOf(saved, ts).toString())
+    }
+
     private fun decide(cfg: RemoteConfig?, info: AccessInfo?): AccessState {
         val lcode = lifetimeCode()
-        // Vitalício é pegajoso: rede, servidor, timeout, painel sem apiBase ou resposta estranha nunca bloqueiam.
+        // Vitalício é pegajoso: rede, servidor, relógio, timeout ou resposta estranha nunca bloqueiam quem pagou.
         if (info?.lifetime == true) return AccessState.Active(info)
         if (info == null && lcode != null && !denied()) return AccessState.Active(stickyInfo(lcode))
         if (!gateEnabled(cfg)) return AccessState.Open
-        if (info != null && info.isValidAt(now())) return AccessState.Active(info)
-        if (info == null && inTrialGrace()) return AccessState.Open
-        return AccessState.Locked(if (info != null) L("Seu acesso terminou. Fale com quem te enviou o código.") else store.get(K_TRIAL_USED), lcode)
+        val eff = effectiveNow()
+        if (info != null) {
+            if (!info.isValidAt(eff)) {
+                return AccessState.Locked(L("Seu acesso terminou. Fale com quem te enviou o código."), lcode)
+            }
+            val lc = lastCheckAt()
+            if (lc == 0L) {
+                // Migração suave de versões anteriores: inicia contagem agora para não bloquear ninguém ao atualizar.
+                store.put(K_LAST_CHECK, now().toString())
+            } else if (eff - lc > TRIAL_MAX_OFFLINE_MS) {
+                return AccessState.Locked(L("Conecte-se à internet para confirmar seu acesso."), lcode)
+            }
+            return AccessState.Active(info)
+        }
+        if (inTrialGrace()) return AccessState.Open
+        return AccessState.Locked(store.get(K_TRIAL_USED), lcode)
     }
 
     // ---------------- Teste grátis automático (v2.3) ----------------
@@ -301,7 +334,7 @@ class AccessService(
     /** Tolerância de rede só na PRIMEIRA abertura: até 24 h sem acesso confirmado, o app deixa entrar. */
     private fun inTrialGrace(): Boolean {
         val first = store.get(K_FIRST_OPEN)?.toLongOrNull() ?: return false
-        return store.get(K_TRIAL_USED) == null && now() - first < TRIAL_GRACE_MS
+        return store.get(K_TRIAL_USED) == null && effectiveNow() - first < TRIAL_GRACE_MS
     }
     fun trialUsedMessage(): String? = store.get(K_TRIAL_USED)
 
@@ -358,6 +391,7 @@ class AccessService(
         saveInfo(info)
         rememberLifetime(info)
         store.put(K_LAST_CHECK, now().toString())
+        advanceClockFromServer()
         _state.value = AccessState.Active(info)
         if (info.lifetime) try { onLifetimeAdopted?.invoke(info) } catch (_: Exception) {}
     }
@@ -449,8 +483,8 @@ class AccessService(
                 else if (info.lifetime && !fresh.lifetime) decide(cfg, info)   // nunca rebaixa um vitalício
                 else {
                     val keep = fresh.copy(trial = info.trial || fresh.trial)
-                    saveInfo(keep); rememberLifetime(keep); store.put(K_LAST_CHECK, now().toString())
-                    if (keep.isValidAt(now())) AccessState.Active(keep) else AccessState.Locked(fresh.message.ifEmpty { null }, lifetimeCode())
+                    saveInfo(keep); rememberLifetime(keep); store.put(K_LAST_CHECK, now().toString()); advanceClockFromServer()
+                    if (keep.isValidAt(effectiveNow())) AccessState.Active(keep) else AccessState.Locked(fresh.message.ifEmpty { null }, lifetimeCode())
                 }
             }
             r.code == 401 || r.code == 403 -> {
