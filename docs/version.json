@@ -1,20 +1,20 @@
 {
-  "versionName": "6.1.3",
-  "build": 35,
+  "versionName": "6.1.4",
+  "build": 36,
   "mandatory": false,
-  "notes": "• Segurança reforçada no Teste Grátis: proteção contra retrocesso de relógio, limite de 48h offline para confirmação do teste (Vitalício continua 100% ilimitado offline!) e identificação de hardware reforçada no iPhone\n• Correção de reprodução anti-403 em faixas oficiais do YouTube Music + Auto-Cura automática de áudio\n• Podcasts Mundiais por idioma (Português, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano), Recomendações nas Playlists, Leitor de QR Code embutido, Rádios Ao Vivo (55.000+ emissoras) e Modo Carro",
+  "notes": "• Pagamento Pix do Vitalício mais confiável e rápido: eliminação de pedidos duplicados no Android, liberação automática ao voltar do app do banco (inclusive com o teste vencido) e geração de Pix sob demanda\n• Segurança reforçada no Teste Grátis (Vitalício continua 100% ilimitado offline para sempre)\n• Reprodução anti-403 + Auto-Cura de áudio, Podcasts Mundiais por idioma, Recomendações nas Playlists, Leitor de QR Code embutido, Rádios Ao Vivo (55.000+ emissoras) e Modo Carro",
   "android": {
-    "build": 35,
-    "versionName": "6.1.3",
+    "build": 36,
+    "versionName": "6.1.4",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
-    "notes": "• Segurança reforçada no Teste Grátis: proteção contra alteração manual de relógio e confirmação online a cada 48h durante o período de teste (quem tem Vitalício continua 100% livre offline para sempre)\n• Reprodução anti-403 em faixas oficiais do YouTube Music + Auto-Cura automática de áudio\n• Podcasts Mundiais por idioma, Recomendações dentro das Playlists, Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê e Auto-EQ",
+    "notes": "• Pagamento Pix do Vitalício corrigido e blindado: fim de pedidos duplicados, liberação automática instantânea após o Pix e geração do código Pix apenas ao tocar em pagar\n• Segurança reforçada no Teste Grátis (quem tem Vitalício continua 100% livre offline para sempre)\n• Reprodução anti-403 em faixas oficiais do YouTube Music + Auto-Cura automática de áudio, Podcasts Mundiais, Recomendações nas Playlists, Rádios Ao Vivo, Modo Carro, Karaokê e Auto-EQ",
     "mandatory": false
   },
   "ios": {
-    "build": 35,
-    "versionName": "6.1.3",
+    "build": 36,
+    "versionName": "6.1.4",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
-    "notes": "• Segurança reforçada no Teste Grátis: proteção contra alteração manual de relógio, confirmação online a cada 48h durante o teste e identificação de hardware reforçada (quem tem Vitalício continua 100% livre offline para sempre)\n• Reprodução anti-403 em faixas oficiais do YouTube Music + Auto-Cura automática de áudio\n• Podcasts Mundiais por idioma, Recomendações dentro das Playlists, Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê e Auto-EQ",
+    "notes": "• Pagamento Pix do Vitalício corrigido e blindado: liberação automática ao voltar do app do banco (inclusive com o teste vencido), recuperação automática de compra já paga e geração do Pix sob demanda\n• Segurança reforçada no Teste Grátis (quem tem Vitalício continua 100% livre offline para sempre)\n• Reprodução anti-403 em faixas oficiais do YouTube Music + Auto-Cura automática de áudio, Podcasts Mundiais, Recomendações nas Playlists, Rádios Ao Vivo, Modo Carro, Karaokê e Auto-EQ",
     "mandatory": false
   }
 }

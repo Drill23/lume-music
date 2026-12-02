@@ -316,7 +316,6 @@ fun UpgradeSheet() {
     val order = UpgradeModel.order
     val close = { UpgradeModel.closeUpgrade() }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { if (UpgradeModel.order == null || UpgradeModel.loadError != null) UpgradeModel.loadOrder() }
     GlassOverlay(onDismiss = close, sheet = true) {
         CloseRow(close)
         HeaderIcon("sparkles")
@@ -338,9 +337,13 @@ fun UpgradeSheet() {
         when {
             UpgradeModel.loading && order == null -> { Spacer(Modifier.height(6.dp)); Busy(); Body(L("Preparando seu Pix…")) }
             order?.pix != null -> PixSection(order, hasCheckout = url != null)
-            else -> {
+            UpgradeModel.loadError != null -> {
                 ErrorText(UpgradeModel.loadError ?: L("Não foi possível preparar o pagamento agora."))
                 GlassButton(L("Tentar de novo"), "arrow.clockwise") { Haptics.light(); scope.launch { UpgradeModel.loadOrder() } }
+            }
+            else -> {
+                PrismButton(L("Gerar Pix para pagar"), "qrcode") { Haptics.light(); scope.launch { UpgradeModel.loadOrder() } }
+                Body(L("O código Pix só é gerado quando você tocar acima. Assim que o pagamento cair, o vitalício é liberado na hora."), Theme.secondary, 13.5f)
             }
         }
     }

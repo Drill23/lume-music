@@ -101,13 +101,29 @@ final class PurchaseService: ObservableObject {
 
   // MARK: Criar pedido
 
-  /// Mostra o pedido pendente guardado na hora e (re)cria/reaproveita o pedido no painel.
+  /// Ao abrir a tela: se já há pedido pendente, verifica status primeiro (nunca cria duplicado nem sobrescreve pago).
+  /// Sem pedido pendente, apenas lê o preço atual (sem poluir o painel com pendentes abandonados).
   func prepare() async {
     errorText = nil
     if debugUpgrade { loadDebugOrder(); return }
     guard available else { errorText = L("O painel ainda não está disponível. Tente de novo mais tarde."); return }
-    if order != nil { Task { await refreshStatus() } }
-    await create()
+    if order != nil {
+      await refreshStatus()
+      return
+    }
+    await fetchConfig()
+  }
+
+  /// GET /api/purchase/config: consulta preço sem criar pedido no painel.
+  func fetchConfig() async {
+    guard !debugUpgrade else { return }
+    await access.ensureConfig()
+    guard let (status, json) = try? await access.send("GET", "/api/purchase/config", timeout: 8),
+          status == 200, (json["ok"] as? Bool) == true,
+          let text = json["amountText"] as? String, !text.isEmpty else { return }
+    let short = Self.shortPrice(text)
+    priceText = short
+    defaults.set(short, forKey: "lume.purchase.priceText")
   }
 
   func create() async {
@@ -120,6 +136,13 @@ final class PurchaseService: ObservableObject {
     let body: [String: Any] = ["device": access.deviceId, "platform": AccessConfig.platform, "app": AccessConfig.appVersion, "method": "pix"]
     do {
       let (status, json) = try await access.send("POST", "/api/purchase/create", body: body)
+      if status == 200, (json["ok"] as? Bool) == true,
+         (json["status"] as? String) == "paid",
+         let c = json["code"] as? String, AccessService.normalize(c).count == 6,
+         let oid = json["orderId"] as? String {
+        paid(code: AccessService.normalize(c), order: oid)
+        return
+      }
       guard status == 200, (json["ok"] as? Bool) == true, let o = Self.parseOrder(json) else {
         let m = (json["message"] as? String) ?? (status == 503 ? L("A compra ainda não está disponível. Tente de novo mais tarde.") : AccessService.defaultMessage(status))
         errorText = m

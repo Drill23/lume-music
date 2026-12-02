@@ -180,10 +180,11 @@ struct PopupHost: View {
     } else if purchase.pinPending, access.isLifetime {
       popups.present(.pin(mandatory: true))
     }
+    // Verifica pedido pendente mesmo no portão (teste expirado): quem pagou no banco e voltou recebe o código na hora.
+    await purchase.resumeIfPending()
     guard !blocked else { return }
     // Aviso legal: aparece só depois da interface principal estar visível (sem onboarding/abertura/código por cima).
     if !LegalText.accepted { popups.present(.legalNotice) }
-    await purchase.resumeIfPending()
     popups.checkReminders(access)
   }
 }
@@ -531,10 +532,20 @@ struct UpgradeView: View {
         Text(L("Preparando seu pagamento…")).font(Theme.font(15, .medium)).foregroundStyle(Theme.secondary)
       }
       .frame(maxWidth: .infinity, minHeight: 80)
-    } else {
+    } else if let e = purchase.errorText {
       VStack(spacing: 14) {
-        errorLine(purchase.errorText ?? L("Não foi possível preparar o pagamento."))
-        GlassButton(title: L("Tentar de novo"), systemImage: "arrow.clockwise", height: 50) { Task { await purchase.prepare() } }
+        errorLine(e)
+        GlassButton(title: L("Tentar de novo"), systemImage: "arrow.clockwise", height: 50) { Task { await purchase.create() } }
+      }
+    } else {
+      VStack(spacing: 12) {
+        PrismButton(title: L("Gerar Pix para pagar"), systemImage: "qrcode", height: 54) {
+          Haptics.light()
+          Task { await purchase.create() }
+        }
+        Text(L("O código Pix só é gerado quando você tocar acima. Assim que o pagamento cair, o vitalício é liberado na hora."))
+          .font(Theme.font(13)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
       }
     }
   }

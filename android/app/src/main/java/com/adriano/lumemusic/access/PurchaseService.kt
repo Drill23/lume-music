@@ -31,6 +31,7 @@ data class PurchaseOrder(
     val pix: PixData? = null,
     val pollSeconds: Int = 5,
     val expiresAt: Long = 0,
+    val code: String? = null,
 )
 
 data class PurchaseStatus(val orderId: String, val status: String, val code: String?, val message: String)
@@ -105,6 +106,7 @@ class PurchaseService(
                     pix = px?.let { PixData(it.s("key")?.takeIf { k -> k.isNotBlank() }, it.s("name") ?: "", it.s("copiaECola") ?: "", it.b("automatic") ?: false) },
                     pollSeconds = (o.l("pollSeconds")?.toInt() ?: 5).coerceIn(2, 60),
                     expiresAt = o.l("expiresAt") ?: (px?.l("expiresAt") ?: 0L),
+                    code = o.s("code")?.takeIf { it.isNotBlank() }?.let { AccessService.normalizeCode(it) }?.takeIf { AccessService.isValidCodeFormat(it) },
                 )
             }
         } catch (_: Exception) { null }
@@ -314,14 +316,35 @@ class PurchaseService(
 
     // ---------------- API ----------------
 
+    /** GET /api/purchase/config: lê preço atual sem criar pedido pendente no painel. */
+    suspend fun fetchConfig(): PurchaseResult<String> {
+        val b = base(); if (b.isEmpty()) return noPanel
+        val r = try { http.get("$b/api/purchase/config", 8_000) } catch (_: IOException) { return noNet }
+        if (r.code == 200 && r.body != null) {
+            val o = try { Json.parseToJsonElement(r.body) as? JsonObject } catch (_: Exception) { null }
+            val text = o?.s("amountText")?.takeIf { it.isNotBlank() }
+            if (o?.b("ok") == true && text != null) {
+                store.put(K_PRICE, text)
+                return PurchaseResult.Ok(text)
+            }
+        }
+        return err(r.code, r.body, L("Não foi possível consultar o preço agora."))
+    }
+
     suspend fun create(method: String = "pix"): PurchaseResult<PurchaseOrder> {
         val b = base(); if (b.isEmpty()) return noPanel
         val body = "{\"device\":\"${access.deviceId()}\",\"platform\":\"${AccessConfig.PLATFORM}\",\"app\":\"${AccessConfig.APP_VERSION}\",\"method\":\"$method\"}"
         val r = try { http.post("$b/api/purchase/create", body, null, 12_000) } catch (_: IOException) { return noNet }
         if (r.code == 200 && r.body != null) {
             val o = parseOrder(r.body) ?: return PurchaseResult.Err("bad_response", L("Resposta inesperada do servidor."))
-            store.put(K_PENDING, json.encodeToString(PurchaseOrder.serializer(), o))
             if (o.amountText.isNotBlank()) store.put(K_PRICE, o.amountText)
+            if (o.status == "paid" && o.code != null) {
+                access.rememberLifetime(o.code, o.orderId)
+                setPaidCode(o.code, o.orderId)
+                clearPending()
+            } else {
+                store.put(K_PENDING, json.encodeToString(PurchaseOrder.serializer(), o))
+            }
             return PurchaseResult.Ok(o)
         }
         if (r.code >= 500 && r.code != 503) return PurchaseResult.Err("server", L("O servidor está indisponível. Tente de novo em instantes."))

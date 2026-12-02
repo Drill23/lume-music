@@ -259,7 +259,7 @@
       try { data = await res.json(); } catch (_) { /* sem corpo JSON */ }
       if (!res.ok || !data || data.ok === false) {
         const code = data && data.error;
-        throw new NetErr(res.status === 404 && code !== 'order_not_found' ? 'soon' : (code || 'http'), res.status);
+        throw new NetErr(res.status === 404 && code !== 'order_not_found' && code !== 'not_found' ? 'soon' : (code || 'http'), res.status);
       }
       return data;
     };
@@ -311,7 +311,7 @@
         qrDyn.hidden = false;
       } catch (_) { /* o Pix copia e cola continua disponível */ }
       btnCopy.dataset.payload = order.copia;
-      note.textContent = 'Pedido ' + order.orderId + ' · ' + (order.amountText || 'R$ 5,00') + '. Pague pelo QR Code ou pelo Pix copia e cola. Seu código aparecerá nesta página depois da confirmação.';
+      note.textContent = 'Pedido ' + order.orderId + ' · ' + (order.amountText || 'R$ 5,00') + '. Pague pelo QR Code ou Pix copia e cola e mantenha esta aba aberta (evite fechar o navegador do app). Guarde o nº do pedido: seu código aparecerá aqui logo após a confirmação.';
     };
 
     /* copiar */
@@ -366,11 +366,13 @@
           say(msgPix, r.message);
         }
         if (r.status === 'underpaid') {
+          stopPoll();
           pixBox.hidden = true; btnPaid.hidden = true;
           say(msgPix, r.message || 'O valor recebido é menor que o preço do Vitalício. Fale com o suporte.', true);
+          return;
         }
       } catch (e) {
-        if (e && e.kind === 'order_not_found' && order === checked) {
+        if (e && (e.kind === 'order_not_found' || e.kind === 'not_found') && order === checked) {
           stopPoll(); order = null; saveOrder();
           pixBox.hidden = true; btnPaid.hidden = true;
           return;

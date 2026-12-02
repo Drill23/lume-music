@@ -21,10 +21,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Estado global do upgrade: pop-ups de boas-vindas, tela de compra, pagamento confirmado, PIN, transferência, recuperação. */
 object UpgradeModel {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + com.adriano.lumemusic.engine.LumeCoroutineHandler)
+    private val createMutex = Mutex()
     private val svc get() = Purchase.service
 
     // ---- pop-ups / telas ----
@@ -135,17 +138,39 @@ object UpgradeModel {
     // ============================================================ Tela de upgrade
 
     fun openUpgrade() {
-        welcomeDays = null; showUpgrade = true
-        scope.launch { loadOrder() }
+        welcomeDays = null; loadError = null; showUpgrade = true
+        scope.launch { prepareUpgrade() }
     }
 
     fun closeUpgrade() { showUpgrade = false }
 
-    suspend fun loadOrder() {
+    /** Ao abrir a tela: se já há pedido pendente, consulta se foi pago; senão só atualiza o preço (sem gerar pedido pendente no painel). */
+    suspend fun prepareUpgrade() {
         if (debugFake) { order = fakeOrder(); loading = false; return }
+        if (order != null) {
+            pollOnce()
+            return
+        }
+        when (val r = svc.fetchConfig()) {
+            is PurchaseResult.Ok -> priceText = r.value
+            is PurchaseResult.Err -> {}
+        }
+    }
+
+    suspend fun loadOrder() = createMutex.withLock {
+        if (debugFake) { order = fakeOrder(); loading = false; return@withLock }
+        if (order != null && loadError == null) return@withLock
         loadError = null; loading = order == null
         when (val r = svc.create("pix")) {
-            is PurchaseResult.Ok -> { order = r.value; priceText = svc.priceText(); claimState = if (r.value.status == "review") "review" else "none" }
+            is PurchaseResult.Ok -> {
+                priceText = svc.priceText()
+                if (r.value.status == "paid" && r.value.code != null) {
+                    startPaid(r.value.code, r.value.orderId)
+                } else {
+                    order = r.value
+                    claimState = if (r.value.status == "review") "review" else "none"
+                }
+            }
             is PurchaseResult.Err -> loadError = r.message
         }
         loading = false
