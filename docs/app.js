@@ -311,7 +311,7 @@
         qrDyn.hidden = false;
       } catch (_) { /* o Pix copia e cola continua disponível */ }
       btnCopy.dataset.payload = order.copia;
-      note.textContent = 'Pedido ' + order.orderId + ' · ' + (order.amountText || 'R$ 5,00') + '. Pague pelo QR Code ou Pix copia e cola e mantenha esta aba aberta (evite fechar o navegador do app). Guarde o nº do pedido: seu código aparecerá aqui logo após a confirmação.';
+      note.textContent = 'Pedido ' + order.orderId + ' · ' + (order.amountText || 'R$ 10,00') + '. Pague pelo QR Code ou Pix copia e cola e mantenha esta aba aberta (evite fechar o navegador do app). Guarde o nº do pedido: seu código aparecerá aqui logo após a confirmação.';
     };
 
     /* copiar */
