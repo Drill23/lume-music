@@ -885,7 +885,7 @@ object AudioPlayer {
         if (!LibraryStore.isDownloaded(track.id) && tries < QueueLogic.MAX_EARLY_END_RETRIES) {
             // Continua da POSIÇÃO atual com o stream resolvido de novo; nunca pula para a próxima por erro.
             errorRetries[track.id] = tries + 1
-            track.videoId?.let { MusicEngine.invalidateStream(it) }
+            track.videoId?.let { MusicEngine.reportStreamFailed(it) }
             val pos = maxOf(player.currentPosition, (PlaybackClock.currentTime * 1000).toLong()).coerceAtLeast(0L)
             beginPlayback(track, pos)
             return
@@ -916,7 +916,7 @@ object AudioPlayer {
                 val n = earlyEndRetries[track.id] ?: 0
                 if (n < QueueLogic.MAX_EARLY_END_RETRIES && !LibraryStore.isDownloaded(track.id)) {
                     earlyEndRetries[track.id] = n + 1
-                    track.videoId?.let { MusicEngine.invalidateStream(it) }
+                    track.videoId?.let { MusicEngine.reportStreamFailed(it) }
                     beginPlayback(track, (posSec * 1000).toLong())
                 } else failPlayback()
                 return

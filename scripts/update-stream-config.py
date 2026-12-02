@@ -31,10 +31,11 @@ OUT_PATH = ROOT / "docs" / "stream-config.json"
 YTDLP_BASE_URL = "https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/yt_dlp/extractor/youtube/_base.py"
 PLAYER_URL = "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false"
 
-# Vídeos musicais públicos estáveis usados apenas como sonda de conectividade
+# Faixas oficiais reais do YouTube Music (Topic/Audio) usadas como sonda — garante que o cliente
+# não quebre com 403/LOGIN_REQUIRED em músicas oficiais (onde ANDROID_VR e itag=140 costumam falhar).
 PROBE_VIDEO_IDS = [
-    "dQw4w9WgXcQ",  # Rick Astley
-    "kJQP7kiw5Fk",  # Luis Fonsi - Despacito
+    "k25Z3iRrCoI",  # Faixa oficial YouTube Music (Pop)
+    "FM-PYZU1G78",  # Faixa oficial YouTube Music (Pop 2)
 ]
 
 BASELINE_CLIENTS = [
@@ -224,10 +225,10 @@ def probe_client(profile: dict) -> tuple[bool, int, str]:
         if aud and range_ok(aud["url"], ua, "bytes=0-32767") and range_ok(aud["url"], ua, "bytes=1100000-1132767"):
             return True, latency, "itag=140 audio OK (206 >1MB)"
 
-        # 3) HLS manifest (iOS / ExoPlayer)
+        # 3) HLS manifest: não promover como primário (Android ExoPlayer não abre HLS via lume://), apenas reserva final
         hls = sd.get("hlsManifestUrl")
         if hls and range_ok(hls, ua, "bytes=0-4095"):
-            return True, latency + 150, "HLS manifest OK"
+            return True, latency + 1500, "HLS manifest OK (iOS fallback)"
 
         last_err = (data.get("playabilityStatus") or {}).get("status", "NO_STREAM")
     return False, 99999, f"failed ({last_err})"

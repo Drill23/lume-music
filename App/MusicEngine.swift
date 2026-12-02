@@ -350,15 +350,22 @@ actor MusicEngine {
 
   private static let defaultStreamClients: [StreamClientProfile] = [
     StreamClientProfile(
-      id: "android_vr",
-      clientName: "ANDROID_VR",
-      clientVersion: "1.61.48",
-      userAgent: "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
-      deviceMake: "Oculus",
-      deviceModel: "Quest 3",
+      id: "android",
+      clientName: "ANDROID",
+      clientVersion: "21.26.364",
+      userAgent: "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
       osName: "Android",
-      osVersion: "12L",
-      androidSdkVersion: 32
+      osVersion: "11",
+      androidSdkVersion: 30
+    ),
+    StreamClientProfile(
+      id: "android_v2",
+      clientName: "ANDROID",
+      clientVersion: "20.10.38",
+      userAgent: androidUserAgent,
+      osName: "Android",
+      osVersion: "14",
+      androidSdkVersion: 34
     ),
     StreamClientProfile(
       id: "ios",
@@ -371,32 +378,15 @@ actor MusicEngine {
       osVersion: "18.3.2.22D82"
     ),
     StreamClientProfile(
-      id: "android",
-      clientName: "ANDROID",
-      clientVersion: "20.10.38",
-      userAgent: androidUserAgent,
+      id: "android_vr",
+      clientName: "ANDROID_VR",
+      clientVersion: "1.61.48",
+      userAgent: "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+      deviceMake: "Oculus",
+      deviceModel: "Quest 3",
       osName: "Android",
-      osVersion: "14",
-      androidSdkVersion: 34
-    ),
-    StreamClientProfile(
-      id: "ios_v2",
-      clientName: "IOS",
-      clientVersion: "21.26.4",
-      userAgent: "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-      deviceMake: "Apple",
-      deviceModel: "iPhone16,2",
-      osName: "iPhone",
-      osVersion: "18.3.2.22D82"
-    ),
-    StreamClientProfile(
-      id: "android_v2",
-      clientName: "ANDROID",
-      clientVersion: "21.26.364",
-      userAgent: "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
-      osName: "Android",
-      osVersion: "11",
-      androidSdkVersion: 30
+      osVersion: "12L",
+      androidSdkVersion: 32
     ),
   ]
 
@@ -411,7 +401,9 @@ actor MusicEngine {
   private var streamConfigFetchedAt: Date = .distantPast
   private var streamConfigTTL: TimeInterval = 6 * 3600
   private var lastForceRefreshAt: Date = .distantPast
-  private var preferredClientId: String? = UserDefaults.standard.string(forKey: "lume.stream.winner.v1")
+  private var preferredClientId: String? = UserDefaults.standard.string(forKey: "lume.stream.winner.v2")
+  private var streamClientByVideoId: [String: String] = [:]
+  private var demotedUntil: [String: Date] = [:]
 
   private var streamConfigCacheURL: URL {
     FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -463,19 +455,35 @@ actor MusicEngine {
   private func orderedClients() -> [StreamClientProfile] {
     ensureStreamConfigLoaded()
     let base = streamClients.isEmpty ? Self.defaultStreamClients : streamClients
-    guard let winner = preferredClientId, let idx = base.firstIndex(where: { $0.id == winner }), idx > 0 else {
-      return base
+    let now = Date()
+    let active = base.filter { (demotedUntil[$0.id] ?? .distantPast) <= now }
+    let demoted = base.filter { (demotedUntil[$0.id] ?? .distantPast) > now }
+    var list = active + demoted
+    if let winner = preferredClientId, (demotedUntil[winner] ?? .distantPast) <= now,
+       let idx = list.firstIndex(where: { $0.id == winner }), idx > 0 {
+      let best = list.remove(at: idx)
+      list.insert(best, at: 0)
     }
-    var copy = base
-    let best = copy.remove(at: idx)
-    copy.insert(best, at: 0)
-    return copy
+    return list
   }
 
   private func recordWinnerClient(_ id: String) {
+    demotedUntil.removeValue(forKey: id)
     guard preferredClientId != id else { return }
     preferredClientId = id
-    UserDefaults.standard.set(id, forKey: "lume.stream.winner.v1")
+    UserDefaults.standard.set(id, forKey: "lume.stream.winner.v2")
+  }
+
+  /// Chamado quando o AVPlayer falha ao abrir/tocar o stream (ex.: HTTP 403): rebaixa esse cliente por 10 min.
+  func reportStreamFailed(videoId: String) {
+    streamCache.removeValue(forKey: videoId)
+    if let cid = streamClientByVideoId.removeValue(forKey: videoId) {
+      demotedUntil[cid] = Date().addingTimeInterval(10 * 60)
+      if preferredClientId == cid {
+        preferredClientId = nil
+        UserDefaults.standard.removeObject(forKey: "lume.stream.winner.v2")
+      }
+    }
   }
 
   func resolveStream(videoId: String) async -> ResolvedStream? {
@@ -497,6 +505,7 @@ actor MusicEngine {
         client: profile.clientPayload(),
         userAgent: profile.userAgent
       ) {
+        streamClientByVideoId[videoId] = profile.id
         recordWinnerClient(profile.id)
         streamCache[videoId] = resolved
         return resolved
@@ -513,6 +522,7 @@ actor MusicEngine {
           client: profile.clientPayload(),
           userAgent: profile.userAgent
         ) {
+          streamClientByVideoId[videoId] = profile.id
           recordWinnerClient(profile.id)
           streamCache[videoId] = resolved
           return resolved
@@ -559,23 +569,39 @@ actor MusicEngine {
           return mime.hasPrefix("audio/mp4") && mime.contains("mp4a.40.2") && ($0["url"] as? String) != nil
         }))
       if let fmt = audioFmt, let urlStr = fmt["url"] as? String, let streamURL = URL(string: urlStr) {
-        let br = max(96000, (fmt["bitrate"] as? Int) ?? 128000)
-        return ResolvedStream(url: streamURL, headers: [:], bitrate: br, expiresAt: Date().addingTimeInterval(40 * 60),
-                              audioOnly: true, fallbackURL: progressiveURL, loudnessDb: loudness)
+        // Verifica rapidamente se o áudio puro não retorna 403 (evita travar em clientes sem PO token como IOS itag=140).
+        if await probeStreamAccessible(url: streamURL, userAgent: userAgent) {
+          let br = max(96000, (fmt["bitrate"] as? Int) ?? 128000)
+          return ResolvedStream(url: streamURL, headers: ["User-Agent": userAgent], bitrate: br, expiresAt: Date().addingTimeInterval(40 * 60),
+                                audioOnly: true, fallbackURL: progressiveURL, loudnessDb: loudness)
+        }
       }
 
-      // 1. Progressive formats (itag 18 MP4/AAC-LC) — reserva: toca nativo no AVPlayer, sem PO-token.
+      // 1. Progressive formats (itag 18 MP4/AAC-LC) — toca a faixa inteira no AVPlayer sem PO-token.
       if let fmt = preferredProgressive, let streamURL = progressiveURL {
         let br = max(96000, (fmt["bitrate"] as? Int) ?? 128000)
-        return ResolvedStream(url: streamURL, headers: [:], bitrate: br, expiresAt: Date().addingTimeInterval(40 * 60), loudnessDb: loudness)
+        return ResolvedStream(url: streamURL, headers: ["User-Agent": userAgent], bitrate: br, expiresAt: Date().addingTimeInterval(40 * 60), loudnessDb: loudness)
       }
 
       // 2. HLS manifest if provided
       if let hls = sd["hlsManifestUrl"] as? String, let hlsURL = URL(string: hls) {
-        return ResolvedStream(url: hlsURL, headers: [:], bitrate: 128000, expiresAt: Date().addingTimeInterval(25 * 60), loudnessDb: loudness)
+        return ResolvedStream(url: hlsURL, headers: ["User-Agent": userAgent], bitrate: 128000, expiresAt: Date().addingTimeInterval(25 * 60), loudnessDb: loudness)
       }
     } catch {}
     return nil
+  }
+
+  private func probeStreamAccessible(url: URL, userAgent: String) async -> Bool {
+    var req = URLRequest(url: url, timeoutInterval: 4)
+    req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+    req.setValue("bytes=0-1023", forHTTPHeaderField: "Range")
+    do {
+      let (_, resp) = try await session.data(for: req)
+      if let http = resp as? HTTPURLResponse {
+        return http.statusCode == 200 || http.statusCode == 206
+      }
+    } catch {}
+    return false
   }
 
   // MARK: - Official Apple Music Animated Artwork (.m3u8)

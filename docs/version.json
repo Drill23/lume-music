@@ -1,20 +1,20 @@
 {
-  "versionName": "6.1.1",
-  "build": 33,
+  "versionName": "6.1.2",
+  "build": 34,
   "mandatory": false,
-  "notes": "• Novo: Sistema de Auto-Cura de Áudio automático — cascata inteligente com 5+ clientes, memória do cliente mais rápido e sincronização automática com o robô de saúde do Lume Music caso o YouTube mude versões\n• Podcasts Mundiais por idioma (Português, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano) com RSS aberto, retomada automática, -15s/+30s, velocidade até 2x e download offline\n• Recomendações dentro das Playlists, Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê em tempo real e Auto-EQ",
+  "notes": "• Correção urgente de reprodução (Android e iPhone): corrigido erro \"Não foi possível tocar esta música agora\" causado por cliente sem PO token em faixas oficiais do YouTube Music — agora com validação real anti-403 e rebaixamento automático de cliente\n• Podcasts Mundiais por idioma (Português, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano) com RSS aberto, retomada automática, -15s/+30s, velocidade até 2x e download offline\n• Recomendações dentro das Playlists, Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê em tempo real e Auto-EQ",
   "android": {
-    "build": 33,
-    "versionName": "6.1.1",
+    "build": 34,
+    "versionName": "6.1.2",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
-    "notes": "• Novo: Sistema de Auto-Cura de Áudio automático — se algum cliente do YouTube cair ou mudar de versão, o app troca instantaneamente para outro perfil ativo e puxa a configuração mais nova em segundo plano sem você perceber\n• Podcasts Mundiais por idioma (Português BR/PT, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano), categorias, busca, seguir, RSS, retomada automática, -15s/+30s, 2x e download offline\n• Recomendações dentro de cada Playlist, Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê e Auto-EQ",
+    "notes": "• Correção urgente de reprodução: resolvido o erro \"Não foi possível tocar esta música agora\" em faixas oficiais do YouTube Music (validação anti-403 antes de tocar, rebaixamento automático de cliente com falha e envio do User-Agent correto no ExoPlayer)\n• Podcasts Mundiais por idioma (Português BR/PT, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano), categorias, busca, seguir, RSS, retomada automática, -15s/+30s, 2x e download offline\n• Recomendações dentro de cada Playlist, Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê e Auto-EQ",
     "mandatory": false
   },
   "ios": {
-    "build": 33,
-    "versionName": "6.1.1",
+    "build": 34,
+    "versionName": "6.1.2",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
-    "notes": "• Novo: Sistema de Auto-Cura de Áudio automático — se algum cliente do YouTube cair ou mudar de versão, o app troca instantaneamente para outro perfil ativo e puxa a configuração mais nova em segundo plano sem você perceber\n• Podcasts Mundiais por idioma (Português BR/PT, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano), categorias, busca, seguir, RSS, retomada automática, -15s/+30s, 2x e download offline\n• Recomendações dentro de cada Playlist, Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê e Auto-EQ",
+    "notes": "• Correção urgente de reprodução: resolvido o erro em faixas oficiais do YouTube Music (validação anti-403 antes de tocar, rebaixamento automático de cliente com falha e prioridade ANDROID progressivo)\n• Podcasts Mundiais por idioma (Português BR/PT, Inglês, Espanhol, Francês, Italiano, Alemão, Japonês, Coreano), categorias, busca, seguir, RSS, retomada automática, -15s/+30s, 2x e download offline\n• Recomendações dentro de cada Playlist, Leitor de QR Code embutido, Rádios Ao Vivo Mundiais (55.000+ emissoras), Modo Carro, Karaokê e Auto-EQ",
     "mandatory": false
   }
 }

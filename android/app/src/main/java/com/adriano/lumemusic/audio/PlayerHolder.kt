@@ -40,15 +40,17 @@ object StreamResolver {
         return Uri.parse("$SCHEME://stream/${Uri.encode(track.id)}")
     }
 
+    data class ResolvedTarget(val url: String, val headers: Map<String, String>)
+
     @Throws(IOException::class)
-    fun resolve(trackId: String): String {
+    fun resolve(trackId: String): ResolvedTarget {
         val t = tracks[trackId] ?: throw IOException(L("Faixa desconhecida"))
         lastError = null; lastErrorFor = trackId
         return runBlocking {
             val vid = MusicEngine.resolveVideoId(t) ?: run { lastError = L("Áudio não encontrado para {0}.", t.title); lastErrorFor = trackId; throw IOException(lastError) }
             val rs = MusicEngine.resolveStream(vid) ?: run { lastError = L("Não foi possível conectar ao stream de áudio."); lastErrorFor = trackId; throw IOException(lastError) }
             onResolved?.invoke(trackId, vid, rs.bitrate, rs.itag, rs.loudnessDb)
-            rs.url
+            ResolvedTarget(rs.url, rs.headers)
         }
     }
 }
@@ -82,11 +84,14 @@ object PlayerHolder {
             var out = spec
             if (spec.uri.scheme == StreamResolver.SCHEME) {
                 val id = Uri.decode(spec.uri.lastPathSegment ?: "")
-                out = spec.withUri(Uri.parse(StreamResolver.resolve(id)))
+                val target = StreamResolver.resolve(id)
+                out = spec.withUri(Uri.parse(target.url))
+                val extra = LinkedHashMap<String, String>(target.headers)
                 // Sem cabeçalho Range o YouTube estrangula o áudio puro; "bytes=0-" libera a velocidade total.
                 if (spec.position == 0L && spec.length == C.LENGTH_UNSET.toLong()) {
-                    out = out.withAdditionalHeaders(mapOf("Range" to "bytes=0-"))
+                    extra["Range"] = "bytes=0-"
                 }
+                if (extra.isNotEmpty()) out = out.withAdditionalHeaders(extra)
             }
             out
         }

@@ -1,29 +1,10 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-01T23:57:51Z",
+  "updatedAt": "2026-12-02T00:53:48Z",
   "ttlMinutes": 360,
   "clients": [
     {
-      "id": "ios",
-      "clientName": "IOS",
-      "clientVersion": "21.02.3",
-      "deviceMake": "Apple",
-      "deviceModel": "iPhone16,2",
-      "osName": "iPhone",
-      "osVersion": "18.3.2.22D82",
-      "userAgent": "com.google.ios.youtube/21.02.3 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)"
-    },
-    {
       "id": "android",
-      "clientName": "ANDROID",
-      "clientVersion": "20.10.38",
-      "osName": "Android",
-      "osVersion": "14",
-      "androidSdkVersion": 34,
-      "userAgent": "com.google.android.youtube/20.10.38 (Linux; U; Android 14; en_US) gzip"
-    },
-    {
-      "id": "android_v2",
       "clientName": "ANDROID",
       "clientVersion": "21.26.364",
       "osName": "Android",
@@ -32,18 +13,27 @@
       "userAgent": "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip"
     },
     {
+      "id": "android_v2",
+      "clientName": "ANDROID",
+      "clientVersion": "20.10.38",
+      "osName": "Android",
+      "osVersion": "14",
+      "androidSdkVersion": 34,
+      "userAgent": "com.google.android.youtube/20.10.38 (Linux; U; Android 14; en_US) gzip"
+    },
+    {
       "id": "android_vr",
       "clientName": "ANDROID_VR",
-      "clientVersion": "1.61.48",
+      "clientVersion": "1.65.10",
       "deviceMake": "Oculus",
       "deviceModel": "Quest 3",
       "osName": "Android",
       "osVersion": "12L",
       "androidSdkVersion": 32,
-      "userAgent": "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+      "userAgent": "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
     },
     {
-      "id": "ios_v2",
+      "id": "ios",
       "clientName": "IOS",
       "clientVersion": "21.26.4",
       "deviceMake": "Apple",

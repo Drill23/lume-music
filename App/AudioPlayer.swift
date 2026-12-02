@@ -981,7 +981,7 @@ final class AudioPlayer: ObservableObject {
             self.retriedTrackIds.insert(track.id)
             // A retentativa continua da POSIÇÃO em que o erro aconteceu (antes recomeçava do zero).
             let pos = self.livePosition()
-            await MusicEngine.shared.invalidateStream(videoId: vid)
+            await MusicEngine.shared.reportStreamFailed(videoId: vid)
             if let fresh = await MusicEngine.shared.resolveStream(videoId: vid),
                self.playGen == gen, self.currentTrack?.id == track.id {
               let asset = fresh.headers.isEmpty
@@ -1660,7 +1660,7 @@ extension AudioPlayer {
   @discardableResult
   fileprivate func reconnectStream(track: Track, at position: Double, gen: Int) async -> Bool {
     guard let vid = track.videoId ?? currentTrack?.videoId, vid.count == 11 else { return false }
-    await MusicEngine.shared.invalidateStream(videoId: vid)
+    await MusicEngine.shared.reportStreamFailed(videoId: vid)
     guard let fresh = await MusicEngine.shared.resolveStream(videoId: vid) else { return false }
     guard !Task.isCancelled, playGen == gen, currentTrack?.id == track.id else { return true }
     currentBitrateLabel = fresh.audioOnly ? L("AAC · {0} kbps", max(96, fresh.bitrate / 1000)) : L("AAC · Estéreo")
