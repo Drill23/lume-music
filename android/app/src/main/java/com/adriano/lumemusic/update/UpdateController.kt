@@ -61,6 +61,12 @@ object UpdateController {
         }
     }
 
+    private suspend fun localizeNotes(info: UpdateInfo): UpdateInfo {
+        if (info.notes.isBlank() || com.adriano.lumemusic.i18n.Lang.resolved == com.adriano.lumemusic.i18n.Lang.SOURCE) return info
+        val translated = com.adriano.lumemusic.engine.LyricsService.translatePlainText(info.notes)
+        return if (translated != info.notes) info.copy(notes = translated) else info
+    }
+
     /** Ao abrir e a cada 6 h (chamado pelo loop da MainActivity). */
     suspend fun check(force: Boolean = false) {
         if (phase == UpdatePhase.Downloading) return
@@ -71,7 +77,7 @@ object UpdateController {
             clearOffer()
             return
         }
-        present(info)
+        present(localizeNotes(info))
     }
 
     /** Botão "Verificar atualizações" em Ajustes: ignora intervalo e adiamento de 24 h. */
@@ -82,7 +88,7 @@ object UpdateController {
             try {
                 when (val res = svc().fetchStatus(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)) {
                     is UpdateFetchResult.Available -> {
-                        present(res.info)
+                        present(localizeNotes(res.info))
                         onResult(UpdateCheckOutcome.Found)
                     }
                     UpdateFetchResult.UpToDate -> { clearOffer(); onResult(UpdateCheckOutcome.UpToDate) }

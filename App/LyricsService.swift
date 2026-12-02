@@ -73,6 +73,15 @@ actor LyricsService {
     await translateToUserLanguage(bundle)
   }
 
+  /// Traduz texto livre (como notas de atualização vindas do painel em português) para o idioma atual do app.
+  func translatePlainText(_ text: String, target: String = LyricsService.targetTranslateCode()) async -> String {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, target != "pt" else { return text }
+    let translated = await translateChunk(trimmed, target: target)
+    let clean = translated?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    return clean.isEmpty ? text : clean
+  }
+
   func translateToUserLanguage(_ bundle: LyricsBundle, target: String = LyricsService.targetTranslateCode()) async -> LyricsBundle {
     if bundle.effectiveTranslatedLang == target { return bundle }
     let nonEmptyIndices = bundle.lines.indices.filter { !bundle.lines[$0].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -123,6 +132,7 @@ actor LyricsService {
     ]
     guard let url = comps?.url else { return nil }
     var req = URLRequest(url: url)
+    req.timeoutInterval = 6
     req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
     do {
       let (data, _) = try await URLSession.shared.data(for: req)

@@ -82,9 +82,12 @@ final class UpdateService: ObservableObject {
         offer = nil
         return .offline
       }
-      guard let released = parsePanel(json), isNewer(released) else {
+      guard var released = parsePanel(json), isNewer(released) else {
         offer = nil
         return .upToDate
+      }
+      if !released.notes.isEmpty && LumeI18n.currentCode != "pt-BR" {
+        released.notes = await LyricsService.shared.translatePlainText(released.notes)
       }
       return presentOrDefer(released, manual: manual)
     } catch {

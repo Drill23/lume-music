@@ -113,6 +113,14 @@ object LyricsService {
 
     suspend fun translateToPortuguese(bundle: LyricsBundle): LyricsBundle = translate(bundle, "pt")
 
+    /** Traduz texto livre (como notas de atualização vindas do painel em português) para o idioma atual do app. */
+    suspend fun translatePlainText(text: String, target: String = targetLang()): String {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || target == "pt") return text
+        val translated = runCatching { translateChunk(trimmed, target) }.getOrNull()?.trim()
+        return if (translated.isNullOrEmpty()) text else translated
+    }
+
     suspend fun translate(bundle: LyricsBundle, target: String = targetLang()): LyricsBundle {
         if (isTranslatedFor(bundle, target)) return bundle
         val lines = bundle.lines.map { it.copy(translated = null) }.toMutableList()
