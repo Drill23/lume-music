@@ -669,10 +669,20 @@ struct MiniPlayer: View {
           .font(Theme.font(15, .semibold))
           .foregroundStyle(Theme.text)
           .lineLimit(1)
-        Text(track.artist)
-          .font(Theme.font(13))
-          .foregroundStyle(Theme.secondary)
-          .lineLimit(1)
+        if track.sourceService == "Radio", let live = player.liveRadioNowPlaying, !live.isEmpty {
+          HStack(spacing: 4) {
+            Circle().fill(Theme.rose).frame(width: 5, height: 5)
+            Text(live)
+              .font(Theme.font(12.5, .medium))
+              .foregroundStyle(Theme.rose)
+              .lineLimit(1)
+          }
+        } else {
+          Text(track.artist)
+            .font(Theme.font(13))
+            .foregroundStyle(Theme.secondary)
+            .lineLimit(1)
+        }
       }
       .offset(x: dragX * 0.4)
       .opacity(1 - Double(min(abs(dragX), 120) / 240))

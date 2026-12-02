@@ -53,6 +53,7 @@ final class AudioPlayer: ObservableObject {
   @Published var isTranslatingLyrics: Bool = false
   @Published var showTranslation: Bool = false
   @Published var currentBitrateLabel: String = "AAC"
+  @Published var liveRadioNowPlaying: String? = nil
   @Published var palette: ArtworkPalette = .fallback
   @Published var currentArtwork: String = ""
   /// Guardado em português (chave); para mostrar use `contextDisplay`.
@@ -81,6 +82,8 @@ final class AudioPlayer: ObservableObject {
   private var lyricsTask: Task<Void, Never>?
   private var artTask: Task<Void, Never>?
   private var prefetchTask: Task<Void, Never>?
+  private var radioMetadataTask: Task<Void, Never>?
+  private var radioMetadataProxy: RadioTimedMetadataProxy?
   private var retriedTrackIds: Set<String> = []
   @Published private(set) var nowPlayingArtImage: UIImage?
   private var nowPlayingArtwork: MPMediaItemArtwork?
@@ -715,6 +718,9 @@ final class AudioPlayer: ObservableObject {
     lastTickMedia = nil
     earlyEndRetries[track.id] = nil
     currentTrack = track
+    liveRadioNowPlaying = nil
+    radioMetadataTask?.cancel()
+    radioMetadataTask = nil
     isLoading = true
     isPlaying = false
     currentTime = resumeAt
@@ -847,13 +853,31 @@ final class AudioPlayer: ObservableObject {
         return
       }
 
-      // 6.0: Emissora de Rádio Ao Vivo (stream direto HTTPS via radio-browser.info)
-      if track.sourceService == "Radio", let raw = track.videoId, raw.hasPrefix("radio:"),
-         let streamURL = URL(string: String(raw.dropFirst(6))) {
-        let asset = AVURLAsset(url: streamURL)
+      // 6.2: Emissora de Rádio Ao Vivo (stream direto HTTP/HTTPS ou TuneIn + metadados ICY/ID3)
+      if track.sourceService == "Radio", let raw = track.videoId, raw.hasPrefix("radio:") {
+        let rawTarget = String(raw.dropFirst(6))
+        let resolvedURL: URL?
+        if rawTarget.hasPrefix("tunein:") {
+          resolvedURL = await RadioBrowserService.shared.resolveTuneIn(id: rawTarget)
+        } else {
+          resolvedURL = URL(string: rawTarget)
+        }
+        guard !stale() else { return }
+        guard let streamURL = resolvedURL else {
+          self.isLoading = false
+          self.errorToast = L("Não foi possível conectar a esta emissora agora.")
+          return
+        }
+        let asset = AVURLAsset(url: streamURL, options: [
+          "AVURLAssetHTTPHeaderFieldsKey": [
+            "Icy-MetaData": "1",
+            "User-Agent": "LumeMusic/6.2 (iOS)"
+          ]
+        ])
         self.currentBitrateLabel = track.album.isEmpty ? L("Ao vivo · Rádio") : track.album
         self.currentLoudnessDb = nil
         self.beginAVPlayback(asset: asset, track: track, resumeAt: 0)
+        self.startRadioMetadataPolling(url: streamURL, stationName: track.title, gen: gen)
         return
       }
 
@@ -941,6 +965,23 @@ final class AudioPlayer: ObservableObject {
     let item = AVPlayerItem(asset: asset)
     item.preferredForwardBufferDuration = 12
     item.audioTimePitchAlgorithm = abs(varispeed - 1) < 0.001 ? .timeDomain : .varispeed
+    if track.sourceService == "Radio" {
+      let proxy = RadioTimedMetadataProxy(stationName: track.title) { [weak self] liveTitle in
+        Task { @MainActor in
+          guard let self, self.playGen == gen, self.currentTrack?.id == track.id else { return }
+          if self.liveRadioNowPlaying != liveTitle {
+            self.liveRadioNowPlaying = liveTitle
+            self.updateNowPlaying()
+          }
+        }
+      }
+      let output = AVPlayerItemMetadataOutput(identifiers: nil)
+      output.setDelegate(proxy, queue: .main)
+      item.add(output)
+      self.radioMetadataProxy = proxy
+    } else {
+      self.radioMetadataProxy = nil
+    }
     refreshAudioDSP(immediate: true)   // ganho da faixa já pronto quando o tap nascer
     AudioSpectrum.shared.attach(to: item)
     let p = AVPlayer(playerItem: item)
@@ -1350,11 +1391,37 @@ final class AudioPlayer: ObservableObject {
 
   private func cleanupPlayerObservers() {
     detachItemObservers()
+    radioMetadataTask?.cancel()
+    radioMetadataTask = nil
+    radioMetadataProxy = nil
     if let obs = timeObserver, let p = player {
       p.removeTimeObserver(obs)
     }
     timeObserver = nil
     player?.pause()
+  }
+
+  private func startRadioMetadataPolling(url: URL, stationName: String, gen: Int) {
+    radioMetadataTask?.cancel()
+    radioMetadataTask = Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(1200))
+      while !Task.isCancelled {
+        guard let self else { return }
+        let ok = await MainActor.run { self.playGen == gen && self.currentTrack?.sourceService == "Radio" }
+        if !ok { return }
+        let active = await MainActor.run { self.isPlaying || self.isLoading }
+        if active, let found = await IcyMetadataReader.fetchStreamTitle(from: url, stationName: stationName) {
+          await MainActor.run {
+            guard self.playGen == gen, self.currentTrack?.sourceService == "Radio" else { return }
+            if self.liveRadioNowPlaying != found {
+              self.liveRadioNowPlaying = found
+              self.updateNowPlaying()
+            }
+          }
+        }
+        try? await Task.sleep(for: .seconds(15))
+      }
+    }
   }
 
   // MARK: - Lyrics Translation (1-click, idioma atual)
@@ -1470,18 +1537,49 @@ final class AudioPlayer: ObservableObject {
 
   private func updateNowPlaying() {
     guard let tr = currentTrack else { return }
+    let isRadio = tr.sourceService == "Radio"
+    let artistLine: String = {
+      if isRadio, let live = liveRadioNowPlaying, !live.isEmpty {
+        return live
+      }
+      return tr.artist
+    }()
     var info: [String: Any] = [
       MPMediaItemPropertyTitle: tr.title,
-      MPMediaItemPropertyArtist: tr.artist,
+      MPMediaItemPropertyArtist: artistLine,
       MPMediaItemPropertyAlbumTitle: tr.album,
       MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
-      MPMediaItemPropertyPlaybackDuration: duration > 0 ? duration : tr.duration,
+      MPMediaItemPropertyPlaybackDuration: isRadio ? 0 : (duration > 0 ? duration : tr.duration),
       MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? playbackRate : 0.0,
+      MPNowPlayingInfoPropertyIsLiveStream: isRadio,
     ]
     // Nunca sem capa: se ainda não há imagem, vai a arte padrão do Lume.
     info[MPMediaItemPropertyArtwork] = nowPlayingArtwork
       ?? NowPlayingArt.artwork(DefaultCoverArt.image(title: tr.title, artist: tr.artist))
     MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+  }
+}
+
+private final class RadioTimedMetadataProxy: NSObject, AVPlayerItemMetadataOutputPushDelegate {
+  let stationName: String
+  let onTitle: (String) -> Void
+
+  init(stationName: String, onTitle: @escaping (String) -> Void) {
+    self.stationName = stationName
+    self.onTitle = onTitle
+  }
+
+  func metadataOutput(_ output: AVPlayerItemMetadataOutput, didOutputTimedMetadataGroups groups: [AVTimedMetadataGroup], from track: AVPlayerItemTrack?) {
+    for group in groups {
+      for item in group.items {
+        Task {
+          let raw = (try? await item.load(.stringValue)) ?? item.stringValue
+          if let clean = IcyMetadataReader.sanitize(raw, stationName: stationName) {
+            onTitle(clean)
+          }
+        }
+      }
+    }
   }
 }
 

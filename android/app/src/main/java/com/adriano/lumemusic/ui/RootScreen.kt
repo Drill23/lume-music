@@ -326,7 +326,15 @@ fun MiniPlayer(track: com.adriano.lumemusic.data.Track) {
                 verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
                 Text(track.title, style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track.artist, style = Theme.font(12.5f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val liveSub = if (track.sourceService == "Radio") AudioPlayer.liveRadioNowPlaying else null
+                if (!liveSub.isNullOrEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Box(Modifier.size(5.dp).clip(CircleShape).background(Theme.rose))
+                        Text(liveSub, style = Theme.font(12f, FontWeight.Medium, Theme.rose), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } else {
+                    Text(track.artist, style = Theme.font(12.5f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

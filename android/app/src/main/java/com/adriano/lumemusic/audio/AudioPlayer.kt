@@ -11,9 +11,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Metadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.extractor.metadata.icy.IcyInfo
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.core.net.toUri
@@ -83,6 +86,7 @@ object AudioPlayer {
     var isTranslatingLyrics by mutableStateOf(false); private set
     var showTranslation by mutableStateOf(false)
     var currentBitrateLabel by mutableStateOf("AAC"); private set
+    var liveRadioNowPlaying by mutableStateOf<String?>(null); private set
     var currentArtwork by mutableStateOf(""); private set
     var contextTitle by mutableStateOf(""); private set
 
@@ -99,6 +103,8 @@ object AudioPlayer {
     private var advanceJob: Job? = null
     private var fadeJob: Job? = null
     private var radioJob: Job? = null
+    private var radioMetadataJob: Job? = null
+    @Volatile private var lastExoMetaAtMs = 0L
     private var radioJobGen = 0
     private var radioFetching = false
     /** A música que a pessoa escolheu para começar (modo "única + rádio"): ancora o estilo da rádio. Null = fila de lista (a âncora vira a última da lista). */
@@ -160,6 +166,8 @@ object AudioPlayer {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { syncState() }
             override fun onIsPlayingChanged(isPlaying: Boolean) { syncState() }
             override fun onPlayerError(error: PlaybackException) { handleError(error) }
+            override fun onMetadata(metadata: Metadata) { handleRadioMetadata(metadata) }
+            override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) { handleRadioMediaMetadata(mediaMetadata) }
         })
         applyVolume()
         applyAudioPrefs()
@@ -747,6 +755,9 @@ object AudioPlayer {
         advanceJob?.cancel(); advanceJob = null
         fadeJob?.cancel(); fadeJob = null
         radioJob?.cancel(); radioJob = null
+        radioMetadataJob?.cancel(); radioMetadataJob = null
+        liveRadioNowPlaying = null
+        lastExoMetaAtMs = 0L
         currentTrack = track
         isLoading = true
         isPlaying = false
@@ -845,6 +856,9 @@ object AudioPlayer {
             else -> resumeMs
         }
         beginPlayback(track, effectiveResumeMs)
+        if (track.sourceService == "Radio" && track.videoId?.startsWith("radio:") == true) {
+            startRadioMetadataPolling(track, playGeneration)
+        }
         saveSession()
         if (track.sourceService != "Radio" && track.sourceService != "Podcast") {
             if (autoplayRadio && queue.size - currentIndex <= 3) {
@@ -853,6 +867,65 @@ object AudioPlayer {
                 radioJob = scope.launch { appendRadio(track, gen) }
             }
             scheduleNextTrackPrefetch()
+        }
+    }
+
+    private fun handleRadioMetadata(metadata: Metadata) {
+        val tr = currentTrack ?: return
+        if (tr.sourceService != "Radio") return
+        var title: String? = null
+        var artist: String? = null
+        for (i in 0 until metadata.length()) {
+            when (val e = metadata.get(i)) {
+                is IcyInfo -> if (!e.title.isNullOrBlank()) title = e.title
+                is TextInformationFrame -> {
+                    val v = e.values.firstOrNull()?.trim()
+                    if (!v.isNullOrEmpty()) {
+                        if (e.id == "TIT2" && title == null) title = v
+                        else if (e.id == "TPE1" && artist == null) artist = v
+                    }
+                }
+            }
+        }
+        val combined = when {
+            !artist.isNullOrBlank() && !title.isNullOrBlank() && !title.contains(artist, ignoreCase = true) -> "$artist - $title"
+            !title.isNullOrBlank() -> title
+            else -> null
+        }
+        val clean = com.adriano.lumemusic.ui.screens.IcyMetadataReader.sanitize(combined, tr.title) ?: return
+        lastExoMetaAtMs = SystemClock.elapsedRealtime()
+        if (liveRadioNowPlaying != clean) liveRadioNowPlaying = clean
+    }
+
+    private fun handleRadioMediaMetadata(mediaMetadata: MediaMetadata) {
+        val tr = currentTrack ?: return
+        if (tr.sourceService != "Radio") return
+        val raw = mediaMetadata.title?.toString() ?: mediaMetadata.displayTitle?.toString() ?: return
+        val clean = com.adriano.lumemusic.ui.screens.IcyMetadataReader.sanitize(raw, tr.title) ?: return
+        lastExoMetaAtMs = SystemClock.elapsedRealtime()
+        if (liveRadioNowPlaying != clean) liveRadioNowPlaying = clean
+    }
+
+    private fun startRadioMetadataPolling(track: Track, gen: Int) {
+        radioMetadataJob?.cancel()
+        val rawTarget = track.videoId?.removePrefix("radio:")?.trim().orEmpty()
+        if (rawTarget.isEmpty()) return
+        radioMetadataJob = scope.launch {
+            delay(2500)
+            var directUrl: String? = if (rawTarget.startsWith("tunein:")) {
+                com.adriano.lumemusic.ui.screens.RadioBrowserService.resolveTuneIn(rawTarget)
+            } else rawTarget
+            while (isActive && playGeneration == gen && currentTrack?.id == track.id) {
+                val staleExo = SystemClock.elapsedRealtime() - lastExoMetaAtMs > 14_000L
+                val u = directUrl
+                if ((isPlaying || isLoading) && staleExo && !u.isNullOrEmpty()) {
+                    val found = com.adriano.lumemusic.ui.screens.IcyMetadataReader.fetchStreamTitle(u, track.title)
+                    if (playGeneration == gen && currentTrack?.id == track.id && !found.isNullOrEmpty()) {
+                        if (liveRadioNowPlaying != found) liveRadioNowPlaying = found
+                    }
+                }
+                delay(16_000)
+            }
         }
     }
 

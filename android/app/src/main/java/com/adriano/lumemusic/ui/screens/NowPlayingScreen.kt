@@ -11,7 +11,9 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -174,15 +176,29 @@ fun NowPlayingScreen() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Metadata(track: Track, lyrics: Boolean) {
     val fav = track.id in LibraryStore.favoriteIds
+    val liveRadio = if (track.sourceService == "Radio") AudioPlayer.liveRadioNowPlaying else null
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (lyrics) TrackArtwork(track, Modifier.size(48.dp), 8.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(track.title, style = Theme.font(if (lyrics) 17f else 22f, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.artist, style = Theme.font(if (lyrics) 14f else 17f, color = Color.White.copy(0.62f)), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.pressable(0.97f) { AppModel.navigateFromPlayer(LumeRoute.Artist(LibraryStore.mainArtist(track.artist), null)) })
+            if (!liveRadio.isNullOrEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(Theme.rose))
+                    Text(
+                        L("Tocando agora: {0}", liveRadio),
+                        style = Theme.font(if (lyrics) 13.5f else 15f, FontWeight.SemiBold, Theme.rose),
+                        maxLines = 1,
+                        modifier = Modifier.basicMarquee(),
+                    )
+                }
+            } else {
+                Text(track.artist, style = Theme.font(if (lyrics) 14f else 17f, color = Color.White.copy(0.62f)), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = if (track.sourceService == "Radio") Modifier else Modifier.pressable(0.97f) { AppModel.navigateFromPlayer(LumeRoute.Artist(LibraryStore.mainArtist(track.artist), null)) })
+            }
         }
         // baixar (isolado para não recompor a barra de metadados a cada tick de progresso)
         PlayerDownloadButton(track)

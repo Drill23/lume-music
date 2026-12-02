@@ -232,7 +232,12 @@ struct QueueShareSheet: View {
     case show = "Mostrar QR"
     case scan = "Ler QR / Link"
     var id: String { rawValue }
-    var label: String { L(rawValue) }
+    var label: String {
+      switch self {
+      case .show: return L("Mostrar QR")
+      case .scan: return L("Ler QR / Link")
+      }
+    }
   }
 
   let initialTab: ShareTab

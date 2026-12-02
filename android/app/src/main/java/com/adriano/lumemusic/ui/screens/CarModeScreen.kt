@@ -450,12 +450,25 @@ private fun CarTrackMeta(track: Track?, centered: Boolean, isTablet: Boolean, co
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
-            track?.artist ?: L("Pronto para dirigir"),
-            style = Theme.font(if (isTablet) 20f else if (compact) 15.5f else 18f, FontWeight.SemiBold, Color.White.copy(0.76f)),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        val liveSub = if (track?.sourceService == "Radio") AudioPlayer.liveRadioNowPlaying else null
+        if (!liveSub.isNullOrEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(Theme.rose))
+                Text(
+                    L("Tocando agora: {0}", liveSub),
+                    style = Theme.font(if (isTablet) 19f else if (compact) 14.5f else 17f, FontWeight.SemiBold, Theme.rose),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            Text(
+                track?.artist ?: L("Pronto para dirigir"),
+                style = Theme.font(if (isTablet) 20f else if (compact) 15.5f else 18f, FontWeight.SemiBold, Color.White.copy(0.76f)),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

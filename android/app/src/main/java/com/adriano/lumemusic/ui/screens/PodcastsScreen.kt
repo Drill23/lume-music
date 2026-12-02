@@ -606,7 +606,7 @@ fun RadioAndPodcastsHomeRow() {
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(L("Rádios Ao Vivo"), style = Theme.font(15.5f, FontWeight.Bold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(L("55.000+ emissoras"), style = Theme.font(12f, FontWeight.Medium, Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(L("100.000+ emissoras"), style = Theme.font(12f, FontWeight.Medium, Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 

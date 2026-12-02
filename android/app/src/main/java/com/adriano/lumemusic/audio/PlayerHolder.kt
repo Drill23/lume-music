@@ -92,6 +92,14 @@ object PlayerHolder {
                     extra["Range"] = "bytes=0-"
                 }
                 if (extra.isNotEmpty()) out = out.withAdditionalHeaders(extra)
+            } else if (spec.uri.scheme == "tunein") {
+                val presetId = spec.uri.schemeSpecificPart.orEmpty().trim()
+                val resolved = runBlocking { com.adriano.lumemusic.ui.screens.RadioBrowserService.resolveTuneIn(presetId) }
+                    ?: throw IOException(L("Não foi possível conectar a esta emissora agora."))
+                out = spec.withUri(Uri.parse(resolved))
+                    .withAdditionalHeaders(mapOf("Icy-MetaData" to "1", "User-Agent" to "LumeMusic/6.2 (Android)"))
+            } else if (spec.uri.scheme == "http" || spec.uri.scheme == "https") {
+                out = spec.withAdditionalHeaders(mapOf("Icy-MetaData" to "1"))
             }
             out
         }

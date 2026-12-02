@@ -33,7 +33,14 @@ struct CarModeView: View {
     case radios = "Rádios"
     case favorites = "Curtidas"
     var id: String { rawValue }
-    var label: String { L(rawValue) }
+    var label: String {
+      switch self {
+      case .queue: return L("Fila")
+      case .mixes: return L("Mixes")
+      case .radios: return L("Rádios")
+      case .favorites: return L("Curtidas")
+      }
+    }
   }
 
   var body: some View {
@@ -380,11 +387,24 @@ struct CarModeView: View {
         .lineLimit(1)
         .minimumScaleFactor(0.75)
 
-      Text(player.currentTrack?.artist ?? L("Pronto para dirigir"))
-        .font(Theme.font(isTablet ? 21 : (isCompactH ? 15.5 : 18), .semibold))
-        .foregroundStyle(.white.opacity(0.76))
-        .lineLimit(1)
-        .truncationMode(.tail)
+      let isRadio = player.currentTrack?.sourceService == "Radio"
+      let liveSub = isRadio ? player.liveRadioNowPlaying : nil
+      if let liveSub, !liveSub.isEmpty {
+        HStack(spacing: 6) {
+          Circle().fill(Theme.rose).frame(width: 8, height: 8)
+          Text(L("Tocando agora: {0}", liveSub))
+            .font(Theme.font(isTablet ? 20 : (isCompactH ? 14.5 : 17), .semibold))
+            .foregroundStyle(Theme.rose)
+            .lineLimit(1)
+            .truncationMode(.tail)
+        }
+      } else {
+        Text(player.currentTrack?.artist ?? L("Pronto para dirigir"))
+          .font(Theme.font(isTablet ? 21 : (isCompactH ? 15.5 : 18), .semibold))
+          .foregroundStyle(.white.opacity(0.76))
+          .lineLimit(1)
+          .truncationMode(.tail)
+      }
     }
     .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
   }

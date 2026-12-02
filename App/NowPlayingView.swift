@@ -186,20 +186,34 @@ struct NowPlayingView: View {
         TrackArtwork(track: track, cornerRadius: 8, maxPixel: 160)
           .frame(width: 48, height: 48)
       }
-      VStack(alignment: .leading, spacing: 2) {
+      VStack(alignment: .leading, spacing: 3) {
         Text(track.title)
           .font(Theme.font(mode == .lyrics ? 17 : 22, .bold))
           .foregroundStyle(Theme.text)
           .lineLimit(1)
-        Button {
-          app.navigateFromPlayer(.artist(LibraryStore.mainArtist(track.artist), nil))
-        } label: {
-          Text(track.artist)
-            .font(Theme.font(mode == .lyrics ? 14 : 17))
-            .foregroundStyle(Theme.secondary)
-            .lineLimit(1)
+        if track.sourceService == "Radio", let liveTitle = player.liveRadioNowPlaying, !liveTitle.isEmpty {
+          HStack(spacing: 6) {
+            Circle().fill(Theme.rose).frame(width: 7, height: 7)
+            RadioMarqueeText(
+              text: L("Tocando agora: {0}", liveTitle),
+              font: Theme.font(mode == .lyrics ? 13.5 : 15, .semibold),
+              color: Theme.rose
+            )
+          }
+          .padding(.vertical, 2)
+        } else {
+          Button {
+            if track.sourceService != "Radio" {
+              app.navigateFromPlayer(.artist(LibraryStore.mainArtist(track.artist), nil))
+            }
+          } label: {
+            Text(track.artist)
+              .font(Theme.font(mode == .lyrics ? 14 : 17))
+              .foregroundStyle(Theme.secondary)
+              .lineLimit(1)
+          }
+          .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
       }
       Spacer(minLength: 8)
       DownloadActionButton(track: track)
@@ -1086,14 +1100,25 @@ private struct TrackShareCardSheet: View {
     case vinyl = "Vinil"
     case cassette = "K7"
     var id: String { rawValue }
-    var label: String { L(rawValue) }
+    var label: String {
+      switch self {
+      case .cover: return L("Capa")
+      case .vinyl: return L("Vinil")
+      case .cassette: return L("K7")
+      }
+    }
   }
 
   enum CardFormat: String, CaseIterable, Identifiable {
     case story = "Stories 9:16"
     case card = "Cartão"
     var id: String { rawValue }
-    var label: String { L(rawValue) }
+    var label: String {
+      switch self {
+      case .story: return L("Stories 9:16")
+      case .card: return L("Cartão")
+      }
+    }
   }
 
   @State private var style: ArtStyle = .vinyl

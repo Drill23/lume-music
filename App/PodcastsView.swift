@@ -561,7 +561,7 @@ struct RadioAndPodcastsHomeRow: View {
               .font(Theme.font(15.5, .bold))
               .foregroundStyle(Theme.text)
               .lineLimit(1)
-            Text(L("55.000+ emissoras"))
+            Text(L("100.000+ emissoras"))
               .font(Theme.font(12, .medium))
               .foregroundStyle(Theme.secondary)
               .lineLimit(1)

@@ -171,7 +171,7 @@ final class PurchaseService: ObservableObject {
     guard !copia.isEmpty || url != nil else { return nil }
     return PurchaseOrder(
       orderId: id,
-      amountText: (j["amountText"] as? String) ?? "R$ 5,00",
+      amountText: (j["amountText"] as? String) ?? "R$ 10,00",
       plan: (j["plan"] as? String) ?? "Vitalício",
       checkoutUrl: url,
       pixKey: (pix?["key"] as? String).flatMap { $0.isEmpty ? nil : $0 },
@@ -468,9 +468,9 @@ final class PurchaseService: ObservableObject {
   private func loadDebugOrder() {
     let id = "LM-7K3Q9X"
     let key = "d0a9a4ea-96dd-4125-b161-1d7fc83ffd1d"
-    let copia = BRCode.make(key: key, name: "ADRIANO ALMEIDA", city: "BRASIL", amount: "5.00", txid: "LM7K3Q9X")
+    let copia = BRCode.make(key: key, name: "ADRIANO ALMEIDA", city: "BRASIL", amount: "10.00", txid: "LM7K3Q9X")
     let manual = debugManual
-    var o = PurchaseOrder(orderId: id, amountText: "R$ 5,00", plan: "Vitalício",
+    var o = PurchaseOrder(orderId: id, amountText: "R$ 10,00", plan: "Vitalício",
                           checkoutUrl: manual ? "https://example.com/checkout" : nil,
                           pixKey: manual ? key : nil, pixName: manual ? "ADRIANO ALMEIDA" : "Lume Music",
                           copiaECola: copia, automatic: !manual, pollSeconds: 5, expiresAt: nil)
