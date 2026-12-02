@@ -1,20 +1,20 @@
 {
-  "versionName": "6.1.4",
-  "build": 36,
+  "versionName": "6.2.0",
+  "build": 37,
   "mandatory": false,
-  "notes": "• Pagamento Pix do Vitalício mais confiável e rápido: eliminação de pedidos duplicados no Android, liberação automática ao voltar do app do banco (inclusive com o teste vencido) e geração de Pix sob demanda\n• Segurança reforçada no Teste Grátis (Vitalício continua 100% ilimitado offline para sempre)\n• Reprodução anti-403 + Auto-Cura de áudio, Podcasts Mundiais por idioma, Recomendações nas Playlists, Leitor de QR Code embutido, Rádios Ao Vivo (55.000+ emissoras) e Modo Carro",
+  "notes": "• Tradução 100% completa em todos os 24 idiomas do app (iPhone, Android e Widget)\n• Rádios Ao Vivo turbinadas (100.000+ emissoras): busca global em 200+ países, filtro Todos os países / Todos os gêneros, gêneros dinâmicos por país, leitura ao vivo de ID3/ICY (nome da música ou programa tocando agora) e novas emissoras como 98 FM Presidente Prudente e 1.FM\n• Melhorias de estabilidade e experiência geral no player, MiniPlayer e Modo Carro",
   "android": {
-    "build": 36,
-    "versionName": "6.1.4",
+    "build": 37,
+    "versionName": "6.2.0",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
-    "notes": "• Pagamento Pix do Vitalício corrigido e blindado: fim de pedidos duplicados, liberação automática instantânea após o Pix e geração do código Pix apenas ao tocar em pagar\n• Segurança reforçada no Teste Grátis (quem tem Vitalício continua 100% livre offline para sempre)\n• Reprodução anti-403 em faixas oficiais do YouTube Music + Auto-Cura automática de áudio, Podcasts Mundiais, Recomendações nas Playlists, Rádios Ao Vivo, Modo Carro, Karaokê e Auto-EQ",
+    "notes": "• Tradução 100% completa em todos os 24 idiomas do aplicativo\n• Rádios Ao Vivo turbinadas (100.000+ emissoras): busca global em 200+ países, gêneros dinâmicos por país, suporte a streams HTTP e HTTPS, segundo diretório público e leitura ao vivo de ID3/ICY (nome da música ou programa tocando na hora)\n• Novas emissoras disponíveis na busca, incluindo 98 FM Presidente Prudente (98.1 FM) e 1.FM Alternative Rock X Hits",
     "mandatory": false
   },
   "ios": {
-    "build": 36,
-    "versionName": "6.1.4",
+    "build": 37,
+    "versionName": "6.2.0",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
-    "notes": "• Pagamento Pix do Vitalício corrigido e blindado: liberação automática ao voltar do app do banco (inclusive com o teste vencido), recuperação automática de compra já paga e geração do Pix sob demanda\n• Segurança reforçada no Teste Grátis (quem tem Vitalício continua 100% livre offline para sempre)\n• Reprodução anti-403 em faixas oficiais do YouTube Music + Auto-Cura automática de áudio, Podcasts Mundiais, Recomendações nas Playlists, Rádios Ao Vivo, Modo Carro, Karaokê e Auto-EQ",
+    "notes": "• Tradução 100% completa em todos os 24 idiomas do aplicativo e do Widget\n• Rádios Ao Vivo turbinadas (100.000+ emissoras): busca global em 200+ países, gêneros dinâmicos por país, segundo diretório público e leitura ao vivo de ID3/ICY (nome da música ou programa tocando agora no Player, MiniPlayer, Modo Carro e Tela de Bloqueio)\n• Novas emissoras disponíveis na busca, incluindo 98 FM Presidente Prudente (98.1 FM) e 1.FM Alternative Rock X Hits",
     "mandatory": false
   }
 }
