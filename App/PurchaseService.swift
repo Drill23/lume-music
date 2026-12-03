@@ -9,7 +9,7 @@ struct PurchaseOrder: Codable, Equatable {
   var orderId: String
   var amountText: String
   var plan: String
-  /// Só aparece se algum dia o painel mandar um checkout externo (v2.2: normalmente nulo).
+  /// URL do checkout externo (ex.: Stripe Checkout para cartão/Apple Pay/Google Pay).
   var checkoutUrl: String?
   var pixKey: String?
   var pixName: String?
@@ -18,9 +18,19 @@ struct PurchaseOrder: Codable, Equatable {
   var automatic: Bool
   var pollSeconds: Int
   var expiresAt: Double?
+  /// "pix" ou "stripe" (opcional para compatibilidade com pedidos salvos antes da 6.3).
+  var method: String?
 
-  /// "R$ 5,00" → "R$ 5"
+  var isStripe: Bool { method == "stripe" || (copiaECola.isEmpty && checkoutUrl != nil) }
+  /// "R$ 5,00" → "R$ 5" · "US$ 5.00" → "US$ 5"
   var shortPrice: String { PurchaseService.shortPrice(amountText) }
+}
+
+struct PaymentMethodOption: Equatable {
+  var available: Bool
+  var amount: Int
+  var amountText: String
+  var currency: String
 }
 
 enum PurchaseStatus: String { case pending, review, paid, canceled }
@@ -37,10 +47,37 @@ final class PurchaseService: ObservableObject {
   @Published private(set) var loading = false
   @Published private(set) var claiming = false
   @Published var errorText: String?
-  /// Último preço conhecido do painel ("R$ 10"). Antes de saber, os botões ficam sem preço.
+  /// Último preço conhecido do painel ("R$ 10" ou "US$ 5"). Antes de saber, os botões ficam sem preço.
   @Published private(set) var priceText: String?
   @Published private(set) var betaOffer: BetaOfferInfo?
   @Published private(set) var decliningBetaOffer = false
+  @Published private(set) var pixMethod: PaymentMethodOption?
+  @Published private(set) var stripeMethod: PaymentMethodOption?
+  @Published private(set) var selectedMethod: String = "pix"
+  private var userPickedMethod = false
+
+  var stripeAvailable: Bool { stripeMethod?.available == true }
+  var pixAvailable: Bool { pixMethod?.available ?? true }
+  var hasBothMethods: Bool { pixAvailable && stripeAvailable }
+  var activePriceText: String? {
+    if selectedMethod == "stripe", let s = stripeMethod?.amountText, !s.isEmpty { return s }
+    if let p = pixMethod?.amountText, !p.isEmpty { return p }
+    return priceText
+  }
+
+  func selectMethod(_ method: String) {
+    let target = (method == "stripe" && stripeAvailable) ? "stripe" : "pix"
+    userPickedMethod = true
+    selectedMethod = target
+    errorText = nil
+    if let o = order, o.isStripe != (target == "stripe") {
+      order = nil
+      savePending(nil)
+    }
+    if let p = activePriceText {
+      priceText = Self.shortPrice(p)
+    }
+  }
 
   private let access: AccessService
   private let defaults: UserDefaults
@@ -64,17 +101,19 @@ final class PurchaseService: ObservableObject {
   }
 
   nonisolated static func shortPrice(_ text: String) -> String {
-    text.replacingOccurrences(of: ",00", with: "")
+    text.replacingOccurrences(of: ",00", with: "").replacingOccurrences(of: ".00", with: "")
   }
 
-  /// O preço real é em reais; só o FORMATO segue o idioma do app ("R$ 5" → "R$5" / "R$ 5,00"…). Sem número no texto, devolve como veio.
+  /// Formata preços em BRL ("R$ 10,00") ou USD ("US$ 5.00") seguindo o idioma do app. Sem número no texto, devolve como veio.
   nonisolated static func localizedPrice(_ text: String) -> String {
     guard let r = text.range(of: #"[0-9]+(?:[.,][0-9]{1,2})?"#, options: .regularExpression) else { return text }
     let num = text[r].replacingOccurrences(of: ",", with: ".")
     guard let value = Double(num) else { return text }
+    let upper = text.uppercased()
+    let isUSD = upper.contains("US$") || upper.contains("USD") || (upper.contains("$") && !upper.contains("R$"))
     let f = NumberFormatter()
     f.numberStyle = .currency
-    f.currencyCode = "BRL"
+    f.currencyCode = isUSD ? "USD" : "BRL"
     f.locale = LumeI18n.locale
     let whole = value.rounded() == value
     f.minimumFractionDigits = whole ? 0 : 2
@@ -126,7 +165,32 @@ final class PurchaseService: ObservableObject {
       query: ["device": access.deviceId, "hw": access.hardwareFingerprint],
       timeout: 8
     ), status == 200, (json["ok"] as? Bool) == true else { return }
-    if let text = json["amountText"] as? String, !text.isEmpty {
+    if let methods = json["methods"] as? [String: Any] {
+      if let px = methods["pix"] as? [String: Any] {
+        pixMethod = PaymentMethodOption(
+          available: (px["available"] as? Bool) ?? true,
+          amount: (px["amount"] as? Int) ?? (json["amount"] as? Int) ?? 1000,
+          amountText: (px["amountText"] as? String) ?? (json["amountText"] as? String) ?? "R$ 10,00",
+          currency: (px["currency"] as? String) ?? "BRL"
+        )
+      }
+      if let st = methods["stripe"] as? [String: Any] {
+        stripeMethod = PaymentMethodOption(
+          available: (st["available"] as? Bool) ?? false,
+          amount: (st["amount"] as? Int) ?? 500,
+          amountText: (st["amountText"] as? String) ?? "US$ 5.00",
+          currency: (st["currency"] as? String) ?? "USD"
+        )
+      }
+    }
+    if !userPickedMethod {
+      let def = (json["defaultMethod"] as? String)?.lowercased() ?? "pix"
+      selectedMethod = (def == "stripe" && stripeAvailable) ? "stripe" : "pix"
+    } else if selectedMethod == "stripe" && !stripeAvailable {
+      selectedMethod = "pix"
+    }
+    let effectiveText = activePriceText ?? (json["amountText"] as? String)
+    if let text = effectiveText, !text.isEmpty {
       let short = Self.shortPrice(text)
       priceText = short
       defaults.set(short, forKey: "lume.purchase.priceText")
@@ -198,14 +262,23 @@ final class PurchaseService: ObservableObject {
     }
   }
 
-  func create() async {
-    guard !debugUpgrade else { loadDebugOrder(); return }
-    guard !loading else { return }
+  func resetOrderAndCreate() async {
+    order = nil
+    savePending(nil)
+    errorText = nil
+    await create()
+  }
+
+  @discardableResult
+  func create(method overrideMethod: String? = nil) async -> PurchaseOrder? {
+    guard !debugUpgrade else { loadDebugOrder(); return order }
+    guard !loading else { return nil }
     loading = true
     errorText = nil
     defer { loading = false }
     await access.ensureConfig()
-    let body: [String: Any] = ["device": access.deviceId, "hw": access.hardwareFingerprint, "platform": AccessConfig.platform, "app": AccessConfig.appVersion, "method": "pix"]
+    let useMethod = overrideMethod ?? selectedMethod
+    let body: [String: Any] = ["device": access.deviceId, "hw": access.hardwareFingerprint, "platform": AccessConfig.platform, "app": AccessConfig.appVersion, "method": useMethod]
     do {
       let (status, json) = try await access.send("POST", "/api/purchase/create", body: body)
       if status == 200, (json["ok"] as? Bool) == true,
@@ -213,16 +286,18 @@ final class PurchaseService: ObservableObject {
          let c = json["code"] as? String, AccessService.normalize(c).count == 6,
          let oid = json["orderId"] as? String {
         paid(code: AccessService.normalize(c), order: oid)
-        return
+        return nil
       }
-      guard status == 200, (json["ok"] as? Bool) == true, let o = Self.parseOrder(json) else {
+      guard status == 200, (json["ok"] as? Bool) == true, let o = Self.parseOrder(json, fallbackMethod: useMethod) else {
         let m = (json["message"] as? String) ?? (status == 503 ? L("A compra ainda não está disponível. Tente de novo mais tarde.") : AccessService.defaultMessage(status))
         errorText = m
-        return
+        return nil
       }
       apply(order: o, statusText: json["status"] as? String)
+      return o
     } catch {
       errorText = AccessError.display(error)
+      return nil
     }
   }
 
@@ -234,24 +309,26 @@ final class PurchaseService: ObservableObject {
     savePending(o)
   }
 
-  static func parseOrder(_ j: [String: Any]) -> PurchaseOrder? {
+  static func parseOrder(_ j: [String: Any], fallbackMethod: String? = nil) -> PurchaseOrder? {
     guard let id = j["orderId"] as? String, !id.isEmpty else { return nil }
     let pix = j["pix"] as? [String: Any]
     let copia = (pix?["copiaECola"] as? String) ?? ""
     let url = (j["checkoutUrl"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     func num(_ v: Any?) -> Double? { (v as? Double) ?? (v as? Int).map(Double.init) ?? (v as? NSNumber)?.doubleValue }
     guard !copia.isEmpty || url != nil else { return nil }
+    let parsedMethod = (j["method"] as? String)?.lowercased() ?? fallbackMethod ?? (copia.isEmpty && url != nil ? "stripe" : "pix")
     return PurchaseOrder(
       orderId: id,
-      amountText: (j["amountText"] as? String) ?? "R$ 10,00",
+      amountText: (j["amountText"] as? String) ?? (parsedMethod == "stripe" ? "US$ 5.00" : "R$ 10,00"),
       plan: (j["plan"] as? String) ?? "Vitalício",
       checkoutUrl: url,
       pixKey: (pix?["key"] as? String).flatMap { $0.isEmpty ? nil : $0 },
       pixName: pix?["name"] as? String,
       copiaECola: copia,
-      automatic: (pix?["automatic"] as? Bool) ?? false,
-      pollSeconds: max(2, Int(num(j["pollSeconds"]) ?? 5)),
-      expiresAt: num(j["expiresAt"])
+      automatic: (pix?["automatic"] as? Bool) ?? (parsedMethod == "stripe"),
+      pollSeconds: max(2, Int(num(j["pollSeconds"]) ?? (parsedMethod == "stripe" ? 3 : 5))),
+      expiresAt: num(j["expiresAt"]),
+      method: parsedMethod
     )
   }
 

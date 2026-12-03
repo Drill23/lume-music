@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.Forward30
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -227,6 +228,7 @@ fun sf(name: String): ImageVector = when (name) {
     "sparkles.rectangle.stack.fill" -> Icons.Rounded.NewReleases
     "square.stack.3d.down.right.fill" -> Icons.Rounded.ViewCarousel
     "qrcode" -> Icons.Rounded.QrCode2
+    "creditcard", "creditcard.fill" -> Icons.Rounded.CreditCard
     "mic.slash.fill", "mic.slash" -> Icons.Rounded.MicOff
     "mic.fill", "mic" -> Icons.Rounded.Mic
     "gobackward.15" -> Icons.Rounded.Replay10

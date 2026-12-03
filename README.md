@@ -1,10 +1,16 @@
-# Lume Music 6.2.1
+# Lume Music 6.3.0
 
 **Site:** https://lume-music-enq.pages.dev/ (espelho: https://drill23.github.io/lume-music/)
 
 **Baixar:** [Android (APK)](https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk) · [iPhone (IPA para LiveContainer/SideStore)](https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa)
 
 Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass) e **Android** (Kotlin + Jetpack Compose + Media3, pasta `android/`), com os mesmos palcos analógicos, visualizadores em tempo real e experiência unificada nas duas plataformas.
+
+## Novidades da versão 6.3.0
+
+- **Pagamento internacional no app (Cartão, Apple Pay e Google Pay):** detecção automática de país (Pix no Brasil, pagamento internacional em USD fora do Brasil) com seletor em 1 toque na tela de compra e liberação automática imediata ao retornar ao app.
+- **Gerar novo código Pix:** opção direta na tela do Pix para renovar facilmente códigos expirados em cache.
+- **PIN de recuperação corrigido no Android:** foco dedicado em `RecoveryInputDialog` e `CodeBoxes` com `decorationBox` nativo.
 
 ## Novidades da versão 6.2.1
 

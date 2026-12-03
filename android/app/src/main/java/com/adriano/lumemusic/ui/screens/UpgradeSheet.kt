@@ -347,7 +347,7 @@ fun UpgradeSheet() {
         CloseRow(close)
         HeaderIcon("sparkles")
         Title(L("Lume Vitalício"))
-        Text(com.adriano.lumemusic.access.PurchaseService.localizedPrice(order?.amountText?.ifBlank { null } ?: UpgradeModel.priceText), style = Theme.rounded(40f, FontWeight.Bold, Theme.text))
+        Text(com.adriano.lumemusic.access.PurchaseService.localizedPrice(order?.amountText?.ifBlank { null } ?: UpgradeModel.activePriceText), style = Theme.rounded(40f, FontWeight.Bold, Theme.text))
         Body(L("pagamento único"), Theme.tertiary, 13f)
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (b in listOf(L("Para sempre no seu aparelho"), L("Todas as atualizações"), L("Sem mensalidade"))) {
@@ -357,19 +357,62 @@ fun UpgradeSheet() {
                 }
             }
         }
-        val url = order?.checkoutUrl
-        if (url != null) PrismButton(L("Pagar com Pix ou cartão")) {
+        if (UpgradeModel.hasBothMethods) {
+            Row(
+                Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp)).padding(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for ((id, label) in listOf("pix" to L("Pix (Brasil)"), "stripe" to L("Cartão · Google Pay"))) {
+                    val active = UpgradeModel.selectedMethod == id
+                    val shape = RoundedCornerShape(15.dp)
+                    Box(
+                        Modifier.weight(1f).heightIn(min = 42.dp).pressable(0.96f) { Haptics.light(); UpgradeModel.selectMethod(id) }
+                            .then(if (active) Modifier.clip(shape).background(Theme.prismDiagonal) else Modifier),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(label, style = Theme.font(13f, FontWeight.SemiBold, if (active) Theme.onPrism else Theme.text), maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 6.dp))
+                    }
+                }
+            }
+        }
+        fun openCheckout(url: String) {
             try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
         }
+        val url = order?.checkoutUrl
         when {
-            UpgradeModel.loading && order == null -> { Spacer(Modifier.height(6.dp)); Busy(); Body(L("Preparando seu Pix…")) }
-            order?.pix != null -> PixSection(order, hasCheckout = url != null)
+            UpgradeModel.loading && order == null -> { Spacer(Modifier.height(6.dp)); Busy(); Body(L("Preparando seu pagamento…")) }
+            order != null && order.isStripe && url != null -> {
+                PrismButton(L("Abrir pagamento (Cartão · Google Pay)"), "creditcard.fill") { Haptics.light(); openCheckout(url) }
+                WaitingIndicator()
+                Body(L("Conclua o pagamento no navegador e volte para o Lume Music — seu acesso vitalício é liberado sozinho."), Theme.secondary, 14f)
+                ErrorText(UpgradeModel.loadError)
+            }
+            order?.pix != null -> {
+                if (url != null) PrismButton(L("Pagar com Pix ou cartão")) { openCheckout(url) }
+                PixSection(order, hasCheckout = url != null)
+            }
             UpgradeModel.loadError != null -> {
                 ErrorText(UpgradeModel.loadError ?: L("Não foi possível preparar o pagamento agora."))
-                GlassButton(L("Tentar de novo"), "arrow.clockwise") { Haptics.light(); scope.launch { UpgradeModel.loadOrder() } }
+                GlassButton(L("Tentar de novo"), "arrow.clockwise") {
+                    Haptics.light()
+                    scope.launch {
+                        val o = UpgradeModel.loadOrder()
+                        if (o != null && o.isStripe && !o.checkoutUrl.isNullOrBlank()) openCheckout(o.checkoutUrl)
+                    }
+                }
+            }
+            UpgradeModel.selectedMethod == "stripe" -> {
+                PrismButton(L("Pagar com Cartão ou Google Pay"), "creditcard.fill") {
+                    Haptics.light()
+                    scope.launch {
+                        val o = UpgradeModel.loadOrder("stripe")
+                        if (o != null && !o.checkoutUrl.isNullOrBlank()) openCheckout(o.checkoutUrl)
+                    }
+                }
+                Body(L("Pagamento internacional seguro via Cartão ou Google Pay. Assim que confirmar, volte ao app e o vitalício libera na hora."), Theme.secondary, 13.5f)
             }
             else -> {
-                PrismButton(L("Gerar Pix para pagar"), "qrcode") { Haptics.light(); scope.launch { UpgradeModel.loadOrder() } }
+                PrismButton(L("Gerar Pix para pagar"), "qrcode") { Haptics.light(); scope.launch { UpgradeModel.loadOrder("pix") } }
                 Body(L("O código Pix só é gerado quando você tocar acima. Assim que o pagamento cair, o vitalício é liberado na hora."), Theme.secondary, 13.5f)
             }
         }
@@ -384,8 +427,10 @@ private fun PixSection(order: PurchaseOrder, hasCheckout: Boolean) {
     QrCode(pix.copiaECola)
     CopyButton(L("Copiar Pix copia e cola"), pix.copiaECola, prism = !hasCheckout)
     if (automatic) {
+        val scope = rememberCoroutineScope()
         WaitingIndicator()
         Body(L("Assim que o Pix cair, seu acesso vitalício é liberado sozinho — pode deixar esta tela aberta"), Theme.secondary, 14.5f)
+        LinkButton(L("Gerar novo código Pix")) { scope.launch { UpgradeModel.resetOrderAndCreate() } }
     } else {
         val key = pix.key
         if (key != null) CopyButton(L("Copiar chave"), key)

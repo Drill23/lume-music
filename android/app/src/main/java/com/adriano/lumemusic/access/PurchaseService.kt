@@ -32,6 +32,16 @@ data class PurchaseOrder(
     val pollSeconds: Int = 5,
     val expiresAt: Long = 0,
     val code: String? = null,
+    val method: String? = null,
+) {
+    val isStripe: Boolean get() = method == "stripe" || (pix == null && !checkoutUrl.isNullOrBlank())
+}
+
+data class PaymentMethodOption(
+    val available: Boolean,
+    val amount: Int,
+    val amountText: String,
+    val currency: String,
 )
 
 data class PurchaseStatus(val orderId: String, val status: String, val code: String?, val message: String)
@@ -52,6 +62,9 @@ data class BetaOfferInfo(
 data class PurchaseConfigResult(
     val priceText: String,
     val betaOffer: BetaOfferInfo? = null,
+    val defaultMethod: String = "pix",
+    val pixMethod: PaymentMethodOption? = null,
+    val stripeMethod: PaymentMethodOption? = null,
 )
 
 sealed class PurchaseResult<out T> {
@@ -114,17 +127,20 @@ class PurchaseService(
             if (o == null || o.b("ok") != true) null else {
                 val px = o["pix"] as? JsonObject
                 val orderId = o.s("orderId")
+                val checkout = o.s("checkoutUrl")?.takeIf { it.isNotBlank() && it != "null" }
+                val parsedMethod = o.s("method")?.lowercase() ?: if (px == null && checkout != null) "stripe" else "pix"
                 if (orderId.isNullOrEmpty()) null else PurchaseOrder(
                     orderId = orderId,
                     status = o.s("status") ?: "pending",
                     amount = o.l("amount")?.toInt() ?: 0,
                     amountText = o.s("amountText") ?: "",
                     plan = o.s("plan") ?: "",
-                    checkoutUrl = o.s("checkoutUrl")?.takeIf { it.isNotBlank() && it != "null" },
+                    checkoutUrl = checkout,
                     pix = px?.let { PixData(it.s("key")?.takeIf { k -> k.isNotBlank() }, it.s("name") ?: "", it.s("copiaECola") ?: "", it.b("automatic") ?: false) },
-                    pollSeconds = (o.l("pollSeconds")?.toInt() ?: 5).coerceIn(2, 60),
+                    pollSeconds = (o.l("pollSeconds")?.toInt() ?: if (parsedMethod == "stripe") 3 else 5).coerceIn(2, 60),
                     expiresAt = o.l("expiresAt") ?: (px?.l("expiresAt") ?: 0L),
                     code = o.s("code")?.takeIf { it.isNotBlank() }?.let { AccessService.normalizeCode(it) }?.takeIf { AccessService.isValidCodeFormat(it) },
+                    method = parsedMethod,
                 )
             }
         } catch (_: Exception) { null }
@@ -144,19 +160,27 @@ class PurchaseService(
             else TransferCode(AccessService.normalizeCode(c), o.l("expiresAt") ?: o.l("expires") ?: (now + 15 * 60_000L))
         } catch (_: Exception) { null }
 
-        /** "R$ 10,00" -> "R$ 10" (rótulos curtos dos botões). */
-        fun shortPrice(text: String): String = text.replace(Regex(",00$"), "").ifBlank { "R$ 10" }
+        /** "R$ 10,00" -> "R$ 10" · "US$ 5.00" -> "US$ 5" (rótulos curtos dos botões). */
+        fun shortPrice(text: String): String = text.replace(Regex("[,.]00$"), "").ifBlank { "R$ 10" }
 
-        private val brl = Regex("""R\$\s*([0-9]+)[,.]([0-9]{2})""")
+        private val numRe = Regex("""([0-9]+)(?:[,.]([0-9]{1,2}))?""")
 
-        /** O preço continua em reais (é o preço real), mas escrito com o formato de moeda do idioma do app ("R$ 5,00" → "R$ 5,00" / "BRL 5.00"…). */
+        /** Formata preços em BRL ("R$ 10,00") ou USD ("US$ 5.00") de acordo com o idioma do app. */
         fun localizedPrice(text: String, short: Boolean = false, locale: java.util.Locale = com.adriano.lumemusic.i18n.Lang.locale()): String {
-            val m = brl.find(text) ?: return if (short) shortPrice(text) else text
-            val cents = m.groupValues[2].toInt()
-            val value = m.groupValues[1].toLong() + cents / 100.0
+            val m = numRe.find(text) ?: return if (short) shortPrice(text) else text
+            val wholePart = m.groupValues[1].toLongOrNull() ?: return if (short) shortPrice(text) else text
+            val fracRaw = m.groupValues[2]
+            val cents = when (fracRaw.length) {
+                0 -> 0
+                1 -> (fracRaw.toIntOrNull() ?: 0) * 10
+                else -> fracRaw.take(2).toIntOrNull() ?: 0
+            }
+            val value = wholePart + cents / 100.0
+            val upper = text.uppercase(java.util.Locale.ROOT)
+            val isUsd = upper.contains("US$") || upper.contains("USD") || (upper.contains("$") && !upper.contains("R$"))
             return try {
                 val f = java.text.NumberFormat.getCurrencyInstance(locale)
-                f.currency = java.util.Currency.getInstance("BRL")
+                f.currency = java.util.Currency.getInstance(if (isUsd) "USD" else "BRL")
                 if (short && cents == 0) f.maximumFractionDigits = 0
                 f.format(value)
             } catch (_: Throwable) { if (short) shortPrice(text) else text }
@@ -352,7 +376,28 @@ class PurchaseService(
             val o = try { Json.parseToJsonElement(r.body) as? JsonObject } catch (_: Exception) { null }
             val text = o?.s("amountText")?.takeIf { it.isNotBlank() }
             if (o?.b("ok") == true && text != null) {
-                store.put(K_PRICE, text)
+                val methods = o["methods"] as? JsonObject
+                val pxObj = methods?.get("pix") as? JsonObject
+                val stObj = methods?.get("stripe") as? JsonObject
+                val pixOpt = pxObj?.let { j ->
+                    PaymentMethodOption(
+                        available = j.b("available") ?: true,
+                        amount = j.l("amount")?.toInt() ?: (o.l("amount")?.toInt() ?: 1000),
+                        amountText = j.s("amountText")?.takeIf { it.isNotBlank() } ?: text,
+                        currency = j.s("currency")?.takeIf { it.isNotBlank() } ?: "BRL",
+                    )
+                }
+                val stripeOpt = stObj?.let { j ->
+                    PaymentMethodOption(
+                        available = j.b("available") ?: false,
+                        amount = j.l("amount")?.toInt() ?: 500,
+                        amountText = j.s("amountText")?.takeIf { it.isNotBlank() } ?: "US$ 5.00",
+                        currency = j.s("currency")?.takeIf { it.isNotBlank() } ?: "USD",
+                    )
+                }
+                val defMethod = o.s("defaultMethod")?.lowercase()?.takeIf { it == "stripe" && stripeOpt?.available == true } ?: "pix"
+                val effectivePrice = if (defMethod == "stripe" && stripeOpt != null) stripeOpt.amountText else (pixOpt?.amountText ?: text)
+                store.put(K_PRICE, effectivePrice)
                 val bo = (o["betaOffer"] as? JsonObject)?.takeIf { it.b("eligible") == true }?.let { j ->
                     BetaOfferInfo(
                         noticeId = j.s("noticeId")?.trim().orEmpty(),
@@ -366,7 +411,7 @@ class PurchaseService(
                         expiresAt = j.l("expiresAt") ?: 0L,
                     )
                 }
-                return PurchaseResult.Ok(PurchaseConfigResult(text, bo))
+                return PurchaseResult.Ok(PurchaseConfigResult(effectivePrice, bo, defMethod, pixOpt, stripeOpt))
             }
         }
         return err(r.code, r.body, L("Não foi possível consultar o preço agora."))

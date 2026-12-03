@@ -60,8 +60,30 @@ object UpgradeModel {
     var claimState by mutableStateOf("none"); private set
     var statusMessage by mutableStateOf<String?>(null); private set
     var priceText by mutableStateOf("R$ 10,00"); private set
-    val shortPrice get() = PurchaseService.localizedPrice(priceText, short = true)
-    val priceDisplay get() = PurchaseService.localizedPrice(priceText)
+    var pixMethod by mutableStateOf<com.adriano.lumemusic.access.PaymentMethodOption?>(null); private set
+    var stripeMethod by mutableStateOf<com.adriano.lumemusic.access.PaymentMethodOption?>(null); private set
+    var selectedMethod by mutableStateOf("pix"); private set
+    private var userPickedMethod = false
+    val stripeAvailable get() = stripeMethod?.available == true
+    val pixAvailable get() = pixMethod?.available ?: true
+    val hasBothMethods get() = pixAvailable && stripeAvailable
+    val activePriceText: String
+        get() = if (selectedMethod == "stripe") (stripeMethod?.amountText ?: "US$ 5.00") else (pixMethod?.amountText ?: priceText)
+    val shortPrice get() = PurchaseService.localizedPrice(activePriceText, short = true)
+    val priceDisplay get() = PurchaseService.localizedPrice(activePriceText)
+
+    fun selectMethod(method: String) {
+        val target = if (method == "stripe" && stripeAvailable) "stripe" else "pix"
+        userPickedMethod = true
+        selectedMethod = target
+        loadError = null
+        val cur = order
+        if (cur != null && cur.isStripe != (target == "stripe")) {
+            order = null
+            svc.clearPending()
+        }
+        priceText = activePriceText
+    }
 
     // ---- oferta testador beta (R$ 5 → R$ 10) ----
     var betaOffer by mutableStateOf<com.adriano.lumemusic.access.BetaOfferInfo?>(null); private set
@@ -154,16 +176,26 @@ object UpgradeModel {
     private fun isLifetime(): Boolean =
         (Access.service.state.value as? AccessState.Active)?.info?.lifetime == true
 
+    private fun applyConfig(cfg: com.adriano.lumemusic.access.PurchaseConfigResult) {
+        pixMethod = cfg.pixMethod
+        stripeMethod = cfg.stripeMethod
+        if (!userPickedMethod) {
+            selectedMethod = if (cfg.defaultMethod == "stripe" && cfg.stripeMethod?.available == true) "stripe" else "pix"
+        } else if (selectedMethod == "stripe" && !stripeAvailable) {
+            selectedMethod = "pix"
+        }
+        priceText = activePriceText
+    }
+
     /** Ao abrir a tela: se já há pedido pendente, consulta se foi pago; senão só atualiza o preço (sem gerar pedido pendente no painel). */
     suspend fun prepareUpgrade() {
         if (debugFake) { order = fakeOrder(); loading = false; return }
         if (order != null) {
             pollOnce()
-            return
         }
         when (val r = svc.fetchConfigWithOffer()) {
             is PurchaseResult.Ok -> {
-                priceText = r.value.priceText
+                applyConfig(r.value)
                 if (isLifetime()) betaOffer = null else betaOffer = r.value.betaOffer
             }
             is PurchaseResult.Err -> {}
@@ -179,7 +211,7 @@ object UpgradeModel {
         }
         val res = svc.fetchConfigWithOffer()
         if (res !is PurchaseResult.Ok) return
-        priceText = res.value.priceText
+        applyConfig(res.value)
         var bo = res.value.betaOffer
         if (bo == null) {
             betaOffer = null
@@ -233,23 +265,35 @@ object UpgradeModel {
         }
     }
 
-    suspend fun loadOrder() = createMutex.withLock {
-        if (debugFake) { order = fakeOrder(); loading = false; return@withLock }
-        if (order != null && loadError == null) return@withLock
-        loadError = null; loading = order == null
-        when (val r = svc.create("pix")) {
+    suspend fun resetOrderAndCreate(): PurchaseOrder? {
+        order = null
+        svc.clearPending()
+        loadError = null
+        return loadOrder(forceMethod = selectedMethod)
+    }
+
+    suspend fun loadOrder(forceMethod: String? = null): PurchaseOrder? = createMutex.withLock {
+        if (debugFake) { order = fakeOrder(); loading = false; return@withLock order }
+        val useMethod = forceMethod ?: selectedMethod
+        val existing = order
+        if (existing != null && loadError == null && existing.isStripe == (useMethod == "stripe")) return@withLock existing
+        loadError = null; loading = true
+        var created: PurchaseOrder? = null
+        when (val r = svc.create(useMethod)) {
             is PurchaseResult.Ok -> {
-                priceText = svc.priceText()
+                priceText = if (r.value.amountText.isNotBlank()) r.value.amountText else activePriceText
                 if (r.value.status == "paid" && r.value.code != null) {
                     startPaid(r.value.code, r.value.orderId)
                 } else {
                     order = r.value
+                    created = r.value
                     claimState = if (r.value.status == "review") "review" else "none"
                 }
             }
             is PurchaseResult.Err -> loadError = r.message
         }
         loading = false
+        created
     }
 
     fun claim() {

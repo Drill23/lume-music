@@ -593,7 +593,7 @@ struct UpgradeView: View {
         }
         Text(L("Lume Vitalício"))
           .font(.system(size: 28, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
-        if let p = purchase.order?.amountText ?? purchase.priceText {
+        if let p = purchase.order?.amountText ?? purchase.activePriceText {
           Text(PurchaseService.localizedPrice(p))
             .font(.system(size: 34, weight: .heavy, design: .rounded)).foregroundStyle(Theme.prismDiagonal)
           Text(L("pagamento único")).font(Theme.font(13.5)).foregroundStyle(Theme.secondary)
@@ -636,37 +636,111 @@ struct UpgradeView: View {
     .frame(minHeight: 44)
   }
 
+  @ViewBuilder private var methodSelector: some View {
+    if purchase.hasBothMethods {
+      HStack(spacing: 8) {
+        methodPill(id: "pix", title: L("Pix (Brasil)"), icon: "qrcode")
+        methodPill(id: "stripe", title: L("Cartão · Apple Pay"), icon: "creditcard.fill")
+      }
+      .padding(5)
+      .glass(20)
+    }
+  }
+
+  private func methodPill(id: String, title: String, icon: String) -> some View {
+    let active = purchase.selectedMethod == id
+    return Button {
+      Haptics.selection()
+      purchase.selectMethod(id)
+    } label: {
+      HStack(spacing: 6) {
+        Image(systemName: icon).font(.system(size: 13, weight: .bold))
+        Text(title).font(Theme.font(13, .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+      }
+      .foregroundStyle(active ? Theme.onPrism : Theme.text)
+      .frame(maxWidth: .infinity, minHeight: 40)
+      .padding(.horizontal, 8)
+      .background(
+        Group {
+          if active { RoundedRectangle(cornerRadius: 15, style: .continuous).fill(Theme.prismDiagonal) }
+          else { Color.clear }
+        }
+      )
+    }
+    .buttonStyle(PressableStyle())
+  }
+
   @ViewBuilder private var content: some View {
-    if let o = purchase.order {
-      VStack(spacing: 16) {
-        if let url = o.checkoutUrl.flatMap(URL.init(string:)) {
-          PrismButton(title: L("Pagar com Pix ou cartão"), systemImage: "creditcard.fill", height: 54) {
-            UIApplication.shared.open(url)
+    VStack(spacing: 16) {
+      methodSelector
+      if let o = purchase.order {
+        VStack(spacing: 16) {
+          if o.isStripe, let url = o.checkoutUrl.flatMap(URL.init(string:)) {
+            PrismButton(title: L("Abrir pagamento (Cartão · Apple Pay)"), systemImage: "creditcard.fill", height: 54) {
+              Haptics.light()
+              UIApplication.shared.open(url)
+            }
+            HStack(spacing: 12) {
+              PrismSpinner(size: 22)
+              Text(L("Conclua o pagamento no navegador e volte para o Lume Music — seu acesso vitalício é liberado sozinho."))
+                .font(Theme.font(14, .medium)).foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+              Spacer(minLength: 0)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity)
+            .glass(20)
+          } else {
+            if let url = o.checkoutUrl.flatMap(URL.init(string:)) {
+              PrismButton(title: L("Pagar com Pix ou cartão"), systemImage: "creditcard.fill", height: 54) {
+                UIApplication.shared.open(url)
+              }
+            }
+            pixSection(o)
+          }
+          if let e = purchase.errorText { errorLine(e) }
+        }
+      } else if purchase.loading {
+        HStack(spacing: 10) {
+          PrismSpinner()
+          Text(L("Preparando seu pagamento…")).font(Theme.font(15, .medium)).foregroundStyle(Theme.secondary)
+        }
+        .frame(maxWidth: .infinity, minHeight: 80)
+      } else if let e = purchase.errorText {
+        VStack(spacing: 14) {
+          errorLine(e)
+          GlassButton(title: L("Tentar de novo"), systemImage: "arrow.clockwise", height: 50) {
+            Task {
+              if let o = await purchase.create(), o.isStripe, let u = o.checkoutUrl.flatMap(URL.init(string:)) {
+                _ = await UIApplication.shared.open(u)
+              }
+            }
           }
         }
-        pixSection(o)
-        if let e = purchase.errorText { errorLine(e) }
-      }
-    } else if purchase.loading {
-      HStack(spacing: 10) {
-        PrismSpinner()
-        Text(L("Preparando seu pagamento…")).font(Theme.font(15, .medium)).foregroundStyle(Theme.secondary)
-      }
-      .frame(maxWidth: .infinity, minHeight: 80)
-    } else if let e = purchase.errorText {
-      VStack(spacing: 14) {
-        errorLine(e)
-        GlassButton(title: L("Tentar de novo"), systemImage: "arrow.clockwise", height: 50) { Task { await purchase.create() } }
-      }
-    } else {
-      VStack(spacing: 12) {
-        PrismButton(title: L("Gerar Pix para pagar"), systemImage: "qrcode", height: 54) {
-          Haptics.light()
-          Task { await purchase.create() }
+      } else if purchase.selectedMethod == "stripe" {
+        VStack(spacing: 12) {
+          PrismButton(title: L("Pagar com Cartão ou Apple Pay"), systemImage: "creditcard.fill", height: 54) {
+            Haptics.light()
+            Task {
+              if let o = await purchase.create(method: "stripe"), let u = o.checkoutUrl.flatMap(URL.init(string:)) {
+                _ = await UIApplication.shared.open(u)
+              }
+            }
+          }
+          Text(L("Pagamento internacional seguro via Cartão ou Apple Pay. Assim que confirmar, volte ao app e o vitalício libera na hora."))
+            .font(Theme.font(13)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
         }
-        Text(L("O código Pix só é gerado quando você tocar acima. Assim que o pagamento cair, o vitalício é liberado na hora."))
-          .font(Theme.font(13)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
-          .fixedSize(horizontal: false, vertical: true)
+      } else {
+        VStack(spacing: 12) {
+          PrismButton(title: L("Gerar Pix para pagar"), systemImage: "qrcode", height: 54) {
+            Haptics.light()
+            Task { await purchase.create(method: "pix") }
+          }
+          Text(L("O código Pix só é gerado quando você tocar acima. Assim que o pagamento cair, o vitalício é liberado na hora."))
+            .font(Theme.font(13)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+        }
       }
     }
   }
@@ -726,6 +800,15 @@ struct UpgradeView: View {
         .padding(16)
         .frame(maxWidth: .infinity)
         .glass(20)
+        Button {
+          Haptics.light()
+          Task { await purchase.resetOrderAndCreate() }
+        } label: {
+          Text(L("Gerar novo código Pix"))
+            .font(Theme.font(13.5, .semibold)).foregroundStyle(Theme.accent)
+            .padding(.vertical, 6)
+        }
+        .buttonStyle(PressableStyle())
       } else {
         manualFooter
       }

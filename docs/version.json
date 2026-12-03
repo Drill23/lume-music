@@ -1,20 +1,20 @@
 {
-  "versionName": "6.2.2",
-  "build": 39,
+  "versionName": "6.3.0",
+  "build": 40,
   "mandatory": false,
-  "notes": "• Corrigido o teclado que fechava sozinho ao digitar o PIN de recuperação na tela \"Já sou vitalício\" no Android\n• Garantia reforçada no carregamento automático da oferta para testadores beta na primeira abertura\n• Inclui todas as novidades da 6.2.1: Rádios Ao Vivo (100.000+ emissoras em 200+ países com ID3/ICY), Mixes de Momento corrigidos e tradução 100% completa nos 24 idiomas",
+  "notes": "• Pagamento internacional liberado no app (Cartão, Apple Pay no iPhone e Google Pay no Android) com seleção automática por país e alternância em 1 toque com o Pix\n• Botão \"Gerar novo código Pix\" direto na tela de pagamento para evitar códigos vencidos em cache\n• Inclui todas as correções anteriores: teclado do PIN de recuperação corrigido no Android, Mixes de Momento blindados, Rádios Ao Vivo (100.000+ emissoras com ID3/ICY) e tradução 100% completa nos 24 idiomas",
   "android": {
-    "build": 39,
-    "versionName": "6.2.2",
+    "build": 40,
+    "versionName": "6.3.0",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
-    "notes": "• Corrigido o teclado que fechava sozinho ao digitar o PIN de recuperação na tela \"Já sou vitalício\"\n• Garantia reforçada no carregamento automático da oferta para testadores beta na primeira abertura\n• Inclui todas as novidades da 6.2.1: Rádios Ao Vivo (100.000+ emissoras com leitura ao vivo de música/programa), Mixes de Momento corrigidos e tradução completa nos 24 idiomas",
+    "notes": "• Pagamento internacional liberado no app (Cartão internacional e Google Pay) com detecção automática por país e alternância em 1 toque com o Pix\n• Botão \"Gerar novo código Pix\" direto na tela de pagamento\n• Inclui correção do teclado do PIN de recuperação, Mixes de Momento blindados, Rádios Ao Vivo (100.000+ emissoras com ID3/ICY) e tradução completa nos 24 idiomas",
     "mandatory": false
   },
   "ios": {
-    "build": 38,
-    "versionName": "6.2.1",
+    "build": 40,
+    "versionName": "6.3.0",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
-    "notes": "• Mixes de Momento corrigidos (Treino, Foco, Manhã Leve e Madrugada): fim das músicas fora do estilo e dos compilados longos de 45–50 min — agora com filas coesas de até 32 faixas reais do gênero\n• Rádios Ao Vivo turbinadas (100.000+ emissoras em 200+ países) com leitura ao vivo de ID3/ICY\n• Tradução 100% completa nos 24 idiomas + tradução automática dos avisos do painel",
+    "notes": "• Pagamento internacional liberado no app (Cartão internacional e Apple Pay) com detecção automática por país e alternância em 1 toque com o Pix\n• Botão \"Gerar novo código Pix\" direto na tela de pagamento\n• Inclui Mixes de Momento blindados, Rádios Ao Vivo (100.000+ emissoras com ID3/ICY) e tradução completa nos 24 idiomas",
     "mandatory": false
   }
 }
