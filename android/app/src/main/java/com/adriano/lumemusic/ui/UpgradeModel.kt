@@ -68,7 +68,13 @@ object UpgradeModel {
     val pixAvailable get() = pixMethod?.available ?: true
     val hasBothMethods get() = pixAvailable && stripeAvailable
     val activePriceText: String
-        get() = if (selectedMethod == "stripe") (stripeMethod?.amountText ?: "US$ 5.00") else (pixMethod?.amountText ?: priceText)
+        get() = if (selectedMethod == "stripe") {
+            stripeMethod?.amountText?.takeIf { it.isNotBlank() } ?: "US$ 5.00"
+        } else {
+            pixMethod?.amountText?.takeIf { it.isNotBlank() }
+                ?: priceText.takeIf { it.isNotBlank() && !PurchaseService.isUsdPrice(it) }
+                ?: "R$ 10,00"
+        }
     val shortPrice get() = PurchaseService.localizedPrice(activePriceText, short = true)
     val priceDisplay get() = PurchaseService.localizedPrice(activePriceText)
 
@@ -129,7 +135,10 @@ object UpgradeModel {
 
     fun init() {
         priceText = svc.priceText()
-        if (!debugFake) order = svc.pendingOrder()
+        if (!debugFake) {
+            order = svc.pendingOrder()
+            order?.let { selectedMethod = if (it.isStripe) "stripe" else "pix" }
+        }
         svc.paidCode()?.let { startPaid(it, svc.paidOrder()) }
         if (svc.pinPending() && (Access.service.state.value as? AccessState.Active)?.info?.lifetime == true) pinMode = "create"
     }
@@ -179,7 +188,16 @@ object UpgradeModel {
     private fun applyConfig(cfg: com.adriano.lumemusic.access.PurchaseConfigResult) {
         pixMethod = cfg.pixMethod
         stripeMethod = cfg.stripeMethod
-        if (!userPickedMethod) {
+        val existing = order
+        if (existing != null) {
+            if (existing.isStripe && cfg.stripeMethod?.available != true) {
+                order = null
+                svc.clearPending()
+                selectedMethod = "pix"
+            } else {
+                selectedMethod = if (existing.isStripe) "stripe" else "pix"
+            }
+        } else if (!userPickedMethod) {
             selectedMethod = if (cfg.defaultMethod == "stripe" && cfg.stripeMethod?.available == true) "stripe" else "pix"
         } else if (selectedMethod == "stripe" && !stripeAvailable) {
             selectedMethod = "pix"
@@ -281,6 +299,7 @@ object UpgradeModel {
         var created: PurchaseOrder? = null
         when (val r = svc.create(useMethod)) {
             is PurchaseResult.Ok -> {
+                selectedMethod = if (r.value.isStripe) "stripe" else "pix"
                 priceText = if (r.value.amountText.isNotBlank()) r.value.amountText else activePriceText
                 if (r.value.status == "paid" && r.value.code != null) {
                     startPaid(r.value.code, r.value.orderId)

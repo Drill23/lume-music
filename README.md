@@ -1,10 +1,15 @@
-# Lume Music 6.3.0
+# Lume Music 6.3.1
 
 **Site:** https://lume-music-enq.pages.dev/ (espelho: https://drill23.github.io/lume-music/)
 
 **Baixar:** [Android (APK)](https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk) · [iPhone (IPA para LiveContainer/SideStore)](https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa)
 
 Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass) e **Android** (Kotlin + Jetpack Compose + Media3, pasta `android/`), com os mesmos palcos analógicos, visualizadores em tempo real e experiência unificada nas duas plataformas.
+
+## Novidades da versão 6.3.1
+
+- **Pix no Brasil blindado em Real (R$):** aparelhos em fuso horário do Brasil agora mantêm Pix em Real como padrão mesmo sob VPN, iCloud Private Relay, Starlink ou IP geolocalizado fora do país, e o cache de preço em USD nunca vaza para a tela do Pix.
+- **Sincronia entre aba selecionada e pedido pendente (iOS e Android):** o seletor `Pix (Brasil) | Cartão` sempre permanece disponível e em sincronia com o pedido e o valor exibido.
 
 ## Novidades da versão 6.3.0
 

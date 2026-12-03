@@ -163,6 +163,32 @@ class PurchaseService(
         /** "R$ 10,00" -> "R$ 10" · "US$ 5.00" -> "US$ 5" (rótulos curtos dos botões). */
         fun shortPrice(text: String): String = text.replace(Regex("[,.]00$"), "").ifBlank { "R$ 10" }
 
+        fun isUsdPrice(text: String): Boolean {
+            val upper = text.uppercase(java.util.Locale.ROOT)
+            return upper.contains("US$") || upper.contains("USD") || (upper.contains("$") && !upper.contains("R$"))
+        }
+
+        private val BRAZIL_TIMEZONES: Set<String> = setOf(
+            "America/Sao_Paulo", "America/Fortaleza", "America/Recife", "America/Bahia",
+            "America/Belem", "America/Manaus", "America/Cuiaba", "America/Campo_Grande",
+            "America/Porto_Velho", "America/Rio_Branco", "America/Boa_Vista", "America/Maceio",
+            "America/Araguaina", "America/Santarem", "America/Noronha", "America/Eirunepe",
+            "Brazil/East", "Brazil/West", "Brazil/Acre", "Brazil/DeNoronha",
+        )
+
+        fun isBrazilTimeZone(tz: java.util.TimeZone = java.util.TimeZone.getDefault()): Boolean = tz.id in BRAZIL_TIMEZONES
+
+        /** No Brasil (IP BR ou fuso horário brasileiro, mesmo sob VPN/Starlink/operadora com IP fora), o padrão é sempre Pix em Real. */
+        fun resolveDefaultMethod(
+            serverDefault: String?,
+            stripeAvailable: Boolean,
+            tz: java.util.TimeZone = java.util.TimeZone.getDefault(),
+        ): String {
+            if (!stripeAvailable) return "pix"
+            if (isBrazilTimeZone(tz)) return "pix"
+            return if (serverDefault?.lowercase() == "stripe") "stripe" else "pix"
+        }
+
         private val numRe = Regex("""([0-9]+)(?:[,.]([0-9]{1,2}))?""")
 
         /** Formata preços em BRL ("R$ 10,00") ou USD ("US$ 5.00") de acordo com o idioma do app. */
@@ -176,8 +202,7 @@ class PurchaseService(
                 else -> fracRaw.take(2).toIntOrNull() ?: 0
             }
             val value = wholePart + cents / 100.0
-            val upper = text.uppercase(java.util.Locale.ROOT)
-            val isUsd = upper.contains("US$") || upper.contains("USD") || (upper.contains("$") && !upper.contains("R$"))
+            val isUsd = isUsdPrice(text)
             return try {
                 val f = java.text.NumberFormat.getCurrencyInstance(locale)
                 f.currency = java.util.Currency.getInstance(if (isUsd) "USD" else "BRL")
@@ -209,7 +234,7 @@ class PurchaseService(
         return o
     }
     fun clearPending() = store.put(K_PENDING, null)
-    fun priceText(): String = store.get(K_PRICE) ?: "R$ 10,00"
+    fun priceText(): String = store.get(K_PRICE)?.takeIf { it.isNotBlank() && !isUsdPrice(it) } ?: "R$ 10,00"
     fun paidCode(): String? = store.get(K_PAID_CODE)
     fun paidOrder(): String? = store.get(K_PAID_ORDER)
     fun setPaidCode(c: String?, order: String? = null) { store.put(K_PAID_CODE, c); store.put(K_PAID_ORDER, if (c == null) null else order) }
@@ -395,9 +420,10 @@ class PurchaseService(
                         currency = j.s("currency")?.takeIf { it.isNotBlank() } ?: "USD",
                     )
                 }
-                val defMethod = o.s("defaultMethod")?.lowercase()?.takeIf { it == "stripe" && stripeOpt?.available == true } ?: "pix"
-                val effectivePrice = if (defMethod == "stripe" && stripeOpt != null) stripeOpt.amountText else (pixOpt?.amountText ?: text)
-                store.put(K_PRICE, effectivePrice)
+                val defMethod = resolveDefaultMethod(o.s("defaultMethod"), stripeOpt?.available == true)
+                val pixPrice = pixOpt?.amountText ?: text
+                val effectivePrice = if (defMethod == "stripe" && stripeOpt != null) stripeOpt.amountText else pixPrice
+                store.put(K_PRICE, pixPrice)
                 val bo = (o["betaOffer"] as? JsonObject)?.takeIf { it.b("eligible") == true }?.let { j ->
                     BetaOfferInfo(
                         noticeId = j.s("noticeId")?.trim().orEmpty(),
@@ -447,7 +473,7 @@ class PurchaseService(
         val r = try { http.post("$b/api/purchase/create", body, null, 12_000) } catch (_: IOException) { return noNet }
         if (r.code == 200 && r.body != null) {
             val o = parseOrder(r.body) ?: return PurchaseResult.Err("bad_response", L("Resposta inesperada do servidor."))
-            if (o.amountText.isNotBlank()) store.put(K_PRICE, o.amountText)
+            if (o.amountText.isNotBlank() && !o.isStripe) store.put(K_PRICE, o.amountText)
             if (o.status == "paid" && o.code != null) {
                 access.rememberLifetime(o.code, o.orderId)
                 setPaidCode(o.code, o.orderId)

@@ -60,9 +60,13 @@ final class PurchaseService: ObservableObject {
   var pixAvailable: Bool { pixMethod?.available ?? true }
   var hasBothMethods: Bool { pixAvailable && stripeAvailable }
   var activePriceText: String? {
-    if selectedMethod == "stripe", let s = stripeMethod?.amountText, !s.isEmpty { return s }
+    if selectedMethod == "stripe" {
+      if let s = stripeMethod?.amountText, !s.isEmpty { return s }
+      return "US$ 5.00"
+    }
     if let p = pixMethod?.amountText, !p.isEmpty { return p }
-    return priceText
+    if let p = priceText, !p.isEmpty, !Self.isUSDPrice(p) { return p }
+    return nil
   }
 
   func selectMethod(_ method: String) {
@@ -94,9 +98,13 @@ final class PurchaseService: ObservableObject {
     let onDevice = debug ?? true
     debugUpgrade = onDevice && args.contains("-LMDebugUpgrade")
     debugManual = onDevice && args.contains("-LMDebugManual")
-    priceText = defaults.string(forKey: "lume.purchase.priceText")
     if let data = defaults.data(forKey: "lume.purchase.pending"), let o = try? JSONDecoder().decode(PurchaseOrder.self, from: data) {
       order = o
+      selectedMethod = o.isStripe ? "stripe" : "pix"
+    }
+    if let cached = defaults.string(forKey: "lume.purchase.priceText"), !cached.isEmpty,
+       selectedMethod == "stripe" || !Self.isUSDPrice(cached) {
+      priceText = cached
     }
   }
 
@@ -104,13 +112,36 @@ final class PurchaseService: ObservableObject {
     text.replacingOccurrences(of: ",00", with: "").replacingOccurrences(of: ".00", with: "")
   }
 
+  nonisolated static func isUSDPrice(_ text: String) -> Bool {
+    let upper = text.uppercased()
+    return upper.contains("US$") || upper.contains("USD") || (upper.contains("$") && !upper.contains("R$"))
+  }
+
+  nonisolated static let brazilTimeZones: Set<String> = [
+    "America/Sao_Paulo", "America/Fortaleza", "America/Recife", "America/Bahia",
+    "America/Belem", "America/Manaus", "America/Cuiaba", "America/Campo_Grande",
+    "America/Porto_Velho", "America/Rio_Branco", "America/Boa_Vista", "America/Maceio",
+    "America/Araguaina", "America/Santarem", "America/Noronha", "America/Eirunepe",
+    "Brazil/East", "Brazil/West", "Brazil/Acre", "Brazil/DeNoronha",
+  ]
+
+  nonisolated static func isBrazilTimeZone(_ timeZone: TimeZone = .current) -> Bool {
+    brazilTimeZones.contains(timeZone.identifier)
+  }
+
+  /// No Brasil (IP BR ou fuso horário brasileiro, mesmo sob VPN/Private Relay/Starlink), o padrão é sempre Pix em Real.
+  nonisolated static func resolveDefaultMethod(serverDefault: String?, stripeAvailable: Bool, timeZone: TimeZone = .current) -> String {
+    guard stripeAvailable else { return "pix" }
+    if isBrazilTimeZone(timeZone) { return "pix" }
+    return serverDefault?.lowercased() == "stripe" ? "stripe" : "pix"
+  }
+
   /// Formata preços em BRL ("R$ 10,00") ou USD ("US$ 5.00") seguindo o idioma do app. Sem número no texto, devolve como veio.
   nonisolated static func localizedPrice(_ text: String) -> String {
     guard let r = text.range(of: #"[0-9]+(?:[.,][0-9]{1,2})?"#, options: .regularExpression) else { return text }
     let num = text[r].replacingOccurrences(of: ",", with: ".")
     guard let value = Double(num) else { return text }
-    let upper = text.uppercased()
-    let isUSD = upper.contains("US$") || upper.contains("USD") || (upper.contains("$") && !upper.contains("R$"))
+    let isUSD = isUSDPrice(text)
     let f = NumberFormatter()
     f.numberStyle = .currency
     f.currencyCode = isUSD ? "USD" : "BRL"
@@ -150,7 +181,6 @@ final class PurchaseService: ObservableObject {
     guard available else { errorText = L("O painel ainda não está disponível. Tente de novo mais tarde."); return }
     if order != nil {
       await refreshStatus()
-      return
     }
     await fetchConfig()
   }
@@ -183,9 +213,17 @@ final class PurchaseService: ObservableObject {
         )
       }
     }
-    if !userPickedMethod {
-      let def = (json["defaultMethod"] as? String)?.lowercased() ?? "pix"
-      selectedMethod = (def == "stripe" && stripeAvailable) ? "stripe" : "pix"
+    let resolvedDefault = Self.resolveDefaultMethod(serverDefault: json["defaultMethod"] as? String, stripeAvailable: stripeAvailable)
+    if let existing = order {
+      if existing.isStripe && !stripeAvailable {
+        order = nil
+        savePending(nil)
+        selectedMethod = "pix"
+      } else {
+        selectedMethod = existing.isStripe ? "stripe" : "pix"
+      }
+    } else if !userPickedMethod {
+      selectedMethod = resolvedDefault
     } else if selectedMethod == "stripe" && !stripeAvailable {
       selectedMethod = "pix"
     }
@@ -193,7 +231,9 @@ final class PurchaseService: ObservableObject {
     if let text = effectiveText, !text.isEmpty {
       let short = Self.shortPrice(text)
       priceText = short
-      defaults.set(short, forKey: "lume.purchase.priceText")
+    }
+    if let pixText = pixMethod?.amountText ?? (json["amountText"] as? String), !pixText.isEmpty, !Self.isUSDPrice(pixText) {
+      defaults.set(Self.shortPrice(pixText), forKey: "lume.purchase.priceText")
     }
     if access.isLifetime {
       betaOffer = nil
@@ -303,9 +343,12 @@ final class PurchaseService: ObservableObject {
 
   private func apply(order o: PurchaseOrder, statusText: String?) {
     order = o
+    selectedMethod = o.isStripe ? "stripe" : "pix"
     status = statusText.flatMap(PurchaseStatus.init(rawValue:)) ?? .pending
     priceText = o.shortPrice
-    defaults.set(o.shortPrice, forKey: "lume.purchase.priceText")
+    if !o.isStripe {
+      defaults.set(o.shortPrice, forKey: "lume.purchase.priceText")
+    }
     savePending(o)
   }
 

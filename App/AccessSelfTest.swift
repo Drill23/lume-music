@@ -388,6 +388,11 @@ enum AccessSelfTest {
     let po = PurchaseService.parseOrder(["orderId": "LM-7K3Q9X", "amountText": "R$ 10,00",
                                         "pix": ["key": NSNull(), "name": "Lume Music", "copiaECola": "000201", "automatic": true]])
     expect("pedido automático: sem chave e automatic=true", po?.automatic == true && po?.pixKey == nil && po?.shortPrice == "R$ 10")
+    expect("isUSDPrice distingue BRL e USD", !PurchaseService.isUSDPrice("R$ 10,00") && PurchaseService.isUSDPrice("US$ 5.00") && PurchaseService.isUSDPrice("$5"))
+    let spTz = TimeZone(identifier: "America/Sao_Paulo")!
+    let nyTz = TimeZone(identifier: "America/New_York")!
+    expect("Brasil (fuso SP) mantém Pix como padrão mesmo se IP vier de fora", PurchaseService.resolveDefaultMethod(serverDefault: "stripe", stripeAvailable: true, timeZone: spTz) == "pix")
+    expect("Fora do Brasil (fuso NY) usa Stripe como padrão quando disponível", PurchaseService.resolveDefaultMethod(serverDefault: "stripe", stripeAvailable: true, timeZone: nyTz) == "stripe")
     expect("QR Code é gerado", QRCodeImage.make(br) != nil)
 
     print(fails == 0 ? "SELFTEST: ALL PASS" : "SELFTEST: \(fails) FAIL")

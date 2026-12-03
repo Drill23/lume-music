@@ -593,7 +593,8 @@ struct UpgradeView: View {
         }
         Text(L("Lume Vitalício"))
           .font(.system(size: 28, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
-        if let p = purchase.order?.amountText ?? purchase.activePriceText {
+        let matchingOrderPrice = (purchase.order?.isStripe == (purchase.selectedMethod == "stripe")) ? purchase.order?.amountText : nil
+        if let p = matchingOrderPrice ?? purchase.activePriceText {
           Text(PurchaseService.localizedPrice(p))
             .font(.system(size: 34, weight: .heavy, design: .rounded)).foregroundStyle(Theme.prismDiagonal)
           Text(L("pagamento único")).font(Theme.font(13.5)).foregroundStyle(Theme.secondary)

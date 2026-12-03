@@ -203,6 +203,31 @@ class PurchaseProtectionTest {
         assertEquals("R$ 10", PurchaseService.shortPrice("R$ 10,00"))
     }
 
+    @Test fun brazilTimezoneDefaultsToPixAndUsdNeverLeaksIntoPixPrice() = runBlocking {
+        assertFalse(PurchaseService.isUsdPrice("R$ 10,00"))
+        assertTrue(PurchaseService.isUsdPrice("US$ 5.00"))
+        assertTrue(PurchaseService.isUsdPrice("$5"))
+        val sp = java.util.TimeZone.getTimeZone("America/Sao_Paulo")
+        val ny = java.util.TimeZone.getTimeZone("America/New_York")
+        assertEquals("pix", PurchaseService.resolveDefaultMethod("stripe", stripeAvailable = true, tz = sp))
+        assertEquals("stripe", PurchaseService.resolveDefaultMethod("stripe", stripeAvailable = true, tz = ny))
+        assertEquals("pix", PurchaseService.resolveDefaultMethod("stripe", stripeAvailable = false, tz = ny))
+
+        val http = RouteHttp(); val prefs = Mem()
+        val access = svc(http, Mem(), Mem()); access.refreshConfig()
+        prefs.put(PurchaseService.K_PRICE, "US$ 5.00")
+        val p = PurchaseService(http, prefs, access, now = { 1_000_000L })
+        // Cache antigo em USD nunca pode vazar como preço do Pix.
+        assertEquals("R$ 10,00", p.priceText())
+        // Criar pedido Stripe não pode sobrescrever o cache de preço BRL do Pix.
+        http.routes["/api/purchase/create"] = HttpResult(
+            200,
+            """{"ok":true,"orderId":"LM-STRP01","status":"pending","method":"stripe","currency":"USD","amount":500,"amountText":"US$ 5.00","plan":"Vitalício","checkoutUrl":"https://checkout.stripe.com/c/pay/cs_live_123","pix":null,"pollSeconds":3,"expiresAt":2000000}""",
+        )
+        assertTrue(p.create("stripe") is PurchaseResult.Ok)
+        assertEquals("R$ 10,00", p.priceText())
+    }
+
     @Test fun createStoresPendingAndStatusPaidKeepsLifetimeCode() = runBlocking {
         val http = RouteHttp(); val store = Mem(); val lt = Mem(); val prefs = Mem()
         val access = svc(http, store, lt); access.refreshConfig()
