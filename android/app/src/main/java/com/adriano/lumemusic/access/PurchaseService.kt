@@ -339,7 +339,12 @@ class PurchaseService(
 
     /** GET /api/purchase/config: lê preço atual e oferta beta do aparelho sem criar pedido pendente no painel. */
     suspend fun fetchConfigWithOffer(): PurchaseResult<PurchaseConfigResult> {
-        val b = base(); if (b.isEmpty()) return noPanel
+        var b = base()
+        if (b.isEmpty()) {
+            access.refreshConfig()
+            b = base()
+        }
+        if (b.isEmpty()) return noPanel
         val dev = java.net.URLEncoder.encode(access.deviceId(), "UTF-8")
         val hw = java.net.URLEncoder.encode(access.hardwareHash(), "UTF-8")
         val r = try { http.get("$b/api/purchase/config?device=$dev&hw=$hw", 8_000) } catch (_: IOException) { return noNet }

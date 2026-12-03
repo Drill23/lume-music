@@ -72,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -215,15 +216,23 @@ private fun Busy() = CircularProgressIndicator(Modifier.size(26.dp), color = The
 fun CodeBoxes(
     value: String, count: Int, onChange: (String) -> Unit, hidden: Boolean = false, numeric: Boolean = false,
     autoFocus: Boolean = false, onDone: () -> Unit = {}, boxHeight: Dp = 56.dp, stripPrefix: String? = null,
+    showOkButton: Boolean = true,
 ) {
     val focus = remember { FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val closeKeyboard = rememberKeyboardCloser()
-    LaunchedEffect(autoFocus) { if (autoFocus) { delay(350); try { focus.requestFocus() } catch (_: Exception) {} } }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(autoFocus) {
+        if (autoFocus) {
+            delay(300)
+            try { focus.requestFocus(); keyboard?.show() } catch (_: Exception) {}
+        }
+    }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-    Box(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null) { focus.requestFocus() }) {
         BasicTextField(
-            value, { v ->
+            value = value,
+            onValueChange = { v ->
                 onChange(
                     if (numeric) v.filter { it in '0'..'9' }.take(count)
                     else {
@@ -233,29 +242,47 @@ fun CodeBoxes(
                     },
                 )
             },
-            modifier = Modifier.focusRequester(focus).size(1.dp), singleLine = true, cursorBrush = SolidColor(Color.Transparent),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focus)
+                .onFocusChanged { focused = it.isFocused }
+                .clickable(remember { MutableInteractionSource() }, null) {
+                    try { focus.requestFocus(); keyboard?.show() } catch (_: Exception) {}
+                },
+            singleLine = true,
+            cursorBrush = SolidColor(Color.Transparent),
             textStyle = Theme.font(1f, color = Color.Transparent),
             keyboardOptions = KeyboardOptions(
                 capitalization = if (numeric) KeyboardCapitalization.None else KeyboardCapitalization.Characters,
-                keyboardType = if (numeric) KeyboardType.NumberPassword else KeyboardType.Ascii, imeAction = ImeAction.Done,
+                keyboardType = if (numeric) KeyboardType.NumberPassword else KeyboardType.Ascii,
+                imeAction = ImeAction.Done,
             ),
             keyboardActions = KeyboardActions(onDone = { onDone(); closeKeyboard() }),
+            decorationBox = { innerTextField ->
+                Box(Modifier.fillMaxWidth()) {
+                    Box(Modifier.size(1.dp).graphicsLayer { alpha = 0f }) { innerTextField() }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (count > 6) 5.dp else 8.dp)) {
+                        for (i in 0 until count) {
+                            val ch = value.getOrNull(i)
+                            val active = focused && i == value.length.coerceAtMost(count - 1)
+                            Box(
+                                Modifier.weight(1f).height(boxHeight).glass(RoundedCornerShape(14.dp))
+                                    .then(if (active) Modifier.border(1.5.dp, Theme.prismDiagonal, RoundedCornerShape(14.dp)) else Modifier),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    if (ch == null) "" else if (hidden) "●" else ch.toString(),
+                                    style = Theme.rounded(if (count > 6) 22f else 26f, FontWeight.Bold, Theme.text),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (count > 6) 5.dp else 8.dp)) {
-            for (i in 0 until count) {
-                val ch = value.getOrNull(i)
-                val active = i == value.length.coerceAtMost(count - 1)
-                Box(
-                    Modifier.weight(1f).height(boxHeight).glass(RoundedCornerShape(14.dp))
-                        .then(if (active) Modifier.border(1.5.dp, Theme.prismDiagonal, RoundedCornerShape(14.dp)) else Modifier),
-                    contentAlignment = Alignment.Center,
-                ) { Text(if (ch == null) "" else if (hidden) "●" else ch.toString(), style = Theme.rounded(if (count > 6) 22f else 26f, FontWeight.Bold, Theme.text)) }
-            }
-        }
-    }
     }
     // Botão OK sempre visível enquanto o teclado está aberto: envia se o código está completo, senão só fecha o teclado.
-    KeyboardOkButton { if (value.length >= count) onDone() }
+    if (showOkButton) KeyboardOkButton { if (value.length >= count) onDone() }
     }
 }
 
@@ -903,14 +930,24 @@ fun RecoverSheet() {
             }
         }
     }
-    GlassOverlay(onDismiss = close) {
+    val info = success
+    RecoveryInputDialog(
+        onDismiss = close,
+        actions = {
+            if (info != null) {
+                PrismButton(L("Continuar")) { close() }
+            } else {
+                ErrorText(error)
+                if (busy) Busy() else PrismButton(L("Trazer minha conta")) { submit() }
+                if (mode != 0) LinkButton(L("Esqueci meu PIN")) { showForgot = true }
+            }
+        },
+    ) {
         CloseRow(close)
-        val info = success
         if (info != null) {
             HeaderIcon("checkmark.seal.fill")
             Text(info.successMessage(), style = Theme.font(22f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center)
             Body(L("Sua conta Lume Vitalício está neste aparelho."))
-            PrismButton(L("Continuar")) { close() }
         } else {
             HeaderIcon("key.fill")
             Title(L("Já sou vitalício"))
@@ -927,27 +964,24 @@ fun RecoverSheet() {
             }
             if (mode == 0) {
                 Body(L("No aparelho antigo: Ajustes › Seu acesso › Transferir para outro aparelho. Digite o código de 8 caracteres que aparecer."), Theme.secondary, 14f)
-                CodeBoxes(tcode, 8, { tcode = it; error = null }, autoFocus = true, onDone = { submit() })
+                CodeBoxes(tcode, 8, { tcode = it; error = null }, autoFocus = true, onDone = { submit() }, showOkButton = false)
             } else if (mode == 2) {
                 Body(L("Perdeu o código? Digite o número do pedido (aparece no comprovante do Pix) e o PIN de recuperação."), Theme.secondary, 14f)
                 Text(L("Número do pedido"), style = Theme.font(12.5f, FontWeight.SemiBold, Theme.secondary))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("LM-", style = Theme.rounded(24f, FontWeight.Bold, Theme.text))
-                    Box(Modifier.weight(1f)) { CodeBoxes(orderText, 6, { orderText = it; error = null }, autoFocus = true, stripPrefix = "LM") }
+                    Box(Modifier.weight(1f)) { CodeBoxes(orderText, 6, { orderText = it; error = null }, autoFocus = true, stripPrefix = "LM", showOkButton = false) }
                 }
                 Text(L("PIN de recuperação"), style = Theme.font(12.5f, FontWeight.SemiBold, Theme.secondary))
-                CodeBoxes(pin, 6, { pin = it; error = null }, hidden = true, numeric = true, onDone = { submit() })
+                CodeBoxes(pin, 6, { pin = it; error = null }, hidden = true, numeric = true, onDone = { submit() }, showOkButton = false)
                 Body(L("Isso desconecta a Lume do outro aparelho."), Theme.tertiary, 12.5f)
             } else {
                 Body(L("Perdeu o aparelho antigo? Digite seu código vitalício e o PIN de recuperação."), Theme.secondary, 14f)
                 Text(L("Código vitalício"), style = Theme.font(12.5f, FontWeight.SemiBold, Theme.secondary))
-                CodeBoxes(code, 6, { code = it; error = null }, autoFocus = code.isEmpty())
+                CodeBoxes(code, 6, { code = it; error = null }, autoFocus = code.isEmpty(), showOkButton = false)
                 Text(L("PIN de recuperação"), style = Theme.font(12.5f, FontWeight.SemiBold, Theme.secondary))
-                CodeBoxes(pin, 6, { pin = it; error = null }, hidden = true, numeric = true, onDone = { submit() })
+                CodeBoxes(pin, 6, { pin = it; error = null }, hidden = true, numeric = true, autoFocus = code.length == 6, onDone = { submit() }, showOkButton = false)
             }
-            ErrorText(error)
-            if (busy) Busy() else PrismButton(L("Trazer minha conta")) { submit() }
-            if (mode != 0) LinkButton(L("Esqueci meu PIN")) { showForgot = true }
         }
     }
     if (showForgot) PinRecoveryDialog(
