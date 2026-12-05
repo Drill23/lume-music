@@ -414,7 +414,7 @@ struct ReleaseHeroCarousel: View {
       ScrollView(.horizontal, showsIndicators: false) {
         LazyHStack(spacing: 12) {
           ForEach(Array(albums.prefix(8).uniqueById().enumerated()), id: \.element.id) { idx, alb in
-            ReleaseHeroCard(album: alb, strip: strip(after: idx), kickerOverride: kicker?(idx, alb))
+            ReleaseHeroCard(album: alb, strip: strip(after: idx), kickerOverride: kicker?(idx, alb), rank: kicker == nil ? nil : idx + 1)
               .containerRelativeFrame(.horizontal) { w, _ in w - FeedLayout.gutter * 2 }
               .id(idx)
           }
@@ -454,6 +454,12 @@ struct ReleaseHeroCard: View {
   let album: AlbumShowcase
   let strip: [AlbumShowcase]
   var kickerOverride: String? = nil
+  /// Posição na parada (1, 2, 3…). Quando existe, aparece em destaque ao lado do título.
+  var rank: Int? = nil
+
+  // 6.4.1 · Capa grande no centro com os próximos discos em leque atrás (antes eram 4 miniaturas num cartão vazio).
+  private let mainSide: CGFloat = 188
+  private let backSide: CGFloat = 148
 
   var body: some View {
     Button {
@@ -461,72 +467,134 @@ struct ReleaseHeroCard: View {
       AppModel.shared.push(.album(album))
     } label: {
       VStack(spacing: 0) {
-        VStack(spacing: 8) {
+        HStack(alignment: .top) {
           Text(kicker)
             .font(Theme.font(11.5, .semibold))
             .tracking(0.6)
             .foregroundStyle(.white)
+            .lineLimit(1)
             .padding(.horizontal, 12)
             .frame(height: 26)
             .glassCapsule(clear: true)
-          // Altura fixa de 2 linhas: título longo termina em reticências, curto fica centrado; nada é cortado pela metade.
-          Text(album.title)
-            .font(.system(size: 24, weight: .bold))
-            .foregroundStyle(.white)
-            .multilineTextAlignment(.center)
-            .lineLimit(2)
-            .truncationMode(.tail)
-            .frame(maxWidth: .infinity)
-            .frame(height: 60, alignment: .center)
-            .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
-          Text(album.artist)
-            .font(Theme.font(15, .medium))
-            .foregroundStyle(.white.opacity(0.82))
-            .lineLimit(1)
+          Spacer(minLength: 0)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 20)
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
 
-        Spacer(minLength: 10)
+        coverStack
+          .frame(height: mainSide + 8)
+          .padding(.top, 6)
 
-        HStack(spacing: 8) {
-          ForEach(Array(strip.enumerated()), id: \.offset) { i, a in
-            ArtworkImage(url: a.artworkURL, cornerRadius: 16, maxPixel: 360)
-              .frame(maxWidth: .infinity)
-              .frame(height: 96)
-              .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-              .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                  .stroke(.white.opacity(i == 0 ? 0.9 : 0.35), lineWidth: i == 0 ? 1.6 : 0.7)
-              )
-              .shadow(color: .black.opacity(0.35), radius: 8, y: 5)
-              .onTapGesture {
-                Haptics.light()
-                AppModel.shared.push(.album(a))
-              }
+        Spacer(minLength: 8)
+
+        HStack(alignment: .center, spacing: 12) {
+          if let rank {
+            Text("\(rank)")
+              .font(.system(size: 46, weight: .black, design: .rounded))
+              .monospacedDigit()
+              .foregroundStyle(Theme.prism)
+              .shadow(color: .black.opacity(0.3), radius: 6, y: 2)
+              .fixedSize()
+              .accessibilityHidden(true)
           }
+          VStack(alignment: .leading, spacing: 3) {
+            Text(album.title)
+              .font(.system(size: 21, weight: .bold))
+              .foregroundStyle(.white)
+              .lineLimit(1)
+              .truncationMode(.tail)
+            Text(album.artist)
+              .font(Theme.font(14.5, .medium))
+              .foregroundStyle(.white.opacity(0.75))
+              .lineLimit(1)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          Image(systemName: "arrow.up.right")
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 42, height: 42)
+            .glassCircle()
+            .accessibilityHidden(true)
         }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 14)
+        .padding(.horizontal, 18)
+        .padding(.bottom, 16)
       }
-      .frame(height: 300)
+      .frame(height: 340)
       .frame(maxWidth: .infinity)
-      .background {
-        ZStack {
-          PreblurredArtwork(url: album.artworkURL)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .scaleEffect(1.5)
-            .clipped()
-          LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
-          LinearGradient(colors: [Theme.lavender.opacity(0.18), Theme.rose.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
-        }
-      }
+      .background { backdrop }
       .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-      .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).stroke(.white.opacity(0.22), lineWidth: 0.8))
+      .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).stroke(.white.opacity(0.18), lineWidth: 0.8))
       .lumeShadow(20, y: 12, opacity: 0.55)
       .environment(\.colorScheme, .dark)
     }
     .buttonStyle(PressableStyle(scale: 0.98))
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(Text(verbatim: "\(kicker), \(album.title), \(album.artist)"))
+    .accessibilityAddTraits(.isButton)
+  }
+
+  /// Fundo: a própria capa desfocada e saturada, escurecendo embaixo para o texto.
+  private var backdrop: some View {
+    ZStack {
+      PreblurredArtwork(url: album.artworkURL)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .scaleEffect(1.6)
+        .saturation(1.25)
+        .clipped()
+      LinearGradient(
+        stops: [
+          .init(color: .black.opacity(0.10), location: 0),
+          .init(color: .black.opacity(0.18), location: 0.55),
+          .init(color: .black.opacity(0.62), location: 1),
+        ],
+        startPoint: .top, endPoint: .bottom
+      )
+      RadialGradient(colors: [.white.opacity(0.16), .clear], center: .init(x: 0.5, y: 0.42), startRadius: 0, endRadius: 190)
+        .blendMode(.softLight)
+    }
+  }
+
+  /// A capa principal grande, com os dois próximos discos da lista abertos em leque atrás dela.
+  private var coverStack: some View {
+    let next = Array(strip.dropFirst().prefix(2))
+    return ZStack {
+      if next.count > 1 {
+        backCover(next[1], angle: 9, x: 82)
+      }
+      if let first = next.first {
+        backCover(first, angle: -9, x: -82)
+      }
+      ArtworkImage(url: album.artworkURL, cornerRadius: 18, maxPixel: 560)
+        .frame(width: mainSide, height: mainSide)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+          // brilho de vidro fixo no canto superior
+          LinearGradient(
+            stops: [
+              .init(color: .white.opacity(0.22), location: 0),
+              .init(color: .white.opacity(0.0), location: 0.42),
+            ],
+            startPoint: .topLeading, endPoint: .bottomTrailing
+          )
+          .blendMode(.screen)
+          .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(.white.opacity(0.35), lineWidth: 0.8))
+        .shadow(color: .black.opacity(0.45), radius: 18, y: 12)
+        .shadow(color: .black.opacity(0.25), radius: 3, y: 2)
+    }
+    .frame(maxWidth: .infinity)
+  }
+
+  private func backCover(_ a: AlbumShowcase, angle: Double, x: CGFloat) -> some View {
+    ArtworkImage(url: a.artworkURL, cornerRadius: 14, maxPixel: 360)
+      .frame(width: backSide, height: backSide)
+      .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.black.opacity(0.28)))
+      .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.22), lineWidth: 0.7))
+      .shadow(color: .black.opacity(0.4), radius: 12, y: 8)
+      .rotationEffect(.degrees(angle), anchor: .bottom)
+      .offset(x: x, y: 10)
   }
 
   private var kicker: String {
