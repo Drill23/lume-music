@@ -6,6 +6,38 @@ import SwiftUI
 /// Telas de "hub" criadas pela Home/Explorar. Empilhadas direto no `NavigationPath` da aba.
 enum LumeHub: Hashable {
   case genres
+  /// 6.4: todos os mixes (do momento + os seus).
+  case mixes
+  /// 6.4: coleções de entrada do Explorar.
+  case moods
+  case decades
+  case countries
+}
+
+extension LumeHub {
+  /// Tela de cada hub (usada pelas pilhas de Início e Explorar).
+  @ViewBuilder
+  var destination: some View {
+    switch self {
+    case .genres: GenresHubView()
+    case .mixes: MixesHubView()
+    case .moods: ExploreCollectionView(kind: .moods)
+    case .decades: ExploreCollectionView(kind: .decades)
+    case .countries: ExploreCollectionView(kind: .countries)
+    }
+  }
+}
+
+extension AppModel {
+  /// Empilha um hub na aba que está na frente.
+  func pushHub(_ hub: LumeHub) {
+    switch tab {
+    case .home: homePath.append(hub)
+    case .explore: explorePath.append(hub)
+    case .library: libraryPath.append(hub)
+    case .search: searchPath.append(hub)
+    }
+  }
 }
 
 // MARK: - Gêneros do onboarding
@@ -110,6 +142,39 @@ final class HomeStore: ObservableObject {
   var current: ChartList? { lists[place.id] }
   var homeList: ChartList? { lists[homePlace.id] }
   var isLoadingCurrent: Bool { loadingPlaces.contains(place.id) }
+  var isLoadingHome: Bool { loadingPlaces.contains(homePlace.id) }
+
+  /// Lançamentos: os dos artistas ouvidos primeiro, depois os do país e do mundo (sem repetir).
+  var releaseItems: [AlbumShowcase] {
+    let mine = AppModel.shared.artistReleases
+    guard let feed else { return mine }
+    let regional = feed.brazilReleases + feed.newReleases
+    var seen = Set<String>()
+    var out: [AlbumShowcase] = []
+    for a in mine + regional {
+      let key = DiscText.normalize(a.title) + "|" + DiscText.normalize(a.artist)
+      if seen.insert(key).inserted { out.append(a) }
+    }
+    return out
+  }
+
+  /// Mixes montados a partir do histórico (mais ouvidas, curtidas, recentes e artistas seguidos).
+  static func historyMixes() async -> [PersonalizedMix] {
+    let store = LibraryStore.shared
+    let most = Array(store.mostPlayedTracks.prefix(60))
+    let favs = Array(store.favoriteTracks.prefix(60))
+    let rec = Array(store.recentTracks.prefix(40))
+    let topA = Array(store.topListenedArtists.prefix(5))
+    return await Task.detached(priority: .utility) {
+      CatalogExplorerService.buildPersonalizedMixes(
+        mostPlayed: most,
+        favorites: favs,
+        recent: rec,
+        topArtists: topA,
+        feed: nil
+      ).filter { ["mix_norepeat", "mix_daily1", "mix_daily2", "mix_favorites"].contains($0.id) }
+    }.value
+  }
 
   // MARK: Início
 

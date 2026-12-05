@@ -70,6 +70,111 @@ struct SkeletonTrackRows: View {
   }
 }
 
+// MARK: - 6.4 · Medidas e peças comuns do Início / Explorar
+
+enum FeedLayout {
+  /// Margem lateral das telas Início e Explorar.
+  static let gutter: CGFloat = 18
+  /// Espaço entre seções.
+  static let sectionGap: CGFloat = 22
+}
+
+/// Título de seção: ~21 pt forte, "Ver tudo" cinza à direita alinhado pela base do título.
+struct FeedSectionHeader: View {
+  let title: String
+  var subtitle: String? = nil
+  var actionLabel: String? = nil
+  var action: (() -> Void)? = nil
+
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 8) {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title)
+          .font(Theme.font(21, .bold))
+          .foregroundStyle(Theme.text)
+          .lineLimit(1)
+          .minimumScaleFactor(0.8)
+        if let subtitle {
+          Text(subtitle)
+            .font(Theme.font(13))
+            .foregroundStyle(Theme.secondary)
+            .lineLimit(1)
+        }
+      }
+      Spacer(minLength: 8)
+      if let action {
+        Button {
+          Haptics.light()
+          action()
+        } label: {
+          HStack(spacing: 3) {
+            Text(actionLabel ?? L("Ver tudo")).font(Theme.font(14, .medium))
+            Image(systemName: "chevron.forward").font(.system(size: 11, weight: .semibold))
+          }
+          .foregroundStyle(Theme.secondary)
+          .frame(minHeight: 32)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+      }
+    }
+    .padding(.horizontal, FeedLayout.gutter)
+  }
+}
+
+/// Fileira horizontal que rola, com a margem de 18 pt.
+struct FeedRow<Content: View>: View {
+  var spacing: CGFloat = 12
+  @ViewBuilder var content: () -> Content
+  var body: some View {
+    ScrollView(.horizontal, showsIndicators: false) {
+      LazyHStack(alignment: .top, spacing: spacing) { content() }
+        .padding(.horizontal, FeedLayout.gutter)
+        .padding(.vertical, 6)
+    }
+    .scrollClipDisabled()
+  }
+}
+
+// MARK: - Cores de posição nas paradas
+
+enum ChartRank {
+  /// 1º ouro, 2º prata, 3º bronze (bem distintos entre si); o resto em cinza suave.
+  static func color(_ rank: Int) -> Color {
+    switch rank {
+    case 1: return Color(hex: 0xFFC861)
+    case 2: return Color(hex: 0xC9CED6)
+    case 3: return Color(hex: 0xD9895B)
+    default: return Theme.secondary
+    }
+  }
+}
+
+/// Linha de música numerada com as cores de medalha. Desenha o número aqui e usa `TrackRow` sem posição.
+struct RankedTrackRow: View {
+  let track: Track
+  let rank: Int
+  var queue: [Track]? = nil
+  var continuesList: Bool = false
+  var showArtwork: Bool = true
+
+  var body: some View {
+    HStack(spacing: 12) {
+      Text("\(rank)")
+        .font(Theme.font(16, .bold))
+        .foregroundStyle(ChartRank.color(rank))
+        .monospacedDigit()
+        .frame(width: 26, height: 44)
+        .contentShape(Rectangle())
+        .onTapGesture {
+          Haptics.light()
+          AudioPlayer.shared.playFromList(track, queue: queue, continuesList: continuesList)
+        }
+      TrackRow(track: track, rank: nil, queue: queue, continuesList: continuesList, showArtwork: showArtwork)
+    }
+  }
+}
+
 // MARK: - Seletor de país / Global (chips de vidro com bandeira)
 
 extension ChartPlace {
@@ -98,7 +203,7 @@ struct PlaceChipsBar: View {
           }
         }
         .glassGroup(spacing: 8)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, FeedLayout.gutter)
         .padding(.vertical, 2)
       }
       .scrollClipDisabled()
@@ -157,12 +262,12 @@ struct ChartTrackList: View {
       if let list, !list.songs.isEmpty {
         VStack(spacing: 0) {
           ForEach(Array(list.songs.prefix(limit).uniqueById().enumerated()), id: \.element.id) { idx, tr in
-            TrackRow(track: tr, rank: idx + 1, queue: list.songs)
+            RankedTrackRow(track: tr, rank: idx + 1, queue: list.songs)
           }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, FeedLayout.gutter)
       } else if loading {
-        SkeletonTrackRows(count: min(limit, 10)).padding(.horizontal, 20)
+        SkeletonTrackRows(count: min(limit, 10)).padding(.horizontal, FeedLayout.gutter)
       } else {
         VStack(spacing: 12) {
           Image(systemName: "wifi.exclamationmark").font(.system(size: 26, weight: .semibold)).foregroundStyle(Theme.tertiary)

@@ -156,6 +156,9 @@ enum VisualizerStyle: String, CaseIterable, Codable, Identifiable {
   case oscilloscope = "Osciloscópio"
   case nebula = "Nebulosa"
   case off = "Desligado"
+  // 6.4
+  case pulse = "Pulso"
+  case horizon = "Horizonte"
 
   var id: String { rawValue }
   var title: String {
@@ -167,6 +170,8 @@ enum VisualizerStyle: String, CaseIterable, Codable, Identifiable {
     case .oscilloscope: return L("Osciloscópio")
     case .nebula: return L("Nebulosa")
     case .off: return L("Desligado")
+    case .pulse: return L("Pulso")
+    case .horizon: return L("Horizonte")
     }
   }
   var icon: String {
@@ -178,11 +183,13 @@ enum VisualizerStyle: String, CaseIterable, Codable, Identifiable {
     case .oscilloscope: return "waveform.path.ecg"
     case .nebula: return "sparkles"
     case .off: return "eye.slash"
+    case .pulse: return "dot.radiowaves.left.and.right"
+    case .horizon: return "mountain.2.fill"
     }
   }
   /// 5.0: "Anel Solar" duplicava o Orbe (e era o mais pesado) — saiu do menu. O raw value continua
   /// válido no disco e é mapeado para o Orbe; "Desligado" vira as Ondas Líquidas no palco.
-  static var activeStyles: [VisualizerStyle] { [.ares, .aurora, .orb, .oscilloscope, .nebula] }
+  static var activeStyles: [VisualizerStyle] { [.ares, .aurora, .orb, .oscilloscope, .nebula, .pulse, .horizon] }
   var resolved: VisualizerStyle {
     switch self {
     case .solarRing: return .orb

@@ -59,6 +59,7 @@ struct TurntableStage: View {
         pitch = max(-1, min(1, Double(player.varispeed - 1.0) / 0.08))
       }
     }
+    .usesDeviceTilt()
   }
 
   // MARK: doca
@@ -283,15 +284,18 @@ struct TurntableDeck: View {
   private var basePx: Int { max(2, Int((W * displayScale).rounded())) }
   private var degPerSec: Double { (rpm45 ? 45 : 33.3333) * 6 * (1 + pitch * 0.08) }
   private var spinTarget: Double { (isPlaying && !scratching && !reduceMotion) ? degPerSec : 0 }
+  /// Reflexos vivos só com app ativo, sem economia e sem Reduzir Movimento (senão ficam parados no repouso).
+  private var glossLive: Bool { gov.isActive && !gov.reduced && !reduceMotion }
   private var loadKey: String { "\(finish.rawValue)|\(edition.rawValue)|\(is3D)|\(platterPx)|\(basePx)" }
 
   var body: some View {
     let arm = LumeTextures.shared.armImages()
     ZStack(alignment: .topLeading) {
       baseLayer
+      DeckTopSheen(W: W, H: H, finish: finish, live: glossLive, lite: gov.reduced)
       lampGlow
       discLayer
-      sheenLayer
+      VinylGlossLayer(H: H, edition: edition, live: glossLive, lite: gov.reduced)
       spindle
       armLayer(arm)
       pitchKnob
@@ -409,14 +413,6 @@ struct TurntableDeck: View {
     .accessibilityAddTraits(.isButton)
   }
 
-  private var sheenLayer: some View {
-    Image(uiImage: LumeTextures.shared.vinylSheen(prism: edition == .prismCrystal))
-      .resizable()
-      .frame(width: DeckGeo.recordD * H, height: DeckGeo.recordD * H)
-      .position(x: DeckGeo.platterC.x * H, y: DeckGeo.platterC.y * H)
-      .allowsHitTesting(false)
-  }
-
   private var spindle: some View {
     let d = H * 0.030
     return ZStack {
@@ -435,18 +431,23 @@ struct TurntableDeck: View {
     let anchor = UnitPoint(x: LumeTextures.armPivot.x / LumeTextures.armCanvas.width, y: LumeTextures.armPivot.y / LumeTextures.armCanvas.height)
     let cx = DeckGeo.pivot.x * H
     let cy = DeckGeo.pivot.y * H + (ah / 2 - LumeTextures.armPivot.y * H)
+    let shadowView = Image(uiImage: imgs.shadow)
+      .resizable()
+      .frame(width: aw, height: ah)
+      .opacity(0.55 - 0.22 * armLift)
+      .rotationEffect(.degrees(armAngle), anchor: anchor)
+      .offset(x: H * (0.010 + 0.034 * armLift), y: H * (0.014 + 0.046 * armLift))
     return ZStack {
-      Image(uiImage: imgs.shadow)
-        .resizable()
-        .frame(width: aw, height: ah)
-        .opacity(0.55 - 0.22 * armLift)
-        .rotationEffect(.degrees(armAngle), anchor: anchor)
-        .offset(x: H * (0.010 + 0.034 * armLift), y: H * (0.014 + 0.046 * armLift))
-      Image(uiImage: imgs.arm)
-        .resizable()
-        .frame(width: aw, height: ah)
-        .scaleEffect(1 + 0.045 * armLift, anchor: anchor)
-        .rotationEffect(.degrees(armAngle), anchor: anchor)
+      // a sombra do braço escorrega para o lado oposto da luz conforme o aparelho inclina
+      TiltShadowShift(live: glossLive, gain: H * 0.030) { shadowView }
+      ZStack {
+        Image(uiImage: imgs.arm)
+          .resizable()
+          .frame(width: aw, height: ah)
+        ArmSpecular(arm: imgs.arm, width: aw, height: ah, live: glossLive, lite: gov.reduced)
+      }
+      .scaleEffect(1 + 0.045 * armLift, anchor: anchor)
+      .rotationEffect(.degrees(armAngle), anchor: anchor)
     }
     .position(x: cx, y: cy)
     .allowsHitTesting(false)
@@ -522,10 +523,15 @@ final class SpinModel {
   func step(now: Double, target: Double) -> Double {
     let dt = last == 0 ? 0 : min(0.1, max(0, now - last))
     last = now
+    // Motor com torque que sobe suave na partida e chega macio na rotação; na parada o prato desliza e
+    // perde força devagar nos últimos graus (inércia), sem nunca passar do alvo.
     if velocity < target {
-      velocity = min(target, velocity + 320 * dt)
+      let gap = target - velocity
+      let a = 320 * min(1, 0.30 + velocity / 40) * min(1, 0.15 + gap / 40)
+      velocity = min(target, velocity + a * dt)
     } else if velocity > target {
-      velocity = max(target, velocity - 130 * dt)
+      let a = 130 * min(1, 0.25 + velocity / 60)
+      velocity = max(target, velocity - a * dt)
     }
     angle += velocity * dt
     if angle > 360_000 || angle < -360_000 { angle = angle.truncatingRemainder(dividingBy: 360) }

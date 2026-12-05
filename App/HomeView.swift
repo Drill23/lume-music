@@ -1,30 +1,29 @@
 import SwiftUI
 
-/// Início — poucas coisas por vez, bem espaçadas: saudação, continuar ouvindo, uma vitrine, atalhos,
-/// "Para você", Top 10 com seletor de países e lançamentos. Tudo aparece na hora a partir do cache.
+/// Início (6.4) — pessoal e com pouca coisa por vez: saudação, atalhos em pílulas, continuar ouvindo,
+/// o mix da hora, uma vitrine curta de paradas, novidades dos seus artistas e "Para você".
+/// A descoberta completa (gêneros, climas, países, paradas, rádios, podcasts) fica no Explorar.
 struct HomeView: View {
   @ObservedObject private var app = AppModel.shared
   @ObservedObject private var store = LibraryStore.shared
   @ObservedObject private var home = HomeStore.shared
   @ObservedObject private var lastSession = LastSessionStore.shared
   @State private var cachedHistoryMixes: [PersonalizedMix] = []
+  /// Posição salva da última sessão (a store publicada só avisa quando a faixa muda).
+  @State private var lastPosition: Double = 0
 
-  private let gutter: CGFloat = 20
-  private let sectionGap: CGFloat = 32
+  private let gutter = FeedLayout.gutter
 
   var body: some View {
     LumeScroll {
-      VStack(alignment: .leading, spacing: sectionGap) {
+      VStack(alignment: .leading, spacing: FeedLayout.sectionGap) {
         header
-        searchPill
+        pills
         continueSection
-        showcase
-        shortcuts
-        RadioAndPodcastsHomeRow()
-        MomentMixesSection()
+        nowMix
+        chartsShowcase
+        artistReleases
         forYou
-        topTen
-        releases
         Text(Theme.credit)
           .font(Theme.font(11.5))
           .foregroundStyle(Theme.tertiary)
@@ -39,12 +38,14 @@ struct HomeView: View {
       await home.refresh()
       await app.refreshArtistReleases()
     }
-    .navigationDestination(for: LumeHub.self) { hub in
-      switch hub {
-      case .genres: GenresHubView()
-      }
-    }
+    .navigationDestination(for: LumeHub.self) { hub in hub.destination }
     .task { home.start() }
+    .onAppear { refreshLastPosition() }
+    .onChange(of: lastSession.session?.track.id) { _, _ in refreshLastPosition() }
+  }
+
+  private func refreshLastPosition() {
+    lastPosition = LastSessionStore.load()?.position ?? 0
   }
 
   private var homeBackdrop: some View {
@@ -68,141 +69,66 @@ struct HomeView: View {
     return L("Boa noite")
   }
 
+  /// Quantos lançamentos dos artistas ouvidos a pessoa ainda não viu.
+  private var unseenReleaseCount: Int {
+    let seen = store.seenReleaseIds
+    return app.artistReleases.filter { !seen.contains($0.id) }.count
+  }
+
+  private var subline: String {
+    let n = unseenReleaseCount
+    if n == 1 { return L("1 lançamento novo pra você") }
+    if n > 1 { return L("{0} lançamentos novos pra você", n) }
+    let text = LumeI18n.dateFormatter(template: "EEEEdMMMM").string(from: Date())
+    return text.prefix(1).uppercased() + text.dropFirst()
+  }
+
   // MARK: Cabeçalho
 
   private var header: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack(spacing: 10) {
-        LumeWordmark(size: 24)
-        if store.offlineMode {
-          Label(L("Offline"), systemImage: "airplane")
-            .font(Theme.font(11, .semibold))
-            .foregroundStyle(Theme.accent)
-            .padding(.horizontal, 9)
-            .frame(height: 24)
-            .glassCapsule()
-        }
-        Spacer()
-        GlassIconButton(systemName: "car.fill", size: 44) { app.openCarMode() }
-          .accessibilityLabel(L("Modo Carro"))
-        GlassIconButton(systemName: "sparkles", size: 44) { app.push(.replay) }
-          .accessibilityLabel(L("Lume Replay"))
-        GlassIconButton(systemName: "bell", size: 44, badge: app.hasUnseenReleases) { app.push(.releases) }
-          .accessibilityLabel(L("Novidades dos seus artistas"))
-        GlassIconButton(systemName: "gearshape", size: 44) { app.push(.settings) }
-          .accessibilityLabel(L("Ajustes"))
-      }
-      .glassGroup()
-
-      Text(greeting)
-        .font(Theme.font(34, .bold))
-        .foregroundStyle(Theme.text)
-    }
-    .padding(.horizontal, gutter)
-  }
-
-  private var searchPill: some View {
-    HStack(spacing: 10) {
-      Button {
-        app.select(.search)
-      } label: {
-        HStack(spacing: 10) {
-          Image(systemName: "magnifyingglass")
-            .font(.system(size: 17, weight: .semibold))
-          Text(L("Músicas, artistas, álbuns e trechos"))
-            .font(Theme.font(15.5))
-            .lineLimit(1)
-          Spacer()
-        }
-        .foregroundStyle(Theme.secondary)
-        .frame(height: 50)
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-
-      Button {
-        Haptics.light()
-        app.openLyricsSearch()
-      } label: {
-        HStack(spacing: 4) {
-          Image(systemName: "quote.bubble.fill")
-            .font(.system(size: 12, weight: .semibold))
-          Text(L("Letra"))
-            .font(Theme.font(12, .semibold))
-        }
-        .foregroundStyle(Theme.accent)
-        .padding(.horizontal, 12)
-        .frame(height: 36)
-        .background(Capsule().fill(Theme.fillStrong))
-        .frame(height: 44)
-        .contentShape(Capsule())
-      }
-      .buttonStyle(PressableStyle(scale: 0.94))
-      .accessibilityLabel(L("Buscar por trecho da letra"))
-    }
-    .padding(.leading, 18)
-    .padding(.trailing, 7)
-    .frame(height: 50)
-    .glassCapsule(interactive: true)
-    .padding(.horizontal, gutter)
-  }
-
-  // MARK: Continuar ouvindo
-
-  @ViewBuilder
-  private var continueSection: some View {
-    // 5.4.0: o 1º cartão é a faixa da última sessão (tocar = continuar da posição); depois os recentes sem repetir essa faixa.
-    let last = lastSession.session?.track
-    let others = store.recentTracks.filter { $0.id != last?.id }
-    let recent = Array(((last.map { [$0] } ?? []) + others).prefix(10))
-    if !recent.isEmpty {
-      VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: L("Continuar ouvindo"), actionLabel: L("Histórico")) {
-          app.push(.tracks(L("Histórico"), store.recentTracks, showRank: false))
-        }
-        HRow(spacing: 12) {
-          ForEach(recent.uniqueById()) { tr in
-            if let last, tr.id == last.id {
-              PlayCard(track: tr, queue: recent, size: 128, onPlay: { AudioPlayer.shared.continueLastSession() }, playLabel: L("Continuar"))
-            } else {
-              PlayCard(track: tr, queue: recent, size: 128)
-            }
+    HStack(alignment: .center, spacing: 10) {
+      VStack(alignment: .leading, spacing: 3) {
+        Text(greeting)
+          .font(Theme.font(30, .heavy))
+          .tracking(-0.5)
+          .foregroundStyle(Theme.text)
+          .lineLimit(1)
+          .minimumScaleFactor(0.7)
+        HStack(spacing: 8) {
+          if store.offlineMode {
+            Label(L("Offline"), systemImage: "airplane")
+              .font(Theme.font(11, .semibold))
+              .foregroundStyle(Theme.accent)
+              .padding(.horizontal, 9)
+              .frame(height: 22)
+              .background(Capsule().fill(Theme.fillStrong))
           }
+          Text(subline)
+            .font(Theme.font(14.5))
+            .foregroundStyle(Theme.secondary)
+            .lineLimit(1)
         }
       }
+      Spacer(minLength: 8)
+      HStack(spacing: 8) {
+        GlassIconButton(systemName: "bell", size: 40, badge: app.hasUnseenReleases) { app.push(.releases) }
+          .accessibilityLabel(L("Novidades dos seus artistas"))
+        Menu {
+          Button { app.push(.replay) } label: { Label(L("Sugestões"), systemImage: "sparkles") }
+          Button { app.openCarMode() } label: { Label(L("Modo Carro"), systemImage: "car.fill") }
+          Button { app.push(.settings) } label: { Label(L("Ajustes"), systemImage: "gearshape") }
+        } label: {
+          PrismMark(size: 40)
+            .contentShape(Circle())
+        }
+        .accessibilityLabel(L("Menu do Lume"))
+      }
+      .glassGroup(spacing: 8)
     }
+    .padding(.horizontal, gutter)
   }
 
-  // MARK: Vitrine principal
-
-  @ViewBuilder
-  private var showcase: some View {
-    let place = home.homePlace
-    let chartAlbums = Array((home.homeList?.albums ?? []).prefix(6))
-    let fallback = Array((home.feed?.newReleases ?? home.feed?.brazilReleases ?? []).prefix(6))
-    let albums = chartAlbums.isEmpty ? fallback : chartAlbums
-    VStack(alignment: .leading, spacing: 12) {
-      SectionHeader(
-        title: chartAlbums.isEmpty ? L("Em destaque") : L("Álbuns em alta · {0}", place.localizedName),
-        subtitle: chartAlbums.isEmpty ? L("Lançamentos que estão chamando atenção") : (place.isGlobal ? L("Os mais ouvidos no mundo agora") : L("Os mais ouvidos no país agora")),
-        actionLabel: albums.isEmpty ? nil : L("Ver tudo")
-      ) {
-        app.push(.albums(L("Álbuns em alta · {0}", place.localizedName), chartAlbums.isEmpty ? fallback : (home.homeList?.albums ?? [])))
-      }
-      if albums.isEmpty {
-        SoftBlock(height: 332, radius: 30).padding(.horizontal, gutter)
-      } else {
-        ReleaseHeroCarousel(albums: albums, kicker: chartAlbums.isEmpty ? nil : { idx, _ in
-          "#\(idx + 1) · \(place.localizedName.uppercased())"
-        })
-        .id(chartAlbums.isEmpty ? "fallback" : "chart_\(place.id)")
-        .transition(.opacity)
-      }
-    }
-    .animation(.easeOut(duration: 0.25), value: albums.first?.id)
-  }
-
-  // MARK: Atalhos (onde fica cada coisa)
+  // MARK: Atalhos em pílulas (navegam, não filtram)
 
   private struct Shortcut: Identifiable {
     let id: String
@@ -214,61 +140,120 @@ struct HomeView: View {
   private var shortcutItems: [Shortcut] {
     [
       Shortcut(id: "charts", title: L("Paradas"), icon: "chart.bar.fill") {
-        app.push(.country(home.place.chartCountry))
+        app.push(.country(home.homePlace.chartCountry))
+      },
+      Shortcut(id: "radio", title: L("Rádios"), icon: "dot.radiowaves.left.and.right") {
+        app.push(.worldRadio)
+      },
+      Shortcut(id: "podcasts", title: L("Podcasts"), icon: "mic.fill") {
+        app.push(.podcasts)
+      },
+      Shortcut(id: "mixes", title: L("Mixes"), icon: "waveform") {
+        app.pushHub(.mixes)
       },
       Shortcut(id: "genres", title: L("Gêneros"), icon: "square.grid.2x2.fill") {
-        app.homePath.append(LumeHub.genres)
+        app.pushHub(.genres)
       },
       Shortcut(id: "releases", title: L("Lançamentos"), icon: "sparkles.rectangle.stack.fill") {
-        let list = releaseItems
+        let list = home.releaseItems
         if list.isEmpty { app.push(.releases) } else { app.push(.albums(L("Lançamentos"), list)) }
-      },
-      Shortcut(id: "coverflow", title: L("Cover Flow"), icon: "square.stack.3d.down.right.fill") {
-        Haptics.medium()
-        app.showCoverFlow = true
-      },
-      Shortcut(id: "playlists", title: L("Minhas playlists"), icon: "music.note.list") {
-        app.select(.library)
       },
       Shortcut(id: "flow", title: L("Lume Flow"), icon: "infinity") {
         Haptics.medium()
         app.startFlow()
       },
+      Shortcut(id: "coverflow", title: L("Cover Flow"), icon: "square.stack.3d.down.right.fill") {
+        Haptics.medium()
+        app.showCoverFlow = true
+      },
     ]
   }
 
-  private var shortcuts: some View {
-    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-      ForEach(shortcutItems) { item in
-        Button {
-          Haptics.light()
-          item.action()
-        } label: {
-          VStack(spacing: 8) {
-            Image(systemName: item.icon)
-              .font(.system(size: 22, weight: .semibold))
-              .foregroundStyle(Theme.prism)
-              .frame(height: 26)
-            Text(item.title)
-              .font(Theme.font(12.5, .semibold))
-              .foregroundStyle(Theme.text)
-              .lineLimit(1)
-              .minimumScaleFactor(0.8)
-          }
-          .frame(maxWidth: .infinity)
-          .frame(height: 80)
-          .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-          .glass(22, interactive: true)
+  private var pills: some View {
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack(spacing: 8) {
+        ForEach(shortcutItems) { item in
+          HomePill(title: item.title, icon: item.icon, action: item.action)
         }
-        .buttonStyle(PressableStyle(scale: 0.96))
-        .accessibilityLabel(item.title)
       }
+      .padding(.horizontal, gutter)
     }
-    .glassGroup(spacing: 10)
-    .padding(.horizontal, gutter)
+    .scrollClipDisabled()
   }
 
-  // MARK: Para você
+  // MARK: Continuar ouvindo
+
+  @ViewBuilder
+  private var continueSection: some View {
+    // O 1º cartão é a faixa da última sessão (tocar = continuar da posição); depois os recentes sem repetir essa faixa.
+    let last = lastSession.session?.track
+    let others = store.recentTracks.filter { $0.id != last?.id }
+    let recent = Array(((last.map { [$0] } ?? []) + others).prefix(10))
+    if !recent.isEmpty {
+      VStack(alignment: .leading, spacing: 10) {
+        FeedSectionHeader(title: L("Continuar ouvindo"), actionLabel: L("Ver tudo")) {
+          app.push(.tracks(L("Histórico"), store.recentTracks, showRank: false))
+        }
+        FeedRow(spacing: 13) {
+          ForEach(recent.uniqueById()) { tr in
+            if let last, tr.id == last.id {
+              ContinueCard(track: tr, queue: recent, resumeAt: lastPosition, onPlay: { AudioPlayer.shared.continueLastSession() })
+            } else {
+              ContinueCard(track: tr, queue: recent)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // MARK: Feito pra agora
+
+  private var nowMix: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      FeedSectionHeader(title: L("Feito pra agora"), actionLabel: L("Mixes")) {
+        app.pushHub(.mixes)
+      }
+      MomentMixHeroCard(kind: MomentMixKind.current)
+        .padding(.horizontal, gutter)
+    }
+  }
+
+  // MARK: Vitrine de paradas (uma só: os 3 primeiros do país)
+
+  private var chartsShowcase: some View {
+    let place = home.homePlace
+    return VStack(alignment: .leading, spacing: 10) {
+      FeedSectionHeader(
+        title: place.isGlobal ? L("Em alta no mundo") : L("Em alta · {0}", place.localizedName),
+        actionLabel: L("Top 50")
+      ) {
+        app.select(.explore)
+      }
+      ChartTrackList(list: home.homeList, loading: home.isLoadingHome || !home.settled, limit: 3) {
+        Task { await home.refresh() }
+      }
+    }
+  }
+
+  // MARK: Novidades dos seus artistas
+
+  @ViewBuilder
+  private var artistReleases: some View {
+    let items = app.artistReleases
+    if !items.isEmpty {
+      VStack(alignment: .leading, spacing: 10) {
+        FeedSectionHeader(title: L("Novidades dos seus artistas"), subtitle: L("Lançamentos de quem você ouve"), actionLabel: L("Ver tudo")) {
+          app.push(.albums(L("Novidades dos seus artistas"), items))
+        }
+        FeedRow(spacing: 13) {
+          ForEach(items.prefix(16).uniqueById()) { a in AlbumTile(album: a, width: 142, showDate: a.releaseDate != nil) }
+        }
+      }
+    }
+  }
+
+  // MARK: Para você (sugestões)
 
   /// Chave leve: só recalcula mixes do histórico quando plays/curtidas/seguidos mudam (nunca em download ou toast).
   private var historyMixKey: String {
@@ -285,106 +270,134 @@ struct HomeView: View {
     let mixes = forYouMixes
     Group {
       if !mixes.isEmpty {
-        VStack(alignment: .leading, spacing: 12) {
-          SectionHeader(title: L("Para você"), subtitle: OnboardingGenres.selected().isEmpty
-                        ? L("Com base no que você ouve") : L("Seus gêneros e o que você ouve"))
-          HRow(spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
+          FeedSectionHeader(title: L("Para você"), subtitle: OnboardingGenres.selected().isEmpty
+                            ? L("Com base no que você ouve") : L("Seus gêneros e o que você ouve"))
+          FeedRow(spacing: 14) {
             ForEach(mixes) { mix in PersonalizedMixCard(mix: mix) }
           }
         }
       }
     }
     .task(id: historyMixKey) {
-      let most = Array(store.mostPlayedTracks.prefix(60))
-      let favs = Array(store.favoriteTracks.prefix(60))
-      let rec = Array(store.recentTracks.prefix(40))
-      let topA = Array(store.topListenedArtists.prefix(5))
-      let built = await Task.detached(priority: .utility) {
-        CatalogExplorerService.buildPersonalizedMixes(
-          mostPlayed: most,
-          favorites: favs,
-          recent: rec,
-          topArtists: topA,
-          feed: nil
-        ).filter { ["mix_norepeat", "mix_daily1", "mix_daily2", "mix_favorites"].contains($0.id) }
-      }.value
+      let built = await HomeStore.historyMixes()
       guard !Task.isCancelled else { return }
       cachedHistoryMixes = built
     }
   }
+}
 
-  // MARK: Top 10 com seletor de país
+// MARK: - Peças do Início
 
-  private var topTen: some View {
-    let place = home.place
-    return VStack(alignment: .leading, spacing: 14) {
-      SectionHeader(
-        title: place.title,
-        subtitle: home.current?.caption ?? (place.isGlobal ? L("Parada mundial") : L("Carregando a parada…")),
-        actionLabel: L("Top 50")
-      ) {
-        app.push(.country(place.chartCountry))
+/// Pílula de atalho: ícone pequeno + nome. Fundo leve (sem vidro), porque são 8 numa fileira que rola.
+private struct HomePill: View {
+  let title: String
+  let icon: String
+  let action: () -> Void
+
+  var body: some View {
+    Button {
+      Haptics.selection()
+      action()
+    } label: {
+      HStack(spacing: 6) {
+        Image(systemName: icon)
+          .font(.system(size: 12.5, weight: .semibold))
+          .foregroundStyle(Theme.prism)
+        Text(title)
+          .font(Theme.font(14.5, .semibold))
+          .foregroundStyle(Theme.text)
+          .lineLimit(1)
       }
-
-      PlaceChipsBar(selected: place.id) { p in
-        withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) { home.select(p) }
-      }
-
-      ChartTrackList(list: home.current, loading: home.isLoadingCurrent || !home.settled, limit: 10) {
-        Task { await home.refresh() }
-      }
-      .id(place.id)
-      .transition(.asymmetric(
-        insertion: .opacity.combined(with: .offset(y: 10)),
-        removal: .opacity))
+      .padding(.horizontal, 15)
+      .frame(height: 38)
+      .background(Capsule().fill(Theme.fill))
+      .overlay(Capsule().stroke(Theme.hairline, lineWidth: 0.6))
+      .frame(minHeight: 44)
+      .contentShape(Capsule())
     }
-    .animation(.spring(response: 0.36, dampingFraction: 0.86), value: place.id)
+    .buttonStyle(PressableStyle(scale: 0.95))
+    .accessibilityLabel(title)
+  }
+}
+
+/// "Continuar ouvindo": capa limpa, play pequeno sólido no canto, barrinha de progresso quando a música parou no meio.
+private struct ContinueCard: View {
+  let track: Track
+  let queue: [Track]
+  /// Posição (s) onde a música parou; só para a faixa da última sessão.
+  var resumeAt: Double? = nil
+  var onPlay: (() -> Void)? = nil
+
+  private let side: CGFloat = 142
+
+  private var fraction: Double? {
+    guard let resumeAt, track.duration > 0, resumeAt > 3, resumeAt < track.duration - 2 else { return nil }
+    return min(1, max(0, resumeAt / track.duration))
   }
 
-  // MARK: Lançamentos
-
-  private var releaseItems: [AlbumShowcase] {
-    guard let feed = home.feed else { return app.artistReleases }
-    // Lançamentos do país da pessoa primeiro, depois os do mundo.
-    let regional = feed.brazilReleases + feed.newReleases
-    var seen = Set<String>()
-    var out: [AlbumShowcase] = []
-    for a in app.artistReleases + regional {
-      let key = DiscText.normalize(a.title) + "|" + DiscText.normalize(a.artist)
-      if seen.insert(key).inserted { out.append(a) }
-    }
-    return out
+  private var remaining: String? {
+    guard fraction != nil, let resumeAt else { return nil }
+    return L("{0} restantes", Theme.formatTime(track.duration - resumeAt))
   }
 
-  @ViewBuilder
-  private var releases: some View {
-    let items = releaseItems
-    VStack(alignment: .leading, spacing: 12) {
-      SectionHeader(
-        title: L("Lançamentos"),
-        subtitle: app.artistReleases.isEmpty ? L("Álbuns e singles recentes") : L("Novidades dos seus artistas e do que está em alta"),
-        actionLabel: items.isEmpty ? nil : L("Ver tudo")
-      ) {
-        app.push(.albums(L("Lançamentos"), items))
-      }
-      if items.isEmpty {
-        HStack(spacing: 14) {
-          ForEach(0..<3, id: \.self) { _ in
-            VStack(alignment: .leading, spacing: 8) {
-              SoftBlock(width: 150, height: 150, radius: 12)
-              SoftBlock(width: 110, height: 13, radius: 6)
-            }
+  var body: some View {
+    Button {
+      Haptics.light()
+      if let onPlay { onPlay() } else { AudioPlayer.shared.playFromList(track, queue: queue, continuesList: false) }
+    } label: {
+      VStack(alignment: .leading, spacing: 8) {
+        ZStack(alignment: .bottomLeading) {
+          TrackArtwork(track: track, cornerRadius: 0, maxPixel: 400)
+            .frame(width: side, height: side)
+          if let fraction {
+            Capsule()
+              .fill(.white.opacity(0.35))
+              .frame(width: side - 8 - 54, height: 4)
+              .overlay(alignment: .leading) {
+                Capsule().fill(.white).frame(width: (side - 8 - 54) * fraction, height: 4)
+              }
+              .padding(.leading, 8)
+              .padding(.bottom, 12)
+          }
+          Image(systemName: "play.fill")
+            .font(.system(size: 14, weight: .bold))
+            .foregroundStyle(Color(hex: 0x16131F))
+            .offset(x: 1)
+            .frame(width: 34, height: 34)
+            .background(Circle().fill(.white))
+            .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
+            .frame(width: side, height: side, alignment: .bottomTrailing)
+            .offset(x: -8, y: -8)
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
+        .lumeShadow(10, y: 6, opacity: 0.45)
+
+        VStack(alignment: .leading, spacing: 1) {
+          Text(track.title)
+            .font(Theme.font(14.5, .semibold))
+            .foregroundStyle(Theme.text)
+            .lineLimit(1)
+            .truncationMode(.tail)
+          Text(track.artist)
+            .font(Theme.font(13))
+            .foregroundStyle(Theme.secondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+          if let remaining {
+            Text(remaining)
+              .font(Theme.font(12.5))
+              .foregroundStyle(Theme.tertiary)
+              .lineLimit(1)
           }
         }
-        .padding(.horizontal, gutter)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .clipped()
-      } else {
-        HRow {
-          ForEach(items.prefix(16).uniqueById()) { a in AlbumTile(album: a, width: 150, showDate: a.releaseDate != nil) }
-        }
+        .frame(width: side, alignment: .leading)
       }
     }
+    .buttonStyle(PressableStyle())
+    .contextMenu { TrackMenuItems(track: track, queue: queue, continuesList: false) }
   }
 }
 
@@ -402,12 +415,12 @@ struct ReleaseHeroCarousel: View {
         LazyHStack(spacing: 12) {
           ForEach(Array(albums.prefix(8).uniqueById().enumerated()), id: \.element.id) { idx, alb in
             ReleaseHeroCard(album: alb, strip: strip(after: idx), kickerOverride: kicker?(idx, alb))
-              .containerRelativeFrame(.horizontal) { w, _ in w - 40 }
+              .containerRelativeFrame(.horizontal) { w, _ in w - FeedLayout.gutter * 2 }
               .id(idx)
           }
         }
         .scrollTargetLayout()
-        .padding(.horizontal, 20)
+        .padding(.horizontal, FeedLayout.gutter)
       }
       .scrollTargetBehavior(.viewAligned)
       .scrollPosition(id: $page)
@@ -456,28 +469,31 @@ struct ReleaseHeroCard: View {
             .padding(.horizontal, 12)
             .frame(height: 26)
             .glassCapsule(clear: true)
+          // Altura fixa de 2 linhas: título longo termina em reticências, curto fica centrado; nada é cortado pela metade.
           Text(album.title)
-            .font(.system(size: 28, weight: .bold))
+            .font(.system(size: 24, weight: .bold))
             .foregroundStyle(.white)
             .multilineTextAlignment(.center)
             .lineLimit(2)
-            .minimumScaleFactor(0.75)
+            .truncationMode(.tail)
+            .frame(maxWidth: .infinity)
+            .frame(height: 60, alignment: .center)
             .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
           Text(album.artist)
             .font(Theme.font(15, .medium))
             .foregroundStyle(.white.opacity(0.82))
             .lineLimit(1)
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 24)
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
 
-        Spacer(minLength: 16)
+        Spacer(minLength: 10)
 
         HStack(spacing: 8) {
           ForEach(Array(strip.enumerated()), id: \.offset) { i, a in
             ArtworkImage(url: a.artworkURL, cornerRadius: 16, maxPixel: 360)
               .frame(maxWidth: .infinity)
-              .frame(height: 124)
+              .frame(height: 96)
               .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
               .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -493,7 +509,7 @@ struct ReleaseHeroCard: View {
         .padding(.horizontal, 14)
         .padding(.bottom, 14)
       }
-      .frame(height: 332)
+      .frame(height: 300)
       .frame(maxWidth: .infinity)
       .background {
         ZStack {

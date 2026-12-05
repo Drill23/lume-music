@@ -200,14 +200,7 @@ struct TrackRow: View {
     .contextMenu { TrackMenuItems(track: track, queue: queue, continuesList: continuesList) }
   }
 
-  private func rankColor(_ rank: Int) -> Color {
-    switch rank {
-    case 1: return Theme.hex(0xF59E0B)
-    case 2: return Theme.hex(0x94A3B8)
-    case 3: return Theme.hex(0xD97706)
-    default: return Theme.secondary
-    }
-  }
+  private func rankColor(_ rank: Int) -> Color { ChartRank.color(rank) }
 }
 
 /// Isola a assinatura do DownloadManager para não re-renderizar todas as linhas de música a cada tick.
@@ -484,5 +477,53 @@ struct HRow<Content: View>: View {
         .padding(.vertical, 6)
     }
     .scrollClipDisabled()
+  }
+}
+
+// MARK: - Layout de fluxo alinhado à esquerda (6.4.0)
+
+/// Itens lado a lado que QUEBRAM LINHA quando faltam pontos na largura (todos visíveis, nada cortado), alinhados à esquerda.
+/// (O `FlowLayout` do onboarding centraliza cada linha; este é para listas de pílulas.)
+struct WrapLayout: Layout {
+  var spacing: CGFloat = 8
+  var lineSpacing: CGFloat = 8
+
+  private func rows(_ subviews: Subviews, maxWidth: CGFloat) -> [[Int]] {
+    var rows: [[Int]] = [[]]
+    var x: CGFloat = 0
+    for (i, s) in subviews.enumerated() {
+      let w = min(s.sizeThatFits(.unspecified).width, maxWidth)
+      if x + w > maxWidth, !rows[rows.count - 1].isEmpty {
+        rows.append([]); x = 0
+      }
+      rows[rows.count - 1].append(i)
+      x += w + spacing
+    }
+    return rows
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let maxW = proposal.width ?? 340
+    let rs = rows(subviews, maxWidth: maxW)
+    var h: CGFloat = 0
+    for r in rs { h += (r.map { subviews[$0].sizeThatFits(.unspecified).height }.max() ?? 0) }
+    h += CGFloat(max(0, rs.count - 1)) * lineSpacing
+    return CGSize(width: maxW, height: h)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let rs = rows(subviews, maxWidth: bounds.width)
+    var y = bounds.minY
+    for r in rs {
+      let sizes = r.map { subviews[$0].sizeThatFits(.unspecified) }
+      let rowH = sizes.map(\.height).max() ?? 0
+      var x = bounds.minX
+      for (k, idx) in r.enumerated() {
+        let w = min(sizes[k].width, bounds.width)
+        subviews[idx].place(at: CGPoint(x: x, y: y + (rowH - sizes[k].height) / 2), proposal: ProposedViewSize(width: w, height: nil))
+        x += w + spacing
+      }
+      y += rowH + lineSpacing
+    }
   }
 }

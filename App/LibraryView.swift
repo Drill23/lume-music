@@ -8,11 +8,11 @@ struct LibraryView: View {
   @State private var showQRScanner = false
   @State private var newName = ""
   @State private var filterText = ""
-  @State private var category: LibraryFilter = .all
+  /// nil = tudo (tocar de novo na pílula ativa volta para cá).
+  @State private var category: LibraryFilter? = nil
   @State private var sortMode: SortMode = .recent
 
   enum LibraryFilter: String, CaseIterable, Identifiable {
-    case all = "Tudo"
     case playlists = "Playlists"
     case albums = "Álbuns"
     case artists = "Artistas"
@@ -20,7 +20,6 @@ struct LibraryView: View {
     var id: String { rawValue }
     var label: String {
       switch self {
-      case .all: return L("Tudo")
       case .playlists: return L("Playlists")
       case .albums: return L("Álbuns")
       case .artists: return L("Artistas")
@@ -50,7 +49,7 @@ struct LibraryView: View {
         librarySearchBar
         filterChips
         LibraryDownloadBanner()
-        if filterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && category == .all {
+        if filterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && category == nil {
           shortcuts
           replayBanner
         }
@@ -103,9 +102,10 @@ struct LibraryView: View {
       Text(L("Biblioteca"))
         .font(Theme.font(34, .bold))
         .foregroundStyle(Theme.text)
-      Spacer()
-      GlassIconButton(systemName: "qrcode.viewfinder", size: 44) { showQRScanner = true }
-        .accessibilityLabel(L("Ler QR Code de um amigo"))
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .layoutPriority(1)
+      Spacer(minLength: 8)
       Menu {
         ForEach(SortMode.allCases) { m in
           Button {
@@ -123,22 +123,32 @@ struct LibraryView: View {
           .frame(width: 44, height: 44)
           .glassCircle(interactive: true)
       }
-      GlassIconButton(systemName: "plus", size: 44) { showNewPlaylist = true }
-        .accessibilityLabel(L("Nova playlist"))
-      GlassIconButton(systemName: "square.and.arrow.down", size: 44) { app.push(.importHub) }
-        .accessibilityLabel(L("Importar músicas"))
+      .accessibilityLabel(L("Ordenar"))
+      Menu {
+        Button { showNewPlaylist = true } label: { Label(L("Nova playlist"), systemImage: "plus") }
+        Button { app.push(.importHub) } label: { Label(L("Importar playlist"), systemImage: "square.and.arrow.down") }
+        Button { showQRScanner = true } label: { Label(L("Receber fila por QR"), systemImage: "qrcode.viewfinder") }
+      } label: {
+        Image(systemName: "plus")
+          .font(.system(size: 18, weight: .bold))
+          .foregroundStyle(Theme.onPrism)
+          .frame(width: 44, height: 44)
+          .background(Circle().fill(Theme.prismDiagonal))
+      }
+      .accessibilityLabel(L("Nova playlist"))
     }
     .glassGroup()
     .padding(.horizontal, 20)
   }
 
   private var librarySearchBar: some View {
-    HStack(spacing: 10) {
+    let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+    return HStack(spacing: 8) {
       Image(systemName: "magnifyingglass")
-        .font(.system(size: 14, weight: .semibold))
-        .foregroundStyle(Theme.secondary)
-      TextField(L("Filtrar playlists, álbuns e músicas"), text: $filterText)
-        .font(Theme.font(15))
+        .font(.system(size: 15, weight: .semibold))
+        .foregroundStyle(Theme.tertiary)
+      TextField(L("Buscar na biblioteca"), text: $filterText)
+        .font(Theme.font(16))
         .foregroundStyle(Theme.text)
         .autocorrectionDisabled()
         .submitLabel(.search)
@@ -147,15 +157,17 @@ struct LibraryView: View {
         Button { filterText = "" } label: {
           Image(systemName: "xmark.circle.fill")
             .foregroundStyle(Theme.tertiary)
-            .frame(width: 44, height: 44)
+            .frame(width: 40, height: 40)
             .contentShape(Rectangle())
         }
         .accessibilityLabel(L("Limpar filtro"))
       }
     }
-    .padding(.horizontal, 14)
-    .frame(height: 42)
-    .glassCapsule()
+    .padding(.leading, 12)
+    .padding(.trailing, filterText.isEmpty ? 12 : 0)
+    .frame(height: 40)
+    .background(shape.fill(Theme.fill))
+    .overlay(shape.stroke(Theme.hairline, lineWidth: 0.7))
     .padding(.horizontal, 20)
   }
 
@@ -163,7 +175,9 @@ struct LibraryView: View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: 8) {
         ForEach(LibraryFilter.allCases) { f in
-          PrismChip(title: f.label, active: category == f) { category = f }
+          PrismChip(title: f.label, active: category == f) {
+            category = (category == f) ? nil : f
+          }
         }
       }
       .padding(.horizontal, 20)
@@ -171,119 +185,135 @@ struct LibraryView: View {
     .scrollClipDisabled()
   }
 
+  // MARK: Lume Replay
+
   private var replayBanner: some View {
-    Button {
+    let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+    return Button {
       Haptics.light()
       app.push(.replay)
     } label: {
-      HStack(spacing: 14) {
+      HStack(spacing: 12) {
         Image(systemName: "sparkles")
           .font(.system(size: 20, weight: .bold))
           .foregroundStyle(Theme.onPrism)
-          .frame(width: 44, height: 44)
+          .frame(width: 42, height: 42)
           .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.prismDiagonal))
         VStack(alignment: .leading, spacing: 2) {
-          Text(L("Lume Replay · Seu Resumo"))
-            .font(Theme.font(15.5, .bold))
+          Text(L("Lume Replay"))
+            .font(Theme.font(16, .bold))
             .foregroundStyle(Theme.text)
+            .lineLimit(1)
           let rep = store.replaySummary
           Text(rep.totalPlays > 0 ? (rep.totalPlays == 1 ? L("1 reprodução · {0} min ouvindo", rep.totalMinutes) : L("{0} reproduções · {1} min ouvindo", rep.totalPlays, rep.totalMinutes)) : L("Descubra suas mais ouvidas e artistas favoritos"))
-            .font(Theme.font(12.5))
+            .font(Theme.font(13))
             .foregroundStyle(Theme.secondary)
+            .lineLimit(2)
         }
-        Spacer()
+        Spacer(minLength: 4)
         Image(systemName: "chevron.forward")
-          .font(.system(size: 12, weight: .semibold))
+          .font(.system(size: 13, weight: .semibold))
           .foregroundStyle(Theme.tertiary)
       }
-      .padding(12)
-      .glass(20, interactive: true)
+      .padding(.horizontal, 14)
+      .padding(.vertical, 12)
+      .background(shape.fill(Theme.canvasRaised))
+      .overlay(shape.strokeBorder(Theme.prismDiagonal, lineWidth: 1.5))
+      .contentShape(shape)
       .padding(.horizontal, 20)
     }
     .buttonStyle(PressableStyle(scale: 0.985))
   }
 
-  // MARK: Atalhos
+  // MARK: Atalhos (grade 2×2)
 
   private struct Shortcut: Identifiable {
     let id: String
     let icon: String
     let title: String
-    var subtitle: String? = nil
-    let count: Int
-    let colors: [Color]
+    let subtitle: String
+    let color: Color
     let route: LumeRoute
   }
 
+  private func countText(_ n: Int) -> String {
+    n == 1 ? L("1 música") : L("{0} músicas", n)
+  }
+
   private var shortcutItems: [Shortcut] {
-    let artists = store.topListenedArtists
+    let favCount = store.favoriteIds.count
+    let dlCount = store.downloadedTracks.count
+    let histCount = store.recentIds.count
+    let topTracks = store.mostPlayedTracks
+    var dlSub = L("Ouça sem internet")
+    if dlCount > 0 {
+      dlSub = countText(dlCount)
+      let size = store.offlineStorageFormatted
+      if !size.isEmpty { dlSub += " · " + size }
+    }
     return [
-      Shortcut(id: "fav", icon: "heart.fill", title: L("Curtidas"), count: store.favoriteIds.count,
-               colors: [Theme.rose, Theme.peach], route: .tracks(L("Curtidas"), store.favoriteTracks, showRank: false)),
-      Shortcut(id: "dl", icon: "arrow.down.circle.fill", title: L("Baixadas"), subtitle: store.offlineStorageFormatted,
-               count: store.downloadedTracks.count, colors: [Theme.sky, Theme.mint], route: .downloads),
-      Shortcut(id: "alb", icon: "square.stack.fill", title: L("Álbuns salvos"), count: store.savedAlbums.count,
-               colors: [Theme.lavender, Theme.rose], route: .albums(L("Álbuns salvos"), store.savedAlbums)),
-      Shortcut(id: "top", icon: "chart.bar.fill", title: L("Mais ouvidas"), count: store.mostPlayedTracks.count,
-               colors: [Theme.peach, Theme.rose], route: .tracks(L("Mais ouvidas"), store.mostPlayedTracks)),
-      Shortcut(id: "hist", icon: "clock.fill", title: L("Histórico"), count: store.recentIds.count,
-               colors: [Theme.lavender, Theme.sky], route: .tracks(L("Histórico"), store.recentTracks, showRank: false)),
-      Shortcut(id: "art", icon: "music.mic", title: L("Artistas"), count: artists.count,
-               colors: [Theme.rose, Theme.lavender],
-               route: .artists(L("Seus artistas"), artists.map { ArtistInfo(id: "lib_" + $0, name: $0, pictureURL: "", deezerId: nil, fans: nil, rank: nil) })),
+      Shortcut(id: "fav", icon: "heart.fill", title: L("Curtidas"),
+               subtitle: favCount > 0 ? countText(favCount) : L("Toque ♥ para guardar"),
+               color: Color(hex: 0xFF7EB3),
+               route: .tracks(L("Curtidas"), store.favoriteTracks, showRank: false)),
+      Shortcut(id: "dl", icon: "arrow.down.circle.fill", title: L("Baixadas"), subtitle: dlSub,
+               color: Color(hex: 0x43CDB4), route: .downloads),
+      Shortcut(id: "hist", icon: "clock.fill", title: L("Histórico"),
+               subtitle: histCount > 0 ? countText(histCount) : L("O que você ouvir aparece aqui"),
+               color: Color(hex: 0x9C7BFF),
+               route: .tracks(L("Histórico"), store.recentTracks, showRank: false)),
+      Shortcut(id: "top", icon: "chart.bar.fill", title: L("Mais ouvidas"),
+               subtitle: topTracks.isEmpty ? L("O que você ouvir aparece aqui") : countText(topTracks.count),
+               color: Color(hex: 0xFF9F6E), route: .tracks(L("Mais ouvidas"), topTracks)),
     ]
   }
 
   private var shortcuts: some View {
     let items = shortcutItems
-    return VStack(spacing: 0) {
-      ForEach(Array(items.enumerated()), id: \.element.id) { idx, item in
-        Button {
-          Haptics.light()
-          app.push(item.route)
-        } label: {
-          HStack(spacing: 14) {
-            Image(systemName: item.icon)
-              .font(.system(size: 14, weight: .semibold))
-              .foregroundStyle(.white)
-              .frame(width: 30, height: 30)
-              .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                  .fill(LinearGradient(colors: item.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-              )
-              .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(.white.opacity(0.35), lineWidth: 0.6))
-            VStack(alignment: .leading, spacing: 1) {
-              Text(item.title)
-                .font(Theme.font(17))
-                .foregroundStyle(Theme.text)
-              if let sub = item.subtitle {
-                Text(sub)
-                  .font(Theme.font(12.5))
-                  .foregroundStyle(Theme.secondary)
-              }
-            }
-            Spacer(minLength: 8)
-            Text("\(item.count)")
-              .font(Theme.font(16))
-              .foregroundStyle(Theme.secondary)
-              .monospacedDigit()
-            Image(systemName: "chevron.forward")
-              .font(.system(size: 12, weight: .semibold))
-              .foregroundStyle(Theme.tertiary)
-          }
-          .padding(.horizontal, 16)
-          .frame(minHeight: 54)
-          .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle(scale: 0.985))
-        if idx < items.count - 1 {
-          Divider().overlay(Theme.hairline).padding(.leading, 60)
-        }
+    return LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+      ForEach(items) { item in
+        shortcutTile(item)
       }
     }
-    .padding(.vertical, 4)
-    .glass(24)
     .padding(.horizontal, 20)
+  }
+
+  private func shortcutTile(_ item: Shortcut) -> some View {
+    let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+    return Button {
+      Haptics.light()
+      app.push(item.route)
+    } label: {
+      VStack(alignment: .leading, spacing: 0) {
+        Image(systemName: item.icon)
+          .font(.system(size: 14, weight: .bold))
+          .foregroundStyle(.white)
+          .frame(width: 30, height: 30)
+          .background(Circle().fill(item.color))
+        Spacer(minLength: 4)
+        Text(item.title)
+          .font(Theme.font(16, .bold))
+          .foregroundStyle(Theme.text)
+          .lineLimit(1)
+        Text(item.subtitle)
+          .font(Theme.font(12.5))
+          .foregroundStyle(Theme.secondary)
+          .lineLimit(1)
+          .minimumScaleFactor(0.85)
+      }
+      .padding(.horizontal, 13)
+      .padding(.top, 12)
+      .padding(.bottom, 10)
+      .frame(maxWidth: .infinity, minHeight: 92, alignment: .leading)
+      .background(
+        shape.fill(LinearGradient(colors: [item.color.opacity(0.28), item.color.opacity(0.08)],
+                                  startPoint: .topLeading, endPoint: .bottomTrailing))
+      )
+      .overlay(shape.stroke(item.color.opacity(0.25), lineWidth: 1))
+      .contentShape(shape)
+    }
+    .buttonStyle(PressableStyle(scale: 0.97))
+    .accessibilityElement(children: .combine)
   }
 
   // MARK: Conteúdo filtrado
@@ -291,18 +321,18 @@ struct LibraryView: View {
   @ViewBuilder
   private var contentForFilter: some View {
     switch category {
-    case .all:
+    case nil:
+      playlists
       recent
       savedAlbumsSection
+    case .playlists?:
       playlists
-    case .playlists:
-      playlists
-    case .albums:
+    case .albums?:
       savedAlbumsSection
       if filteredAlbums.isEmpty {
         EmptyStateView(icon: "square.stack", title: L("Nenhum álbum salvo"), message: L("Abra qualquer álbum e toque em salvar para vê-lo aqui."))
       }
-    case .artists:
+    case .artists?:
       let list = filteredArtists
       if list.isEmpty {
         EmptyStateView(icon: "music.mic", title: L("Nenhum artista encontrado"), message: L("Ouça ou siga artistas para montar sua coleção."))
@@ -314,7 +344,7 @@ struct LibraryView: View {
         }
         .padding(.horizontal, 16)
       }
-    case .downloaded:
+    case .downloaded?:
       let tracks = filteredDownloaded
       if tracks.isEmpty {
         EmptyStateView(icon: "arrow.down.circle", title: L("Nenhuma música baixada"), message: L("Baixe suas músicas ou playlists favoritas para ouvir sem internet."))
@@ -396,19 +426,29 @@ struct LibraryView: View {
     let list = filteredPlaylists
     return VStack(alignment: .leading, spacing: 14) {
       SectionHeader(title: L("Suas playlists"), subtitle: list.isEmpty ? nil : "\(list.count) \(list.count == 1 ? "playlist" : "playlists")")
-      if list.isEmpty {
-        VStack(spacing: 14) {
-          EmptyStateView(
-            icon: "music.note.list",
-            title: q.isEmpty ? L("Nenhuma playlist ainda") : L("Nenhuma playlist encontrada"),
-            message: q.isEmpty ? L("Crie uma playlist ou importe as suas.") : L("Tente outro termo para filtrar.")
-          )
-          if q.isEmpty {
-            PrismButton(title: L("Importar"), systemImage: "square.and.arrow.down", height: 48) { app.push(.importHub) }
-              .frame(maxWidth: 220)
+      if q.isEmpty {
+        VStack(spacing: 12) {
+          LibraryActionRow(icon: "plus", title: L("Nova playlist"), subtitle: L("Crie e organize do seu jeito"), dashed: true) {
+            showNewPlaylist = true
+          }
+          LibraryActionRow(icon: "square.and.arrow.down", title: L("Importar playlist"), subtitle: L("Cole o link de outro app")) {
+            app.push(.importHub)
+          }
+          LibraryActionRow(icon: "qrcode", title: L("Receber fila por QR"), subtitle: L("Leia o código de um amigo")) {
+            showQRScanner = true
           }
         }
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+      }
+      if list.isEmpty {
+        if !q.isEmpty {
+          EmptyStateView(
+            icon: "music.note.list",
+            title: L("Nenhuma playlist encontrada"),
+            message: L("Tente outro termo para filtrar.")
+          )
+          .frame(maxWidth: .infinity)
+        }
       } else {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 22) {
           ForEach(list.uniqueById()) { pl in
@@ -416,8 +456,56 @@ struct LibraryView: View {
           }
         }
         .padding(.horizontal, 20)
+        .padding(.top, 4)
       }
     }
+  }
+}
+
+// MARK: - Linha de ação com nome e explicação (Suas playlists)
+
+private struct LibraryActionRow: View {
+  let icon: String
+  let title: String
+  let subtitle: String
+  var dashed: Bool = false
+  let action: () -> Void
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+    Button {
+      Haptics.light()
+      action()
+    } label: {
+      HStack(spacing: 12) {
+        Image(systemName: icon)
+          .font(.system(size: 20, weight: dashed ? .bold : .medium))
+          .foregroundStyle(dashed ? Theme.accent : Theme.secondary)
+          .frame(width: 52, height: 52)
+          .background {
+            if dashed {
+              shape.strokeBorder(Theme.tertiary, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+            } else {
+              shape.fill(Theme.fill)
+            }
+          }
+        VStack(alignment: .leading, spacing: 2) {
+          Text(title)
+            .font(Theme.font(16, .semibold))
+            .foregroundStyle(Theme.text)
+            .lineLimit(1)
+          Text(subtitle)
+            .font(Theme.font(13))
+            .foregroundStyle(Theme.secondary)
+            .lineLimit(1)
+        }
+        Spacer(minLength: 0)
+      }
+      .frame(minHeight: 52)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(PressableStyle(scale: 0.98))
+    .accessibilityElement(children: .combine)
   }
 }
 

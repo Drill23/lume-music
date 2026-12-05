@@ -67,6 +67,7 @@ struct WavesStage: View {
         }
       }
     }
+    .usesDeviceTilt()
   }
 }
 
@@ -108,13 +109,16 @@ final class BeatRippleState {
   }
 }
 
-/// Visualizadores reativos à música (5.0).
+/// Visualizadores reativos à música (5.0 · lapidados na 6.4).
 ///
 /// • O espectro é LIDO por quadro (`AudioSpectrum.frame()`), sem @Published em alta frequência.
-/// • Cada estilo recebe `kick` (pulso da batida, attack instantâneo / release ~170 ms), graves e nível.
-/// • Sem filtros de blur por quadro: o "brilho" é feito com traços largos translúcidos (barato).
-/// • ≤ 60 fps (30 no modo economia / aparelho quente / Pouca Energia); pausa fora da tela, com o app
-///   inativo/tela bloqueada e logo depois que a música para.
+/// • Cada estilo recebe `kick` (pulso da batida, attack instantâneo / release ~170 ms), graves e nível;
+///   o brilho (bloom) usa `fx.glow`, o mesmo pulso com descida mais macia.
+/// • 6.4: profundidade com paralaxe pela inclinação do celular (camadas de trás andam menos),
+///   transição cruzada entre estilos, repouso lento com a música pausada, Pulso e Horizonte (WavesKit.swift).
+/// • Sem filtros de blur por quadro: o "brilho" é feito com traços largos translúcidos e gradientes radiais.
+/// • ≤ 60 fps (30 no modo economia / aparelho quente / Pouca Energia e no repouso); pausa com o app
+///   inativo/tela bloqueada e depois de 3 min parado.
 struct SpectrumVisualizer: View {
   let style: VisualizerStyle
   let palette: ArtworkPalette
@@ -124,89 +128,137 @@ struct SpectrumVisualizer: View {
   @ObservedObject private var spectrum = AudioSpectrum.shared   // só `isLive` publica
   @ObservedObject private var gov = PerfGovernor.shared
   @State private var peakHold = PeakHoldState()
+  @State private var pulsePeaks = PeakHoldState()
   @State private var ripples = BeatRippleState()
+  @State private var shocks = BeatShockState()
+  @State private var terrain = HorizonTerrain()
+  @State private var motion = WavesMotion()
+  @State private var restAsleep = false
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
-    let paused = !gov.isActive || (!isPlaying && !spectrum.isLive)
-    TimelineView(.animation(minimumInterval: gov.frameInterval, paused: paused)) { tl in
-      let t = tl.date.timeIntervalSinceReferenceDate
-      let f = spectrum.frame(isPlaying: isPlaying)
-      let _ = ripples.update(beat: f.beat, kick: Double(f.kick), at: t)
+    let resting = !isPlaying && !spectrum.isLive
+    let interval = resting ? max(gov.frameInterval, 1.0 / 30.0) : gov.frameInterval
+    TimelineView(.animation(minimumInterval: interval, paused: !gov.isActive || restAsleep)) { tl in
+      let now = tl.date.timeIntervalSinceReferenceDate
+      let tick = motion.update(now: now, playing: isPlaying, style: style.resolved,
+                               frame: spectrum.frame(isPlaying: isPlaying),
+                               tilt: DeviceTilt.shared.sample(at: now))
+      let _ = advance(tick)
+      let orbW = tick.weight(.orb)
+      let pulseW = tick.weight(.pulse)
       ZStack {
-        if style.resolved == .orb {
-          orbArtwork(kick: Double(f.kick))
+        if orbW > 0.001 {
+          orbArtwork(fx: tick.fx).opacity(orbW)
         }
         Canvas { ctx, size in
-          switch style.resolved {
-          case .aurora: drawBars(&ctx, size: size, f: f, t: t)
-          case .orb, .solarRing: drawOrb(&ctx, size: size, f: f, t: t)
-          case .oscilloscope: drawOscilloscope(&ctx, size: size, f: f, t: t)
-          case .nebula: drawNebula(&ctx, size: size, f: f, t: t)
-          case .ares, .off: drawLiquid(&ctx, size: size, f: f, t: t)
+          if let prev = tick.previous {
+            var out = ctx
+            out.opacity = 1 - tick.mix
+            out.drawLayer { l in draw(prev, &l, size: size, tick: tick) }
+            var inn = ctx
+            inn.opacity = tick.mix
+            inn.drawLayer { l in draw(tick.style, &l, size: size, tick: tick) }
+          } else {
+            draw(tick.style, &ctx, size: size, tick: tick)
           }
         }
+        if pulseW > 0.001 {
+          PulseCoverDisc(artworkURL: artworkURL, fx: tick.fx, bass: Double(tick.frame.bass))
+            .opacity(pulseW)
+        }
       }
+    }
+    // Repouso: com a música parada a cena respira devagar por 3 min e depois congela (economia).
+    .task(id: "\(isPlaying)|\(style.rawValue)") {
+      restAsleep = false
+      guard !isPlaying else { return }
+      try? await Task.sleep(nanoseconds: 180_000_000_000)
+      if !Task.isCancelled { restAsleep = true }
     }
   }
 
   private var dark: Bool { scheme == .dark }
   private var rich: Bool { !gov.reduced }
 
-  /// Interpola as 24 bandas em `count` amostras suaves.
-  private func resample(_ b: [Float], count: Int, mirror: Bool = false) -> [Double] {
-    guard b.count > 1 else { return Array(repeating: 0, count: count) }
-    return (0..<count).map { i in
-      var u = Double(i) / Double(count - 1)
-      if mirror { u = abs(u - 0.5) * 2 }
-      let x = u * Double(b.count - 1)
-      let i0 = Int(x), i1 = min(b.count - 1, i0 + 1)
-      let fr = x - Double(i0)
-      let s = fr * fr * (3 - 2 * fr)
-      return Double(b[i0]) * (1 - s) + Double(b[i1]) * s
+  /// Atualiza os estados por batida uma vez por quadro (só dos estilos visíveis).
+  private func advance(_ tick: WavesTick) {
+    let f = tick.frame
+    if tick.weight(.ares) > 0 || tick.weight(.orb) > 0 {
+      ripples.update(beat: f.beat, kick: Double(f.kick), at: tick.t)
+    }
+    if tick.weight(.pulse) > 0 {
+      shocks.update(beat: f.beat, kick: Double(f.kick), idle: tick.fx.idle, at: tick.t)
+    }
+    if tick.weight(.horizon) > 0 {
+      terrain.update(t: tick.t, f: f, rows: rich ? 16 : 11, cols: rich ? 21 : 15, idle: tick.fx.idle)
     }
   }
 
-  private var iridescent: [Color] {
-    [palette.vibrant, Theme.sky, Theme.lavender, Theme.rose, Theme.peach, palette.vibrant2]
+  private func draw(_ s: VisualizerStyle, _ ctx: inout GraphicsContext, size: CGSize, tick: WavesTick) {
+    let f = tick.frame, t = tick.t, fx = tick.fx
+    switch s.resolved {
+    case .aurora: drawBars(&ctx, size: size, f: f, t: t, fx: fx)
+    case .orb, .solarRing: drawOrb(&ctx, size: size, f: f, t: t, fx: fx)
+    case .oscilloscope: drawOscilloscope(&ctx, size: size, f: f, t: t, fx: fx)
+    case .nebula: drawNebula(&ctx, size: size, f: f, t: t, fx: fx)
+    case .pulse:
+      PulsePainter.draw(&ctx, size: size, f: f, t: t, fx: fx, shocks: shocks, peaks: pulsePeaks,
+                        palette: palette, dark: dark, rich: rich)
+    case .horizon:
+      HorizonPainter.draw(&ctx, size: size, f: f, t: t, fx: fx, terrain: terrain,
+                          palette: palette, dark: dark, rich: rich)
+    case .ares, .off: drawLiquid(&ctx, size: size, f: f, t: t, fx: fx)
+    }
   }
 
-  /// Gradiente iridescente que "escorre" devagar com o tempo.
-  private func flowingGradient(_ t: Double, width w: CGFloat, alpha: Double) -> (Gradient, CGPoint, CGPoint) {
-    let cols = iridescent.map { $0.opacity(alpha) }
-    let shift = CGFloat(sin(t * 0.23)) * w * 0.35
-    return (Gradient(colors: cols), CGPoint(x: -w * 0.2 + shift, y: 0), CGPoint(x: w * 1.2 + shift, y: 0))
+  /// Interpola as 24 bandas em `count` amostras suaves.
+  private func resample(_ b: [Float], count: Int, mirror: Bool = false) -> [Double] {
+    WavesMath.resample(b, count: count, mirror: mirror)
+  }
+
+  /// Contexto deslocado para uma camada de profundidade `depth` (0 fundo … 1 frente).
+  private func layer(_ ctx: GraphicsContext, _ fx: WavesFX, _ depth: Double) -> GraphicsContext {
+    var c = ctx
+    let s = fx.shift(depth)
+    c.translateBy(x: s.dx, y: s.dy)
+    return c
   }
 
   // MARK: Ondas Líquidas (vidro iridescente)
 
-  private func drawLiquid(_ ctx: inout GraphicsContext, size: CGSize, f: SpectrumFrame, t: Double) {
-    // 5.0: fitas de vidro iridescentes simétricas em torno do centro (estilo "Siri"), que se
-    // misturam em cor sem estourar para branco e nunca encostam nas bordas do palco.
+  private func drawLiquid(_ ctx: inout GraphicsContext, size: CGSize, f: SpectrumFrame, t: Double, fx: WavesFX) {
+    // Fitas de vidro iridescentes simétricas em torno do centro (estilo "Siri"), que se misturam em cor
+    // sem estourar para branco e nunca encostam nas bordas do palco. 6.4: cada fita numa profundidade.
     let w = size.width, h = size.height
-    let kick = Double(f.kick), level = Double(f.level), bass = Double(f.bass)
+    let kick = Double(f.kick), level = Double(f.level), bass = Double(f.bass), glow = fx.glow
     let mid = h * 0.5
     let samples = rich ? 84 : 48
     let vals = resample(f.bands, count: samples, mirror: true)
     let maxAmp = h * 0.36
 
-    // Clarão suave da batida atrás das fitas
-    if kick > 0.02 {
-      let r = w * (0.42 + 0.22 * kick)
+    // Clarão da batida atrás das fitas (bloom que respira mesmo sem batida forte)
+    do {
+      var bc = layer(ctx, fx, 0.25)
+      let r = w * (0.42 + 0.20 * glow)
       let glowRect = CGRect(x: w / 2 - r, y: mid - r * 0.55, width: 2 * r, height: r * 1.1)
-      ctx.fill(Path(ellipseIn: glowRect), with: .radialGradient(
-        Gradient(colors: [palette.vibrant.opacity((dark ? 0.26 : 0.18) * kick), palette.vibrant2.opacity(0.08 * kick), .clear]),
+      let a = (dark ? 0.26 : 0.18) * (0.22 + 0.78 * glow)
+      bc.fill(Path(ellipseIn: glowRect), with: .radialGradient(
+        Gradient(colors: [palette.vibrant.opacity(a), palette.vibrant2.opacity(a * 0.35), .clear]),
         center: CGPoint(x: w / 2, y: mid), startRadius: 0, endRadius: r))
     }
 
-    // Ondulações de cada batida (anéis finos que se abrem a partir do centro)
-    for rp in ripples.ripples {
-      let age = (t - rp.t0) / 1.1
-      guard age >= 0 && age < 1 else { continue }
-      let rr = w * (0.10 + 0.55 * age)
-      let ring = CGRect(x: w / 2 - rr, y: mid - rr * 0.34, width: 2 * rr, height: rr * 0.68)
-      ctx.stroke(Path(ellipseIn: ring), with: .color((dark ? Color.white : palette.vibrant).opacity(0.30 * rp.strength * (1 - age))),
-                 lineWidth: 1.2 + 1.8 * (1 - age))
+    // Ondulações de cada batida (anéis finos que se abrem a partir do centro), bem ao fundo
+    do {
+      let rc = layer(ctx, fx, 0.35)
+      for rp in ripples.ripples {
+        let age = (t - rp.t0) / 1.1
+        guard age >= 0 && age < 1 else { continue }
+        let rr = w * (0.10 + 0.55 * age)
+        let ring = CGRect(x: w / 2 - rr, y: mid - rr * 0.34, width: 2 * rr, height: rr * 0.68)
+        rc.stroke(Path(ellipseIn: ring), with: .color((dark ? Color.white : palette.vibrant).opacity(0.26 * rp.strength * (1 - age))),
+                  lineWidth: 1.2 + 1.8 * (1 - age))
+      }
     }
 
     // Cores saturadas (as pastel do tema somadas viravam branco puro no miolo)
@@ -218,13 +270,15 @@ struct SpectrumVisualizer: View {
       Color(hue: 0.07, saturation: 0.66, brightness: 1.0),   // pêssego
     ]
     let layers = rich ? 5 : 3
-    ctx.blendMode = dark ? .screen : .normal
-    for layer in 0..<layers {
-      let li = Double(layer)
-      let speed = 0.30 + 0.14 * li
-      let k1 = 1.0 + 0.30 * li, k2 = 2.1 + 0.45 * li
-      let phase = li * 1.9
-      let amp = maxAmp * (0.30 + 0.30 * level + 0.40 * kick) * (1.0 - 0.12 * li)
+    for li in 0..<layers {
+      let l = Double(li)
+      let depth = layers > 1 ? l / Double(layers - 1) : 1     // 0 = fundo, 1 = frente
+      var lctx = layer(ctx, fx, 0.2 + 0.8 * depth)
+      lctx.blendMode = dark ? .screen : .normal
+      let speed = 0.30 + 0.14 * l
+      let k1 = 1.0 + 0.30 * l, k2 = 2.1 + 0.45 * l
+      let phase = l * 1.9
+      let amp = maxAmp * (0.30 + 0.30 * level + 0.40 * kick) * (1.0 - 0.12 * l)
       var top = [CGPoint](), bottom = [CGPoint]()
       top.reserveCapacity(samples); bottom.reserveCapacity(samples)
       for i in 0..<samples {
@@ -246,75 +300,164 @@ struct SpectrumVisualizer: View {
       var edge = Path()
       edge.addLines(top)
 
-      let col = ribbonColors[layer % ribbonColors.count]
-      let col2 = ribbonColors[(layer + 2) % ribbonColors.count]
-      var lc = ctx
-      lc.opacity = dark ? 0.26 + 0.14 * kick : 0.30 + 0.14 * kick
-      lc.fill(ribbon, with: .linearGradient(
+      let col = ribbonColors[li % ribbonColors.count]
+      let col2 = ribbonColors[(li + 2) % ribbonColors.count]
+      let near = 0.78 + 0.22 * depth                   // fitas de trás um pouco mais apagadas
+      var fc = lctx
+      fc.opacity = (dark ? 0.24 + 0.12 * glow : 0.28 + 0.12 * glow) * near
+      fc.fill(ribbon, with: .linearGradient(
         Gradient(colors: [col.opacity(0), col, col2, col.opacity(0)]),
         startPoint: CGPoint(x: 0, y: mid), endPoint: CGPoint(x: w, y: mid)))
-      // fio de luz na crista (vidro)
-      var ec = ctx
-      ec.opacity = dark ? 0.55 + 0.35 * kick : 0.45 + 0.30 * kick
-      ec.stroke(edge, with: .linearGradient(
+      let edgeShade = GraphicsContext.Shading.linearGradient(
         Gradient(colors: [.clear, (dark ? Color.white : col2).opacity(0.9), .clear]),
-        startPoint: CGPoint(x: 0, y: mid), endPoint: CGPoint(x: w, y: mid)),
-        style: StrokeStyle(lineWidth: layer == 0 ? 1.6 : 1.0, lineCap: .round, lineJoin: .round))
+        startPoint: CGPoint(x: 0, y: mid), endPoint: CGPoint(x: w, y: mid))
+      // bloom na crista da fita da frente
+      if rich && li == layers - 1 {
+        var bc = lctx
+        bc.opacity = 0.08 + 0.22 * glow
+        bc.stroke(edge, with: .linearGradient(
+          Gradient(colors: [.clear, col2, col, .clear]),
+          startPoint: CGPoint(x: 0, y: mid), endPoint: CGPoint(x: w, y: mid)),
+          style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+      }
+      // fio de luz na crista (vidro)
+      var ec = lctx
+      ec.opacity = (dark ? 0.50 + 0.30 * glow : 0.42 + 0.26 * glow) * near
+      ec.stroke(edge, with: edgeShade,
+                style: StrokeStyle(lineWidth: li == layers - 1 ? 1.6 : 1.0, lineCap: .round, lineJoin: .round))
     }
-    ctx.blendMode = .normal
   }
 
   // MARK: Espectro (barras com peak-hold)
 
-  private func drawBars(_ ctx: inout GraphicsContext, size: CGSize, f: SpectrumFrame, t: Double) {
+  private func drawBars(_ ctx: inout GraphicsContext, size: CGSize, f: SpectrumFrame, t: Double, fx: WavesFX) {
     let count = 36
-    let kick = Double(f.kick)
+    let kick = Double(f.kick), glow = fx.glow
     let vals = resample(f.bands, count: count, mirror: true)
     let peaks = peakHold.update(vals, at: t)
     let gap: CGFloat = 4
     let bw = max(2, (size.width - gap * CGFloat(count - 1)) / CGFloat(count))
     let mid = size.height * 0.60
     let maxH = size.height * 0.44 * (1 + 0.08 * kick)
-    let grad = Gradient(colors: [.white, palette.vibrant, palette.vibrant2])
+    let topCol = palette.vibrant.mix(with: .white, by: 0.45)   // topo claro, sem estourar em branco puro
+    let grad = Gradient(colors: [topCol, palette.vibrant, palette.vibrant2])
+
+    // Brilho do "chão" que pulsa com a batida
+    do {
+      var gc = layer(ctx, fx, 0.5)
+      let rx = size.width * 0.58, ry = size.height * 0.16
+      let a = (dark ? 0.30 : 0.20) * (0.30 + 0.70 * glow)
+      gc.scaleBy(x: 1, y: ry / rx)
+      let c = CGPoint(x: size.width / 2, y: mid * rx / ry)
+      gc.fill(Path(ellipseIn: CGRect(x: c.x - rx, y: c.y - rx, width: 2 * rx, height: 2 * rx)), with: .radialGradient(
+        Gradient(colors: [palette.vibrant.opacity(a), palette.vibrant2.opacity(a * 0.3), .clear]),
+        center: c, startRadius: 0, endRadius: rx))
+    }
+
+    // Fileira de trás (eco mais estreito e apagado): profundidade
+    if rich {
+      var bc = layer(ctx, fx, 0.3)
+      bc.opacity = 0.20
+      let shrink: CGFloat = 0.84
+      let backMid = mid - size.height * 0.05
+      let total = size.width * shrink
+      let x0 = (size.width - total) / 2
+      let bbw = bw * shrink
+      var back = Path()
+      for i in 0..<count {
+        let hh = max(2, CGFloat(vals[i]) * maxH * 0.72)
+        let x = x0 + CGFloat(i) * (bbw + gap * shrink)
+        back.addRoundedRect(in: CGRect(x: x, y: backMid - hh, width: bbw, height: hh),
+                            cornerSize: CGSize(width: bbw / 2, height: bbw / 2))
+      }
+      bc.fill(back, with: .linearGradient(Gradient(colors: [palette.vibrant2, palette.vibrant2.opacity(0.2)]),
+                                          startPoint: CGPoint(x: 0, y: backMid - maxH), endPoint: CGPoint(x: 0, y: backMid)))
+    }
+
+    // Fileira da frente
+    let fc = layer(ctx, fx, 1.0)
+    var capsPath = Path()
     for i in 0..<count {
       let hh = max(3, CGFloat(vals[i]) * maxH)
       let x = CGFloat(i) * (bw + gap)
       let r = CGRect(x: x, y: mid - hh, width: bw, height: hh)
       let shade = GraphicsContext.Shading.linearGradient(grad, startPoint: CGPoint(x: x, y: mid - maxH), endPoint: CGPoint(x: x, y: mid))
       if rich {
-        var halo = ctx
-        halo.opacity = 0.16 + 0.3 * kick
+        var halo = fc
+        halo.opacity = 0.12 + 0.26 * glow
         halo.fill(Path(roundedRect: r.insetBy(dx: -3, dy: -3), cornerRadius: bw / 2 + 3), with: shade)
       }
-      ctx.fill(Path(roundedRect: r, cornerRadius: bw / 2), with: shade)
+      fc.fill(Path(roundedRect: r, cornerRadius: bw / 2), with: shade)
       let ph = max(3, CGFloat(peaks[i]) * maxH)
-      let cap = CGRect(x: x, y: mid - ph - 5, width: bw, height: 2.5)
-      ctx.fill(Path(roundedRect: cap, cornerRadius: 1.25), with: .color(.white.opacity(0.9)))
-      var ref = ctx
-      ref.opacity = 0.22
-      ref.fill(Path(roundedRect: CGRect(x: x, y: mid + 6, width: bw, height: hh * 0.42), cornerRadius: bw / 2), with: shade)
+      capsPath.addRoundedRect(in: CGRect(x: x, y: mid - ph - 5, width: bw, height: 2.5), cornerSize: CGSize(width: 1.25, height: 1.25))
+      // reflexo que some para baixo
+      let rh = hh * 0.42
+      fc.fill(Path(roundedRect: CGRect(x: x, y: mid + 6, width: bw, height: rh), cornerRadius: bw / 2), with: .linearGradient(
+        Gradient(colors: [palette.vibrant2.opacity(0.30), palette.vibrant2.opacity(0)]),
+        startPoint: CGPoint(x: x, y: mid + 6), endPoint: CGPoint(x: x, y: mid + 6 + rh)))
     }
+    if rich {
+      var cg = fc
+      cg.opacity = 0.18 + 0.30 * glow
+      cg.stroke(capsPath, with: .color(topCol), lineWidth: 3)
+    }
+    fc.fill(capsPath, with: .color(.white.opacity(0.88)))
   }
 
   // MARK: Orbe
 
-  private func drawOrb(_ ctx: inout GraphicsContext, size: CGSize, f: SpectrumFrame, t: Double) {
-    let c = CGPoint(x: size.width / 2, y: size.height / 2)
-    let kick = Double(f.kick)
+  private func drawOrb(_ ctx: inout GraphicsContext, size: CGSize, f: SpectrumFrame, t: Double, fx: WavesFX) {
+    let kick = Double(f.kick), glow = fx.glow
     let base = min(size.width, size.height) * 0.27 * (1 + 0.05 * kick)
     let count = rich ? 96 : 64
     let vals = resample(f.bands, count: count / 2)
-    let grad = Gradient(colors: [palette.vibrant, .white, palette.vibrant2, palette.vibrant])
-    let shade = GraphicsContext.Shading.conicGradient(grad, center: c)
+    let soft = palette.vibrant.mix(with: .white, by: 0.4)
+    let grad = Gradient(colors: [palette.vibrant, soft, palette.vibrant2, palette.vibrant])
+    func center(_ depth: Double) -> CGPoint {
+      let s = fx.shift(depth)
+      return CGPoint(x: size.width / 2 + s.dx, y: size.height / 2 + s.dy)
+    }
 
+    // Bloom em volta da capa (começa na borda dela, então não vela a arte)
+    do {
+      let c = center(0.6)
+      let er = base * 2.3
+      let a = (dark ? 0.32 : 0.20) * (0.30 + 0.70 * glow)
+      ctx.fill(Path(ellipseIn: CGRect(x: c.x - er, y: c.y - er, width: 2 * er, height: 2 * er)), with: .radialGradient(
+        Gradient(stops: [
+          .init(color: .clear, location: 0.38),
+          .init(color: palette.vibrant.opacity(a), location: 0.47),
+          .init(color: palette.vibrant2.opacity(a * 0.35), location: 0.7),
+          .init(color: .clear, location: 1),
+        ]), center: c, startRadius: 0, endRadius: er))
+    }
+
+    let cr = center(0.3)
     for rp in ripples.ripples {
       let age = (t - rp.t0) / 1.1
       guard age >= 0 && age < 1 else { continue }
       let rr = base * (1.1 + 0.9 * age)
-      ctx.stroke(Path(ellipseIn: CGRect(x: c.x - rr, y: c.y - rr, width: 2 * rr, height: 2 * rr)),
-                 with: .color(.white.opacity(0.4 * rp.strength * (1 - age))), lineWidth: 1.5 + 2.5 * (1 - age))
+      ctx.stroke(Path(ellipseIn: CGRect(x: cr.x - rr, y: cr.y - rr, width: 2 * rr, height: 2 * rr)),
+                 with: .color(soft.opacity(0.4 * rp.strength * (1 - age))), lineWidth: 1.5 + 2.5 * (1 - age))
     }
 
+    // Anel de trás
+    let cb = center(0.45)
+    var ring = Path()
+    for i in 0...72 {
+      let u = Double(i) / 72.0
+      let a = u * 2 * .pi - t * 0.22
+      let v = vals[i % vals.count]
+      let rr = base * (1.28 + 0.12 * v + 0.10 * kick + 0.04 * sin(a * 6 + t * 2))
+      let pt = CGPoint(x: cb.x + rr * cos(a), y: cb.y + rr * sin(a))
+      if i == 0 { ring.move(to: pt) } else { ring.addLine(to: pt) }
+    }
+    ring.closeSubpath()
+    ctx.stroke(ring, with: .color(.white.opacity(0.28 + 0.32 * glow)), lineWidth: 1.4)
+
+    // Raios na frente
+    let c = center(0.8)
+    let shade = GraphicsContext.Shading.conicGradient(grad, center: c)
     var rays = Path()
     for i in 0..<count {
       let k = i < count / 2 ? i : count - 1 - i
@@ -327,72 +470,127 @@ struct SpectrumVisualizer: View {
     }
     if rich {
       var halo = ctx
-      halo.opacity = 0.22 + 0.3 * kick
+      halo.opacity = 0.18 + 0.28 * glow
       halo.stroke(rays, with: shade, style: StrokeStyle(lineWidth: 6, lineCap: .round))
     }
     ctx.stroke(rays, with: shade, style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
-
-    var ring = Path()
-    for i in 0...72 {
-      let u = Double(i) / 72.0
-      let a = u * 2 * .pi - t * 0.22
-      let v = vals[i % vals.count]
-      let rr = base * (1.28 + 0.12 * v + 0.10 * kick + 0.04 * sin(a * 6 + t * 2))
-      let pt = CGPoint(x: c.x + rr * cos(a), y: c.y + rr * sin(a))
-      if i == 0 { ring.move(to: pt) } else { ring.addLine(to: pt) }
-    }
-    ring.closeSubpath()
-    ctx.stroke(ring, with: .color(.white.opacity(0.35 + 0.4 * kick)), lineWidth: 1.4)
   }
 
   // MARK: Osciloscópio
 
-  private func drawOscilloscope(_ ctx: inout GraphicsContext, size: CGSize, f: SpectrumFrame, t: Double) {
+  private func drawOscilloscope(_ ctx: inout GraphicsContext, size: CGSize, f: SpectrumFrame, t: Double, fx: WavesFX) {
     let w = size.width, h = size.height
     let mid = h * 0.5
-    let kick = Double(f.kick)
-    var grid = Path()
-    for gx in 1..<6 {
-      let x = w * CGFloat(gx) / 6.0
-      grid.move(to: CGPoint(x: x, y: h * 0.14)); grid.addLine(to: CGPoint(x: x, y: h * 0.86))
+    let kick = Double(f.kick), glow = fx.glow
+
+    // Grade ao fundo (quase parada)
+    do {
+      let gc = layer(ctx, fx, 0.2)
+      var grid = Path()
+      for gx in 0...6 {
+        let x = w * CGFloat(gx) / 6.0
+        grid.move(to: CGPoint(x: x, y: h * 0.14)); grid.addLine(to: CGPoint(x: x, y: h * 0.86))
+      }
+      for gy in [0.30, 0.70] {
+        grid.move(to: CGPoint(x: 0, y: h * gy)); grid.addLine(to: CGPoint(x: w, y: h * gy))
+      }
+      gc.stroke(grid, with: .color(Theme.text.opacity(0.06)), lineWidth: 0.8)
+      var midLine = Path(); midLine.move(to: CGPoint(x: 0, y: mid)); midLine.addLine(to: CGPoint(x: w, y: mid))
+      gc.stroke(midLine, with: .color(Theme.text.opacity(0.10)), lineWidth: 1)
     }
-    ctx.stroke(grid, with: .color(Theme.text.opacity(0.06)), lineWidth: 0.8)
-    var midLine = Path(); midLine.move(to: CGPoint(x: 0, y: mid)); midLine.addLine(to: CGPoint(x: w, y: mid))
-    ctx.stroke(midLine, with: .color(Theme.text.opacity(0.10)), lineWidth: 1)
+
+    // Fósforo: brilho no meio da tela que acende com a batida
+    do {
+      var bc = layer(ctx, fx, 0.5)
+      let rx = w * 0.55, ry = h * 0.32
+      let a = (dark ? 0.22 : 0.14) * (0.25 + 0.75 * glow)
+      bc.scaleBy(x: 1, y: ry / rx)
+      let c = CGPoint(x: w / 2, y: mid * rx / ry)
+      bc.fill(Path(ellipseIn: CGRect(x: c.x - rx, y: c.y - rx, width: 2 * rx, height: 2 * rx)), with: .radialGradient(
+        Gradient(colors: [palette.vibrant.opacity(a), palette.vibrant2.opacity(a * 0.3), .clear]),
+        center: c, startRadius: 0, endRadius: rx))
+    }
 
     let vals = resample(f.bands, count: rich ? 96 : 64, mirror: true)
     let grad = Gradient(colors: [Theme.sky, Theme.lavender, .white, Theme.rose, Theme.peach])
-    for layer in 0..<2 {
-      var wave = Path()
-      let phase = layer == 0 ? t * 4.5 : -t * 3.2 + 1.4
-      let ampScale = (layer == 0 ? 0.36 : 0.22) * (1 + 0.5 * kick)
-      for i in 0..<vals.count {
-        let u = Double(i) / Double(vals.count - 1)
-        let x = w * CGFloat(u)
-        let env = sin(u * .pi)
-        let carrier = sin(u * .pi * (layer == 0 ? 8.0 : 12.0) + phase)
-        let y = mid + CGFloat(carrier * vals[i] * env * h * ampScale)
-        if i == 0 { wave.move(to: CGPoint(x: x, y: y)) } else { wave.addLine(to: CGPoint(x: x, y: y)) }
-      }
-      let shade = GraphicsContext.Shading.linearGradient(grad, startPoint: .zero, endPoint: CGPoint(x: w, y: 0))
-      if layer == 0 && rich {
-        var halo = ctx
-        halo.opacity = 0.22 + 0.3 * kick
+    let shade = GraphicsContext.Shading.linearGradient(grad, startPoint: .zero, endPoint: CGPoint(x: w, y: 0))
+    // de trás para a frente: rastro fantasma, onda secundária, onda principal
+    let traces: [(phase: Double, amp: Double, freq: Double, depth: Double, width: CGFloat, alpha: Double)] = [
+      (-t * 3.2 + 1.4, 0.22, 12.0, 0.5, 1.4, 1.0),
+      (t * 4.5, 0.36, 8.0, 1.0, 2.4, 1.0),
+    ]
+    if rich {
+      // eco do traço principal um instante atrás, mais ao fundo
+      var gctx = layer(ctx, fx, 0.35)
+      gctx.opacity = 0.22
+      gctx.stroke(wavePath(vals, w: w, mid: mid, h: h, phase: t * 4.5 - 0.5, ampScale: 0.36 * (1 + 0.5 * kick) * 0.9, freq: 8.0),
+                  with: shade, style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+    }
+    for (idx, tr) in traces.enumerated() {
+      let lc = layer(ctx, fx, tr.depth)
+      let wave = wavePath(vals, w: w, mid: mid, h: h, phase: tr.phase, ampScale: tr.amp * (1 + 0.5 * kick), freq: tr.freq)
+      if idx == traces.count - 1 && rich {
+        var halo = lc
+        halo.opacity = 0.16 + 0.28 * glow
         halo.stroke(wave, with: shade, style: StrokeStyle(lineWidth: 8, lineCap: .round))
       }
-      ctx.stroke(wave, with: shade, style: StrokeStyle(lineWidth: layer == 0 ? 2.4 : 1.4, lineCap: .round))
+      lc.stroke(wave, with: shade, style: StrokeStyle(lineWidth: tr.width, lineCap: .round))
     }
+  }
+
+  private func wavePath(_ vals: [Double], w: CGFloat, mid: CGFloat, h: CGFloat, phase: Double, ampScale: Double, freq: Double) -> Path {
+    var wave = Path()
+    for i in 0..<vals.count {
+      let u = Double(i) / Double(vals.count - 1)
+      let x = w * CGFloat(u)
+      let env = sin(u * .pi)
+      let carrier = sin(u * .pi * freq + phase)
+      let y = mid + CGFloat(carrier * vals[i] * env * Double(h) * ampScale)
+      if i == 0 { wave.move(to: CGPoint(x: x, y: y)) } else { wave.addLine(to: CGPoint(x: x, y: y)) }
+    }
+    return wave
   }
 
   // MARK: Nebulosa
 
-  private func drawNebula(_ ctx: inout GraphicsContext, size: CGSize, f: SpectrumFrame, t: Double) {
+  private func drawNebula(_ ctx: inout GraphicsContext, size: CGSize, f: SpectrumFrame, t: Double, fx: WavesFX) {
     let w = size.width, h = size.height
     let vals = resample(f.bands, count: rich ? 64 : 40)
-    let bass = Double(f.bass), kick = Double(f.kick)
+    let bass = Double(f.bass), kick = Double(f.kick), glow = fx.glow
     let colors = [palette.vibrant, palette.vibrant2, Theme.sky, Theme.rose]
-    if dark { ctx.blendMode = .plusLighter }
+
+    // Nuvem de fundo
+    do {
+      var nc = layer(ctx, fx, 0.12)
+      let r = max(w, h) * 0.6
+      let c = CGPoint(x: w * 0.5, y: h * 0.45)
+      let a = (dark ? 0.16 : 0.10) * (0.4 + 0.6 * glow)
+      nc.scaleBy(x: 1, y: 0.7)
+      let cc = CGPoint(x: c.x, y: c.y / 0.7)
+      nc.fill(Path(ellipseIn: CGRect(x: cc.x - r, y: cc.y - r, width: 2 * r, height: 2 * r)), with: .radialGradient(
+        Gradient(colors: [palette.vibrant2.opacity(a), palette.vibrant.opacity(a * 0.4), .clear]),
+        center: cc, startRadius: 0, endRadius: r))
+    }
+
+    // Estrelas distantes (andam pouco) e próximas (andam mais), acendem na batida
+    for (depth, range) in [(0.12, 0..<16), (0.45, 16..<28)] {
+      let sc = layer(ctx, fx, depth)
+      var stars = Path()
+      for s in range {
+        let sx = w * CGFloat((Double((s * 37) % 100) / 100.0))
+        let sy = h * CGFloat((Double((s * 73 + 19) % 100) / 100.0))
+        let twinkle = 0.5 + 0.5 * sin(t * 1.3 + Double(s) * 2.4)
+        let near = depth > 0.3
+        let pulse = (near ? 1.6 : 1.1) + (near ? 2.0 : 1.2) * twinkle + 3.5 * glow * Double((s % 3) + 1) / 3
+        stars.addEllipse(in: CGRect(x: sx - pulse / 2, y: sy - pulse / 2, width: pulse, height: pulse))
+      }
+      sc.fill(stars, with: .color(.white.opacity((depth > 0.3 ? 0.55 : 0.38) + 0.3 * glow)))
+    }
+
     for ribbon in 0..<4 {
+      let depth = Double(ribbon) / 3.0                       // 0 = fundo, 1 = frente
+      var lc = layer(ctx, fx, 0.25 + 0.75 * depth)
+      if dark { lc.blendMode = .plusLighter }
       var path = Path()
       let baseY = h * (0.28 + 0.14 * Double(ribbon))
       for i in 0..<vals.count {
@@ -404,39 +602,38 @@ struct SpectrumVisualizer: View {
         if i == 0 { path.move(to: CGPoint(x: x, y: y)) } else { path.addLine(to: CGPoint(x: x, y: y)) }
       }
       let col = colors[ribbon % colors.count]
+      let scale = CGFloat(0.72 + 0.28 * depth)
       if rich {
-        ctx.stroke(path, with: .color(col.opacity(0.10 + 0.12 * kick)), style: StrokeStyle(lineWidth: 26, lineCap: .round))
+        lc.stroke(path, with: .color(col.opacity(0.07 + 0.10 * glow)), style: StrokeStyle(lineWidth: 26 * scale, lineCap: .round))
       }
-      ctx.stroke(path, with: .color(col.opacity(0.30 + 0.25 * kick)), style: StrokeStyle(lineWidth: 9, lineCap: .round))
-      ctx.stroke(path, with: .color(.white.opacity(0.65)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-    }
-    ctx.blendMode = .normal
-    // Estrelas que acendem na batida (posições fixas, brilho guiado pelo pulso)
-    for s in 0..<28 {
-      let sx = w * CGFloat((Double((s * 37) % 100) / 100.0))
-      let sy = h * CGFloat((Double((s * 73 + 19) % 100) / 100.0))
-      let twinkle = 0.5 + 0.5 * sin(t * 1.3 + Double(s) * 2.4)
-      let pulse = 1.5 + 2.0 * twinkle + 4.0 * kick * Double((s % 3) + 1) / 3
-      ctx.fill(Path(ellipseIn: CGRect(x: sx - pulse / 2, y: sy - pulse / 2, width: pulse, height: pulse)),
-               with: .color(.white.opacity(0.35 + 0.25 * twinkle + 0.4 * kick)))
+      lc.stroke(path, with: .color(col.opacity(0.22 + 0.10 * depth + 0.20 * glow)), style: StrokeStyle(lineWidth: 9 * scale, lineCap: .round))
+      lc.stroke(path, with: .color(.white.opacity(0.35 + 0.25 * depth)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
     }
   }
 
-  private func orbArtwork(kick: Double) -> some View {
+  private func orbArtwork(fx: WavesFX) -> some View {
     GeometryReader { g in
       let d = min(g.size.width, g.size.height) * 0.5
-      ArtworkImage(url: artworkURL, cornerRadius: d / 2, maxPixel: 500)
-        .frame(width: d, height: d)
-        .clipShape(Circle())
-        .overlay(Circle().stroke(.white.opacity(0.3 + 0.4 * kick), lineWidth: 1))
-        .background {
-          // brilho barato (gradiente estático) em vez de .shadow recalculada a cada quadro
-          Circle().fill(RadialGradient(colors: [palette.vibrant.opacity(0.55), .clear], center: .center, startRadius: d * 0.4, endRadius: d * 0.75))
-            .frame(width: d * 1.5, height: d * 1.5)
-        }
-        .scaleEffect(1 + CGFloat(kick) * 0.06)
-        .position(x: g.size.width / 2, y: g.size.height / 2)
+      let s = fx.shift(1.0)
+      ZStack {
+        ArtworkImage(url: artworkURL, cornerRadius: d / 2, maxPixel: 500)
+          .frame(width: d, height: d)
+          .clipShape(Circle())
+        TiltSheen(tilt: fx.tilt, intensity: 0.32 + 0.12 * fx.glow, width: 0.30)
+          .frame(width: d, height: d)
+          .clipShape(Circle())
+        Circle().strokeBorder(.white.opacity(0.28 + 0.36 * fx.glow), lineWidth: 1)
+      }
+      .frame(width: d, height: d)
+      .background {
+        // brilho barato (gradiente estático) em vez de .shadow recalculada a cada quadro
+        Circle().fill(RadialGradient(colors: [palette.vibrant.opacity(0.5), .clear], center: .center, startRadius: d * 0.4, endRadius: d * 0.75))
+          .frame(width: d * 1.5, height: d * 1.5)
+      }
+      .scaleEffect(1 + CGFloat(fx.glow) * 0.05)
+      .position(x: g.size.width / 2 + s.dx, y: g.size.height / 2 + s.dy)
     }
+    .allowsHitTesting(false)
   }
 }
 

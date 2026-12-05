@@ -2,8 +2,8 @@ import AVKit
 import MediaPlayer
 import SwiftUI
 
-/// Full-screen Now Playing — ambient mesh from the artwork, Liquid Glass controls,
-/// and five stages: Capa, Vinil, K7, Ondas 3D and Letra.
+/// Full-screen Now Playing — ambient mesh from the artwork, a capa como estrela e quatro palcos
+/// (Capa, Vinil, K7 e Ondas 3D, trocados pela linha dos pontinhos) mais o modo Letra (botão do rodapé).
 struct NowPlayingView: View {
   @ObservedObject private var app = AppModel.shared
   @ObservedObject private var player = AudioPlayer.shared
@@ -15,32 +15,49 @@ struct NowPlayingView: View {
   @State private var showSuggestions = false
   @State private var suggestions: TrackSuggestions?
   @State private var dragY: CGFloat = 0
+  /// Quantas vezes o player abriu com a dica "deslize para trocar" (some depois das primeiras vezes ou do 1º deslize).
+  @AppStorage("lume.playerSwipeHintCount") private var swipeHintCount = 0
+  @State private var showSwipeHint = false
 
   private var mode: PlayerSurfaceTab { app.playerTab }
+
+  /// Palcos que o deslize alterna (o Letra tem botão próprio no rodapé).
+  private static let swipeStyles: [PlayerSurfaceTab] = [.artwork, .vinyl, .cassette, .waves]
 
   var body: some View {
     ZStack {
       AmbientMeshBackground(palette: player.palette, artworkURL: player.currentArtwork, animate: player.isPlaying)
 
-      VStack(spacing: 0) {
-        topBar
-          .padding(.horizontal, 20)
+      GeometryReader { geo in
+        // iPhone SE / mini em modo compacto: espaços e botões menores, o rodapé nunca é cortado.
+        let tight = geo.size.height < 690
+        VStack(spacing: 0) {
+          topBar
+            .padding(.horizontal, 20)
+            .padding(.top, 6)
+            .contentShape(Rectangle())
+            .gesture(dismissDrag)
+
+          StageSwipeHost(
+            styles: Self.swipeStyles,
+            current: app.playerStyle,
+            enabled: mode != .lyrics && player.currentTrack != nil,
+            caption: styleCaption,
+            onSelect: { selectStyle($0) },
+            onDismissChanged: { dismissChanged($0) },
+            onDismissEnded: { h, predicted in dismissEnded(h, predicted: predicted) }
+          ) {
+            stage
+          }
           .padding(.top, 6)
-          .contentShape(Rectangle())
-          .gesture(dismissDrag)
 
-        stageSwitcher
-          .padding(.top, 6)
-          .padding(.bottom, 4)
-          .zIndex(10)
-
-        stage
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-        controls
-          .padding(.horizontal, 24)
-          .padding(.bottom, 8)
-          .zIndex(10)
+          controls(tight: tight)
+            .padding(.horizontal, 24)
+            .padding(.top, 6)
+            .padding(.bottom, 8)
+            .zIndex(10)
+        }
+        .frame(width: geo.size.width, height: geo.size.height)
       }
       .offset(y: dragY)
       .scaleEffect(1 - min(dragY, 300) / 3000, anchor: .top)
@@ -87,52 +104,120 @@ struct NowPlayingView: View {
     .statusBarHidden(false)
     .onAppear {
       if app.debugOpenQueue { app.debugOpenQueue = false; showQueue = true }
+      // Dica "toque para trocar": só nas primeiras aberturas (decidida ao abrir, para não sumir no meio da tela).
+      showSwipeHint = swipeHintCount < 4
+      swipeHintCount += 1
+    }
+  }
+
+  // MARK: Fechar arrastando
+
+  private func dismissChanged(_ height: CGFloat) {
+    if height > 0 { dragY = height }
+  }
+
+  private func dismissEnded(_ height: CGFloat, predicted: CGFloat) {
+    if height > 120 || predicted > 320 {
+      Haptics.light()
+      app.showPlayer = false
+      dismiss()
+    } else {
+      withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { dragY = 0 }
     }
   }
 
   private var dismissDrag: some Gesture {
     DragGesture(minimumDistance: 12)
-      .onChanged { v in if v.translation.height > 0 { dragY = v.translation.height } }
-      .onEnded { v in
-        if v.translation.height > 120 || v.predictedEndTranslation.height > 320 {
-          Haptics.light()
-          app.showPlayer = false
-          dismiss()
-        } else {
-          withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { dragY = 0 }
-        }
-      }
+      .onChanged { v in dismissChanged(v.translation.height) }
+      .onEnded { v in dismissEnded(v.translation.height, predicted: v.predictedEndTranslation.height) }
   }
 
   // MARK: Top bar
 
+  private static func norm(_ s: String) -> String {
+    s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  /// De onde a música está tocando: legenda pequena + nome da origem. O contexto do player é só um texto
+  /// (título da lista), então o tipo é deduzido por ele: prefixo conhecido, playlist da biblioteca, álbum ou artista da faixa.
+  private var origin: (kicker: String, name: String) {
+    guard let track = player.currentTrack else { return (L("TOCANDO AGORA"), "") }
+    let raw = player.contextTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !raw.isEmpty {
+      let n = Self.norm(raw)
+      if raw.hasPrefix("Rádio · ") {
+        return (L("TOCANDO DA RÁDIO"), String(raw.dropFirst("Rádio · ".count)))
+      }
+      if raw.hasPrefix("Parecidas com ") {
+        return (L("TOCANDO DA RÁDIO"), player.contextDisplay)
+      }
+      if raw.hasPrefix("Mix · ") {
+        return (L("TOCANDO DO MIX"), L(String(raw.dropFirst("Mix · ".count))))
+      }
+      if n == Self.norm("Curtidas") || n == Self.norm(L("Curtidas")) {
+        return (L("TOCANDO DOS SEUS FAVORITOS"), player.contextDisplay)
+      }
+      if n == Self.norm("Baixadas") || n == Self.norm(L("Baixadas")) {
+        return (L("TOCANDO DAS BAIXADAS"), player.contextDisplay)
+      }
+      if store.playlists.contains(where: { Self.norm($0.name) == n }) {
+        return (L("TOCANDO DA PLAYLIST"), raw)
+      }
+      if !track.album.isEmpty, Self.norm(track.album) == n {
+        return (L("TOCANDO DO ÁLBUM"), raw)
+      }
+      if n == Self.norm(LibraryStore.mainArtist(track.artist)) || n == Self.norm(track.artist) {
+        return (L("TOCANDO DO ARTISTA"), raw)
+      }
+      if track.sourceService == "Podcast" {
+        return (L("TOCANDO DO PODCAST"), player.contextDisplay)
+      }
+      if raw.hasPrefix("Top ") || raw.hasPrefix("Em alta") {
+        return (L("TOCANDO DAS PARADAS"), player.contextDisplay)
+      }
+      // Contexto desconhecido: mostra o nome dele, mas nunca repetindo o título da música.
+      if n != Self.norm(track.title) { return (L("TOCANDO AGORA"), player.contextDisplay) }
+    }
+    // Sem contexto: o álbum só se for diferente do título da música; senão o artista.
+    if !track.album.isEmpty, Self.norm(track.album) != Self.norm(track.title) {
+      return (L("TOCANDO AGORA"), track.album)
+    }
+    return (L("TOCANDO AGORA"), track.artist)
+  }
+
   private var topBar: some View {
-    VStack(spacing: 12) {
+    let o = origin
+    return VStack(spacing: 10) {
       Capsule().fill(Theme.text.opacity(0.28)).frame(width: 40, height: 5)
-      HStack {
-        GlassIconButton(systemName: "chevron.down", size: 44) {
-          app.showPlayer = false
-          dismiss()
-        }
-        .accessibilityLabel(L("Fechar player"))
-        Spacer()
+      ZStack {
         VStack(spacing: 1) {
-          Text(L("TOCANDO AGORA"))
+          Text(o.kicker)
             .font(Theme.font(10.5, .semibold))
             .tracking(1.2)
             .foregroundStyle(Theme.secondary)
-          Text(player.contextTitle.isEmpty ? "Lume Music" : player.contextDisplay)
-            .font(Theme.font(13, .semibold))
-            .foregroundStyle(Theme.text)
             .lineLimit(1)
-        }
-        Spacer()
-        HStack(spacing: 8) {
-          GlassIconButton(systemName: "car.fill", size: 42) {
-            app.openCarMode()
+            .minimumScaleFactor(0.75)
+          if !o.name.isEmpty {
+            Text(o.name)
+              .font(Theme.font(14, .semibold))
+              .foregroundStyle(Theme.text)
+              .lineLimit(1)
+              .minimumScaleFactor(0.85)
           }
-          .accessibilityLabel(L("Modo Carro"))
+        }
+        .padding(.horizontal, 58)
+        .frame(maxWidth: .infinity)
+
+        HStack {
+          GlassIconButton(systemName: "chevron.down", size: 42) {
+            app.showPlayer = false
+            dismiss()
+          }
+          .accessibilityLabel(L("Fechar player"))
+          Spacer()
           GlassIconButton(systemName: "ellipsis", size: 42) { showOptions = true }
+            .accessibilityLabel(L("Opções"))
         }
       }
     }
@@ -140,12 +225,18 @@ struct NowPlayingView: View {
 
   // MARK: Stage
 
-  private var stageSwitcher: some View {
-    StageSwitcher(selection: mode) { t in
-      withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) {
-        if t != .lyrics { app.playerStyle = t }
-        app.playerTab = t
-      }
+  private var styleCaption: String {
+    let label = app.playerStyle.label
+    return showSwipeHint ? L("{0} · toque para trocar", label) : label
+  }
+
+  private func selectStyle(_ s: PlayerSurfaceTab) {
+    guard s != app.playerStyle else { return }
+    Haptics.selection()
+    showSwipeHint = false
+    swipeHintCount = 99
+    withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) {
+      app.playerStyle = s   // o didSet já leva o playerTab junto (e grava a mesma preferência de sempre)
     }
   }
 
@@ -168,11 +259,11 @@ struct NowPlayingView: View {
 
   // MARK: Controls
 
-  private var controls: some View {
-    VStack(spacing: mode == .lyrics ? 14 : 20) {
+  private func controls(tight: Bool) -> some View {
+    VStack(spacing: tight ? 8 : (mode == .lyrics ? 14 : 18)) {
       if let track = player.currentTrack { metadata(track) }
       ProgressScrubber()
-      transport
+      transport(tight: tight)
       if mode != .lyrics {
         VolumeRow()
       }
@@ -188,9 +279,10 @@ struct NowPlayingView: View {
       }
       VStack(alignment: .leading, spacing: 3) {
         Text(track.title)
-          .font(Theme.font(mode == .lyrics ? 17 : 22, .bold))
+          .font(Theme.font(mode == .lyrics ? 17 : 25, .bold))
           .foregroundStyle(Theme.text)
           .lineLimit(1)
+          .minimumScaleFactor(0.8)
         if track.sourceService == "Radio", let liveTitle = player.liveRadioNowPlaying, !liveTitle.isEmpty {
           HStack(spacing: 6) {
             Circle().fill(Theme.rose).frame(width: 7, height: 7)
@@ -201,47 +293,57 @@ struct NowPlayingView: View {
             )
           }
           .padding(.vertical, 2)
+        } else if track.sourceService == "Radio" {
+          // Rádio ao vivo: o artista não tem página, então sem chevron nem toque.
+          Text(track.artist)
+            .font(Theme.font(mode == .lyrics ? 14 : 19))
+            .foregroundStyle(Theme.secondary)
+            .lineLimit(1)
         } else {
           Button {
-            if track.sourceService != "Radio" {
-              app.navigateFromPlayer(.artist(LibraryStore.mainArtist(track.artist), nil))
-            }
+            app.navigateFromPlayer(.artist(LibraryStore.mainArtist(track.artist), nil))
           } label: {
-            Text(track.artist)
-              .font(Theme.font(mode == .lyrics ? 14 : 17))
-              .foregroundStyle(Theme.secondary)
-              .lineLimit(1)
+            HStack(spacing: 4) {
+              Text(track.artist)
+                .font(Theme.font(mode == .lyrics ? 14 : 19))
+                .foregroundStyle(Theme.secondary)
+                .lineLimit(1)
+              Image(systemName: "chevron.right")
+                .font(.system(size: mode == .lyrics ? 10 : 12, weight: .bold))
+                .foregroundStyle(Theme.secondary.opacity(0.8))
+            }
           }
           .buttonStyle(.plain)
         }
       }
       Spacer(minLength: 8)
-      DownloadActionButton(track: track)
       let fav = store.isFavorite(track.id)
       Button {
         store.toggleFavorite(track)
       } label: {
         Image(systemName: fav ? "heart.fill" : "heart")
-          .font(.system(size: 18, weight: .semibold))
+          .font(.system(size: 25, weight: .regular))
           .foregroundStyle(fav ? Theme.rose : Theme.text)
           .symbolEffect(.bounce, value: fav)
           .frame(width: 44, height: 44)
-          .glassCircle(interactive: true)
+          .contentShape(Rectangle())
       }
-      .buttonStyle(PressableStyle(scale: 0.88))
+      .buttonStyle(PressableStyle(scale: 0.86))
+      .accessibilityLabel(L("Curtir"))
     }
   }
 
-  private var transport: some View {
-    HStack {
+  private func transport(tight: Bool) -> some View {
+    let playSize: CGFloat = tight ? 66 : (mode == .lyrics ? 70 : 78)
+    let isPodcast = player.currentTrack?.sourceService == "Podcast"
+    return HStack {
       Button { player.shuffleEnabled.toggle(); Haptics.selection() } label: {
         Image(systemName: "shuffle")
-          .font(.system(size: 17, weight: .semibold))
-          .foregroundStyle(player.shuffleEnabled ? Theme.accent : Theme.secondary)
-          .frame(width: 44, height: 44)
+          .font(.system(size: 15, weight: .semibold))
+          .foregroundStyle(player.shuffleEnabled ? Theme.accent : Theme.tertiary)
+          .frame(width: 40, height: 44)
       }
       Spacer()
-      let isPodcast = player.currentTrack?.sourceService == "Podcast"
       Button {
         if isPodcast {
           Haptics.light()
@@ -251,28 +353,29 @@ struct NowPlayingView: View {
         }
       } label: {
         Image(systemName: isPodcast ? "gobackward.15" : "backward.fill")
-          .font(.system(size: isPodcast ? 28 : 30, weight: .semibold))
+          .font(.system(size: isPodcast ? 30 : 34, weight: .semibold))
           .foregroundStyle(Theme.text)
-          .frame(width: 60, height: 60)
+          .frame(width: 60, height: 56)
       }
       .buttonStyle(PressableStyle(scale: 0.82))
       Spacer()
       Button { player.togglePlayPause() } label: {
         ZStack {
+          Circle().fill(Color.white)
           if player.isLoading {
-            ProgressView().controlSize(.large).tint(Theme.text)
+            ProgressView().controlSize(.large).tint(Theme.onPrism)
           } else {
             Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-              .font(.system(size: 34, weight: .bold))
-              .foregroundStyle(Theme.text)
+              .font(.system(size: playSize * 0.42, weight: .bold))
+              .foregroundStyle(Theme.onPrism)
               .contentTransition(.symbolEffect(.replace.downUp))
               .offset(x: player.isPlaying ? 0 : 2)
           }
         }
-        .frame(width: mode == .lyrics ? 70 : 84, height: mode == .lyrics ? 70 : 84)
-        .glassCircle(interactive: true)
+        .frame(width: playSize, height: playSize)
+        .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
       }
-      .buttonStyle(PressableStyle(scale: 0.9))
+      .buttonStyle(PressableStyle(scale: 0.92))
       Spacer()
       Button {
         if isPodcast {
@@ -284,106 +387,219 @@ struct NowPlayingView: View {
         }
       } label: {
         Image(systemName: isPodcast ? "goforward.30" : "forward.fill")
-          .font(.system(size: isPodcast ? 28 : 30, weight: .semibold))
+          .font(.system(size: isPodcast ? 30 : 34, weight: .semibold))
           .foregroundStyle(Theme.text)
-          .frame(width: 60, height: 60)
+          .frame(width: 60, height: 56)
       }
       .buttonStyle(PressableStyle(scale: 0.82))
       Spacer()
       Button { player.repeatMode = player.repeatMode.next; Haptics.selection() } label: {
         Image(systemName: player.repeatMode.icon)
-          .font(.system(size: 17, weight: .semibold))
-          .foregroundStyle(player.repeatMode == .off ? Theme.secondary : Theme.accent)
-          .frame(width: 44, height: 44)
+          .font(.system(size: 15, weight: .semibold))
+          .foregroundStyle(player.repeatMode == .off ? Theme.tertiary : Theme.accent)
+          .frame(width: 40, height: 44)
       }
     }
     .environment(\.layoutDirection, .leftToRight)
   }
 
+  // MARK: Rodapé (Letra · Saída · Sugestões · Fila), cada coisa num lugar só
+
+  private func footerLabel(icon: String, title: String, active: Bool = false) -> some View {
+    VStack(spacing: 3) {
+      Image(systemName: icon)
+        .font(.system(size: 20, weight: .semibold))
+        .frame(height: 26)
+      Text(title)
+        .font(Theme.font(11, .medium))
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+    }
+    .foregroundStyle(active ? Theme.accent : Theme.secondary)
+    .frame(maxWidth: .infinity)
+    .frame(height: 46)
+    .contentShape(Rectangle())
+  }
+
   private var bottomRow: some View {
-    HStack {
+    HStack(spacing: 0) {
       Button {
         Haptics.selection()
         app.playerTab = mode == .lyrics ? app.playerStyle : .lyrics
       } label: {
-        Image(systemName: mode == .lyrics ? "quote.bubble.fill" : "quote.bubble")
-          .font(.system(size: 19, weight: .semibold))
-          .foregroundStyle(mode == .lyrics ? Theme.accent : Theme.secondary)
-          .frame(width: 48, height: 40)
+        footerLabel(icon: mode == .lyrics ? "quote.bubble.fill" : "quote.bubble", title: L("Letra"), active: mode == .lyrics)
       }
-      Spacer()
+      .buttonStyle(PressableStyle(scale: 0.92))
+
+      VStack(spacing: 3) {
+        AirPlayButton()
+          .frame(maxWidth: .infinity)
+          .frame(height: 26)
+        Text(L("Saída"))
+          .font(Theme.font(11, .medium))
+          .lineLimit(1)
+          .minimumScaleFactor(0.8)
+          .foregroundStyle(Theme.secondary)
+          .contentShape(Rectangle())
+          .onTapGesture { AirPlayRouter.present() }
+      }
+      .frame(maxWidth: .infinity)
+      .frame(height: 46)
+
       if player.sleepRemainingSeconds > 0 {
         Button { showOptions = true; Haptics.light() } label: {
-          Label(Theme.formatTime(Double(player.sleepRemainingSeconds)), systemImage: "moon.zzz.fill")
-            .font(Theme.font(12.5, .semibold))
-            .foregroundStyle(Theme.accent)
-            .monospacedDigit()
-            .frame(minHeight: 40)
+          VStack(spacing: 3) {
+            Image(systemName: "moon.zzz.fill")
+              .font(.system(size: 20, weight: .semibold))
+              .frame(height: 26)
+            Text(Theme.formatTime(Double(player.sleepRemainingSeconds)))
+              .font(Theme.font(11, .semibold))
+              .monospacedDigit()
+              .lineLimit(1)
+          }
+          .foregroundStyle(Theme.accent)
+          .frame(maxWidth: .infinity)
+          .frame(height: 46)
+          .contentShape(Rectangle())
         }
-        Spacer()
+        .buttonStyle(PressableStyle(scale: 0.92))
       }
-      AirPlayButton()
-        .frame(width: 48, height: 40)
-      Spacer()
-      if suggestions != nil {
-        Button { showSuggestions = true; Haptics.light() } label: {
-          Image(systemName: "sparkles")
-            .font(.system(size: 19, weight: .semibold))
-            .foregroundStyle(Theme.secondary)
-            .frame(width: 48, height: 40)
-        }
-        .accessibilityLabel(L("Sugestões de músicas"))
-        Spacer()
+
+      Button { showSuggestions = true; Haptics.light() } label: {
+        footerLabel(icon: "sparkles", title: L("Sugestões"))
       }
+      .buttonStyle(PressableStyle(scale: 0.92))
+      .disabled(suggestions == nil)
+      .opacity(suggestions == nil ? 0.4 : 1)
+      .accessibilityLabel(L("Sugestões de músicas"))
+
       Button { showQueue = true; Haptics.light() } label: {
-        Image(systemName: "list.bullet")
-          .font(.system(size: 19, weight: .semibold))
-          .foregroundStyle(Theme.secondary)
-          .frame(width: 48, height: 40)
+        footerLabel(icon: "list.bullet", title: L("Fila"))
       }
+      .buttonStyle(PressableStyle(scale: 0.92))
     }
+    .environment(\.layoutDirection, .leftToRight)
   }
 }
 
-/// Botão de download isolado: observa DownloadManager sem re-renderizar o NowPlayingView inteiro a cada tick.
-private struct DownloadActionButton: View {
-  let track: Track
-  @ObservedObject private var store = LibraryStore.shared
-  @ObservedObject private var downloads = DownloadManager.shared
+// MARK: - Palco + linha dos pontinhos (troca Capa · Vinil · K7 · Ondas)
+
+/// Envolve o palco atual. O deslize horizontal sobre o palco continua sendo dos palcos (na Capa: próxima/anterior faixa).
+/// O estilo troca pela linha dos pontinhos: toque num pontinho, toque no nome (avança) ou deslizar na própria linha.
+/// Arrastar para baixo (palco ou linha) fecha a tela, como na barra do topo.
+private struct StageSwipeHost<Content: View>: View {
+  let styles: [PlayerSurfaceTab]
+  let current: PlayerSurfaceTab
+  let enabled: Bool
+  let caption: String
+  let onSelect: (PlayerSurfaceTab) -> Void
+  let onDismissChanged: (CGFloat) -> Void
+  let onDismissEnded: (CGFloat, CGFloat) -> Void
+  @ViewBuilder let content: () -> Content
+
+  @State private var axis: Axis?
+
+  private var index: Int { styles.firstIndex(of: current) ?? 0 }
 
   var body: some View {
-    Button {
-      if store.isDownloaded(track.id) {
-        Haptics.selection()
-        AppModel.shared.showToast(L("Esta música já está salva no iPhone"))
-      } else if downloads.isDownloading(track.id) {
-        downloads.cancel(track.id)
-      } else {
-        Haptics.light()
-        downloads.download(track)
+    VStack(spacing: 0) {
+      content()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        // Só o vertical (fechar). Gestos dos palcos (faixa, vinil, pitch) são dos filhos e têm prioridade.
+        .gesture(verticalDismiss, including: enabled ? .all : .none)
+      if enabled { pager }
+    }
+  }
+
+  private var verticalDismiss: some Gesture {
+    DragGesture(minimumDistance: 14)
+      .onChanged { v in
+        let t = v.translation
+        if axis == nil { axis = abs(t.width) > abs(t.height) ? .horizontal : .vertical }
+        if axis == .vertical { onDismissChanged(t.height) }
       }
-    } label: {
-      ZStack {
-        if let p = downloads.progressById[track.id] {
-          Circle().stroke(Theme.text.opacity(0.15), lineWidth: 2.4).frame(width: 20, height: 20)
-          Circle().trim(from: 0, to: CGFloat(p))
-            .stroke(Theme.text, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
-            .rotationEffect(.degrees(-90))
-            .frame(width: 20, height: 20)
+      .onEnded { v in
+        let ax = axis
+        axis = nil
+        if ax == .vertical { onDismissEnded(v.translation.height, v.predictedEndTranslation.height) }
+      }
+  }
+
+  /// Deslizar na linha: horizontal troca o estilo, vertical para baixo fecha.
+  private var rowSwipe: some Gesture {
+    DragGesture(minimumDistance: 14)
+      .onChanged { v in
+        let t = v.translation
+        if axis == nil { axis = abs(t.width) > abs(t.height) ? .horizontal : .vertical }
+        if axis == .vertical { onDismissChanged(t.height) }
+      }
+      .onEnded { v in
+        let ax = axis
+        axis = nil
+        if ax == .horizontal {
+          let w = v.translation.width
+          let pw = v.predictedEndTranslation.width
+          if (w < -40 || (w < -20 && pw < -140)), index < styles.count - 1 {
+            onSelect(styles[index + 1])
+          } else if (w > 40 || (w > 20 && pw > 140)), index > 0 {
+            onSelect(styles[index - 1])
+          }
         } else {
-          Image(systemName: store.isDownloaded(track.id) ? "arrow.down.circle.fill" : "arrow.down")
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(Theme.text)
+          onDismissEnded(v.translation.height, v.predictedEndTranslation.height)
         }
       }
-      .frame(width: 44, height: 44)
-      .glassCircle(interactive: true)
+  }
+
+  private var pager: some View {
+    HStack(spacing: 6) {
+      HStack(spacing: 0) {
+        ForEach(styles) { s in
+          let on = s == current
+          Button { onSelect(s) } label: {
+            Group {
+              if on {
+                Capsule().fill(Theme.prism).frame(width: 18, height: 5)
+              } else {
+                Circle().fill(Theme.text.opacity(0.3)).frame(width: 5, height: 5)
+              }
+            }
+            .padding(.horizontal, 6)
+            .frame(minWidth: 28, minHeight: 40)
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+        }
+      }
+      .animation(.spring(response: 0.35, dampingFraction: 0.8), value: current)
+      // Toque no nome do estilo: avança para o próximo (volta ao primeiro depois do último).
+      Button { onSelect(styles[(index + 1) % styles.count]) } label: {
+        Text(caption)
+          .font(Theme.font(12.5, .medium))
+          .foregroundStyle(Theme.secondary)
+          .lineLimit(1)
+          .contentTransition(.opacity)
+          .animation(.easeInOut(duration: 0.2), value: caption)
+          .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
     }
-    .buttonStyle(PressableStyle(scale: 0.88))
+    .padding(.horizontal, 20)
+    .frame(maxWidth: .infinity, minHeight: 40)
+    .contentShape(Rectangle())
+    .gesture(rowSwipe)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(L("Estilo do Tocando agora"))
+    .accessibilityValue(current.label)
+    .accessibilityAdjustableAction { dir in
+      let i = index + (dir == .increment ? 1 : -1)
+      if styles.indices.contains(i) { onSelect(styles[i]) }
+    }
   }
 }
 
-// MARK: - Progress scrubber (Apple Music style)
+// MARK: - Progress scrubber (bolinha que cresce ao arrastar)
 
 struct ProgressScrubber: View {
   @ObservedObject private var player = AudioPlayer.shared
@@ -395,19 +611,26 @@ struct ProgressScrubber: View {
     let total = max(1, clock.duration)
     let cur = scrubbing ? value : clock.currentTime
     let frac = min(1, max(0, cur / total))
-    VStack(spacing: 6) {
+    VStack(spacing: 2) {
       GeometryReader { g in
         if g.size.width <= 1 || g.size.height <= 1 {
           Color.clear
         } else {
-          let h: CGFloat = scrubbing ? 12 : 6
+          let w = max(1, g.size.width)
+          let h: CGFloat = scrubbing ? 9 : 5
+          let knob: CGFloat = scrubbing ? 20 : 13
+          let knobX = min(max(w * frac, knob / 2), w - knob / 2)
           ZStack(alignment: .leading) {
-            Capsule().fill(Theme.text.opacity(0.18))
-            Capsule().fill(Theme.text.opacity(scrubbing ? 1 : 0.82))
-              .frame(width: max(h, max(1, g.size.width) * frac))
+            Capsule().fill(Theme.text.opacity(0.2))
+              .frame(height: h)
+            Capsule().fill(Theme.text.opacity(scrubbing ? 1 : 0.88))
+              .frame(width: max(h, w * frac), height: h)
+            Circle().fill(Color.white)
+              .frame(width: knob, height: knob)
+              .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
+              .offset(x: knobX - knob / 2)
           }
-          .frame(height: h)
-          .frame(maxHeight: .infinity)
+          .frame(width: w, height: g.size.height, alignment: .leading)
           .contentShape(Rectangle())
           .gesture(
             DragGesture(minimumDistance: 0)
@@ -425,18 +648,26 @@ struct ProgressScrubber: View {
           .animation(.spring(response: 0.25, dampingFraction: 0.8), value: scrubbing)
         }
       }
-      .frame(height: 22)
+      .frame(height: 28)
 
-      HStack {
-        Text(Theme.formatTime(cur)).monospacedDigit()
-        Spacer()
+      ZStack {
+        HStack {
+          Text(Theme.formatTime(cur))
+            .monospacedDigit()
+            .frame(minWidth: 48, alignment: .leading)
+          Spacer(minLength: 0)
+          Text("-" + Theme.formatTime(max(0, total - cur)))
+            .monospacedDigit()
+            .frame(minWidth: 48, alignment: .trailing)
+        }
         Text(player.currentBitrateLabel)
-          .font(Theme.font(10.5, .bold))
-          .padding(.horizontal, 7)
-          .padding(.vertical, 2)
-          .overlay(Capsule().stroke(Theme.secondary.opacity(0.6), lineWidth: 0.8))
-        Spacer()
-        Text("-" + Theme.formatTime(max(0, total - cur))).monospacedDigit()
+          .font(Theme.font(10, .bold))
+          .lineLimit(1)
+          .minimumScaleFactor(0.7)
+          .padding(.horizontal, 6)
+          .padding(.vertical, 1.5)
+          .overlay(Capsule().stroke(Theme.secondary.opacity(0.55), lineWidth: 0.8))
+          .frame(maxWidth: 160)
       }
       .font(Theme.font(12, .medium))
       .foregroundStyle(Theme.secondary)
@@ -444,6 +675,7 @@ struct ProgressScrubber: View {
     .environment(\.layoutDirection, .leftToRight)
   }
 }
+
 
 // MARK: - System volume (MPVolumeView nativo transparente sobre a barra Liquid Glass)
 
@@ -458,7 +690,7 @@ struct VolumeRow: View {
         volume.step(by: -0.10)
       } label: {
         Image(systemName: "speaker.fill")
-          .font(.system(size: 12, weight: .semibold))
+          .font(.system(size: 11, weight: .semibold))
           .frame(width: 28, height: 28)
           .contentShape(Rectangle())
       }
@@ -469,9 +701,9 @@ struct VolumeRow: View {
         if g.size.width <= 1 || g.size.height <= 1 {
           Color.clear
         } else {
-          let barH: CGFloat = dragging ? 10 : 6
+          let barH: CGFloat = dragging ? 8 : 4
           ZStack(alignment: .leading) {
-            Capsule().fill(Theme.text.opacity(0.18))
+            Capsule().fill(Theme.text.opacity(0.2))
               .frame(height: barH)
             Capsule().fill(Theme.text.opacity(dragging ? 0.98 : 0.78))
               .frame(width: max(barH, max(1, g.size.width) * CGFloat(volume.level)), height: barH)
@@ -491,7 +723,7 @@ struct VolumeRow: View {
         volume.step(by: 0.10)
       } label: {
         Image(systemName: "speaker.wave.3.fill")
-          .font(.system(size: 12, weight: .semibold))
+          .font(.system(size: 11, weight: .semibold))
           .frame(width: 28, height: 28)
           .contentShape(Rectangle())
       }
@@ -644,12 +876,32 @@ private struct VolumeViewHost: UIViewRepresentable {
   }
 }
 
+/// Guarda o seletor de rota para o rótulo "Saída" também abrir o menu (o ícone nativo continua sendo o botão real).
+@MainActor
+enum AirPlayRouter {
+  static weak var picker: AVRoutePickerView?
+
+  static func present() {
+    guard let picker else { return }
+    func firstControl(in view: UIView) -> UIControl? {
+      for sub in view.subviews {
+        if let c = sub as? UIControl { return c }
+        if let nested = firstControl(in: sub) { return nested }
+      }
+      return nil
+    }
+    Haptics.selection()
+    firstControl(in: picker)?.sendActions(for: .touchUpInside)
+  }
+}
+
 struct AirPlayButton: UIViewRepresentable {
   func makeUIView(context: Context) -> AVRoutePickerView {
     let v = AVRoutePickerView()
     v.prioritizesVideoDevices = false
     v.tintColor = UIColor.label.withAlphaComponent(0.62)
     v.activeTintColor = UIColor(Theme.accent)
+    AirPlayRouter.picker = v
     return v
   }
   func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
@@ -663,12 +915,14 @@ struct ArtworkStage: View {
   @ObservedObject private var store = LibraryStore.shared
   @State private var swipe: CGFloat = 0
 
+  /// A capa é a estrela: largura da tela menos 30 pt de cada lado, cantos 16, sombra forte.
+  /// Deslize horizontal = próxima/anterior faixa (gesto de sempre); toque duplo = curtir.
   var body: some View {
     GeometryReader { g in
       if g.size.width <= 1 || g.size.height <= 1 {
         Color.clear
       } else {
-        let side = max(1, min(g.size.width - 48, g.size.height - 24, 390))
+        let side = max(1, min(g.size.width - 60, g.size.height - 8, 560))
         AnimatedArtworkView(
           staticURL: player.currentArtwork,
           animatedURL: player.currentAnimatedArtURL,
@@ -677,8 +931,8 @@ struct ArtworkStage: View {
           enableLiveMotion: store.animatedArtEnabled
         )
         .frame(width: side, height: side)
-        .scaleEffect(player.isPlaying ? 1 : 0.84)
-        .shadow(color: .black.opacity(player.isPlaying ? 0.38 : 0.22), radius: player.isPlaying ? 30 : 16, y: player.isPlaying ? 20 : 10)
+        .scaleEffect(player.isPlaying ? 1 : 0.9)
+        .shadow(color: .black.opacity(player.isPlaying ? 0.5 : 0.3), radius: player.isPlaying ? 34 : 18, y: player.isPlaying ? 22 : 10)
         .offset(x: swipe)
         .rotation3DEffect(.degrees(Double(swipe) / 12), axis: (0, 1, 0), perspective: 0.6)
         .animation(.spring(response: 0.5, dampingFraction: 0.72), value: player.isPlaying)
@@ -943,6 +1197,8 @@ struct PlayerOptionsSheet: View {
             Button { playlistTrack = tr } label: { Label(L("Adicionar a uma playlist"), systemImage: "text.badge.plus") }
             Button { dismiss(); app.navigateFromPlayer(.artist(LibraryStore.mainArtist(tr.artist), nil)) } label: { Label(L("Ver artista"), systemImage: "music.mic") }
             Button { player.startRadio(from: tr); dismiss() } label: { Label(L("Iniciar rádio desta música"), systemImage: "dot.radiowaves.left.and.right") }
+            OptionsDownloadRow(track: tr)
+            Button { dismiss(); app.openCarMode() } label: { Label(L("Modo Carro"), systemImage: "car.fill") }
             Button { showShareCard = true } label: {
               Label(L("Compartilhar cartão da música"), systemImage: "photo.on.rectangle.angled")
             }
@@ -1084,6 +1340,37 @@ struct PlayerOptionsSheet: View {
     nf.maximumFractionDigits = 2
     let s = nf.string(from: NSNumber(value: rate)) ?? "\(rate)"
     return "\(s)×"
+  }
+}
+
+/// "Baixar" / "Baixada" no menu ⋯ (saiu do meio do player). Mesmo comportamento do botão antigo.
+private struct OptionsDownloadRow: View {
+  let track: Track
+  @ObservedObject private var store = LibraryStore.shared
+  @ObservedObject private var downloads = DownloadManager.shared
+
+  var body: some View {
+    let done = store.isDownloaded(track.id)
+    let progress = downloads.progressById[track.id]
+    Button {
+      if done {
+        Haptics.selection()
+        AppModel.shared.showToast(L("Esta música já está salva no iPhone"))
+      } else if downloads.isDownloading(track.id) {
+        downloads.cancel(track.id)
+      } else {
+        Haptics.light()
+        downloads.download(track)
+      }
+    } label: {
+      if done {
+        Label(L("Baixada"), systemImage: "arrow.down.circle.fill")
+      } else if let progress {
+        Label(L("Baixando… {0}%", Int((progress * 100).rounded())), systemImage: "stop.circle")
+      } else {
+        Label(L("Baixar"), systemImage: "arrow.down.circle")
+      }
+    }
   }
 }
 

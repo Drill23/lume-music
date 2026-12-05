@@ -328,7 +328,7 @@ struct CountryChartView: View {
 
         LazyVStack(spacing: 0) {
           ForEach(Array(b.topSongs.uniqueById().enumerated()), id: \.element.id) { idx, tr in
-            TrackRow(track: tr, rank: idx + 1, queue: b.topSongs)
+            RankedTrackRow(track: tr, rank: idx + 1, queue: b.topSongs)
           }
         }
         .padding(.horizontal, 20)
@@ -368,7 +368,7 @@ struct CountryChartView: View {
             .padding(.horizontal, 20)
           LazyVStack(spacing: 0) {
             ForEach(Array(b.trending.uniqueById().enumerated()), id: \.element.id) { idx, tr in
-              TrackRow(track: tr, rank: idx + 1, queue: b.trending)
+              RankedTrackRow(track: tr, rank: idx + 1, queue: b.trending)
             }
           }
           .padding(.horizontal, 20)
@@ -483,7 +483,7 @@ struct GenreHubView: View {
         } : nil)
         VStack(spacing: 0) {
           ForEach(Array(b.topSongs.prefix(12).uniqueById().enumerated()), id: \.element.id) { idx, tr in
-            TrackRow(track: tr, rank: idx + 1, queue: b.topSongs, continuesList: true)
+            RankedTrackRow(track: tr, rank: idx + 1, queue: b.topSongs, continuesList: true)
           }
         }
         .padding(.horizontal, 20)
@@ -592,7 +592,7 @@ struct RemotePlaylistView: View {
             EmptyStateView(icon: "music.note.list", title: L("Faixas indisponíveis"), message: L("Não foi possível carregar as músicas desta playlist agora."))
           } else {
             ForEach(Array(tracks.uniqueById().enumerated()), id: \.element.id) { idx, tr in
-              TrackRow(track: tr, rank: idx + 1, queue: tracks, continuesList: true)
+              RankedTrackRow(track: tr, rank: idx + 1, queue: tracks, continuesList: true)
               if idx < tracks.count - 1 {
                 Divider().overlay(Theme.hairline).padding(.leading, 62)
               }
@@ -677,7 +677,7 @@ struct MixDetailView: View {
 
         LazyVStack(spacing: 0) {
           ForEach(Array(mix.tracks.uniqueById().enumerated()), id: \.element.id) { idx, tr in
-            TrackRow(track: tr, rank: idx + 1, queue: mix.tracks, continuesList: !(["mix_br_radar", "mix_global_wave"].contains(mix.id)))
+            RankedTrackRow(track: tr, rank: idx + 1, queue: mix.tracks, continuesList: !(["mix_br_radar", "mix_global_wave"].contains(mix.id)))
           }
         }
         .padding(.horizontal, 20)
@@ -941,7 +941,7 @@ struct ReplayView: View {
                 let tracks = summary.topTracks.map(\.track)
                 ForEach(Array(summary.topTracks.enumerated()), id: \.element.track.id) { idx, item in
                   HStack(spacing: 6) {
-                    TrackRow(track: item.track, rank: idx + 1, queue: tracks)
+                    RankedTrackRow(track: item.track, rank: idx + 1, queue: tracks)
                     Text("\(item.count)×")
                       .font(Theme.font(12, .semibold))
                       .foregroundStyle(Theme.secondary)
@@ -1206,5 +1206,62 @@ struct GenresHubView: View {
       SectionHeader(title: title)
       content().padding(.horizontal, 20)
     }
+  }
+}
+
+// MARK: - 6.4 · Coleções do Explorar (Climas, Décadas, Países)
+
+struct ExploreCollectionView: View {
+  enum Kind { case moods, decades, countries }
+  let kind: Kind
+  private let cols = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+
+  private var title: String {
+    switch kind {
+    case .moods: return L("Climas")
+    case .decades: return L("Décadas")
+    case .countries: return L("Países")
+    }
+  }
+
+  private var subtitle: String {
+    switch kind {
+    case .moods: return L("Climas e momentos para cada hora")
+    case .decades: return L("Os hits de cada época")
+    case .countries: return L("Top 50 de cada país")
+    }
+  }
+
+  var body: some View {
+    LumeScroll {
+      VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 4) {
+          Text(title)
+            .font(Theme.font(34, .bold))
+            .foregroundStyle(Theme.text)
+          Text(subtitle)
+            .font(Theme.font(14))
+            .foregroundStyle(Theme.secondary)
+        }
+        .padding(.horizontal, FeedLayout.gutter)
+
+        LazyVGrid(columns: cols, spacing: 12) {
+          switch kind {
+          case .moods:
+            ForEach(MoodCategory.activities) { m in MoodCard(mood: m) }
+          case .decades:
+            ForEach(MoodCategory.decades) { m in MoodCard(mood: m) }
+          case .countries:
+            ForEach(ChartPlace.ordered(for: ChartPlace.userPlace).filter { !$0.isGlobal }.map(\.chartCountry)) { c in CountryFlagCard(country: c, width: nil) }
+          }
+        }
+        .padding(.horizontal, FeedLayout.gutter)
+      }
+      .padding(.top, 8)
+      .padding(.bottom, 20)
+    }
+    .lumeTabScroll()
+    .background(Theme.canvas.ignoresSafeArea())
+    .lumeDetailChrome(title: title, threshold: 40)
   }
 }

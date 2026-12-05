@@ -81,6 +81,7 @@ struct CassetteStage: View {
         }
       }
     }
+    .usesDeviceTilt()
     .onAppear { anchor() }
     .onChange(of: clock.currentTime) { _, _ in anchor() }
     .onChange(of: player.isPlaying) { _, _ in anchor() }
@@ -89,6 +90,7 @@ struct CassetteStage: View {
       // aquece o outro lado para o flip não piscar
       let px = Int(380 * displayScale)
       _ = await LumeTextures.shared.cassette(style: store.cassetteStyle, sideB: true, px: px)
+      _ = await CassetteGlossCache.shared.depth(style: store.cassetteStyle, px: px)
     }
   }
 
@@ -179,12 +181,15 @@ private struct VUDock: View {
       } else {
         let w = max(1, min(64, (g.size.width - 30) / 2))
         let face = LumeTextures.shared.vuFace(px: max(2, Int(w * displayScale)))
-        TimelineView(.animation(minimumInterval: gov.reduced ? 1.0 / 20.0 : 1.0 / 30.0, paused: !gov.isActive || !player.isPlaying)) { tl in
+        // Com a música parada só segue rodando (para o reflexo do vidro acompanhar a inclinação) se o desempenho permitir.
+        TimelineView(.animation(minimumInterval: gov.reduced ? 1.0 / 20.0 : 1.0 / 30.0, paused: !gov.isActive || (!player.isPlaying && gov.reduced))) { tl in
+          let now = tl.date.timeIntervalSinceReferenceDate
           let raw = levels(at: tl.date)
-          let s = phys.step(now: tl.date.timeIntervalSinceReferenceDate, targetL: raw.0, targetR: raw.1)
+          let s = phys.step(now: now, targetL: raw.0, targetR: raw.1)
+          let tilt = DeviceTilt.shared.sample(at: now)
           HStack(spacing: 10) {
-            dial(face, w: w, level: s.0)
-            dial(face, w: w, level: s.1)
+            dial(face, w: w, level: s.0, tilt: tilt)
+            dial(face, w: w, level: s.1, tilt: tilt)
           }
           .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -196,23 +201,50 @@ private struct VUDock: View {
     .accessibilityHidden(true)
   }
 
-  private func dial(_ face: UIImage, w: CGFloat, level: Double) -> some View {
+  private func dial(_ face: UIImage, w: CGFloat, level: Double, tilt: DeviceTilt.Tilt) -> some View {
     let h = w * 0.62
+    let lv = min(1, max(0, level))
+    let fancy = !gov.reduced
+    let shape = RoundedRectangle(cornerRadius: h * 0.16, style: .continuous)
     return ZStack {
       Image(uiImage: face).resizable().frame(width: w, height: h)
+      // luz de fundo quente: respira com o nível
+      RadialGradient(colors: [Color(red: 1.0, green: 0.70, blue: 0.28).opacity(0.07 + 0.36 * lv),
+                              Color(red: 1.0, green: 0.62, blue: 0.20).opacity(0)],
+                     center: UnitPoint(x: 0.5, y: 1.0), startRadius: 0, endRadius: w * 0.62)
+        .frame(width: w, height: h)
+        .blendMode(.screen)
+      // sombra da agulha sobre o mostrador (oposta à luz)
+      Capsule()
+        .fill(Color.black.opacity(0.22))
+        .frame(width: 1.3, height: h * 0.80)
+        .rotationEffect(.degrees(-48 + 96 * lv), anchor: .bottom)
+        .position(x: w / 2, y: h - h * 0.40)
+        .offset(x: 1.0 - tilt.x * 1.6, y: 0.9)
       Capsule()
         .fill(Color.black.opacity(0.85))
         .frame(width: 1.3, height: h * 0.80)
-        .rotationEffect(.degrees(-48 + 96 * min(1, max(0, level))), anchor: .bottom)
+        .rotationEffect(.degrees(-48 + 96 * lv), anchor: .bottom)
         .position(x: w / 2, y: h - h * 0.40)
       Circle().fill(Color.black.opacity(0.85)).frame(width: h * 0.10).position(x: w / 2, y: h * 0.99)
       Circle()
         .fill(level > 0.84 ? Color.red : Color.red.opacity(0.2))
         .frame(width: h * 0.09)
         .position(x: w * 0.88, y: h * 0.84)
+      // vidro: reflexo que corre com a inclinação + borda de relevo
+      TiltSheen(tilt: tilt, intensity: 0.55, width: 0.30, angle: -24)
+        .frame(width: w, height: h)
+      if fancy {
+        TiltSheen(tilt: DeviceTilt.Tilt(x: tilt.x + 0.5, y: tilt.y), intensity: 0.35, width: 0.05, angle: -24)
+          .frame(width: w, height: h)
+      }
+      shape
+        .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.45), Color.white.opacity(0.0), Color.black.opacity(0.35)],
+                                     startPoint: .top, endPoint: .bottom), lineWidth: 0.8)
+        .frame(width: w, height: h)
     }
     .frame(width: w, height: h)
-    .clipShape(RoundedRectangle(cornerRadius: h * 0.16, style: .continuous))
+    .clipShape(shape)
   }
 
   private func levels(at date: Date) -> (Double, Double) {
@@ -267,9 +299,11 @@ final class ReelState {
     let dt = last == 0 ? 0 : min(0.1, max(0, now - last))
     last = now
     if animate {
-      // velocidade linear da fita constante: ω = k / raio (carretel cheio gira mais devagar)
-      aL -= 14.0 / Double(max(0.03, rL)) * dt
-      aR -= 14.0 / Double(max(0.03, rR)) * dt
+      // física: a fita passa na mesma velocidade linear v pelos dois rolos, então ω = v / raio
+      // (rolo menor gira mais rápido). v e raio em larguras da fita; ω em rad/s -> graus.
+      let v = 0.34
+      aL -= v / Double(max(0.03, rL)) * 180 / .pi * dt
+      aR -= v / Double(max(0.03, rR)) * 180 / .pi * dt
     }
     return (aL, aR)
   }
@@ -292,6 +326,7 @@ struct CassetteTape: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @ObservedObject private var gov = PerfGovernor.shared
   @State private var layers: CassetteLayers?
+  @State private var depth: UIImage?
   @State private var reels = ReelState()
 
   private var safeWidth: CGFloat { max(1, width) }
@@ -304,14 +339,7 @@ struct CassetteTape: View {
     let parts = LumeTextures.shared.tapeParts()
     ZStack {
       if let L {
-        Image(uiImage: L.shadow)
-          .resizable()
-          .frame(width: w * (1 + 2 * TapeGeo.shadowMarginX), height: h + w * (TapeGeo.shadowMarginTop + TapeGeo.shadowMarginBottom))
-          .offset(y: w * (TapeGeo.shadowMarginBottom - TapeGeo.shadowMarginTop) / 2)
-          .allowsHitTesting(false)
-        Image(uiImage: L.back).resizable().frame(width: w, height: h)
-        reelLayer(w: w, h: h, parts: parts)
-        Image(uiImage: L.front).resizable().frame(width: w, height: h)
+        tapeStage(L: L, w: w, h: h, parts: parts)
         labelText(w: w)
       } else {
         RoundedRectangle(cornerRadius: w * 0.034, style: .continuous).fill(Color.white.opacity(0.08)).frame(width: w, height: h)
@@ -320,25 +348,67 @@ struct CassetteTape: View {
     .environment(\.layoutDirection, .leftToRight)
     .frame(width: w, height: h)
     .task(id: "\(style.rawValue)|\(sideB)|\(px)") {
-      if let hit = LumeTextures.shared.cachedCassette(style: style, sideB: sideB, px: px) { layers = hit; return }
-      layers = await LumeTextures.shared.cassette(style: style, sideB: sideB, px: px)
+      if let hit = LumeTextures.shared.cachedCassette(style: style, sideB: sideB, px: px) {
+        layers = hit
+      } else {
+        layers = await LumeTextures.shared.cassette(style: style, sideB: sideB, px: px)
+      }
+      depth = await CassetteGlossCache.shared.depth(style: style, px: px)
     }
   }
 
-  // MARK: carretéis (única parte que anima)
+  // MARK: palco da fita (reflexos + carretéis, num único relógio)
 
   @ViewBuilder
-  private func reelLayer(w: CGFloat, h: CGFloat, parts: (hub: UIImage, pack: UIImage)) -> some View {
+  private func tapeStage(L: CassetteLayers, w: CGFloat, h: CGFloat, parts: (hub: UIImage, pack: UIImage)) -> some View {
     if let live {
-      TimelineView(.animation(minimumInterval: reduceMotion ? 1 : (gov.reduced ? 1.0 / 20.0 : 1.0 / 30.0), paused: !gov.isActive || !live.playing)) { tl in
-        reelsView(p: live.progress(at: tl.date), now: tl.date.timeIntervalSinceReferenceDate, w: w, h: h, parts: parts, animate: live.playing && !reduceMotion)
+      // Roda com a música tocando (carretéis) ou, com a música parada, só enquanto o desempenho deixa o brilho acompanhar a inclinação.
+      let still = reduceMotion || gov.reduced
+      TimelineView(.animation(minimumInterval: reduceMotion ? 1 : gov.frameInterval, paused: !gov.isActive || (!live.playing && still))) { tl in
+        let now = tl.date.timeIntervalSinceReferenceDate
+        stageLayers(L: L, w: w, h: h, parts: parts, p: live.progress(at: tl.date), now: now,
+                    tilt: DeviceTilt.shared.sample(at: now), animate: live.playing && !reduceMotion)
       }
     } else {
-      reelsView(p: progress, now: 0, w: w, h: h, parts: parts, animate: false)
+      stageLayers(L: L, w: w, h: h, parts: parts, p: progress, now: 0, tilt: .rest, animate: false)
     }
   }
 
-  private func reelsView(p: Double, now: Double, w: CGFloat, h: CGFloat, parts: (hub: UIImage, pack: UIImage), animate: Bool) -> some View {
+  private func stageLayers(L: CassetteLayers, w: CGFloat, h: CGFloat, parts: (hub: UIImage, pack: UIImage),
+                           p: Double, now: Double, tilt: DeviceTilt.Tilt, animate: Bool) -> some View {
+    let fancy = !gov.reduced
+    let win = CGRect(x: TapeGeo.windowRect.minX * w, y: TapeGeo.windowRect.minY * w,
+                     width: TapeGeo.windowRect.width * w, height: TapeGeo.windowRect.height * w)
+    // a sombra cai para o lado oposto à luz
+    let shX = fancy ? -tilt.x * w * 0.030 : 0
+    let shY = fancy ? -tilt.y * w * 0.012 : 0
+    let windowDepth = depth ?? CassetteGlossCache.shared.cachedDepth(style: style, px: px)
+    return ZStack {
+      Image(uiImage: L.shadow)
+        .resizable()
+        .frame(width: w * (1 + 2 * TapeGeo.shadowMarginX), height: h + w * (TapeGeo.shadowMarginTop + TapeGeo.shadowMarginBottom))
+        .offset(x: shX, y: w * (TapeGeo.shadowMarginBottom - TapeGeo.shadowMarginTop) / 2 + shY)
+        .allowsHitTesting(false)
+      Image(uiImage: L.back).resizable().frame(width: w, height: h)
+      reelsView(p: p, now: now, w: w, h: h, parts: parts, animate: animate, tilt: tilt, fancy: fancy)
+      if let windowDepth {
+        // os rolos ficam "atrás do plástico": levemente mais escuros, com sombra interna da janela
+        Image(uiImage: windowDepth).resizable()
+          .frame(width: win.width, height: win.height)
+          .position(x: win.midX, y: win.midY)
+          .allowsHitTesting(false)
+      }
+      Image(uiImage: L.front).resizable().frame(width: w, height: h)
+      CassetteGloss(style: style, tilt: tilt, w: w, h: h, fancy: fancy)
+    }
+    .frame(width: w, height: h)
+  }
+
+  // MARK: carretéis (única parte que gira)
+
+  private func reelsView(p: Double, now: Double, w: CGFloat, h: CGFloat, parts: (hub: UIImage, pack: UIImage),
+                         animate: Bool, tilt: DeviceTilt.Tilt, fancy: Bool) -> some View {
+    // quantidade de fita: o rolo esquerdo diminui e o direito aumenta com o progresso da música
     let a = TapeGeo.rFull * TapeGeo.rFull - TapeGeo.rEmpty * TapeGeo.rEmpty
     let q = CGFloat(min(1, max(0, p)))
     let rL = sqrt(TapeGeo.rFull * TapeGeo.rFull - q * a)
@@ -346,9 +416,19 @@ struct CassetteTape: View {
     let ang = animate ? reels.step(now: now, rL: rL, rR: rR, animate: true) : (reels.aL, reels.aR)
     let cL = CGPoint(x: TapeGeo.reelL.x * w, y: TapeGeo.reelL.y * w)
     let cR = CGPoint(x: TapeGeo.reelR.x * w, y: TapeGeo.reelR.y * w)
+    let path = tapePath(w: w, rL: rL, rR: rR)
+    let lw = max(1, w * 0.0055)
+    // paralaxe: o conteúdo mais fundo na janela desliza um pouco contra o plástico
+    let par = fancy ? CGSize(width: -tilt.x * w * 0.0035, height: tilt.y * w * 0.0025) : .zero
+    // luz sobre a fita: brilho acetinado cresce com a inclinação
+    let satin = 0.30 + 0.35 * tilt.magnitude
+    let ink = Color(red: 0.30, green: 0.18, blue: 0.10)
     return ZStack {
-      tapePath(w: w, rL: rL, rR: rR)
-        .stroke(Color(red: 0.30, green: 0.18, blue: 0.10), style: StrokeStyle(lineWidth: max(1, w * 0.0055), lineCap: .round))
+      packShadow(c: cL, r: rL * w, tilt: tilt, w: w)
+      packShadow(c: cR, r: rR * w, tilt: tilt, w: w)
+      path.stroke(ink, style: StrokeStyle(lineWidth: lw, lineCap: .round))
+      path.stroke(Color(red: 0.80, green: 0.56, blue: 0.36).opacity(satin), style: StrokeStyle(lineWidth: lw * 0.38, lineCap: .round))
+        .offset(x: -lw * 0.18, y: -lw * 0.26)
       Image(uiImage: parts.pack).resizable()
         .frame(width: TapeGeo.rFull * 2 * w, height: TapeGeo.rFull * 2 * w)
         .scaleEffect(rL / TapeGeo.rFull)
@@ -357,6 +437,10 @@ struct CassetteTape: View {
         .frame(width: TapeGeo.rFull * 2 * w, height: TapeGeo.rFull * 2 * w)
         .scaleEffect(rR / TapeGeo.rFull)
         .position(cR)
+      if fancy {
+        packSheen(c: cL, r: rL * w, tilt: tilt)
+        packSheen(c: cR, r: rR * w, tilt: tilt)
+      }
       Image(uiImage: parts.hub).resizable()
         .frame(width: TapeGeo.hubR * 2 * w, height: TapeGeo.hubR * 2 * w)
         .rotationEffect(.degrees(ang.0))
@@ -365,9 +449,52 @@ struct CassetteTape: View {
         .frame(width: TapeGeo.hubR * 2 * w, height: TapeGeo.hubR * 2 * w)
         .rotationEffect(.degrees(ang.1))
         .position(cR)
+      hubGlint(c: cL, r: TapeGeo.hubR * w, tilt: tilt)
+      hubGlint(c: cR, r: TapeGeo.hubR * w, tilt: tilt)
     }
     .frame(width: w, height: h)
+    .offset(par)
     .allowsHitTesting(false)
+  }
+
+  /// Sombra de contato do rolo de fita no fundo da janela (oposta à luz).
+  private func packShadow(c: CGPoint, r: CGFloat, tilt: DeviceTilt.Tilt, w: CGFloat) -> some View {
+    let end = r * 1.22
+    return Circle()
+      .fill(RadialGradient(stops: [
+        .init(color: .black.opacity(0), location: 0.78),
+        .init(color: .black.opacity(0.40), location: 0.86),
+        .init(color: .black.opacity(0), location: 1),
+      ], center: .center, startRadius: 0, endRadius: end))
+      .frame(width: end * 2, height: end * 2)
+      .position(x: c.x - tilt.x * w * 0.0035 + w * 0.0015, y: c.y + w * 0.0045)
+  }
+
+  /// Brilho cônico do óxido na fita enrolada: não gira com o carretel, só acompanha a luz.
+  private func packSheen(c: CGPoint, r: CGFloat, tilt: DeviceTilt.Tilt) -> some View {
+    let a = 0.15 + 0.18 * tilt.magnitude
+    return Circle()
+      .fill(AngularGradient(stops: [
+        .init(color: .white.opacity(0), location: 0.00),
+        .init(color: Color(red: 1.0, green: 0.86, blue: 0.70).opacity(a), location: 0.05),
+        .init(color: .white.opacity(0), location: 0.12),
+        .init(color: .white.opacity(0), location: 0.50),
+        .init(color: Color(red: 1.0, green: 0.86, blue: 0.70).opacity(a * 0.7), location: 0.55),
+        .init(color: .white.opacity(0), location: 0.62),
+        .init(color: .white.opacity(0), location: 1.00),
+      ], center: .center, angle: .radians(tilt.angle - 0.2)))
+      .frame(width: r * 2, height: r * 2)
+      .position(c)
+  }
+
+  /// Brilho pontual no plástico do carretel (fixo: o carretel gira por baixo dele).
+  private func hubGlint(c: CGPoint, r: CGFloat, tilt: DeviceTilt.Tilt) -> some View {
+    let d = CassetteGloss.lightDir(tilt)
+    return Circle()
+      .fill(RadialGradient(colors: [.white.opacity(0.38), .white.opacity(0.0)],
+                           center: UnitPoint(x: 0.5 + d.x * 0.30, y: 0.5 + d.y * 0.30), startRadius: 0, endRadius: r * 0.9))
+      .frame(width: r * 2, height: r * 2)
+      .position(c)
   }
 
   /// Fita saindo de cada rolo (tangente) até os roletes guia e esticada na borda inferior.

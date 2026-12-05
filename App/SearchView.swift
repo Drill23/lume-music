@@ -5,7 +5,9 @@ struct SearchView: View {
   @ObservedObject private var app = AppModel.shared
   @ObservedObject private var store = LibraryStore.shared
   @ObservedObject private var player = AudioPlayer.shared
+  @ObservedObject private var recents = RecentSearchStore.shared
 
+  @State private var showAllRecents = false
   @State private var query = ""
   @State private var scope: Scope = .all
   @State private var browseTab: BrowseTab = .genres
@@ -65,12 +67,9 @@ struct SearchView: View {
   var body: some View {
     LumeScroll {
       LazyVStack(alignment: .leading, spacing: 24) {
-        VStack(alignment: .leading, spacing: 14) {
-          Text(L("Buscar"))
-            .font(Theme.font(34, .bold))
-            .foregroundStyle(Theme.text)
-          searchField
-          if !trimmed.isEmpty { chips }
+        VStack(alignment: .leading, spacing: 12) {
+          searchRow
+          if trimmed.isEmpty { lyricsPill } else { chips }
         }
         .padding(.horizontal, 20)
 
@@ -83,7 +82,7 @@ struct SearchView: View {
           resultsContent
         }
       }
-      .padding(.top, 6)
+      .padding(.top, 10)
       .padding(.bottom, 16)
     }
     .lumeTabScroll()
@@ -100,7 +99,6 @@ struct SearchView: View {
       scope = .lyrics
       focused = true
     }
-    .onAppear { if app.tab == .search { focused = true } }
     .onChange(of: app.debugSearchText) { _, text in
       if let text { query = text; focused = true; app.debugSearchText = nil }
     }
@@ -108,12 +106,55 @@ struct SearchView: View {
 
   // MARK: Campo de busca
 
+  /// Campo + "Cancelar" (rosa) enquanto o campo está focado.
+  private var searchRow: some View {
+    HStack(spacing: 12) {
+      searchField
+      if focused {
+        Button {
+          Haptics.light()
+          cancelSearch()
+        } label: {
+          Text(L("Cancelar"))
+            .font(Theme.font(16))
+            .foregroundStyle(Theme.accent)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .transition(.move(edge: .trailing).combined(with: .opacity))
+      }
+    }
+    .animation(.easeOut(duration: 0.2), value: focused)
+  }
+
+  /// Limpa o texto, volta ao modo normal e tira o foco (o teclado fecha e o dock volta).
+  private func cancelSearch() {
+    query = ""
+    committedQuery = ""
+    suppressSuggestions = false
+    suggestions = []
+    scope = .all
+    focused = false
+  }
+
+  /// Busca por letra sempre à vista (antes era o botão "Letra" da barra da tela inicial).
+  private var lyricsPill: some View {
+    HStack(spacing: 0) {
+      PrismChip(title: L("Buscar por letra"), systemImage: "quote.bubble.fill", active: scope == .lyrics) {
+        scope = scope == .lyrics ? .all : .lyrics
+        focused = true
+      }
+      Spacer(minLength: 0)
+    }
+  }
+
   private var searchField: some View {
     HStack(spacing: 10) {
       Image(systemName: scope == .lyrics ? "quote.bubble.fill" : "magnifyingglass")
         .font(.system(size: 16, weight: .semibold))
         .foregroundStyle(scope == .lyrics ? Theme.accent : Theme.secondary)
-      TextField(scope == .lyrics ? L("Digite um verso da música…") : L("Músicas, artistas, álbuns ou letra"), text: $query)
+      TextField(scope == .lyrics ? L("Digite um verso da música…") : L("Música, artista ou letra"), text: $query)
         .font(Theme.font(16))
         .foregroundStyle(Theme.text)
         .focused($focused)
@@ -124,7 +165,7 @@ struct SearchView: View {
           let clean = trimmed
           committedQuery = clean
           suppressSuggestions = true
-          store.addSearchTerm(query)
+          rememberQuery(clean)
           focused = false
         }
       if !query.isEmpty {
@@ -148,6 +189,194 @@ struct SearchView: View {
     .padding(.horizontal, 18)
     .frame(height: 50)
     .glassCapsule()
+    .overlay(Capsule().stroke(Theme.accent.opacity(0.9), lineWidth: 1.2).opacity(focused ? 1 : 0))
+    .animation(.easeOut(duration: 0.18), value: focused)
+  }
+
+  // MARK: Buscas recentes (chave lume.search.recent.v1)
+
+  /// Termo digitado e confirmado (Enter ou sugestão): vira item "busca" (ou "busca por letra" no modo letra).
+  private func rememberQuery(_ term: String) {
+    let clean = term.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !clean.isEmpty else { return }
+    recents.add(.query(clean, lyrics: scope == .lyrics))
+    store.addSearchTerm(clean)
+  }
+
+  /// Algo foi aberto/tocado a partir da busca.
+  private func remember(_ item: RecentSearchItem) {
+    recents.add(item)
+    if !trimmed.isEmpty { store.addSearchTerm(trimmed) }
+  }
+
+  private func openRecent(_ item: RecentSearchItem) {
+    Haptics.light()
+    switch item.kind {
+    case .artist:
+      focused = false
+      app.push(.artist(item.title, item.deezerId))
+    case .track:
+      focused = false
+      if let t = item.track { player.playSingle(t, fallbackList: [t]) }
+    case .album:
+      focused = false
+      if let a = item.album { app.push(.album(a)) }
+    case .playlist:
+      focused = false
+      if let pl = item.playlist { app.push(.remotePlaylist(pl)) }
+    case .query, .lyrics:
+      scope = item.kind == .lyrics ? .lyrics : .all
+      committedQuery = item.title
+      suppressSuggestions = true
+      query = item.title
+      focused = false
+    }
+    recents.add(item)
+  }
+
+  private func recentSubtitle(_ item: RecentSearchItem) -> String {
+    switch item.kind {
+    case .artist: return L("Artista")
+    case .track: return item.subtitle.isEmpty ? L("Música") : L("Música · {0}", item.subtitle)
+    case .album: return item.subtitle.isEmpty ? L("Álbum") : L("Álbum · {0}", item.subtitle)
+    case .playlist: return L("Playlist")
+    case .lyrics: return L("Busca por letra")
+    case .query: return L("Busca")
+    }
+  }
+
+  @ViewBuilder
+  private func recentThumb(_ item: RecentSearchItem) -> some View {
+    switch item.kind {
+    case .artist:
+      Group {
+        if item.imageURL.isEmpty {
+          ArtistAvatar(name: item.title, size: 46)
+        } else {
+          ArtworkImage(url: item.imageURL, cornerRadius: 23, maxPixel: 160, placeholderIcon: "person.fill")
+        }
+      }
+      .frame(width: 46, height: 46)
+      .clipShape(Circle())
+      .overlay(Circle().stroke(Theme.hairline, lineWidth: 0.5))
+    case .track:
+      if let t = item.track {
+        TrackArtwork(track: t, cornerRadius: 8, maxPixel: 160)
+          .frame(width: 46, height: 46)
+      } else {
+        ArtworkImage(url: item.imageURL, cornerRadius: 8, maxPixel: 160)
+          .frame(width: 46, height: 46)
+      }
+    case .album, .playlist:
+      ArtworkImage(url: item.imageURL, cornerRadius: 8, maxPixel: 160)
+        .frame(width: 46, height: 46)
+    case .lyrics, .query:
+      Image(systemName: item.kind == .lyrics ? "quote.bubble.fill" : "magnifyingglass")
+        .font(.system(size: 17, weight: .semibold))
+        .foregroundStyle(item.kind == .lyrics ? Theme.accent : Theme.secondary)
+        .frame(width: 46, height: 46)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.fillStrong))
+    }
+  }
+
+  private var recentsSection: some View {
+    let all = recents.items
+    let shown = showAllRecents ? all : Array(all.prefix(5))
+    return VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .firstTextBaseline) {
+        Text(L("Buscas recentes"))
+          .font(Theme.font(20, .bold))
+          .foregroundStyle(Theme.text)
+          .accessibilityAddTraits(.isHeader)
+        Spacer()
+        Button {
+          Haptics.light()
+          withAnimation(.snappy) {
+            recents.clear()
+            store.searchHistory.removeAll()
+            store.save()
+          }
+        } label: {
+          Text(L("Limpar"))
+            .font(Theme.font(14, .medium))
+            .foregroundStyle(Theme.secondary)
+            .frame(minHeight: 32)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+      }
+      .padding(.horizontal, 20)
+
+      VStack(spacing: 0) {
+        ForEach(shown) { item in
+          HStack(spacing: 12) {
+            recentThumb(item)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(item.title)
+                .font(Theme.font(16, .semibold))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+              Text(recentSubtitle(item))
+                .font(Theme.font(13))
+                .foregroundStyle(Theme.secondary)
+                .lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            Button {
+              Haptics.light()
+              withAnimation(.snappy) { recents.remove(item) }
+            } label: {
+              Image(systemName: "xmark")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.tertiary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L("Remover {0}", item.title))
+          }
+          .frame(minHeight: 56)
+          .padding(.horizontal, 20)
+          .contentShape(Rectangle())
+          .onTapGesture { openRecent(item) }
+        }
+      }
+
+      if all.count > 5 && !showAllRecents {
+        Button {
+          Haptics.light()
+          withAnimation(.snappy) { showAllRecents = true }
+        } label: {
+          Text(L("Ver tudo"))
+            .font(Theme.font(14, .medium))
+            .foregroundStyle(Theme.secondary)
+            .frame(minHeight: 36)
+            .padding(.horizontal, 20)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+      }
+    }
+  }
+
+  // MARK: Em alta nas buscas: nome curto
+
+  private struct HotSearch: Identifiable {
+    let full: String
+    let short: String
+    var id: String { full }
+  }
+
+  /// Tira " (feat. …)", " (with …)", " (part. …)" e " [..]" do texto exibido (a busca usa o nome completo).
+  static func shortName(_ full: String) -> String {
+    var t = full
+    t = t.replacingOccurrences(
+      of: #"\s*[\(\[]\s*(?:feat|ft|with|part|participa[çc][ãa]o)\b[^\)\]]*[\)\]]?"#,
+      with: "", options: [.regularExpression, .caseInsensitive])
+    t = t.replacingOccurrences(of: #"\s+[-–]\s*(?:feat|ft)\b.*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+    t = t.replacingOccurrences(of: #"\s*\[[^\]]*\]?"#, with: "", options: .regularExpression)
+    t = t.trimmingCharacters(in: .whitespacesAndNewlines)
+    return t.isEmpty ? full : t
   }
 
   private var chips: some View {
@@ -179,7 +408,7 @@ struct SearchView: View {
             committedQuery = sug
             suppressSuggestions = true
             query = sug
-            store.addSearchTerm(sug)
+            rememberQuery(sug)
             focused = false
           } label: {
             HStack(spacing: 12) {
@@ -228,82 +457,47 @@ struct SearchView: View {
 
   @ViewBuilder
   private var idleContent: some View {
-    if let feed = app.feed, !feed.topBrazil.isEmpty {
-      VStack(alignment: .leading, spacing: 10) {
-        SectionHeader(title: L("Em alta nas buscas"))
-        ScrollView(.horizontal, showsIndicators: false) {
-          HStack(spacing: 8) {
-            ForEach(feed.topBrazil.prefix(8).uniqueById()) { tr in
-              Button {
-                Haptics.light()
-                query = tr.title
-                focused = false
-              } label: {
-                HStack(spacing: 6) {
-                  Image(systemName: "chart.line.uptrend.xyaxis")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Theme.accent)
-                  Text(tr.title)
-                    .font(Theme.font(13, .medium))
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(1)
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 34)
-                .glassCapsule(interactive: true)
-              }
-              .buttonStyle(PressableStyle(scale: 0.96))
-            }
-          }
-          .padding(.horizontal, 20)
-        }
-        .scrollClipDisabled()
-      }
+    if !recents.items.isEmpty {
+      recentsSection
     }
 
-    if !store.searchHistory.isEmpty {
-      VStack(alignment: .leading, spacing: 8) {
-        SectionHeader(title: L("Buscas recentes"), actionLabel: L("Limpar")) {
-          store.searchHistory.removeAll()
-          store.save()
+    if let feed = app.feed, !feed.topBrazil.isEmpty {
+      let hot: [HotSearch] = {
+        var seen = Set<String>()
+        var out: [HotSearch] = []
+        for tr in feed.topBrazil.prefix(10).uniqueById() {
+          let short = Self.shortName(tr.title)
+          if seen.insert(short.lowercased()).inserted { out.append(HotSearch(full: tr.title, short: short)) }
         }
-        VStack(spacing: 0) {
-          ForEach(store.searchHistory.uniqued(), id: \.self) { term in
-            HStack(spacing: 12) {
-              Image(systemName: "clock")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Theme.secondary)
-                .frame(width: 24)
-              Text(term)
-                .font(Theme.font(16))
-                .foregroundStyle(Theme.text)
-                .lineLimit(1)
-              Spacer(minLength: 6)
-              Button {
-                Haptics.light()
-                withAnimation(.snappy) {
-                  store.searchHistory.removeAll { $0 == term }
-                  store.save()
-                }
-              } label: {
-                Image(systemName: "xmark")
-                  .font(.system(size: 12, weight: .semibold))
-                  .foregroundStyle(Theme.tertiary)
-                  .frame(width: 44, height: 44)
-                  .contentShape(Rectangle())
-              }
-              .accessibilityLabel(L("Remover {0}", term))
-            }
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
-            .onTapGesture {
+        return Array(out.prefix(8))
+      }()
+      VStack(alignment: .leading, spacing: 10) {
+        SectionHeader(title: L("Em alta nas buscas"))
+        WrapLayout(spacing: 8, lineSpacing: 10) {
+          ForEach(hot) { item in
+            Button {
               Haptics.light()
-              query = term
+              committedQuery = item.full
+              suppressSuggestions = true
+              query = item.full
               focused = false
+            } label: {
+              HStack(spacing: 6) {
+                Image(systemName: "arrow.up.right")
+                  .font(.system(size: 11, weight: .bold))
+                  .foregroundStyle(Theme.secondary)
+                Text(item.short)
+                  .font(Theme.font(14.5, .medium))
+                  .foregroundStyle(Theme.text)
+                  .lineLimit(1)
+              }
+              .padding(.horizontal, 14)
+              .frame(height: 38)
+              .background(Capsule().fill(Theme.fillStrong.opacity(0.7)))
+              .overlay(Capsule().stroke(Theme.hairline, lineWidth: 0.7))
+              .contentShape(Capsule())
             }
-            if term != store.searchHistory.last {
-              Divider().overlay(Theme.hairline).padding(.leading, 36)
-            }
+            .buttonStyle(PressableStyle(scale: 0.96))
           }
         }
         .padding(.horizontal, 20)
@@ -383,7 +577,7 @@ struct SearchView: View {
         VStack(spacing: 0) {
           ForEach(songs.prefix(6).uniqueById()) { tr in
             TrackRow(track: tr, queue: songs) {
-              store.addSearchTerm(trimmed)
+              remember(.track(tr))
               player.playSingle(tr, fallbackList: songs)
             }
           }
@@ -398,7 +592,7 @@ struct SearchView: View {
         HRow(spacing: 16) {
           ForEach(artists.uniqueById()) { a in
             ArtistBubble(name: a.name, pictureURL: a.pictureURL, deezerId: a.deezerId)
-              .simultaneousGesture(TapGesture().onEnded { store.addSearchTerm(trimmed) })
+              .simultaneousGesture(TapGesture().onEnded { remember(.artist(a)) })
           }
         }
       }
@@ -410,7 +604,7 @@ struct SearchView: View {
         HRow {
           ForEach(albums.uniqueById()) { a in
             AlbumTile(album: a, width: 150)
-              .simultaneousGesture(TapGesture().onEnded { store.addSearchTerm(trimmed) })
+              .simultaneousGesture(TapGesture().onEnded { remember(.album(a)) })
           }
         }
       }
@@ -422,7 +616,7 @@ struct SearchView: View {
         HRow {
           ForEach(playlists.uniqueById()) { pl in
             RemotePlaylistCard(playlist: pl)
-              .simultaneousGesture(TapGesture().onEnded { store.addSearchTerm(trimmed) })
+              .simultaneousGesture(TapGesture().onEnded { remember(.playlist(pl)) })
           }
         }
       }
@@ -445,7 +639,7 @@ struct SearchView: View {
     VStack(spacing: 0) {
       ForEach(list.uniqueById()) { tr in
         TrackRow(track: tr, queue: list) {
-          store.addSearchTerm(trimmed)
+          remember(.track(tr))
           player.playSingle(tr, fallbackList: list)
         }
       }
@@ -461,7 +655,7 @@ struct SearchView: View {
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 22) {
         ForEach(artists.uniqueById()) { a in
           ArtistBubble(name: a.name, pictureURL: a.pictureURL, deezerId: a.deezerId, size: 96)
-            .simultaneousGesture(TapGesture().onEnded { store.addSearchTerm(trimmed) })
+            .simultaneousGesture(TapGesture().onEnded { remember(.artist(a)) })
         }
       }
       .padding(.horizontal, 16)
@@ -479,7 +673,7 @@ struct SearchView: View {
             AlbumTile(album: a, width: g.size.width)
           }
           .aspectRatio(0.84, contentMode: .fit)
-          .simultaneousGesture(TapGesture().onEnded { store.addSearchTerm(trimmed) })
+          .simultaneousGesture(TapGesture().onEnded { remember(.album(a)) })
         }
       }
       .padding(.horizontal, 20)
@@ -497,7 +691,7 @@ struct SearchView: View {
             RemotePlaylistCard(playlist: pl, width: g.size.width)
           }
           .aspectRatio(0.80, contentMode: .fit)
-          .simultaneousGesture(TapGesture().onEnded { store.addSearchTerm(trimmed) })
+          .simultaneousGesture(TapGesture().onEnded { remember(.playlist(pl)) })
         }
       }
       .padding(.horizontal, 20)
@@ -521,6 +715,7 @@ struct SearchView: View {
   private func lyricHitCard(_ hit: LyricSearchHit) -> some View {
     Button {
       Haptics.medium()
+      recents.add(.query(trimmed, lyrics: true))
       store.addSearchTerm(trimmed)
       player.playSingle(hit.track, fallbackList: lyricHits.map(\.track))
     } label: {
@@ -593,7 +788,7 @@ struct SearchView: View {
       case .artist(let a):
         Button {
           Haptics.light()
-          store.addSearchTerm(trimmed)
+          remember(.artist(a))
           focused = false
           app.push(.artist(a.name, a.deezerId))
         } label: {
@@ -626,7 +821,7 @@ struct SearchView: View {
       case .song(let t):
         Button {
           Haptics.medium()
-          store.addSearchTerm(trimmed)
+          remember(.track(t))
           focused = false
           player.playSingle(t, fallbackList: songs)
         } label: {
@@ -743,5 +938,102 @@ struct SearchView: View {
     if Task.isCancelled { return }
     resultsFor = q
     loading = false
+  }
+}
+
+
+// MARK: - Buscas recentes (6.4.0)
+
+/// Item da lista "Buscas recentes": o que a pessoa buscou ou abriu pela busca.
+struct RecentSearchItem: Codable, Identifiable, Hashable {
+  enum Kind: String, Codable { case query, lyrics, artist, track, album, playlist }
+
+  var kind: Kind
+  /// Nome do artista/álbum/música/playlist ou o termo buscado.
+  var title: String
+  /// Artista (música e álbum). Cru, sem tradução: o tipo mostrado vem de `kind`.
+  var subtitle: String = ""
+  var imageURL: String = ""
+  var deezerId: Int? = nil
+  var track: Track? = nil
+  var album: AlbumShowcase? = nil
+  var playlist: RemotePlaylist? = nil
+
+  var id: String {
+    switch kind {
+    case .artist: return "artist:\(title.lowercased())"
+    case .track: return "track:\(track?.id ?? title.lowercased())"
+    case .album: return "album:\(album?.id ?? title.lowercased())"
+    case .playlist: return "playlist:\(playlist?.id ?? title.lowercased())"
+    case .query: return "query:\(title.lowercased())"
+    case .lyrics: return "lyrics:\(title.lowercased())"
+    }
+  }
+
+  static func query(_ term: String, lyrics: Bool) -> RecentSearchItem {
+    RecentSearchItem(kind: lyrics ? .lyrics : .query, title: term)
+  }
+
+  static func artist(_ a: ArtistInfo) -> RecentSearchItem {
+    RecentSearchItem(kind: .artist, title: a.name, imageURL: a.pictureURL, deezerId: a.deezerId)
+  }
+
+  static func track(_ t: Track) -> RecentSearchItem {
+    RecentSearchItem(kind: .track, title: t.title, subtitle: t.artist, imageURL: t.artworkURL, track: t)
+  }
+
+  static func album(_ a: AlbumShowcase) -> RecentSearchItem {
+    var slim = a
+    slim.tracks = []   // economiza espaço; a tela do álbum recarrega as faixas
+    return RecentSearchItem(kind: .album, title: a.title, subtitle: a.artist, imageURL: a.artworkURL, album: slim)
+  }
+
+  static func playlist(_ p: RemotePlaylist) -> RecentSearchItem {
+    RecentSearchItem(kind: .playlist, title: p.title, subtitle: p.creator, imageURL: p.artworkURL, playlist: p)
+  }
+}
+
+/// Guarda até 12 itens em `lume.search.recent.v1` (UserDefaults).
+@MainActor
+final class RecentSearchStore: ObservableObject {
+  static let shared = RecentSearchStore()
+  static let key = "lume.search.recent.v1"
+  static let limit = 12
+
+  @Published private(set) var items: [RecentSearchItem] = []
+
+  private init() {
+    let d = UserDefaults.standard
+    if let data = d.data(forKey: Self.key) {
+      items = (try? JSONDecoder().decode([RecentSearchItem].self, from: data)) ?? []
+    } else {
+      // Primeira vez: aproveita os termos que a busca antiga já guardava.
+      let old = LibraryStore.shared.searchHistory.uniqued().prefix(Self.limit)
+      items = old.map { RecentSearchItem.query($0, lyrics: false) }
+      persist()
+    }
+  }
+
+  func add(_ item: RecentSearchItem) {
+    items.removeAll { $0.id == item.id }
+    items.insert(item, at: 0)
+    if items.count > Self.limit { items = Array(items.prefix(Self.limit)) }
+    persist()
+  }
+
+  func remove(_ item: RecentSearchItem) {
+    items.removeAll { $0.id == item.id }
+    persist()
+  }
+
+  func clear() {
+    items = []
+    persist()
+  }
+
+  private func persist() {
+    if let data = try? JSONEncoder().encode(items) {
+      UserDefaults.standard.set(data, forKey: Self.key)
+    }
   }
 }

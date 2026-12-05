@@ -7,22 +7,28 @@ import UIKit
 //  • TOPO  — `.lumeDetailChrome(title:)`: cabeçalho padrão (voltar + título compacto + ações) como
 //            `safeAreaInset(edge: .top)`; o conteúdo começa ABAIXO dele e o título grande, ao sair da
 //            tela, reaparece compacto no cabeçalho.
-//  • BASE  — `.lumeTabScroll()`: espaço no fim = barra de abas + mini player (se houver) + margem.
+//  • BASE  — `.lumeTabScroll()`: espaço no fim = dock (mini player + abas, uma peça só) + margem.
+//            Com o teclado aberto o dock some (RootView) e o espaço vira só uma folga pequena.
 //  • TECLADO — toque no fundo fecha, arrastar a lista fecha, barra "OK" sobre o teclado
 //            (LumeKeyboard, instalado uma vez no app inteiro).
 
 enum LumeLayout {
-  /// Cápsula de abas (62) + respiro de 2 do BottomBar.
-  static let tabBarHeight: CGFloat = 64
-  /// Mini player (60) + espaçamento (10).
-  static let miniPlayerHeight: CGFloat = 70
-  /// Folga final para o último item subir bem acima da barra e do mini player.
-  static let endMargin: CGFloat = 36
+  /// Dock único (6.4.0): linha das abas (56) + folga de 4 entre o dock e o indicador de início.
+  static let tabBarHeight: CGFloat = 60
+  /// Linha do mini player dentro do dock (60) + fio divisor (1).
+  static let miniPlayerHeight: CGFloat = 61
+  /// Folga final para o último item subir bem acima do dock.
+  static let endMargin: CGFloat = 28
   /// Altura da linha do cabeçalho de detalhe.
   static let headerHeight: CGFloat = 56
 
+  /// Altura total ocupada pelo dock acima do indicador de início.
+  static func dockHeight(hasMiniPlayer: Bool) -> CGFloat {
+    tabBarHeight + (hasMiniPlayer ? miniPlayerHeight : 0)
+  }
+
   static func bottomInset(hasMiniPlayer: Bool) -> CGFloat {
-    tabBarHeight + (hasMiniPlayer ? miniPlayerHeight : 0) + endMargin
+    dockHeight(hasMiniPlayer: hasMiniPlayer) + endMargin
   }
 }
 
@@ -47,7 +53,7 @@ private struct LumeTabScrollModifier: ViewModifier {
     ScrollViewReader { proxy in
       content
         .safeAreaInset(edge: .bottom, spacing: 0) {
-          // Com o teclado aberto a barra flutuante fica atrás dele: só sobra uma folga pequena.
+          // Com o teclado aberto o dock some: só sobra uma folga pequena.
           Color.clear
             .frame(height: keyboard.visible ? 16 : LumeLayout.bottomInset(hasMiniPlayer: hasMini))
             .allowsHitTesting(false)

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Explorar — paradas por país e Global (seletor), cantores mais ouvidos (Brasil/Mundo),
-/// gêneros reais, climas, décadas e lançamentos.
+/// Explorar (6.4) — a descoberta completa: grade de entradas coloridas (Gêneros, Climas, Países, Décadas,
+/// Lançamentos, Rádios, Podcasts), paradas por país e Global (seletor), cantores mais ouvidos e lançamentos da semana.
 struct ExploreView: View {
   @ObservedObject private var app = AppModel.shared
   @ObservedObject private var home = HomeStore.shared
@@ -10,7 +10,6 @@ struct ExploreView: View {
   @State private var list: ChartList?
   @State private var loadingChart = false
   @State private var artistScope: ArtistScope = .local
-  @State private var browseGroup: BrowseGroup = .local
 
   /// País da pessoa (ou "Global" se não há país).
   private var countryName: String { RegionService.localizedName(RegionService.current) }
@@ -27,26 +26,11 @@ struct ExploreView: View {
     }
   }
 
-  enum BrowseGroup: String, CaseIterable, Identifiable {
-    case local = "Do seu país"
-    case international = "Internacional"
-    case moods = "Climas"
-    case decades = "Décadas"
-    var id: String { rawValue }
-    var label: String {
-      switch self {
-      case .local: return RegionService.current == "br" ? L("Gêneros BR") : L("Do seu país · {0}", RegionService.localizedName(RegionService.current))
-      case .international: return L("Internacional")
-      case .moods: return L("Climas")
-      case .decades: return L("Décadas")
-      }
-    }
-  }
-
   var body: some View {
     LumeScroll {
-      LazyVStack(alignment: .leading, spacing: 30) {
+      LazyVStack(alignment: .leading, spacing: FeedLayout.sectionGap) {
         header
+        entriesGrid
         chartsSection
         if let feed = app.feed ?? home.feed {
           content(feed)
@@ -58,7 +42,6 @@ struct ExploreView: View {
       .padding(.top, 6)
       .padding(.bottom, 16)
       .animation(.spring(response: 0.3, dampingFraction: 0.88), value: artistScope)
-      .animation(.spring(response: 0.3, dampingFraction: 0.88), value: browseGroup)
       .animation(.easeInOut(duration: 0.25), value: app.feed == nil)
     }
     .lumeTabScroll()
@@ -68,11 +51,7 @@ struct ExploreView: View {
       await app.refreshArtistReleases()
       await loadChart(force: true)
     }
-    .navigationDestination(for: LumeHub.self) { hub in
-      switch hub {
-      case .genres: GenresHubView()
-      }
-    }
+    .navigationDestination(for: LumeHub.self) { hub in hub.destination }
     .task(id: place.id) { await loadChart() }
   }
 
@@ -111,14 +90,56 @@ struct ExploreView: View {
         .foregroundStyle(Theme.secondary)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(.horizontal, 20)
+    .padding(.horizontal, FeedLayout.gutter)
+  }
+
+  // MARK: Entradas (grade colorida)
+
+  private struct Entry: Identifiable {
+    let id: String
+    let title: String
+    let icon: String
+    let hexA: UInt32
+    let hexB: UInt32
+    let action: () -> Void
+  }
+
+  private var entries: [Entry] {
+    [
+      Entry(id: "genres", title: L("Gêneros"), icon: "square.grid.2x2.fill", hexA: 0xF0588F, hexB: 0x9D2A62) { app.pushHub(.genres) },
+      Entry(id: "moods", title: L("Climas"), icon: "cloud.sun.fill", hexA: 0x8B5CF6, hexB: 0x4338CA) { app.pushHub(.moods) },
+      Entry(id: "countries", title: L("Países"), icon: "globe.americas.fill", hexA: 0x0EA5E9, hexB: 0x1D4ED8) { app.pushHub(.countries) },
+      Entry(id: "decades", title: L("Décadas"), icon: "clock.arrow.circlepath", hexA: 0xF59E0B, hexB: 0xB45309) { app.pushHub(.decades) },
+      Entry(id: "releases", title: L("Lançamentos"), icon: "sparkles.rectangle.stack.fill", hexA: 0x10B981, hexB: 0x047857) {
+        let list = home.releaseItems
+        if list.isEmpty { app.push(.releases) } else { app.push(.albums(L("Lançamentos"), list)) }
+      },
+      Entry(id: "radio", title: L("Rádios"), icon: "dot.radiowaves.left.and.right", hexA: 0xF43F5E, hexB: 0x9F1239) { app.push(.worldRadio) },
+      Entry(id: "podcasts", title: L("Podcasts"), icon: "mic.fill", hexA: 0xA855F7, hexB: 0x6D28D9) { app.push(.podcasts) },
+    ]
+  }
+
+  private var entriesGrid: some View {
+    let items = entries
+    return VStack(spacing: 12) {
+      ForEach(Array(stride(from: 0, to: items.count, by: 2)), id: \.self) { i in
+        HStack(spacing: 12) {
+          ExploreEntryCard(title: items[i].title, icon: items[i].icon, hexA: items[i].hexA, hexB: items[i].hexB, action: items[i].action)
+          if i + 1 < items.count {
+            let e = items[i + 1]
+            ExploreEntryCard(title: e.title, icon: e.icon, hexA: e.hexA, hexB: e.hexB, action: e.action)
+          }
+        }
+      }
+    }
+    .padding(.horizontal, FeedLayout.gutter)
   }
 
   // MARK: Paradas (país / Global)
 
   private var chartsSection: some View {
     VStack(alignment: .leading, spacing: 14) {
-      SectionHeader(title: L("Paradas"), subtitle: L("Top 10 de cada país e do mundo"), actionLabel: L("Top 50")) {
+      FeedSectionHeader(title: L("Paradas"), subtitle: L("Top 10 de cada país e do mundo"), actionLabel: L("Top 50")) {
         app.push(.country(place.chartCountry))
       }
       PlaceChipsBar(selected: place.id) { p in
@@ -132,15 +153,18 @@ struct ExploreView: View {
 
       if let albums = list?.albums, !albums.isEmpty {
         VStack(alignment: .leading, spacing: 12) {
-          SectionHeader(
-            title: place.isGlobal ? L("Álbuns em alta no mundo") : L("Álbuns mais ouvidos · {0}", place.localizedName),
+          FeedSectionHeader(
+            title: place.isGlobal ? L("Álbuns em alta no mundo") : L("Álbuns em alta · {0}", place.localizedName),
+            subtitle: place.isGlobal ? L("Os mais ouvidos no mundo agora") : L("Os mais ouvidos no país agora"),
             actionLabel: L("Ver tudo")
           ) {
             app.push(.albums(L("Álbuns · {0}", place.localizedName), albums))
           }
-          HRow {
-            ForEach(albums.prefix(16).uniqueById()) { a in AlbumTile(album: a, width: 150, showDate: a.releaseDate != nil) }
-          }
+          ReleaseHeroCarousel(albums: albums, kicker: { idx, _ in
+            "#\(idx + 1) · \(place.localizedName.uppercased())"
+          })
+          .id("chart_\(place.id)")
+          .transition(.opacity)
         }
         .padding(.top, 8)
       }
@@ -157,10 +181,10 @@ struct ExploreView: View {
       let isBR = RegionService.current == "br"
       let sectionTitle = isBR ? L("Música brasileira") : L("Mais tocadas · {0}", countryName)
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: sectionTitle, subtitle: L("Só o que é nacional e está tocando agora"), actionLabel: L("Tocar")) {
+        FeedSectionHeader(title: sectionTitle, subtitle: L("Só o que é nacional e está tocando agora"), actionLabel: L("Tocar")) {
           if let f = hits.first { AudioPlayer.shared.play(f, in: hits, context: sectionTitle) }
         }
-        HRow(spacing: 14) {
+        FeedRow(spacing: 14) {
           ForEach(Array(hits.prefix(15).uniqueById().enumerated()), id: \.element.id) { idx, tr in
             TallTrackCard(track: tr, rank: idx + 1, caption: isBR ? L("música brasileira") : countryName) {
               AudioPlayer.shared.playSingle(tr, fallbackList: hits)
@@ -176,28 +200,11 @@ struct ExploreView: View {
     // Em alta no YouTube Music do país
     if !feed.trending.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: L("Vídeos musicais em alta"), subtitle: L("Em alta · {0}", countryName), actionLabel: L("Ver tudo")) {
+        FeedSectionHeader(title: L("Vídeos musicais em alta"), subtitle: L("Em alta · {0}", countryName), actionLabel: L("Ver tudo")) {
           app.push(.tracks(L("Vídeos musicais em alta · {0}", countryName), feed.trending))
         }
-        HRow(spacing: 12) {
+        FeedRow(spacing: 12) {
           ForEach(feed.trending.prefix(12).uniqueById()) { tr in PlayCard(track: tr, queue: feed.trending) }
-        }
-      }
-    }
-
-    // Gêneros, Climas e Décadas
-    browseCategoriesSection
-
-    // Lançamentos
-    if !app.artistReleases.isEmpty {
-      VStack(alignment: .leading, spacing: 12) {
-        SectionHeader(title: L("Dos seus artistas"), subtitle: L("Lançamentos de quem você ouve"), actionLabel: L("Ver tudo")) {
-          app.push(.releases)
-        }
-        HRow {
-          ForEach(app.artistReleases.prefix(12).uniqueById()) { alb in
-            AlbumTile(album: alb, width: 150, showDate: true)
-          }
         }
       }
     }
@@ -243,9 +250,9 @@ struct ExploreView: View {
           }
         }
       }
-      .padding(.horizontal, 20)
+      .padding(.horizontal, FeedLayout.gutter)
 
-      HRow(spacing: 16) {
+      FeedRow(spacing: 16) {
         ForEach(Array(list.prefix(20).uniqueById().enumerated()), id: \.element.id) { idx, a in
           ArtistBubble(name: a.name, pictureURL: a.pictureURL, deezerId: a.deezerId, rank: a.rank ?? (idx + 1))
         }
@@ -255,62 +262,11 @@ struct ExploreView: View {
     }
   }
 
-  // MARK: Gêneros, Climas & Décadas
-
-  private var browseCategoriesSection: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      SectionHeader(title: L("Gêneros, Climas & Décadas"))
-
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 8) {
-          ForEach(BrowseGroup.allCases) { g in
-            PrismChip(title: g.label, active: browseGroup == g) { browseGroup = g }
-          }
-        }
-        .padding(.horizontal, 20)
-      }
-      .scrollClipDisabled()
-
-      switch browseGroup {
-      case .local:
-        // Brasil: os gêneros brasileiros. Outros países: os gêneros do país e, abaixo, o grupo "Brasil".
-        let cols = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
-        let isBR = RegionService.current == "br"
-        if !isBR {
-          LazyVGrid(columns: cols, spacing: 12) {
-            ForEach(MusicGenre.local) { g in GenreCard(genre: g) }
-          }
-          .padding(.horizontal, 20)
-        } else {
-          LazyVGrid(columns: cols, spacing: 12) {
-            ForEach(MusicGenre.all.filter { $0.group == .brasil }) { g in GenreCard(genre: g) }
-          }
-          .padding(.horizontal, 20)
-        }
-      case .international:
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-          ForEach(MusicGenre.all.filter { $0.group == .internacional }) { g in GenreCard(genre: g) }
-        }
-        .padding(.horizontal, 20)
-      case .moods:
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-          ForEach(MoodCategory.activities) { m in MoodCard(mood: m) }
-        }
-        .padding(.horizontal, 20)
-      case .decades:
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-          ForEach(MoodCategory.decades) { m in MoodCard(mood: m) }
-        }
-        .padding(.horizontal, 20)
-      }
-    }
-  }
-
   @ViewBuilder
   private func weekReleases(_ albums: [AlbumShowcase]) -> some View {
     if !albums.isEmpty {
       VStack(alignment: .leading, spacing: 14) {
-        SectionHeader(title: L("Lançamentos da semana"), actionLabel: L("Ver tudo")) {
+        FeedSectionHeader(title: L("Lançamentos da semana"), actionLabel: L("Ver tudo")) {
           app.push(.albums(L("Lançamentos da semana"), albums))
         }
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 20) {
@@ -321,19 +277,19 @@ struct ExploreView: View {
             .aspectRatio(0.78, contentMode: .fit)
           }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, FeedLayout.gutter)
       }
     }
   }
 
   private var skeleton: some View {
     VStack(alignment: .leading, spacing: 20) {
-      SoftBlock(width: 200, height: 22, radius: 8).padding(.horizontal, 20)
+      SoftBlock(width: 200, height: 22, radius: 8).padding(.horizontal, FeedLayout.gutter)
       HStack(spacing: 14) {
         SoftBlock(width: 206, height: 276, radius: 26)
         SoftBlock(width: 206, height: 276, radius: 26)
       }
-      .padding(.horizontal, 20)
+      .padding(.horizontal, FeedLayout.gutter)
       .frame(maxWidth: .infinity, alignment: .leading)
       .clipped()
     }
@@ -347,7 +303,7 @@ struct MoodGrid: View {
     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
       ForEach(MoodCategory.presets) { m in MoodCard(mood: m) }
     }
-    .padding(.horizontal, 20)
+    .padding(.horizontal, FeedLayout.gutter)
   }
 }
 
@@ -387,5 +343,52 @@ struct MoodCard: View {
     }
     .buttonStyle(PressableStyle(scale: 0.97))
     .accessibilityLabel(L(mood.title))
+  }
+}
+
+// MARK: - Entrada colorida da grade do topo
+
+private struct ExploreEntryCard: View {
+  let title: String
+  let icon: String
+  let hexA: UInt32
+  let hexB: UInt32
+  let action: () -> Void
+
+  var body: some View {
+    Button {
+      Haptics.light()
+      action()
+    } label: {
+      ZStack(alignment: .leading) {
+        LinearGradient(colors: [Theme.hex(hexA), Theme.hex(hexB)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        LinearGradient(colors: [.white.opacity(0.16), .clear], startPoint: .top, endPoint: .center)
+        Image(systemName: icon)
+          .font(.system(size: 46, weight: .bold))
+          .foregroundStyle(.white.opacity(0.24))
+          .rotationEffect(.degrees(12))
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+          .padding(.trailing, 10)
+        HStack(spacing: 8) {
+          Image(systemName: icon)
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(.white)
+          Text(title)
+            .font(Theme.font(16, .bold))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 14)
+        .shadow(color: .black.opacity(0.18), radius: 4, y: 1)
+      }
+      .frame(maxWidth: .infinity)
+      .frame(height: 64)
+      .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(.white.opacity(0.18), lineWidth: 0.8))
+      .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+    .buttonStyle(PressableStyle(scale: 0.97))
+    .accessibilityLabel(title)
   }
 }

@@ -83,8 +83,11 @@ extension LumeTextures {
     let mX = TapeGeo.shadowMarginX * W, mT = TapeGeo.shadowMarginTop * W, mB = TapeGeo.shadowMarginBottom * W
     let shadow = canvas(Int(W + 2 * mX), Int(H + mT + mB)) { ctx in
       let r = CGRect(x: mX, y: mT, width: W, height: H)
-      ctx.setShadow(offset: CGSize(width: 0, height: 0.035 * W), blur: 0.05 * W, color: UIColor(white: 0, alpha: 0.62).cgColor)
+      ctx.setShadow(offset: CGSize(width: 0, height: 0.035 * W), blur: 0.05 * W, color: UIColor(white: 0, alpha: 0.50).cgColor)
       ctx.setFillColor(UIColor.black.cgColor)
+      ctx.addPath(UIBezierPath(roundedRect: r, cornerRadius: corner).cgPath)
+      ctx.fillPath()
+      ctx.setShadow(offset: CGSize(width: 0, height: 0.008 * W), blur: 0.012 * W, color: UIColor(white: 0, alpha: 0.45).cgColor)
       ctx.addPath(UIBezierPath(roundedRect: r, cornerRadius: corner).cgPath)
       ctx.fillPath()
       ctx.setShadow(offset: .zero, blur: 0, color: nil)
@@ -191,8 +194,15 @@ extension LumeTextures {
       }
 
       // 2) etiqueta de papel com janela vazada
+      // sombra de contato larga e macia + sombra curta e firme (a etiqueta é um papel colado sobre o plástico)
       ctx.saveGState()
-      ctx.setShadow(offset: CGSize(width: 0, height: 0.003 * W), blur: 0.006 * W, color: gray(0, 0.5).cgColor)
+      ctx.setShadow(offset: CGSize(width: 0.0012 * W, height: 0.006 * W), blur: 0.016 * W, color: gray(0, pal.dark ? 0.55 : 0.34).cgColor)
+      ctx.setFillColor(pal.paper.cgColor)
+      ctx.addPath(labelPath.cgPath); ctx.addPath(winPath.cgPath)
+      ctx.fillPath(using: .evenOdd)
+      ctx.restoreGState()
+      ctx.saveGState()
+      ctx.setShadow(offset: CGSize(width: 0.0006 * W, height: 0.0018 * W), blur: 0.0035 * W, color: gray(0, 0.55).cgColor)
       ctx.setFillColor(pal.paper.cgColor)
       ctx.addPath(labelPath.cgPath); ctx.addPath(winPath.cgPath)
       ctx.fillPath(using: .evenOdd)
@@ -203,6 +213,22 @@ extension LumeTextures {
       ctx.clip(using: .evenOdd)
       ctx.drawLinearGradient(gradient([gray(1, 0.35), gray(0, 0.06)]), start: CGPoint(x: 0, y: labelRect.minY), end: CGPoint(x: 0, y: labelRect.maxY), options: [])
       tileNoise(ctx, rect: labelRect, alpha: 0.16, mode: .multiply, seed: 9)
+      // fibras do papel (traços curtos e quase invisíveis)
+      var fib = TextureRNG(31)
+      ctx.setLineWidth(max(0.5, 0.0009 * W))
+      for _ in 0..<(safeW < 200 ? 90 : 260) {
+        let fx = labelRect.minX + fib.next() * labelRect.width
+        let fy = labelRect.minY + fib.next() * labelRect.height
+        let ang = fib.next() * .pi
+        let len = fib.range(0.006, 0.020) * W
+        ctx.setStrokeColor((fib.next() > 0.5 ? gray(0, 0.045) : gray(1, 0.10)).cgColor)
+        ctx.move(to: CGPoint(x: fx, y: fy))
+        ctx.addLine(to: CGPoint(x: fx + len * cos(ang), y: fy + len * sin(ang)))
+        ctx.strokePath()
+      }
+      // papel levemente abaulado: escurece nas bordas e no vão da janela
+      ctx.drawLinearGradient(gradient([gray(0, 0.07), gray(0, 0), gray(0, 0), gray(0, 0.09)], [0, 0.10, 0.92, 1]),
+                             start: CGPoint(x: labelRect.minX, y: 0), end: CGPoint(x: labelRect.maxX, y: 0), options: [])
 
       // faixa colorida superior
       let stripeR = R(TapeGeo.labelRect.minX, TapeGeo.labelRect.minY, TapeGeo.labelRect.width, 0.052)
@@ -221,10 +247,12 @@ extension LumeTextures {
       // moldura do espaço da capa (estilo foto instantânea)
       let artFrame = R(0.826, 0.100, 0.094, 0.094)
       ctx.saveGState()
-      ctx.setShadow(offset: CGSize(width: 0, height: 0.002 * W), blur: 0.004 * W, color: gray(0, 0.5).cgColor)
+      ctx.setShadow(offset: CGSize(width: 0.0008 * W, height: 0.003 * W), blur: 0.007 * W, color: gray(0, 0.55).cgColor)
       ctx.setFillColor(gray(0.99).cgColor)
       ctx.fill(artFrame)
       ctx.restoreGState()
+      ctx.setStrokeColor(gray(0, 0.14).cgColor); ctx.setLineWidth(max(0.6, 0.0012 * W))
+      ctx.stroke(artFrame)
 
       // textos impressos
       func text(_ s: String, size: CGFloat, weight: UIFont.Weight, color: UIColor, x: CGFloat, y: CGFloat, align: NSTextAlignment, kern: CGFloat = 0, font: UIFont? = nil) {
@@ -267,7 +295,7 @@ extension LumeTextures {
       glare.addLine(to: CGPoint(x: winRect.minX - winRect.width * 0.06, y: winRect.maxY))
       glare.close()
       ctx.addPath(glare.cgPath); ctx.clip()
-      ctx.drawLinearGradient(gradient([gray(1, 0.0), gray(1, 0.20), gray(1, 0.0)], [0, 0.5, 1]),
+      ctx.drawLinearGradient(gradient([gray(1, 0.0), gray(1, 0.12), gray(1, 0.0)], [0, 0.5, 1]),
                              start: CGPoint(x: winRect.minX, y: 0), end: CGPoint(x: winRect.minX + winRect.width * 0.34, y: 0), options: [])
       ctx.restoreGState()
       ctx.saveGState()
@@ -284,21 +312,21 @@ extension LumeTextures {
       ctx.strokePath()
 
       // 4) parafusos
-      for p in [P(0.040, 0.040), P(0.960, 0.040), P(0.040, hC - 0.040), P(0.960, hC - 0.040), P(0.5, 0.0215)] {
-        screw(ctx, at: p, r: 0.0125 * W)
+      let screwSpots: [CGPoint] = [P(0.040, 0.040), P(0.960, 0.040), P(0.040, hC - 0.040), P(0.960, hC - 0.040), P(0.5, 0.0215), P(0.5, 0.4765)]
+      for (i, p) in screwSpots.enumerated() {
+        cassetteScrew(ctx, at: p, r: 0.0125 * W, turn: CGFloat([0.35, 0.9, 0.1, 0.62, 0.78, 0.5][i]))
       }
-      screw(ctx, at: P(0.5, 0.4765), r: 0.0125 * W)
 
       // 5) contorno chanfrado, brilho e grão de plástico
       ctx.saveGState()
       ctx.addPath(bodyPath.cgPath); ctx.clip()
-      ctx.drawLinearGradient(gradient([gray(1, pal.dark ? 0.16 : 0.34), gray(1, 0)], [0, 1]),
+      ctx.drawLinearGradient(gradient([gray(1, pal.dark ? 0.10 : 0.22), gray(1, 0)], [0, 1]),
                              start: .zero, end: CGPoint(x: W * 0.5, y: H * 0.9), options: [])
       ctx.restoreGState()
       ctx.saveGState()
       ctx.addPath(bodyPath.cgPath)
       ctx.setLineWidth(max(1.2, 0.007 * W)); ctx.replacePathWithStrokedPath(); ctx.clip()
-      ctx.drawLinearGradient(gradient([gray(1, pal.dark ? 0.55 : 0.95), gray(1, 0.12), gray(0, 0.45)], [0, 0.5, 1]),
+      ctx.drawLinearGradient(gradient([gray(1, pal.dark ? 0.30 : 0.55), gray(1, 0.08), gray(0, 0.32)], [0, 0.5, 1]),
                              start: .zero, end: CGPoint(x: W, y: H), options: [])
       ctx.restoreGState()
       ctx.saveGState()
@@ -316,6 +344,47 @@ extension LumeTextures {
     return CassetteLayers(back: back, front: front, shadow: shadow)
   }
 
+  // MARK: parafuso Phillips com rebaixo e sombra de contato
+
+  nonisolated static func cassetteScrew(_ ctx: CGContext, at p: CGPoint, r: CGFloat, turn: CGFloat) {
+    // rebaixo no plástico: sombra no alto, luz embaixo
+    ctx.saveGState()
+    ctx.addEllipse(in: circle(p, r * 1.38)); ctx.clip()
+    ctx.drawLinearGradient(gradient([gray(0, 0.50), gray(0, 0.10), gray(1, 0.30)], [0, 0.5, 1]),
+                           start: CGPoint(x: p.x - r, y: p.y - r), end: CGPoint(x: p.x + r, y: p.y + r), options: [])
+    ctx.restoreGState()
+    // cabeça com sombra de contato curta
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: r * 0.10, height: r * 0.26), blur: r * 0.45, color: gray(0, 0.60).cgColor)
+    ctx.setFillColor(gray(0.55).cgColor)
+    ctx.fillEllipse(in: circle(p, r))
+    ctx.restoreGState()
+    ctx.saveGState()
+    ctx.addEllipse(in: circle(p, r)); ctx.clip()
+    ctx.drawRadialGradient(gradient([gray(0.99), gray(0.74), gray(0.40), gray(0.26)], [0, 0.45, 0.85, 1]),
+                           startCenter: CGPoint(x: p.x - r * 0.30, y: p.y - r * 0.36), startRadius: 0, endCenter: p, endRadius: r * 1.12, options: [])
+    // faceta metálica
+    ctx.drawLinearGradient(gradient([gray(1, 0.30), gray(1, 0), gray(0, 0.22)], [0, 0.5, 1]),
+                           start: CGPoint(x: p.x - r, y: p.y - r), end: CGPoint(x: p.x + r, y: p.y + r), options: [])
+    ctx.restoreGState()
+    // fenda em cruz (cada parafuso numa volta diferente)
+    let ang = turn * .pi / 2
+    for k in 0..<2 {
+      let a = ang + CGFloat(k) * .pi / 2
+      let dx = cos(a) * r * 0.62, dy = sin(a) * r * 0.62
+      ctx.setStrokeColor(gray(1, 0.38).cgColor)
+      ctx.setLineWidth(max(0.8, r * 0.22)); ctx.setLineCap(.round)
+      ctx.move(to: CGPoint(x: p.x - dx + r * 0.05, y: p.y - dy + r * 0.07)); ctx.addLine(to: CGPoint(x: p.x + dx + r * 0.05, y: p.y + dy + r * 0.07)); ctx.strokePath()
+      ctx.setStrokeColor(gray(0, 0.70).cgColor)
+      ctx.setLineWidth(max(0.8, r * 0.19))
+      ctx.move(to: CGPoint(x: p.x - dx, y: p.y - dy)); ctx.addLine(to: CGPoint(x: p.x + dx, y: p.y + dy)); ctx.strokePath()
+    }
+    ctx.setLineCap(.butt)
+    ctx.setStrokeColor(gray(0, 0.50).cgColor)
+    ctx.setLineWidth(max(0.6, r * 0.10))
+    ctx.strokeEllipse(in: circle(p, r * 0.96))
+  }
+
   // MARK: carretel (hub) com dentes brancos
 
   nonisolated static func renderHub(px: Int) -> UIImage {
@@ -331,8 +400,9 @@ extension LumeTextures {
       ctx.restoreGState()
       ctx.saveGState()
       ctx.addEllipse(in: circle(c, R)); ctx.clip()
-      ctx.drawRadialGradient(gradient([gray(1), gray(0.86), gray(0.62)], [0, 0.6, 1]),
-                             startCenter: CGPoint(x: c.x - R * 0.3, y: c.y - R * 0.3), startRadius: 0, endCenter: c, endRadius: R * 1.1, options: [])
+      // simétrico: o brilho que não gira é desenhado por cima, em SwiftUI
+      ctx.drawRadialGradient(gradient([gray(0.80), gray(0.92), gray(0.74), gray(0.58)], [0, 0.55, 0.85, 1]),
+                             startCenter: c, startRadius: 0, endCenter: c, endRadius: R * 1.02, options: [])
       ctx.restoreGState()
       // furo central escuro
       let holeR = R * 0.60
@@ -388,10 +458,15 @@ extension LumeTextures {
       for ang in [0.9, 0.9 + Double.pi] {
         ctx.saveGState()
         ctx.translateBy(x: c.x, y: c.y); ctx.rotate(by: CGFloat(ang))
-        ctx.drawLinearGradient(gradient([gray(1, 0), gray(1, 0.13), gray(1, 0)], [0, 0.5, 1]),
-                               start: CGPoint(x: 0, y: -R * 0.35), end: CGPoint(x: 0, y: R * 0.35), options: [])
+        ctx.drawLinearGradient(gradient([gray(1, 0), UIColor(red: 1.0, green: 0.82, blue: 0.62, alpha: 0.20), gray(1, 0)], [0, 0.5, 1]),
+                               start: CGPoint(x: 0, y: -R * 0.42), end: CGPoint(x: 0, y: R * 0.42), options: [])
+        ctx.drawLinearGradient(gradient([gray(1, 0), gray(1, 0.14), gray(1, 0)], [0, 0.5, 1]),
+                               start: CGPoint(x: 0, y: -R * 0.10), end: CGPoint(x: 0, y: R * 0.10), options: [])
         ctx.restoreGState()
       }
+      // sombra de contato da camada de fita perto do carretel e leve escurecimento na borda
+      ctx.drawRadialGradient(gradient([gray(0, 0.38), gray(0, 0)], [0, 1]), startCenter: c, startRadius: R * 0.18, endCenter: c, endRadius: R * 0.46, options: [])
+      ctx.drawRadialGradient(gradient([gray(0, 0), gray(0, 0.22)], [0, 1]), startCenter: c, startRadius: R * 0.80, endCenter: c, endRadius: R, options: [])
       ctx.restoreGState()
       ctx.setStrokeColor(UIColor(red: 0.42, green: 0.27, blue: 0.16, alpha: 0.9).cgColor)
       ctx.setLineWidth(max(1, D * 0.008))
@@ -445,7 +520,7 @@ extension LumeTextures {
       ctx.setStrokeColor(gray(0, 0.55).cgColor); ctx.setLineWidth(max(1, H * 0.03)); ctx.strokePath()
       ctx.saveGState()
       ctx.addPath(path.cgPath); ctx.clip()
-      ctx.drawLinearGradient(gradient([gray(1, 0.35), gray(1, 0), gray(1, 0)], [0, 0.5, 1]), start: .zero, end: CGPoint(x: 0, y: H), options: [])
+      ctx.drawLinearGradient(gradient([gray(1, 0.22), gray(1, 0), gray(1, 0)], [0, 0.5, 1]), start: .zero, end: CGPoint(x: 0, y: H), options: [])
       ctx.restoreGState()
     }
   }

@@ -1,6 +1,85 @@
 import SwiftUI
 
-/// Ajustes — lista agrupada nativa com seletor visual do estilo do Tocando agora.
+// MARK: - Ícone colorido das linhas de Ajustes (estilo Ajustes do iPhone)
+
+/// Quadradinho de 29 pt (cantos 8) com glifo branco. Cor sólida: sem vidro, leve para listas longas.
+struct SettingsIcon: View {
+  let systemName: String
+  let color: Color
+
+  var body: some View {
+    Image(systemName: systemName)
+      .font(.system(size: 15, weight: .semibold))
+      .foregroundStyle(.white)
+      .frame(width: 29, height: 29)
+      .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(color))
+      .accessibilityHidden(true)
+  }
+}
+
+/// Rótulo de linha: ícone colorido à esquerda + texto numa linha (e, se precisar, uma linha pequena embaixo).
+struct SettingsLabel: View {
+  let title: String
+  let icon: String
+  let color: Color
+  var subtitle: String? = nil
+  var titleColor: Color = Theme.text
+
+  init(_ title: String, _ icon: String, _ color: Color, subtitle: String? = nil, titleColor: Color = Theme.text) {
+    self.title = title
+    self.icon = icon
+    self.color = color
+    self.subtitle = subtitle
+    self.titleColor = titleColor
+  }
+
+  var body: some View {
+    HStack(spacing: 12) {
+      SettingsIcon(systemName: icon, color: color)
+      VStack(alignment: .leading, spacing: 1) {
+        Text(title)
+          .foregroundStyle(titleColor)
+        if let subtitle {
+          Text(subtitle)
+            .font(Theme.font(12))
+            .foregroundStyle(Theme.secondary)
+        }
+      }
+    }
+  }
+}
+
+/// Cores dos ícones de Ajustes.
+enum SettingsTint {
+  static let pink = Color(hex: 0xFF7EB3)
+  static let pink2 = Color(hex: 0xF472B6)
+  static let lavender = Color(hex: 0x9C7BFF)
+  static let indigo = Color(hex: 0x7C6CF2)
+  static let peach = Color(hex: 0xFF9F6E)
+  static let mint = Color(hex: 0x43CDB4)
+  static let sky = Color(hex: 0x5DA9FF)
+  static let blue = Color(hex: 0x3B82F6)
+  static let green = Color(hex: 0x34C77B)
+  static let gray = Color(hex: 0x8E8E93)
+  static let red = Color(hex: 0xFF453A)
+}
+
+/// Título grande no topo da lista de Ajustes (mesmo padrão das outras telas) — primeira linha, sem fundo.
+private struct SettingsTitleRow: View {
+  let title: String
+
+  var body: some View {
+    Section {
+      LumeLargeTitle(title)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .id(LumeScrollTop.anchorId)
+    }
+  }
+}
+
+/// Ajustes — lista agrupada nativa, grupos curtos com ícones coloridos.
 struct SettingsView: View {
   @ObservedObject private var app = AppModel.shared
   @ObservedObject private var store = LibraryStore.shared
@@ -11,99 +90,30 @@ struct SettingsView: View {
   @AppStorage("lume.appearance") private var appearance = "system"
   @State private var confirmClear = false
 
+  private var currentPlayerStyleName: String {
+    if let o = PlayerStyleOption.all.first(where: { $0.style == app.playerStyle }) { return L(o.shortTitle) }
+    return L("Capa")
+  }
+
   var body: some View {
     List {
+      SettingsTitleRow(title: L("Ajustes"))
+
       if AccessService.shared.gateEnabled {
         Section {
-          AccessStatusCard()
-            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
-            .listRowBackground(Color.clear)
-            .id(LumeScrollTop.anchorId)
-        } header: {
-          Text(L("Seu acesso"))
+          AccessSummaryRow()
         }
+        .listRowBackground(Theme.canvasRaised)
       }
 
+      // SOM
       Section {
-        PlayerStylePicker()
-          .listRowInsets(EdgeInsets())
-          .listRowBackground(Color.clear)
-          .id(AccessService.shared.gateEnabled ? "lume.settings.styleRow" : LumeScrollTop.anchorId)
-      } header: {
-        Text(L("Estilo do Tocando agora"))
-      } footer: {
-        Text(L("Escolha como a capa aparece na tela de reprodução."))
-      }
-
-      Section(L("Aparência")) {
-        Picker(L("Aparência"), selection: $appearance) {
-          Text(L("Automático")).tag("system")
-          Text(L("Claro")).tag("light")
-          Text(L("Escuro")).tag("dark")
-        }
-        .pickerStyle(.segmented)
-        .onChange(of: appearance) { _, _ in Haptics.selection() }
-        Toggle(isOn: $store.introEnabled) {
-          Label(L("Abertura animada"), systemImage: "sparkles")
-        }
-        Button {
-          Haptics.success()
-          Onboarding.reset()
-        } label: {
-          Label(L("Rever apresentação"), systemImage: "play.rectangle.on.rectangle")
-            .foregroundStyle(Theme.text)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-      }
-      .listRowBackground(Theme.canvasRaised)
-
-      Section {
-        NavigationLink(value: LumeRoute.language) {
-          LabeledContent {
-            Text(lang.currentName)
-          } label: {
-            Label(L("Idioma"), systemImage: "globe")
-          }
-        }
-        NavigationLink(value: LumeRoute.region) {
-          LabeledContent {
-            Text(RegionService.manual == nil ? L("Automático") : RegionService.localizedName(RegionService.current))
-          } label: {
-            Label(L("País da música"), systemImage: "map")
-          }
-        }
-      }
-      .listRowBackground(Theme.canvasRaised)
-
-      Section(L("Reprodução")) {
-        Button {
-          app.openCarMode()
-        } label: {
-          Label(L("Abrir Modo Carro"), systemImage: "car.fill")
-            .foregroundStyle(Theme.text)
-            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        Toggle(isOn: $player.autoplayRadio) {
-          Label(L("Rádio automática"), systemImage: "dot.radiowaves.left.and.right")
-        }
         NavigationLink(value: LumeRoute.equalizer) {
           LabeledContent {
             Text(store.soundProfile.label)
           } label: {
-            Label(L("Equalizador (5 bandas)"), systemImage: "dial.medium")
+            SettingsLabel(L("Equalizador e perfil"), "slider.vertical.3", SettingsTint.pink)
           }
-        }
-        Picker(selection: Binding(
-          get: { store.soundProfile },
-          set: { player.applySoundProfile($0) }
-        )) {
-          ForEach(SoundProfile.allCases) { Text($0.label).tag($0) }
-        } label: {
-          Label(L("Perfil de som"), systemImage: "slider.horizontal.3")
         }
         Picker(selection: $store.crossfadeSeconds) {
           Text(L("Desligado")).tag(0.0)
@@ -112,50 +122,110 @@ struct SettingsView: View {
           Text(L("6 segundos")).tag(6.0)
           Text(L("9 segundos")).tag(9.0)
         } label: {
-          Label(L("Crossfade entre faixas"), systemImage: "waveform.path")
+          SettingsLabel(L("Transição entre faixas"), "waveform.path", SettingsTint.lavender)
         }
         .onChange(of: store.crossfadeSeconds) { _, _ in
           player.audioPrefsChanged()
         }
-        Toggle(isOn: $store.animatedArtEnabled) {
-          Label(L("Capas animadas"), systemImage: "sparkles.tv")
+        SettingsAudioExtras()
+      } header: {
+        Text(L("Som"))
+      } footer: {
+        Text(SettingsAudioExtras.footerText)
+      }
+      .listRowBackground(Theme.canvasRaised)
+
+      // REPRODUÇÃO
+      Section {
+        Toggle(isOn: $player.autoplayRadio) {
+          SettingsLabel(L("Rádio automática"), "dot.radiowaves.left.and.right", SettingsTint.mint)
         }
         Toggle(isOn: $store.autoTranslateLyrics) {
-          VStack(alignment: .leading, spacing: 2) {
-            Label(L("Traduzir letras automaticamente"), systemImage: "translate")
-            Text(L("Mostra a tradução no seu idioma abaixo de cada linha"))
-              .font(Theme.font(12))
-              .foregroundStyle(Theme.secondary)
-          }
+          SettingsLabel(L("Traduzir letras"), "translate", SettingsTint.sky)
+        }
+        Toggle(isOn: $store.animatedArtEnabled) {
+          SettingsLabel(L("Capas animadas"), "sparkles.tv", SettingsTint.pink2)
         }
         Picker(selection: $store.visualizerStyle) {
           ForEach(VisualizerStyle.activeStyles) { Text($0.title).tag($0) }
         } label: {
-          Label(L("Estilo das ondas"), systemImage: "waveform")
+          SettingsLabel(L("Estilo das ondas"), "waveform", SettingsTint.indigo)
         }
+      } header: {
+        Text(L("Reprodução"))
+      } footer: {
+        Text(L("Mostra a tradução no seu idioma abaixo de cada linha"))
       }
       .listRowBackground(Theme.canvasRaised)
 
-      SettingsAudioExtras()
+      // APARÊNCIA E IDIOMA
+      Section {
+        NavigationLink {
+          PlayerStyleScreen()
+        } label: {
+          LabeledContent {
+            Text(currentPlayerStyleName)
+          } label: {
+            SettingsLabel(L("Estilo do player"), "opticaldisc", SettingsTint.indigo)
+          }
+        }
+        Picker(selection: $appearance) {
+          Text(L("Automático")).tag("system")
+          Text(L("Claro")).tag("light")
+          Text(L("Escuro")).tag("dark")
+        } label: {
+          SettingsLabel(L("Aparência"), "circle.lefthalf.filled", SettingsTint.gray)
+        }
+        .onChange(of: appearance) { _, _ in Haptics.selection() }
+        Toggle(isOn: $store.introEnabled) {
+          SettingsLabel(L("Abertura animada"), "sparkles", SettingsTint.peach)
+        }
+        Button {
+          Haptics.success()
+          Onboarding.reset()
+        } label: {
+          SettingsLabel(L("Rever apresentação"), "play.rectangle.on.rectangle", SettingsTint.pink)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        NavigationLink(value: LumeRoute.language) {
+          LabeledContent {
+            Text(lang.currentName)
+          } label: {
+            SettingsLabel(L("Idioma"), "globe", SettingsTint.blue)
+          }
+        }
+        NavigationLink(value: LumeRoute.region) {
+          LabeledContent {
+            Text(RegionService.manual == nil ? L("Automático") : RegionService.localizedName(RegionService.current))
+          } label: {
+            SettingsLabel(L("País da música"), "map", SettingsTint.green)
+          }
+        }
+      } header: {
+        Text(L("Aparência e idioma"))
+      }
+      .listRowBackground(Theme.canvasRaised)
 
       Section(L("Estúdio Vinil & K7")) {
         Picker(selection: $store.turntableFinish) {
           ForEach(TurntableFinish.allCases) { Text($0.label).tag($0) }
         } label: {
-          Label(L("Acabamento do toca-discos"), systemImage: "paintpalette")
+          SettingsLabel(L("Acabamento do toca-discos"), "paintpalette", SettingsTint.peach)
         }
         Picker(selection: $store.vinylEdition) {
           ForEach(VinylEdition.allCases) { Text($0.label).tag($0) }
         } label: {
-          Label(L("Edição do disco"), systemImage: "record.circle")
+          SettingsLabel(L("Edição do disco"), "record.circle", SettingsTint.pink)
         }
         Toggle(isOn: $store.turntable3D) {
-          Label(L("Perspectiva 3D no Vinil"), systemImage: "cube")
+          SettingsLabel(L("Perspectiva 3D no Vinil"), "cube", SettingsTint.lavender)
         }
         Picker(selection: $store.cassetteStyle) {
           ForEach(CassetteStyle.allCases) { Text($0.label).tag($0) }
         } label: {
-          Label(L("Estilo da fita K7"), systemImage: "recordingtape")
+          SettingsLabel(L("Estilo da fita K7"), "recordingtape", SettingsTint.sky)
         }
       }
       .listRowBackground(Theme.canvasRaised)
@@ -171,7 +241,7 @@ struct SettingsView: View {
         )) {
           ForEach(LockArtStyle.allCases) { Text($0.title).tag($0) }
         } label: {
-          Label(L("Arte na tela de bloqueio"), systemImage: "lock.iphone")
+          SettingsLabel(L("Arte na tela de bloqueio"), "lock.iphone", SettingsTint.gray)
         }
       } header: {
         Text(L("Tela de bloqueio"))
@@ -182,7 +252,7 @@ struct SettingsView: View {
 
       Section {
         Toggle(isOn: $store.economyMode) {
-          Label(L("Modo economia"), systemImage: "leaf")
+          SettingsLabel(L("Modo economia"), "leaf", SettingsTint.green)
         }
       } header: {
         Text(L("Desempenho"))
@@ -197,23 +267,23 @@ struct SettingsView: View {
 
       Section(L("Biblioteca")) {
         NavigationLink(value: LumeRoute.replay) {
-          Label(L("Lume Replay · Seu Resumo"), systemImage: "sparkles")
+          SettingsLabel(L("Lume Replay · Seu Resumo"), "sparkles", SettingsTint.pink)
         }
         NavigationLink(value: LumeRoute.importHub) {
-          Label(L("Importar músicas"), systemImage: "square.and.arrow.down")
+          SettingsLabel(L("Importar músicas"), "square.and.arrow.down", SettingsTint.sky)
         }
         if store.followedArtists.isEmpty {
           LabeledContent {
             Text("0")
           } label: {
-            Label(L("Artistas seguidos"), systemImage: "person.2")
+            SettingsLabel(L("Artistas seguidos"), "person.2", SettingsTint.lavender)
           }
         } else {
           NavigationLink(value: LumeRoute.artists(L("Artistas seguidos"), followedInfos)) {
             LabeledContent {
               Text("\(store.followedArtists.count)")
             } label: {
-              Label(L("Artistas seguidos"), systemImage: "person.2")
+              SettingsLabel(L("Artistas seguidos"), "person.2", SettingsTint.lavender)
             }
           }
         }
@@ -222,25 +292,27 @@ struct SettingsView: View {
 
       Section(L("Armazenamento & Offline")) {
         Toggle(isOn: $store.offlineMode) {
-          Label(L("Modo Offline"), systemImage: "airplane.circle")
+          SettingsLabel(L("Modo Offline"), "airplane.circle", SettingsTint.sky)
         }
         Toggle(isOn: $store.autoDownloadFavorites) {
-          Label(L("Baixar curtidas automaticamente"), systemImage: "heart.circle")
+          SettingsLabel(L("Baixar curtidas automaticamente"), "heart.circle", SettingsTint.pink)
         }
         NavigationLink(value: LumeRoute.downloads) {
           LabeledContent {
             Text(store.offlineStorageFormatted)
           } label: {
-            Label(L("Central de Downloads"), systemImage: "arrow.down.circle")
+            SettingsLabel(L("Central de Downloads"), "arrow.down.circle", SettingsTint.mint)
           }
         }
         Button {
           Haptics.light()
           confirmClear = true
         } label: {
-          Label(L("Limpar cache de imagens e letras"), systemImage: "trash")
-            .foregroundStyle(Theme.danger)
+          SettingsLabel(L("Limpar cache de imagens e letras"), "trash", SettingsTint.red, titleColor: Theme.danger)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
       }
       .listRowBackground(Theme.canvasRaised)
 
@@ -261,8 +333,7 @@ struct SettingsView: View {
           }
         } label: {
           HStack {
-            Label(update.checking ? L("Verificando atualizações…") : L("Verificar atualizações"), systemImage: "arrow.down.circle")
-              .foregroundStyle(Theme.text)
+            SettingsLabel(update.checking ? L("Verificando atualizações…") : L("Verificar atualizações"), "arrow.down.circle", SettingsTint.blue)
             Spacer()
             if update.checking {
               ProgressView().controlSize(.small)
@@ -272,7 +343,7 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.secondary)
             }
           }
-          .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+          .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -281,7 +352,7 @@ struct SettingsView: View {
         NavigationLink {
           TermsOfUseScreen()
         } label: {
-          Label(L("Termos de Uso e aviso legal"), systemImage: "doc.text")
+          SettingsLabel(L("Termos de Uso e aviso legal"), "doc.text", SettingsTint.gray)
         }
         VStack(alignment: .leading, spacing: 6) {
           Text(Theme.credit)
@@ -302,7 +373,7 @@ struct SettingsView: View {
     .lumeTabScroll()
     .background(Theme.canvas.ignoresSafeArea())
     .tint(Theme.accent)
-    .lumeDetailChrome(title: L("Ajustes"), alwaysShowTitle: true)
+    .lumeDetailChrome(title: L("Ajustes"))
     .confirmationDialog(L("Limpar cache?"), isPresented: $confirmClear, titleVisibility: .visible) {
       Button(L("Limpar cache"), role: .destructive) { clearCache() }
       Button(L("Cancelar"), role: .cancel) {}
@@ -332,6 +403,119 @@ struct SettingsView: View {
     }
     Haptics.success()
     app.showToast(L("Cache limpo"))
+  }
+}
+
+// MARK: - Conta numa linha só
+
+/// Linha-cartão compacta do acesso: abre a subtela com o `AccessStatusCard` completo.
+private struct AccessSummaryRow: View {
+  @ObservedObject private var access = AccessService.shared
+
+  private var valid: Bool {
+    guard access.gateEnabled, let i = access.info, access.lockedMessage == nil else { return false }
+    return i.stillValid
+  }
+
+  private var title: String {
+    guard let i = access.info else { return L("Seu acesso") }
+    if access.lockedMessage != nil { return L("Acesso interrompido") }
+    if i.lifetime { return L("Lume Vitalício") }
+    if let d = i.expiresDate {
+      guard d > Date() else { return L("Venceu em {0}", AccessService.shortDate(d)) }
+      let n = i.daysLeft ?? 0
+      return n == 1 ? L("Grátis · falta 1 dia") : L("Grátis · faltam {0} dias", n)
+    }
+    return L("Ativo")
+  }
+
+  private var subtitle: String {
+    if let i = access.info, i.lifetime { return L("Código {0} · PIN, transferir, restaurar", i.maskedCode) }
+    return L("Código, PIN, transferir e restaurar")
+  }
+
+  var body: some View {
+    NavigationLink {
+      AccessDetailScreen()
+    } label: {
+      HStack(spacing: 13) {
+        Image(systemName: access.info?.lifetime == true ? "infinity" : "key.fill")
+          .font(.system(size: 20, weight: .bold))
+          .foregroundStyle(Theme.onPrism)
+          .frame(width: 46, height: 46)
+          .background(Circle().fill(Theme.prismDiagonal))
+        VStack(alignment: .leading, spacing: 2) {
+          HStack(spacing: 7) {
+            Text(title)
+              .font(Theme.font(17, .bold))
+              .foregroundStyle(Theme.text)
+              .lineLimit(1)
+              .minimumScaleFactor(0.8)
+            if valid && access.info?.lifetime == true {
+              Text(L("ATIVO"))
+                .font(Theme.font(11.5, .bold))
+                .foregroundStyle(SettingsTint.green)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(SettingsTint.green.opacity(0.14)))
+                .fixedSize()
+            }
+          }
+          Text(subtitle)
+            .font(Theme.font(13))
+            .foregroundStyle(Theme.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+        }
+      }
+      .padding(.vertical, 4)
+    }
+  }
+}
+
+/// Subtela "Seu acesso": o cartão completo de sempre (código, PIN, transferir, restaurar).
+private struct AccessDetailScreen: View {
+  var body: some View {
+    LumeScroll {
+      VStack(alignment: .leading, spacing: 18) {
+        LumeLargeTitle(L("Seu acesso"))
+        AccessStatusCard()
+          .padding(.horizontal, 20)
+      }
+      .padding(.top, 2)
+      .padding(.bottom, 24)
+    }
+    .lumeTabScroll()
+    .background(Theme.canvas.ignoresSafeArea())
+    .lumeDetailChrome(title: L("Seu acesso"))
+  }
+}
+
+/// Subtela "Estilo do player": as miniaturas de sempre.
+private struct PlayerStyleScreen: View {
+  var body: some View {
+    List {
+      Section {
+        LumeLargeTitle(L("Estilo do player"))
+          .listRowInsets(EdgeInsets())
+          .listRowBackground(Color.clear)
+          .listRowSeparator(.hidden)
+          .id(LumeScrollTop.anchorId)
+      }
+      Section {
+        PlayerStylePicker()
+          .listRowInsets(EdgeInsets())
+          .listRowBackground(Color.clear)
+      } footer: {
+        Text(L("Escolha como a capa aparece na tela de reprodução."))
+      }
+    }
+    .listStyle(.insetGrouped)
+    .scrollContentBackground(.hidden)
+    .lumeTabScroll()
+    .background(Theme.canvas.ignoresSafeArea())
+    .tint(Theme.accent)
+    .lumeDetailChrome(title: L("Estilo do player"))
   }
 }
 

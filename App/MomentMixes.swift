@@ -156,20 +156,121 @@ enum MomentMixLauncher {
   }
 }
 
-struct MomentMixesSection: View {
-  private let nowKind = MomentMixKind.current
+/// 6.4 · "Feito pra agora": cartão grande do mix da hora do dia (degradê da cor do mix, ícone, nome, descrição e play branco).
+struct MomentMixHeroCard: View {
+  var kind: MomentMixKind = MomentMixKind.current
+
+  private var accent: Color { kind.gradient.count > 1 ? kind.gradient[1] : (kind.gradient.first ?? .black) }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      SectionHeader(
-        title: L("Mixes do momento"),
-        subtitle: L("Trilha certa para cada hora do dia")
-      )
-      HRow(spacing: 12) {
-        ForEach(MomentMixKind.orderedForNow) { kind in
-          MomentMixCard(kind: kind, isNow: kind == nowKind)
+    Button {
+      MomentMixLauncher.launch(kind)
+    } label: {
+      ZStack(alignment: .topLeading) {
+        VStack(alignment: .leading, spacing: 0) {
+          Image(systemName: kind.icon)
+            .font(.system(size: 24, weight: .bold))
+            .foregroundStyle(.white.opacity(0.92))
+          Spacer(minLength: 6)
+          Text(L("Mix {0}", kind.title))
+            .font(Theme.font(21, .bold))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+          Text(kind.subtitle)
+            .font(Theme.font(13.5, .medium))
+            .foregroundStyle(.white.opacity(0.78))
+            .lineLimit(1)
+            .padding(.top, 2)
+            .padding(.trailing, 64)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+        Image(systemName: "play.fill")
+          .font(.system(size: 20, weight: .bold))
+          .foregroundStyle(accent.opacity(0.95))
+          .offset(x: 2)
+          .frame(width: 48, height: 48)
+          .background(Circle().fill(.white))
+          .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+          .padding(16)
+      }
+      .frame(height: 132)
+      .frame(maxWidth: .infinity)
+      // O brilho fica no fundo: dentro do ZStack ele aumentava a altura e cortava o conteúdo.
+      .background {
+        ZStack(alignment: .topLeading) {
+          LinearGradient(colors: kind.gradient, startPoint: .topLeading, endPoint: .bottomTrailing)
+          Circle()
+            .fill(.white.opacity(0.20))
+            .frame(width: 190, height: 190)
+            .blur(radius: 34)
+            .offset(x: 190, y: -70)
+        }
+        .allowsHitTesting(false)
+      }
+      .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white.opacity(0.22), lineWidth: 0.8))
+      .shadow(color: kind.gradient.first?.opacity(0.28) ?? .clear, radius: 14, y: 6)
+      .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+    .buttonStyle(PressableStyle(scale: 0.98))
+    .accessibilityLabel(L("Mix {0}", kind.title))
+  }
+}
+
+/// 6.4 · Todos os mixes: os do momento (hora do dia) e os personalizados (gêneros e histórico).
+struct MixesHubView: View {
+  @ObservedObject private var home = HomeStore.shared
+  @State private var historyMixes: [PersonalizedMix] = []
+
+  private var personal: [PersonalizedMix] { Array((home.genreMixes + historyMixes).prefix(10)) }
+  private let cols = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+
+  var body: some View {
+    LumeScroll {
+      VStack(alignment: .leading, spacing: FeedLayout.sectionGap) {
+        VStack(alignment: .leading, spacing: 4) {
+          Text(L("Mixes"))
+            .font(Theme.font(34, .bold))
+            .foregroundStyle(Theme.text)
+          Text(L("Trilha certa para cada hora do dia"))
+            .font(Theme.font(14))
+            .foregroundStyle(Theme.secondary)
+        }
+        .padding(.horizontal, FeedLayout.gutter)
+
+        VStack(alignment: .leading, spacing: 12) {
+          FeedSectionHeader(title: L("Mixes do momento"))
+          LazyVGrid(columns: cols, spacing: 12) {
+            ForEach(MomentMixKind.orderedForNow) { kind in
+              MomentMixCard(kind: kind, isNow: kind == MomentMixKind.current, width: nil)
+            }
+          }
+          .padding(.horizontal, FeedLayout.gutter)
+        }
+
+        if !personal.isEmpty {
+          VStack(alignment: .leading, spacing: 12) {
+            FeedSectionHeader(title: L("Para você"), subtitle: L("Com base no que você ouve"))
+            FeedRow(spacing: 14) {
+              ForEach(personal) { mix in PersonalizedMixCard(mix: mix) }
+            }
+          }
         }
       }
+      .padding(.top, 8)
+      .padding(.bottom, 20)
+    }
+    .lumeTabScroll()
+    .background(Theme.canvas.ignoresSafeArea())
+    .lumeDetailChrome(title: L("Mixes"), threshold: 40)
+    .task {
+      let built = await HomeStore.historyMixes()
+      guard !Task.isCancelled else { return }
+      historyMixes = built
     }
   }
 }
@@ -177,6 +278,7 @@ struct MomentMixesSection: View {
 private struct MomentMixCard: View {
   let kind: MomentMixKind
   let isNow: Bool
+  var width: CGFloat? = 168
 
   var body: some View {
     Button {
@@ -221,7 +323,8 @@ private struct MomentMixCard: View {
         }
         .padding(14)
       }
-      .frame(width: 168, height: 132)
+      .frame(width: width, height: 132)
+      .frame(maxWidth: width == nil ? .infinity : nil)
       .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
       .overlay(
         RoundedRectangle(cornerRadius: 22, style: .continuous)

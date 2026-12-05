@@ -10,14 +10,13 @@ struct SettingsBackupSection: View {
 
   var body: some View {
     Section {
-      Label(LibraryBackupService.lastBackupText(backup.lastBackupAt), systemImage: "clock.arrow.circlepath")
-        .foregroundStyle(Theme.text)
+      SettingsLabel(LibraryBackupService.lastBackupText(backup.lastBackupAt), "clock.arrow.circlepath", SettingsTint.gray)
       Button {
         Haptics.light()
         backup.message = nil
         Task { await backup.backupNow(manual: true) }
       } label: {
-        row(L("Fazer backup agora"), icon: "icloud.and.arrow.up")
+        row(L("Fazer backup agora"), icon: "icloud.and.arrow.up", color: SettingsTint.sky)
       }
       .buttonStyle(.plain)
       .disabled(!ready || backup.busy)
@@ -26,7 +25,7 @@ struct SettingsBackupSection: View {
         backup.message = nil
         confirmRestore = true
       } label: {
-        row(L("Restaurar do backup"), icon: "icloud.and.arrow.down")
+        row(L("Restaurar do backup"), icon: "icloud.and.arrow.down", color: SettingsTint.mint)
       }
       .buttonStyle(.plain)
       .disabled(!ready || backup.busy)
@@ -51,9 +50,9 @@ struct SettingsBackupSection: View {
     }
   }
 
-  private func row(_ title: String, icon: String) -> some View {
+  private func row(_ title: String, icon: String, color: Color) -> some View {
     HStack {
-      Label(title, systemImage: icon).foregroundStyle(Theme.text)
+      SettingsLabel(title, icon, color)
       Spacer()
       if backup.busy { ProgressView().controlSize(.small) }
     }

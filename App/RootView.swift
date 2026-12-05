@@ -302,12 +302,9 @@ final class AppModel: ObservableObject {
           try? await Task.sleep(for: .milliseconds(320))
           if let root = ScrollTopRegistry.shared.rootItem(tab: t), !root.isAtTop { root.scrollToTop() }
         }
-      } else if t == .search {
-        searchFocusToken += 1
       }
     } else {
       tab = t
-      if t == .search { searchFocusToken += 1 }
     }
   }
 
@@ -443,29 +440,10 @@ struct RootView: View {
       .allowsHitTesting(false)
       .accessibilityHidden(true)
 
-      // Véu da base: o conteúdo rolado some suavemente atrás da barra flutuante (não captura toques).
-      VStack(spacing: 0) {
-        Spacer()
-        GeometryReader { g in
-          let chromeH = LumeLayout.tabBarHeight + (hasTrack ? LumeLayout.miniPlayerHeight : 0)
-          LinearGradient(
-            stops: [
-              .init(color: Theme.canvas.opacity(0), location: 0),
-              .init(color: Theme.canvas.opacity(0.86), location: 0.42),
-              .init(color: Theme.canvas.opacity(0.97), location: 1),
-            ],
-            startPoint: .top, endPoint: .bottom)
-            .frame(height: chromeH + g.safeAreaInsets.bottom + 14)
-            .frame(maxWidth: .infinity)
-            .offset(y: -(chromeH + 14))
-        }
-        .frame(height: 0)
-      }
-      .ignoresSafeArea(.keyboard)
-      .allowsHitTesting(false)
-      .accessibilityHidden(true)
+      // Véu da base: degradê do fundo atrás do dock para o conteúdo rolado não brigar com ele (não captura toques).
+      DockBackdrop(hasTrack: hasTrack)
 
-      // A barra fica no pé da tela e o teclado passa por cima (antes ela "subia" junto, cobrindo a lista).
+      // O dock fica no pé da tela, não sobe com o teclado e some enquanto ele está aberto.
       BottomBar()
         .ignoresSafeArea(.keyboard)
 
@@ -581,76 +559,101 @@ struct RouteView: View {
   }
 }
 
-// MARK: - Floating Liquid Glass bottom bar (tab capsule + search orb + mini player)
+// MARK: - Dock único (6.4.0): mini player em cima + 4 abas embaixo, numa só peça de vidro
+
+/// Degradê do fundo atrás do dock. Observa o teclado sozinho (o RootView não pode re-renderizar as 4 abas por isso).
+private struct DockBackdrop: View {
+  let hasTrack: Bool
+  @ObservedObject private var keyboard = KeyboardState.shared
+
+  var body: some View {
+    VStack(spacing: 0) {
+      Spacer()
+      GeometryReader { g in
+        let dockH = LumeLayout.dockHeight(hasMiniPlayer: hasTrack)
+        LinearGradient(
+          stops: [
+            .init(color: Theme.canvas.opacity(0), location: 0),
+            .init(color: Theme.canvas.opacity(0.72), location: 0.45),
+            .init(color: Theme.canvas.opacity(0.96), location: 1),
+          ],
+          startPoint: .top, endPoint: .bottom)
+          .frame(height: dockH + g.safeAreaInsets.bottom + 36)
+          .frame(maxWidth: .infinity)
+          .offset(y: -(dockH + 36))
+      }
+      .frame(height: 0)
+    }
+    .ignoresSafeArea(.keyboard)
+    .opacity(keyboard.visible ? 0 : 1)
+    .animation(.easeInOut(duration: 0.24), value: keyboard.visible)
+    .animation(.spring(response: 0.42, dampingFraction: 0.86), value: hasTrack)
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
+  }
+}
 
 struct BottomBar: View {
   @ObservedObject private var app = AppModel.shared
   @ObservedObject private var player = AudioPlayer.shared
-  @Namespace private var ns
+  @ObservedObject private var keyboard = KeyboardState.shared
 
   var body: some View {
-    VStack(spacing: 10) {
+    let hidden = keyboard.visible
+    VStack(spacing: 0) {
       if let tr = player.currentTrack {
         MiniPlayer(track: tr)
-          .transition(.move(edge: .bottom).combined(with: .opacity))
+          .transition(.opacity)
+        Rectangle()
+          .fill(Theme.hairline)
+          .frame(height: 1)
+          .padding(.horizontal, 14)
       }
-      HStack(spacing: 12) {
-        HStack(spacing: 0) {
-          ForEach(AppTab.bar) { t in
-            let active = app.tab == t
-            Button { app.select(t) } label: {
-              VStack(spacing: 3) {
-                Image(systemName: t.icon)
-                  .font(.system(size: 19, weight: .semibold))
-                  .symbolEffect(.bounce, value: active)
-                  .frame(height: 24)
-                Text(t.label)
-                  .font(Theme.font(10.5, .semibold))
-                  .lineLimit(1)
-                  .minimumScaleFactor(0.75)
-              }
-              .foregroundStyle(active ? Theme.accent : Theme.text.opacity(0.92))
-              .frame(maxWidth: .infinity)
-              .frame(height: 54)
-              .background {
-                if active {
-                  Capsule()
-                    .fill(Theme.fillStrong)
-                    .matchedGeometryEffect(id: "tabSel", in: ns)
-                }
-              }
-              .contentShape(Capsule())
-            }
-            .buttonStyle(PressableStyle(scale: 0.92))
-            .accessibilityLabel(t.label)
-          }
-        }
-        .padding(4)
-        .glassCapsule(interactive: true)
-
-        Button { app.select(.search) } label: {
-          Image(systemName: "magnifyingglass")
-            .font(.system(size: 20, weight: .semibold))
-            .foregroundStyle(app.tab == .search ? Theme.accent : Theme.text)
-            .frame(width: 62, height: 62)
-            .background {
-              if app.tab == .search { Circle().fill(Theme.fillStrong).padding(4) }
-            }
-            .contentShape(Circle())
-            .glassCircle(interactive: true)
-        }
-        .buttonStyle(PressableStyle(scale: 0.9))
-        .accessibilityLabel(L("Buscar"))
-      }
+      tabsRow
     }
-    .glassGroup(spacing: 14)
-    .padding(.horizontal, 16)
-    .padding(.bottom, 2)
+    // Uma única camada de vidro para a peça inteira (nada de vidro sobre vidro).
+    .glass(30)
+    .padding(.horizontal, 12)
+    .padding(.bottom, LumeLayout.tabBarHeight - 56)
+    .opacity(hidden ? 0 : 1)
+    .offset(y: hidden ? 28 : 0)
+    .allowsHitTesting(!hidden)
+    .accessibilityHidden(hidden)
+    .animation(.easeInOut(duration: 0.24), value: hidden)
     .animation(.spring(response: 0.36, dampingFraction: 0.84), value: app.tab)
     .animation(.spring(response: 0.42, dampingFraction: 0.86), value: player.currentTrack?.id)
   }
+
+  private var tabsRow: some View {
+    HStack(spacing: 0) {
+      ForEach(AppTab.allCases) { t in
+        let active = app.tab == t
+        Button { app.select(t) } label: {
+          VStack(spacing: 3) {
+            Image(systemName: active ? t.icon : t.icon.replacingOccurrences(of: ".fill", with: ""))
+              .font(.system(size: 21, weight: .semibold))
+              .symbolEffect(.bounce, value: active)
+              .frame(height: 24)
+            Text(t.label)
+              .font(Theme.font(11, .semibold))
+              .lineLimit(1)
+              .minimumScaleFactor(0.75)
+          }
+          .foregroundStyle(active ? Theme.accent : Theme.secondary)
+          .frame(maxWidth: .infinity)
+          .frame(height: 56)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle(scale: 0.92))
+        .accessibilityLabel(t.label)
+        .accessibilityAddTraits(active ? .isSelected : [])
+      }
+    }
+    .padding(.horizontal, 6)
+  }
 }
 
+/// Linha do mini player dentro do dock (sem vidro próprio: o vidro é do dock).
 struct MiniPlayer: View {
   let track: Track
   @ObservedObject private var player = AudioPlayer.shared
@@ -659,7 +662,7 @@ struct MiniPlayer: View {
   @State private var dragX: CGFloat = 0
 
   var body: some View {
-    HStack(spacing: 10) {
+    HStack(spacing: 11) {
       ArtworkImage(url: player.displayArtwork(for: track), cornerRadius: 10, maxPixel: 160)
         .frame(width: 42, height: 42)
         .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
@@ -687,7 +690,7 @@ struct MiniPlayer: View {
       .offset(x: dragX * 0.4)
       .opacity(1 - Double(min(abs(dragX), 120) / 240))
 
-      Spacer(minLength: 4)
+      Spacer(minLength: 2)
 
       let fav = store.isFavorite(track.id)
       Button {
@@ -697,7 +700,7 @@ struct MiniPlayer: View {
           .font(.system(size: 16, weight: .semibold))
           .foregroundStyle(fav ? Theme.rose : Theme.secondary)
           .symbolEffect(.bounce, value: fav)
-          .frame(width: 40, height: 44)
+          .frame(width: 34, height: 44)
           .contentShape(Rectangle())
       }
       .buttonStyle(PressableStyle(scale: 0.85))
@@ -710,7 +713,7 @@ struct MiniPlayer: View {
               ProgressView().controlSize(.small).tint(Theme.text)
             } else {
               Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: 20, weight: .semibold))
+                .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(Theme.text)
                 .contentTransition(.symbolEffect(.replace))
             }
@@ -722,7 +725,7 @@ struct MiniPlayer: View {
 
         Button { player.nextTrack() } label: {
           Image(systemName: "forward.fill")
-            .font(.system(size: 18, weight: .semibold))
+            .font(.system(size: 20, weight: .semibold))
             .foregroundStyle(Theme.text)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
@@ -731,17 +734,18 @@ struct MiniPlayer: View {
       }
       .environment(\.layoutDirection, .leftToRight)
     }
-    .padding(.leading, 8)
-    .padding(.trailing, 10)
+    .padding(.leading, 9)
+    .padding(.trailing, 8)
     .frame(height: 60)
     .overlay(alignment: .bottom) {
+      // Progresso fininho em degradê prisma na base da linha, começando depois da capa.
       MiniPlayerProgressBar()
-        .padding(.horizontal, 26)
-        .padding(.bottom, 3)
+        .padding(.leading, 62)
+        .padding(.trailing, 16)
+        .padding(.bottom, 1)
         .allowsHitTesting(false)
     }
-    .glassCapsule(interactive: true)
-    .contentShape(Capsule())
+    .contentShape(Rectangle())
     .onTapGesture { Haptics.light(); app.openPlayer() }
     .gesture(
       DragGesture(minimumDistance: 16)

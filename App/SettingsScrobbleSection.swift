@@ -10,18 +10,18 @@ struct SettingsScrobbleSection: View {
     Section {
       if lb.connected {
         Toggle(isOn: $lb.enabled) {
-          Label(L("Registrar no ListenBrainz"), systemImage: "waveform.badge.mic")
+          SettingsLabel(L("Registrar no ListenBrainz"), "waveform.badge.mic", SettingsTint.pink)
         }
         LabeledContent {
           Text(lb.userName ?? "").foregroundStyle(Theme.secondary)
         } label: {
-          Label(L("Conectado como"), systemImage: "person.crop.circle.badge.checkmark")
+          SettingsLabel(L("Conectado como"), "person.crop.circle.badge.checkmark", SettingsTint.green)
         }
         if lb.pending > 0 {
           LabeledContent {
             Text("\(lb.pending)").foregroundStyle(Theme.secondary)
           } label: {
-            Label(L("Aguardando envio"), systemImage: "tray.and.arrow.up")
+            SettingsLabel(L("Aguardando envio"), "tray.and.arrow.up", SettingsTint.peach)
           }
         }
         Button(role: .destructive) {
@@ -29,7 +29,7 @@ struct SettingsScrobbleSection: View {
           tokenText = ""
           lb.disconnect()
         } label: {
-          Label(L("Desconectar"), systemImage: "xmark.circle")
+          SettingsLabel(L("Desconectar"), "xmark.circle", SettingsTint.red, titleColor: Theme.danger)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -45,7 +45,7 @@ struct SettingsScrobbleSection: View {
           .frame(minHeight: 44)
         if let url = URL(string: "https://listenbrainz.org/settings/") {
           Link(destination: url) {
-            Label(L("Pegar meu token"), systemImage: "arrow.up.right.square")
+            SettingsLabel(L("Pegar meu token"), "arrow.up.right.square", SettingsTint.sky)
               .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
               .contentShape(Rectangle())
           }
@@ -54,7 +54,7 @@ struct SettingsScrobbleSection: View {
           connect()
         } label: {
           HStack {
-            Label(L("Conectar"), systemImage: "link").foregroundStyle(Theme.text)
+            SettingsLabel(L("Conectar"), "link", SettingsTint.blue)
             Spacer()
             if lb.busy { ProgressView().controlSize(.small) }
           }
