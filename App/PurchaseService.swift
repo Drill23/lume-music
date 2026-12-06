@@ -51,6 +51,14 @@ final class PurchaseService: ObservableObject {
   @Published private(set) var priceText: String?
   @Published private(set) var betaOffer: BetaOfferInfo?
   @Published private(set) var decliningBetaOffer = false
+  @Published var buyerEmail: String = "" {
+    didSet {
+      let clean = buyerEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+      if Self.isValidEmail(clean) {
+        defaults.set(clean, forKey: "lume.purchase.buyerEmail")
+      }
+    }
+  }
   @Published private(set) var pixMethod: PaymentMethodOption?
   @Published private(set) var stripeMethod: PaymentMethodOption?
   @Published private(set) var selectedMethod: String = "pix"
@@ -106,6 +114,18 @@ final class PurchaseService: ObservableObject {
        selectedMethod == "stripe" || !Self.isUSDPrice(cached) {
       priceText = cached
     }
+    if let savedEmail = defaults.string(forKey: "lume.purchase.buyerEmail"), !savedEmail.isEmpty {
+      buyerEmail = savedEmail
+    }
+  }
+
+  nonisolated static func isValidEmail(_ raw: String) -> Bool {
+    let s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard s.count >= 5 && s.count <= 120 && !s.contains(" ") else { return false }
+    let parts = s.split(separator: "@", omittingEmptySubsequences: false)
+    guard parts.count == 2, !parts[0].isEmpty, parts[1].contains(".") else { return false }
+    let dom = parts[1].split(separator: ".", omittingEmptySubsequences: false)
+    return dom.count >= 2 && dom.allSatisfy { !$0.isEmpty } && (dom.last?.count ?? 0) >= 2
   }
 
   nonisolated static func shortPrice(_ text: String) -> String {
@@ -342,6 +362,10 @@ final class PurchaseService: ObservableObject {
     if await checkPaidOrderForDevice() { return }
     order = nil
     savePending(nil)
+    if selectedMethod == "pix" && !Self.isValidEmail(buyerEmail) {
+      // Volta para a tela com o campo de e-mail para gerar o novo Pix com e-mail real
+      return
+    }
     await create()
   }
 
@@ -349,14 +373,27 @@ final class PurchaseService: ObservableObject {
   func create(method overrideMethod: String? = nil) async -> PurchaseOrder? {
     guard !debugUpgrade else { loadDebugOrder(); return order }
     guard !loading else { return nil }
+    let useMethod = overrideMethod ?? selectedMethod
+    let cleanEmail = buyerEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if useMethod == "pix" && !Self.isValidEmail(cleanEmail) {
+      errorText = L("Digite um e-mail válido para aprovar o Pix e receber seu código vitalício.")
+      return nil
+    }
     loading = true
     errorText = nil
     defer { loading = false }
     await access.ensureConfig()
     // Trava anti-duplicidade: nunca cria um segundo Pix/Stripe se já existir pedido pago para este aparelho!
     if await checkPaidOrderForDevice() { return nil }
-    let useMethod = overrideMethod ?? selectedMethod
-    let body: [String: Any] = ["device": access.deviceId, "hw": access.hardwareFingerprint, "platform": AccessConfig.platform, "app": AccessConfig.appVersion, "method": useMethod]
+    var body: [String: Any] = ["device": access.deviceId, "hw": access.hardwareFingerprint, "platform": AccessConfig.platform, "app": AccessConfig.appVersion, "method": useMethod]
+    if Self.isValidEmail(cleanEmail) {
+      body["email"] = cleanEmail
+      defaults.set(cleanEmail, forKey: "lume.purchase.buyerEmail")
+    }
+    let cleanName = LibraryStore.shared.userName.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !cleanName.isEmpty {
+      body["name"] = cleanName
+    }
     do {
       let (status, json) = try await access.send("POST", "/api/purchase/create", body: body)
       if status == 200, (json["ok"] as? Bool) == true,

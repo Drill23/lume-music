@@ -63,6 +63,7 @@ object UpgradeModel {
     var pixMethod by mutableStateOf<com.adriano.lumemusic.access.PaymentMethodOption?>(null); private set
     var stripeMethod by mutableStateOf<com.adriano.lumemusic.access.PaymentMethodOption?>(null); private set
     var selectedMethod by mutableStateOf("pix"); private set
+    var buyerEmail by mutableStateOf("")
     private var userPickedMethod = false
     val stripeAvailable get() = stripeMethod?.available == true
     val pixAvailable get() = pixMethod?.available ?: true
@@ -135,6 +136,7 @@ object UpgradeModel {
 
     fun init() {
         priceText = svc.priceText()
+        buyerEmail = svc.buyerEmail()
         if (!debugFake) {
             order = svc.pendingOrder()
             order?.let { selectedMethod = if (it.isStripe) "stripe" else "pix" }
@@ -310,6 +312,9 @@ object UpgradeModel {
         order = null
         svc.clearPending()
         loadError = null
+        if (selectedMethod == "pix" && !PurchaseService.isValidEmail(buyerEmail)) {
+            return null
+        }
         return loadOrder(forceMethod = selectedMethod)
     }
 
@@ -318,9 +323,16 @@ object UpgradeModel {
         val useMethod = forceMethod ?: selectedMethod
         val existing = order
         if (existing != null && loadError == null && existing.isStripe == (useMethod == "stripe")) return@withLock existing
+        val cleanEmail = buyerEmail.trim().lowercase()
+        if (useMethod == "pix" && !PurchaseService.isValidEmail(cleanEmail)) {
+            loadError = L("Digite um e-mail válido para aprovar o Pix e receber seu código vitalício.")
+            return@withLock null
+        }
+        if (PurchaseService.isValidEmail(cleanEmail)) svc.saveBuyerEmail(cleanEmail)
         loadError = null; loading = true
         var created: PurchaseOrder? = null
-        when (val r = svc.create(useMethod)) {
+        val userName = com.adriano.lumemusic.data.LibraryStore.userName.trim().takeIf { it.isNotEmpty() }
+        when (val r = svc.create(useMethod, email = cleanEmail.ifEmpty { null }, name = userName)) {
             is PurchaseResult.Ok -> {
                 selectedMethod = if (r.value.isStripe) "stripe" else "pix"
                 priceText = if (r.value.amountText.isNotBlank()) r.value.amountText else activePriceText

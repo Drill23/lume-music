@@ -716,8 +716,15 @@ struct UpgradeView: View {
         .frame(maxWidth: .infinity, minHeight: 80)
       } else if let e = purchase.errorText {
         VStack(spacing: 14) {
+          if purchase.selectedMethod == "pix" {
+            pixEmailField
+          }
           errorLine(e)
-          GlassButton(title: L("Tentar de novo"), systemImage: "arrow.clockwise", height: 50) {
+          PrismButton(
+            title: purchase.selectedMethod == "pix" ? L("Gerar Pix para pagar") : L("Tentar de novo"),
+            systemImage: purchase.selectedMethod == "pix" ? "qrcode" : "arrow.clockwise",
+            height: 52
+          ) {
             Task {
               if let o = await purchase.create(), o.isStripe, let u = o.checkoutUrl.flatMap(URL.init(string:)) {
                 _ = await UIApplication.shared.open(u)
@@ -741,15 +748,43 @@ struct UpgradeView: View {
         }
       } else {
         VStack(spacing: 12) {
+          pixEmailField
           PrismButton(title: L("Gerar Pix para pagar"), systemImage: "qrcode", height: 54) {
             Haptics.light()
             Task { await purchase.create(method: "pix") }
           }
-          Text(L("O código Pix só é gerado quando você tocar acima. Assim que o pagamento cair, o vitalício é liberado na hora."))
+          Text(L("Usamos seu e-mail para aprovar o Pix instantaneamente e enviar uma cópia do seu código vitalício."))
             .font(Theme.font(13)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
         }
       }
+    }
+  }
+
+  private var pixEmailField: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text(L("Seu e-mail"))
+        .font(Theme.font(13, .semibold))
+        .foregroundStyle(Theme.secondary)
+        .padding(.leading, 4)
+      HStack(spacing: 10) {
+        Image(systemName: "envelope.fill")
+          .font(.system(size: 15, weight: .semibold))
+          .foregroundStyle(Theme.accent)
+        TextField(L("seuemail@exemplo.com"), text: $purchase.buyerEmail)
+          .font(Theme.font(15, .medium))
+          .foregroundStyle(Theme.text)
+          .keyboardType(.emailAddress)
+          .textContentType(.emailAddress)
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+          .submitLabel(.done)
+      }
+      .padding(.horizontal, 14)
+      .frame(height: 48)
+      .background(Theme.canvasRaised)
+      .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.text.opacity(0.10), lineWidth: 1))
     }
   }
 
@@ -800,7 +835,11 @@ struct UpgradeView: View {
       if o.automatic {
         HStack(spacing: 12) {
           PrismSpinner(size: 22)
-          Text(L("Assim que o Pix cair, seu acesso vitalício é liberado sozinho — pode deixar esta tela aberta"))
+          Text(
+            purchase.status == .review
+              ? (purchase.message ?? L("Pagamento recebido pelo Mercado Pago e em confirmação automática. Assim que liberar, seu acesso ativa sozinho."))
+              : L("Assim que o Pix cair, seu acesso vitalício é liberado sozinho — pode deixar esta tela aberta")
+          )
             .font(Theme.font(14.5, .medium)).foregroundStyle(Theme.text)
             .fixedSize(horizontal: false, vertical: true)
           Spacer(minLength: 0)

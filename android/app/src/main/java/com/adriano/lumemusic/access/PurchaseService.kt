@@ -92,7 +92,17 @@ class PurchaseService(
         const val K_REC_LOCK = "lume.purchase.recoveryLockUntil"
         const val K_REC_PROMPTED = "lume.purchase.recoveryPrompted"
         const val K_BETA_SEEN = "lume.betaNotice.seenId"
+        const val K_BUYER_EMAIL = "lume.purchase.buyerEmail"
         const val MAX_RECOVERY_FAILS = 5
+
+        fun isValidEmail(raw: String?): Boolean {
+            val s = raw?.trim()?.lowercase() ?: return false
+            if (s.length !in 5..120 || s.contains(' ')) return false
+            val parts = s.split('@')
+            if (parts.size != 2 || parts[0].isEmpty() || !parts[1].contains('.')) return false
+            val dom = parts[1].split('.')
+            return dom.size >= 2 && dom.all { it.isNotEmpty() } && dom.last().length >= 2
+        }
         const val RECOVERY_LOCK_MS = 15 * 60_000L
 
         /** Perguntas oferecidas (a frase em português é a chave de tradução e também o que vai para o painel). */
@@ -512,7 +522,13 @@ class PurchaseService(
         return null
     }
 
-    suspend fun create(method: String = "pix"): PurchaseResult<PurchaseOrder> {
+    fun buyerEmail(): String = store.get(K_BUYER_EMAIL)?.trim().orEmpty()
+    fun saveBuyerEmail(raw: String) {
+        val clean = raw.trim().lowercase()
+        if (isValidEmail(clean)) store.put(K_BUYER_EMAIL, clean)
+    }
+
+    suspend fun create(method: String = "pix", email: String? = null, name: String? = null): PurchaseResult<PurchaseOrder> {
         // Trava anti-duplicidade: nunca cria um segundo Pix/Stripe se já existir pedido pago para este aparelho!
         val alreadyPaid = checkPaidOrderForDevice()
         if (alreadyPaid != null) {
@@ -528,9 +544,14 @@ class PurchaseService(
                 ),
             )
         }
+        val cleanEmail = (email ?: buyerEmail()).trim().lowercase()
+        if (isValidEmail(cleanEmail)) store.put(K_BUYER_EMAIL, cleanEmail)
         val b = base(); if (b.isEmpty()) return noPanel
         val hw = access.hardwareHash()
-        val body = "{\"device\":\"${access.deviceId()}\",\"hw\":\"$hw\",\"platform\":\"${AccessConfig.PLATFORM}\",\"app\":\"${AccessConfig.APP_VERSION}\",\"method\":\"$method\"}"
+        val emailField = if (isValidEmail(cleanEmail)) ",\"email\":${JsonPrimitive(cleanEmail)}" else ""
+        val cleanName = name?.trim()?.takeIf { it.isNotEmpty() }
+        val nameField = if (cleanName != null) ",\"name\":${JsonPrimitive(cleanName)}" else ""
+        val body = "{\"device\":\"${access.deviceId()}\",\"hw\":\"$hw\",\"platform\":\"${AccessConfig.PLATFORM}\",\"app\":\"${AccessConfig.APP_VERSION}\",\"method\":\"$method\"$emailField$nameField}"
         val r = try { http.post("$b/api/purchase/create", body, null, 12_000) } catch (_: IOException) { return noNet }
         if (r.code == 200 && r.body != null) {
             val o = parseOrder(r.body) ?: return PurchaseResult.Err("bad_response", L("Resposta inesperada do servidor."))

@@ -393,8 +393,12 @@ fun UpgradeSheet() {
                 PixSection(order, hasCheckout = url != null)
             }
             UpgradeModel.loadError != null -> {
+                if (UpgradeModel.selectedMethod == "pix") PixEmailField()
                 ErrorText(UpgradeModel.loadError ?: L("Não foi possível preparar o pagamento agora."))
-                GlassButton(L("Tentar de novo"), "arrow.clockwise") {
+                PrismButton(
+                    if (UpgradeModel.selectedMethod == "pix") L("Gerar Pix para pagar") else L("Tentar de novo"),
+                    if (UpgradeModel.selectedMethod == "pix") "qrcode" else "arrow.clockwise",
+                ) {
                     Haptics.light()
                     scope.launch {
                         val o = UpgradeModel.loadOrder()
@@ -413,9 +417,43 @@ fun UpgradeSheet() {
                 Body(L("Pagamento internacional seguro via Cartão ou Google Pay. Assim que confirmar, volte ao app e o vitalício libera na hora."), Theme.secondary, 13.5f)
             }
             else -> {
+                PixEmailField()
                 PrismButton(L("Gerar Pix para pagar"), "qrcode") { Haptics.light(); scope.launch { UpgradeModel.loadOrder("pix") } }
-                Body(L("O código Pix só é gerado quando você tocar acima. Assim que o pagamento cair, o vitalício é liberado na hora."), Theme.secondary, 13.5f)
+                Body(L("Usamos seu e-mail para aprovar o Pix instantaneamente e enviar uma cópia do seu código vitalício."), Theme.secondary, 13.5f)
             }
+        }
+    }
+}
+
+@Composable
+private fun PixEmailField() {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(L("Seu e-mail"), style = Theme.font(13f, FontWeight.SemiBold, Theme.secondary), modifier = Modifier.padding(start = 4.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Theme.canvasRaised)
+                .border(1.dp, Theme.text.copy(0.10f), RoundedCornerShape(14.dp))
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(sf("envelope.fill"), null, tint = Theme.accent, modifier = Modifier.size(18.dp))
+            androidx.compose.foundation.text.BasicTextField(
+                value = UpgradeModel.buyerEmail,
+                onValueChange = { UpgradeModel.buyerEmail = it },
+                singleLine = true,
+                textStyle = Theme.font(15f, FontWeight.Medium, Theme.text),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Theme.accent),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
+                modifier = Modifier.weight(1f),
+                decorationBox = { inner ->
+                    if (UpgradeModel.buyerEmail.isEmpty()) Text(L("seuemail@exemplo.com"), style = Theme.font(15f, color = Theme.tertiary), maxLines = 1)
+                    inner()
+                },
+            )
         }
     }
 }
@@ -430,7 +468,15 @@ private fun PixSection(order: PurchaseOrder, hasCheckout: Boolean) {
     if (automatic) {
         val scope = rememberCoroutineScope()
         WaitingIndicator()
-        Body(L("Assim que o Pix cair, seu acesso vitalício é liberado sozinho — pode deixar esta tela aberta"), Theme.secondary, 14.5f)
+        Body(
+            if (UpgradeModel.claimState == "review") {
+                UpgradeModel.statusMessage ?: L("Pagamento recebido pelo Mercado Pago e em confirmação automática. Assim que liberar, seu acesso ativa sozinho.")
+            } else {
+                L("Assim que o Pix cair, seu acesso vitalício é liberado sozinho — pode deixar esta tela aberta")
+            },
+            Theme.secondary,
+            14.5f,
+        )
         LinkButton(L("Gerar novo código Pix")) { scope.launch { UpgradeModel.resetOrderAndCreate() } }
     } else {
         val key = pix.key
