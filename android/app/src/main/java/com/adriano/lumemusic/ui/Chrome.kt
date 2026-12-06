@@ -38,25 +38,30 @@ import com.adriano.lumemusic.ui.theme.Theme
 
 /**
  * Espaços centrais da interface (um único lugar para topo, base e teclado). Mesma regra do iOS:
- * o conteúdo rolável termina ACIMA da barra de abas + mini player + barra de navegação + folga.
+ * o conteúdo rolável termina ACIMA do dock (mini player + abas, uma peça só) + barra de navegação + folga.
  */
 object Chrome {
-    /** Altura da barra de abas flutuante (vidro). */
-    val tabBarHeight = 62.dp
-    /** Folga abaixo da barra de abas (acima da barra de navegação). */
-    val tabBarBottomPad = 6.dp
-    /** Mini player + espaço entre ele e a barra de abas. */
-    val miniPlayerBlock = 60.dp + 10.dp
-    /** Folga final para o último item subir bem acima da barra e do mini player. */
-    val breathing = 32.dp
+    /** Dock único (6.4.0): linha das abas (56) + folga de 4 entre o dock e a barra de navegação do sistema. */
+    val tabBarHeight = 60.dp
+    /** Folga abaixo do dock (acima da barra de navegação): 60 - 56 da linha das abas. */
+    val tabBarBottomPad = 4.dp
+    /** Altura da linha das abas dentro do dock. */
+    val tabRowHeight = 56.dp
+    /** Linha do mini player dentro do dock (60) + fio divisor (1). */
+    val miniPlayerBlock = 61.dp
+    /** Folga final para o último item subir bem acima do dock. */
+    val breathing = 28.dp
     /** Altura mínima do cabeçalho padrão das telas de detalhe. */
     val detailHeaderMin = 56.dp
     /** Alvo de toque mínimo. */
     val minTouch = 48.dp
 
-    /** Espaço inferior de conteúdo: barra de abas + mini player (se houver) + navigationBars + folga. */
+    /** Altura total ocupada pelo dock acima da barra de navegação. */
+    fun dockHeight(hasTrack: Boolean): Dp = tabBarHeight + (if (hasTrack) miniPlayerBlock else 0.dp)
+
+    /** Espaço inferior de conteúdo: dock (mini player + abas) + navigationBars + folga. */
     fun bottomInset(navigationBottom: Dp, hasTrack: Boolean): Dp =
-        navigationBottom + tabBarBottomPad + tabBarHeight + (if (hasTrack) miniPlayerBlock else 0.dp) + breathing
+        navigationBottom + dockHeight(hasTrack) + breathing
 }
 
 /** Altura atual da barra de navegação do sistema (em dp). */

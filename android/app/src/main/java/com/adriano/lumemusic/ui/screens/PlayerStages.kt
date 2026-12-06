@@ -91,16 +91,18 @@ object ArtworkStage : PlayerStage {
 
     @Composable
     override fun Content(track: Track, artwork: String, modifier: Modifier) {
-        val scale by animateFloatAsState(if (AudioPlayer.isPlaying) 1f else 0.88f, spring(0.76f, Spring.StiffnessLow), label = "cover")
-        // Usa o menor lado entre largura e altura disponíveis no palco: ao dar play (scale -> 1.0),
-        // a capa nunca invade a barra de palcos em cima nem o título da música embaixo.
-        BoxWithConstraints(modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
-            val side = minOf(maxWidth, maxHeight)
+        val playing = AudioPlayer.isPlaying
+        val scale by animateFloatAsState(if (playing) 1f else 0.9f, spring(0.76f, Spring.StiffnessLow), label = "cover")
+        // 6.4: a capa é a estrela — largura da tela menos 30 dp de cada lado, cantos 16, sombra forte.
+        // Usa o menor lado entre largura e altura disponíveis, para nunca invadir a linha dos pontinhos nem o título.
+        BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val side = minOf(maxWidth - 60.dp, maxHeight - 8.dp, 560.dp).coerceAtLeast(48.dp)
+            val shadowA = if (playing) 0.5f else 0.3f
             ArtworkImage(
                 artwork.ifEmpty { track.artworkURL },
                 Modifier.size(side).graphicsLayer { scaleX = scale; scaleY = scale }
-                    .shadow(24.dp * scale, RoundedCornerShape(26.dp), ambientColor = AudioPlayer.palette.vibrant, spotColor = AudioPlayer.palette.vibrant),
-                26.dp,
+                    .shadow((if (playing) 30.dp else 16.dp) * scale, RoundedCornerShape(16.dp), ambientColor = Color.Black.copy(shadowA), spotColor = Color.Black.copy(shadowA)),
+                16.dp,
             )
         }
     }

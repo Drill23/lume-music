@@ -8,10 +8,20 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -101,10 +111,11 @@ fun RootScreen() {
     val visited = remember { mutableSetOf(AppTab.HOME) }
     visited.add(AppModel.tab)
     val hasTrack = AudioPlayer.currentTrack != null
-    // Espaço inferior central (barra de abas + mini player + navigationBars + folga); com o teclado aberto só sobra a folga,
-    // porque o conteúdo já sobe acima do teclado (imePadding) e a barra de abas fica atrás dele.
+    // Espaço inferior central (dock = mini player + abas + navigationBars + folga); com o teclado aberto só sobra a folga,
+    // porque o conteúdo já sobe acima do teclado (imePadding) e o dock some enquanto ele está aberto.
     val imeOpen = rememberImeVisible()
     val bottomInset = if (imeOpen) Chrome.breathing else Chrome.bottomInset(navigationBarBottomDp(), hasTrack)
+    val density = LocalDensity.current
     val appCtx = androidx.compose.ui.platform.LocalContext.current
     var onboarding by remember { androidx.compose.runtime.mutableStateOf(LibraryStore.introEnabled && !com.adriano.lumemusic.ui.screens.Onboarding.isDone(appCtx)) }
 
@@ -158,16 +169,15 @@ fun RootScreen() {
                 ),
             )
 
-            // Véu da base: o conteúdo rolado some suavemente atrás da barra flutuante e do mini player (não captura toques).
-            if (!imeOpen) {
-                val bottomChromeH = navigationBarBottomDp() + Chrome.tabBarBottomPad + Chrome.tabBarHeight + (if (hasTrack) Chrome.miniPlayerBlock else 0.dp) + 14.dp
-                Box(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bottomChromeH).background(
-                        Brush.verticalGradient(0f to Theme.canvas.copy(0f), 0.42f to Theme.canvas.copy(0.86f), 1f to Theme.canvas.copy(0.97f)),
-                    ),
-                )
-                Box(Modifier.align(Alignment.BottomCenter)) { BottomBar() }
-            }
+            // Véu da base (6.4.0): degradê do fundo atrás do dock para o conteúdo rolado não brigar com ele (não captura toques).
+            // O dock fica no pé da tela, não sobe com o teclado e some (fade + desce 28dp) enquanto ele está aberto.
+            DockBackdrop(hasTrack, !imeOpen, Modifier.align(Alignment.BottomCenter))
+            AnimatedVisibility(
+                !imeOpen,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn(tween(240)) + slideInVertically(tween(240)) { with(density) { 28.dp.roundToPx() } },
+                exit = fadeOut(tween(240)) + slideOutVertically(tween(240)) { with(density) { 28.dp.roundToPx() } },
+            ) { BottomBar() }
 
             AnimatedVisibility(
                 AppModel.showPlayer,
@@ -256,54 +266,72 @@ private fun RouteHost(route: LumeRoute, bottomInset: androidx.compose.ui.unit.Dp
     }
 }
 
-// ============================================================ Barra inferior flutuante
+// ============================================================ Dock único (6.4.0)
 
+/** Degradê do fundo atrás do dock (mesmas paradas do iOS: 0 → 0.72 em 45% → 0.96). */
+@Composable
+private fun DockBackdrop(hasTrack: Boolean, visible: Boolean, modifier: Modifier) {
+    val alpha by androidx.compose.animation.core.animateFloatAsState(if (visible) 1f else 0f, tween(240), label = "dockBackdrop")
+    if (alpha <= 0f) return
+    val h = navigationBarBottomDp() + Chrome.dockHeight(hasTrack) + 36.dp
+    Box(
+        modifier.fillMaxWidth().height(h).graphicsLayer { this.alpha = alpha }.background(
+            Brush.verticalGradient(0f to Theme.canvas.copy(0f), 0.45f to Theme.canvas.copy(0.72f), 1f to Theme.canvas.copy(0.96f)),
+        ),
+    )
+}
+
+/** Mini player em cima + 4 abas embaixo, numa só peça de vidro (uma única camada de blur). */
 @Composable
 fun BottomBar() {
     val track = AudioPlayer.currentTrack
+    val scrollRegistry = LocalScrollTopRegistry.current
+    val tabScope = androidx.compose.runtime.rememberCoroutineScope()
     Column(
-        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 16.dp).padding(bottom = Chrome.tabBarBottomPad),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 12.dp).padding(bottom = Chrome.tabBarBottomPad)
+            .glass(RoundedCornerShape(30.dp), blur = true, elevation = 10.dp),
     ) {
-        AnimatedVisibility(track != null, enter = slideInVertically(spring(0.86f, 420f)) { it / 2 } + fadeIn(), exit = fadeOut(tween(150))) {
-            if (track != null) MiniPlayer(track)
-        }
-        val scrollRegistry = LocalScrollTopRegistry.current
-        val tabScope = androidx.compose.runtime.rememberCoroutineScope()
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).height(Chrome.tabBarHeight).glass(RoundedCornerShape(50), blur = true, elevation = 10.dp).padding(4.dp)) {
-                for (t in AppTab.bar) {
-                    val active = AppModel.tab == t
-                    val iconColor = if (active) Theme.accent else Theme.text.copy(0.92f)
-                    Column(
-                        Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(50))
-                            .background(if (active) Theme.fillStrong else androidx.compose.ui.graphics.Color.Transparent)
-                            .pressable(0.92f) { if (t == AppTab.HOME && scrollRegistry != null) AppModel.homeTap(scrollRegistry, tabScope) else AppModel.select(t, scrollRegistry, tabScope) },
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                    ) {
-                        Icon(sf(t.icon), L(t.title), tint = iconColor, modifier = Modifier.size(22.dp))
-                        Text(L(t.title), style = Theme.font(10.5f, FontWeight.SemiBold, iconColor), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+        AnimatedVisibility(track != null, enter = fadeIn(tween(200)) + expandVertically(spring(0.86f, 420f)), exit = fadeOut(tween(150)) + shrinkVertically(tween(180))) {
+            if (track != null) {
+                Column {
+                    MiniPlayer(track)
+                    Box(Modifier.padding(horizontal = 14.dp).fillMaxWidth().height(1.dp).background(Theme.hairline))
                 }
             }
-            val searchActive = AppModel.tab == AppTab.SEARCH
-            Box(
-                Modifier.size(Chrome.tabBarHeight).pressable(0.9f) { AppModel.select(AppTab.SEARCH, scrollRegistry, tabScope) }.glass(CircleShape, blur = true, elevation = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (searchActive) Box(Modifier.size(52.dp).background(Theme.fillStrong, CircleShape))
-                Icon(sf("magnifyingglass"), L("Buscar"), tint = if (searchActive) Theme.accent else Theme.text, modifier = Modifier.size(24.dp))
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
+            for (t in AppTab.entries) {
+                val active = AppModel.tab == t
+                val color = if (active) Theme.accent else Theme.secondary
+                val icon = if (active) sf(t.icon) else tabOutlineIcon(t)
+                Column(
+                    Modifier.weight(1f).height(Chrome.tabRowHeight)
+                        .pressable(0.92f) { if (t == AppTab.HOME && scrollRegistry != null) AppModel.homeTap(scrollRegistry, tabScope) else AppModel.select(t, scrollRegistry, tabScope) }
+                        .semantics { contentDescription = L(t.title); selected = active },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                ) {
+                    Icon(icon, null, tint = color, modifier = Modifier.size(24.dp))
+                    Text(L(t.title), style = Theme.font(11f, FontWeight.SemiBold, color), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
 }
 
+/** Ícone vazado das abas inativas (no iOS a aba ativa é "fill" e a inativa sem preenchimento). */
+private fun tabOutlineIcon(t: AppTab): androidx.compose.ui.graphics.vector.ImageVector = when (t) {
+    AppTab.HOME -> Icons.Outlined.Home
+    AppTab.EXPLORE -> Icons.Outlined.Explore
+    AppTab.LIBRARY -> Icons.Outlined.LibraryMusic
+    AppTab.SEARCH -> Icons.Outlined.Search
+}
+
+/** Linha do mini player dentro do dock (sem vidro próprio: o vidro é do dock). */
 @Composable
 fun MiniPlayer(track: com.adriano.lumemusic.data.Track) {
     var dragX by remember { mutableFloatStateOf(0f) }
-    val density = LocalDensity.current
     Box(
-        Modifier.fillMaxWidth().height(60.dp).glass(RoundedCornerShape(50), blur = true, elevation = 10.dp)
+        Modifier.fillMaxWidth().height(60.dp)
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragEnd = {
@@ -317,10 +345,10 @@ fun MiniPlayer(track: com.adriano.lumemusic.data.Track) {
             .pressable(0.99f) { Haptics.light(); AppModel.openPlayer() },
     ) {
         Row(
-            Modifier.fillMaxSize().padding(start = 9.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxSize().padding(start = 9.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp),
         ) {
-            ArtworkImage(AudioPlayer.currentArtwork.ifEmpty { track.artworkURL }, Modifier.size(44.dp).border(0.5.dp, Theme.hairline, RoundedCornerShape(11.dp)), 11.dp)
+            ArtworkImage(AudioPlayer.currentArtwork.ifEmpty { track.artworkURL }, Modifier.size(42.dp).border(0.5.dp, Theme.hairline, RoundedCornerShape(10.dp)), 10.dp)
             Column(
                 Modifier.weight(1f).offset { IntOffset((dragX * 0.4f).roundToInt(), 0) }.graphicsLayer { alpha = 1f - (minOf(abs(dragX), 300f) / 600f) },
                 verticalArrangement = Arrangement.spacedBy(1.dp),
@@ -339,21 +367,22 @@ fun MiniPlayer(track: com.adriano.lumemusic.data.Track) {
             androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val fav = track.id in LibraryStore.favoriteIds
-                    Box(Modifier.size(width = 40.dp, height = 52.dp).pressable(0.85f) { LibraryStore.toggleFavorite(track) }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(width = 34.dp, height = 48.dp).pressable(0.85f) { LibraryStore.toggleFavorite(track) }, contentAlignment = Alignment.Center) {
                         Icon(sf(if (fav) "heart.fill" else "heart"), if (fav) L("Remover das curtidas") else L("Curtir"), tint = if (fav) Theme.rose else Theme.secondary,
                             modifier = Modifier.size(20.dp))
                     }
-                    Box(Modifier.size(width = 42.dp, height = 52.dp).pressable(0.85f) { AudioPlayer.togglePlayPause() }, contentAlignment = Alignment.Center) {
-                        if (AudioPlayer.isLoading) CircularProgressIndicator(Modifier.size(19.dp), color = Theme.text, strokeWidth = 2.dp)
-                        else Icon(sf(if (AudioPlayer.isPlaying) "pause.fill" else "play.fill"), if (AudioPlayer.isPlaying) L("Pausar") else L("Tocar"), tint = Theme.text, modifier = Modifier.size(24.dp))
+                    Box(Modifier.size(width = 44.dp, height = 48.dp).pressable(0.85f) { AudioPlayer.togglePlayPause() }, contentAlignment = Alignment.Center) {
+                        if (AudioPlayer.isLoading) CircularProgressIndicator(Modifier.size(20.dp), color = Theme.text, strokeWidth = 2.dp)
+                        else Icon(sf(if (AudioPlayer.isPlaying) "pause.fill" else "play.fill"), if (AudioPlayer.isPlaying) L("Pausar") else L("Tocar"), tint = Theme.text, modifier = Modifier.size(26.dp))
                     }
-                    Box(Modifier.size(width = 40.dp, height = 52.dp).pressable(0.85f) { AudioPlayer.nextTrack() }, contentAlignment = Alignment.Center) {
-                        Icon(sf("forward.fill"), L("Próxima"), tint = Theme.text, modifier = Modifier.size(22.dp))
+                    Box(Modifier.size(width = 44.dp, height = 48.dp).pressable(0.85f) { AudioPlayer.nextTrack() }, contentAlignment = Alignment.Center) {
+                        Icon(sf("forward.fill"), L("Próxima"), tint = Theme.text, modifier = Modifier.size(24.dp))
                     }
                 }
             }
         }
-        MiniProgress(Modifier.align(Alignment.BottomCenter).padding(horizontal = 24.dp).padding(bottom = 3.dp))
+        // Progresso fininho em degradê prisma na base da linha, começando depois da capa.
+        MiniProgress(Modifier.align(Alignment.BottomCenter).padding(start = 62.dp, end = 16.dp).padding(bottom = 1.dp))
     }
 }
 
@@ -361,7 +390,7 @@ fun MiniPlayer(track: com.adriano.lumemusic.data.Track) {
 private fun MiniProgress(modifier: Modifier) {
     val frac = if (PlaybackClock.duration > 0) (PlaybackClock.currentTime / PlaybackClock.duration).toFloat().coerceIn(0f, 1f) else 0f
     androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Box(modifier.fillMaxWidth().height(2.dp).clip(CircleShape).background(Theme.text.copy(0.10f))) {
+        Box(modifier.fillMaxWidth().height(2.5.dp).clip(CircleShape).background(Theme.text.copy(0.10f))) {
             Box(Modifier.fillMaxWidth(frac).fillMaxSize().background(Theme.prismHorizontal))
         }
     }

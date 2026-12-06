@@ -32,8 +32,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.adriano.lumemusic.ios
         # LUME_APP: o código compartilhado com o widget (Shared/) só toca o AudioPlayer no app.
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LUME_APP"
-        MARKETING_VERSION: "6.4.1"
-        CURRENT_PROJECT_VERSION: 43
+        MARKETING_VERSION: "7.0.0"
+        CURRENT_PROJECT_VERSION: 48
         TARGETED_DEVICE_FAMILY: '1,2'
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
@@ -52,7 +52,8 @@ targets:
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIBackgroundModes: [audio]
         NSAppleMusicUsageDescription: O Lume Music acessa sua biblioteca do Apple Music apenas quando você toca em Importar para trazer suas playlists e faixas em 1 clique.
-        NSCameraUsageDescription: O Lume Music usa a câmera apenas quando você toca em Ler QR Code para importar músicas e filas de outro aparelho.
+        NSCameraUsageDescription: O Lume Music usa a câmera apenas quando você toca em Ler QR Code para conectar sua conta ao Windows/TV ou importar músicas.
+        NSLocalNetworkUsageDescription: O Lume Music usa a rede local (Wi-Fi) apenas para conectar e sincronizar sua conta com o Lume Music no Windows ou na sua TV Android.
         ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
@@ -77,8 +78,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.adriano.lumemusic.ios.LumeWidget
-        MARKETING_VERSION: "6.4.1"
-        CURRENT_PROJECT_VERSION: 43
+        MARKETING_VERSION: "7.0.0"
+        CURRENT_PROJECT_VERSION: 48
         TARGETED_DEVICE_FAMILY: '1,2'
         SKIP_INSTALL: YES
         INFOPLIST_FILE: LumeWidget/Info.plist

@@ -51,22 +51,33 @@ struct HomeView: View {
   private var homeBackdrop: some View {
     ZStack(alignment: .top) {
       Theme.canvas
+      // HyperCore: gradiente pré-suavizado multi-stop sem `.blur(radius: 20)` em tempo real (0ms GPU).
       LinearGradient(
-        colors: [Theme.lavender.opacity(0.16), Theme.rose.opacity(0.06), .clear],
+        stops: [
+          .init(color: Theme.lavender.opacity(0.16), location: 0.0),
+          .init(color: Theme.rose.opacity(0.08), location: 0.35),
+          .init(color: Theme.rose.opacity(0.02), location: 0.72),
+          .init(color: .clear, location: 1.0),
+        ],
         startPoint: .top, endPoint: .bottom
       )
-      .frame(height: 420)
-      .blur(radius: 20)
+      .frame(height: 440)
     }
     .ignoresSafeArea()
   }
 
   private var greeting: String {
     let hour = Calendar.current.component(.hour, from: Date())
-    if hour < 5 { return L("Boa madrugada") }
-    if hour < 12 { return L("Bom dia") }
-    if hour < 18 { return L("Boa tarde") }
-    return L("Boa noite")
+    let base: String
+    if hour < 5 { base = L("Boa madrugada") }
+    else if hour < 12 { base = L("Bom dia") }
+    else if hour < 18 { base = L("Boa tarde") }
+    else { base = L("Boa noite") }
+    let name = store.userName.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !name.isEmpty, let first = name.split(separator: " ").first {
+      return "\(base), \(first)"
+    }
+    return base
   }
 
   /// Quantos lançamentos dos artistas ouvidos a pessoa ainda não viu.

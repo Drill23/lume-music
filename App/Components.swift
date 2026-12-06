@@ -1,13 +1,38 @@
+import Combine
 import SwiftUI
 
 // MARK: - Artwork & artist photo store (upgrades YouTube thumbnails to real album covers)
+
+// MARK: - Lume HyperCore: Observação atômica de faixa ativa e capas (zero broadcast storm)
+
+/// Publica APENAS `trackId` e `isPlaying` — impede que 100+ `TrackRow`s em todas as 4 abas
+/// re-renderizem quando letra, paleta, timer de dormir ou bitrate mudam no `AudioPlayer`.
+@MainActor
+final class ActiveTrackState: ObservableObject {
+  static let shared = ActiveTrackState()
+  @Published private(set) var trackId: String? = nil
+  @Published private(set) var isPlaying: Bool = false
+
+  func sync(trackId: String?, isPlaying: Bool) {
+    if self.trackId != trackId { self.trackId = trackId }
+    if self.isPlaying != isPlaying { self.isPlaying = isPlaying }
+  }
+}
+
+extension Notification.Name {
+  static let lumeArtworkUpgraded = Notification.Name("lume.hypercore.artworkUpgraded")
+  static let lumeArtistPhotoLoaded = Notification.Name("lume.hypercore.artistPhotoLoaded")
+}
 
 @MainActor
 final class ArtworkStore: ObservableObject {
   static let shared = ArtworkStore()
 
-  @Published private(set) var upgraded: [String: String] = [:]      // track id -> hi-res album cover
-  @Published private(set) var artistPhotos: [String: String] = [:]  // lowercased artist -> photo
+  let artworkUpdates = PassthroughSubject<(id: String, url: String), Never>()
+  let artistPhotoUpdates = PassthroughSubject<(key: String, url: String), Never>()
+
+  private(set) var upgraded: [String: String] = [:]      // track id -> hi-res album cover
+  private(set) var artistPhotos: [String: String] = [:]  // lowercased artist -> photo
   private var pending: Set<String> = []
   private var pendingArtists: Set<String> = []
   private var missingArtists: Set<String> = []
@@ -26,6 +51,7 @@ final class ArtworkStore: ObservableObject {
     if let cover = await ArtworkResolver.shared.albumCover(title: t.title, artist: LibraryStore.mainArtist(t.artist), album: t.album) {
       upgraded[t.id] = cover
       LibraryStore.shared.updateArtwork(cover, for: t.id)
+      artworkUpdates.send((id: t.id, url: cover))
     }
   }
 
@@ -35,7 +61,11 @@ final class ArtworkStore: ObservableObject {
 
   func register(_ artists: [ArtistInfo]) {
     for a in artists where !a.pictureURL.isEmpty {
-      artistPhotos[a.name.lowercased()] = a.pictureURL
+      let key = a.name.lowercased()
+      if artistPhotos[key] != a.pictureURL {
+        artistPhotos[key] = a.pictureURL
+        artistPhotoUpdates.send((key: key, url: a.pictureURL))
+      }
     }
   }
 
@@ -47,6 +77,7 @@ final class ArtworkStore: ObservableObject {
     defer { pendingArtists.remove(key) }
     if let url = await ArtworkResolver.shared.artistPicture(name: name) {
       artistPhotos[key] = url
+      artistPhotoUpdates.send((key: key, url: url))
     } else {
       missingArtists.insert(key)
     }
@@ -54,26 +85,51 @@ final class ArtworkStore: ObservableObject {
 }
 
 /// Track artwork that upgrades itself to the real album cover when the source only has a video thumbnail.
+/// HyperCore: escuta apenas notificações direcionadas ao seu próprio `track.id` (zero re-render em cascata).
 struct TrackArtwork: View {
   let track: Track
   var cornerRadius: CGFloat = 10
   var maxPixel: CGFloat = 500
-  @ObservedObject private var store = ArtworkStore.shared
+  @State private var resolvedURL: String
+
+  init(track: Track, cornerRadius: CGFloat = 10, maxPixel: CGFloat = 500) {
+    self.track = track
+    self.cornerRadius = cornerRadius
+    self.maxPixel = maxPixel
+    _resolvedURL = State(initialValue: ArtworkStore.shared.url(for: track))
+  }
 
   var body: some View {
-    ArtworkImage(url: store.url(for: track), cornerRadius: cornerRadius, maxPixel: maxPixel)
-      .task(id: track.id) { await store.ensure(track) }
+    ArtworkImage(url: resolvedURL, cornerRadius: cornerRadius, maxPixel: maxPixel)
+      .task(id: track.id) {
+        let current = ArtworkStore.shared.url(for: track)
+        if resolvedURL != current { resolvedURL = current }
+        await ArtworkStore.shared.ensure(track)
+        let after = ArtworkStore.shared.url(for: track)
+        if resolvedURL != after { resolvedURL = after }
+      }
+      .onReceive(ArtworkStore.shared.artworkUpdates) { ev in
+        if ev.id == track.id, resolvedURL != ev.url { resolvedURL = ev.url }
+      }
   }
 }
 
 struct ArtistAvatar: View {
   let name: String
   var size: CGFloat = 32
-  @ObservedObject private var store = ArtworkStore.shared
+  @State private var photoURL: String?
+
+  private var artistKey: String { LibraryStore.mainArtist(name).lowercased() }
+
+  init(name: String, size: CGFloat = 32) {
+    self.name = name
+    self.size = size
+    _photoURL = State(initialValue: ArtworkStore.shared.photo(for: name))
+  }
 
   var body: some View {
     ZStack {
-      if let url = store.photo(for: name) {
+      if let url = photoURL {
         ArtworkImage(url: url, cornerRadius: size / 2, maxPixel: max(120, size * 3), placeholderIcon: "person.fill")
       } else {
         Circle().fill(Theme.prismDiagonal.opacity(0.85))
@@ -84,7 +140,16 @@ struct ArtistAvatar: View {
     }
     .frame(width: size, height: size)
     .clipShape(Circle())
-    .task(id: name) { await store.ensurePhoto(name) }
+    .task(id: name) {
+      let cur = ArtworkStore.shared.photo(for: name)
+      if photoURL != cur { photoURL = cur }
+      await ArtworkStore.shared.ensurePhoto(name)
+      let after = ArtworkStore.shared.photo(for: name)
+      if photoURL != after { photoURL = after }
+    }
+    .onReceive(ArtworkStore.shared.artistPhotoUpdates) { ev in
+      if ev.key == artistKey, photoURL != ev.url { photoURL = ev.url }
+    }
   }
 }
 
@@ -132,11 +197,11 @@ struct TrackRow: View {
   var showArtwork: Bool = true
   var onPlay: (() -> Void)? = nil
 
-  @ObservedObject private var player = AudioPlayer.shared
-  @ObservedObject private var store = LibraryStore.shared
+  @ObservedObject private var activeState = ActiveTrackState.shared
 
   var body: some View {
-    let active = player.currentTrack?.id == track.id
+    let active = activeState.trackId == track.id
+    let downloaded = LibraryStore.shared.isDownloaded(track.id)
     HStack(spacing: 12) {
       if let rank {
         Text("\(rank)")
@@ -154,7 +219,7 @@ struct TrackRow: View {
               Image(systemName: "waveform")
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(.white)
-                .symbolEffect(.variableColor.iterative, isActive: player.isPlaying)
+                .symbolEffect(.variableColor.iterative, isActive: activeState.isPlaying)
             }
           }
       }
@@ -169,7 +234,7 @@ struct TrackRow: View {
           }
         }
         HStack(spacing: 5) {
-          if store.isDownloaded(track.id) {
+          if downloaded {
             Image(systemName: "arrow.down.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.secondary)
           }
           Text(track.artist)
@@ -195,7 +260,7 @@ struct TrackRow: View {
     .contentShape(Rectangle())
     .onTapGesture {
       Haptics.light()
-      if let onPlay { onPlay() } else { player.playFromList(track, queue: queue, continuesList: continuesList) }
+      if let onPlay { onPlay() } else { AudioPlayer.shared.playFromList(track, queue: queue, continuesList: continuesList) }
     }
     .contextMenu { TrackMenuItems(track: track, queue: queue, continuesList: continuesList) }
   }

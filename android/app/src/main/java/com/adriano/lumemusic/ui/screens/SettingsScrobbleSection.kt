@@ -50,55 +50,56 @@ fun SettingsScrobbleSection() {
     var error by remember { mutableStateOf<String?>(null) }
     val user = ListenBrainz.connectedUser
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(L("REGISTRAR O QUE EU OUÇO"), style = Theme.font(12f, FontWeight.SemiBold, Theme.secondary), modifier = Modifier.padding(start = 6.dp))
-        Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Icon(sf("waveform"), null, tint = Theme.accent, modifier = Modifier.size(26.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("ListenBrainz", style = Theme.font(16f, FontWeight.SemiBold, Theme.text))
-                    Text(
-                        if (user != null) L("Conectado como {0}", user) else L("Envia as músicas que você ouve para o seu perfil no ListenBrainz."),
-                        style = Theme.font(13.5f, color = if (user != null) Theme.ok else Theme.secondary),
-                    )
-                }
+    SettingsGroup(
+        L("Registrar o que eu ouço"),
+        L("Envia ao ListenBrainz as músicas que você ouve (a faixa que começa agora e as que passam da metade). Fica desligado até você conectar. O token fica guardado com segurança no Keychain."),
+    ) {
+        if (user != null) {
+            SettingsInfoRow("person.crop.circle.badge.checkmark", SettingsTint.green, L("Conectado como"), value = user)
+            if (ListenBrainz.queuedCount > 0) {
+                SettingsDivider()
+                SettingsInfoRow("tray.and.arrow.up", SettingsTint.peach, L("Aguardando envio"), value = "${ListenBrainz.queuedCount}")
             }
-            if (user != null) {
-                if (ListenBrainz.queuedCount > 0) Text(L("{0} ouvidas aguardando conexão para serem enviadas.", ListenBrainz.queuedCount), style = Theme.font(13f, color = Theme.secondary))
-                GlassButton(L("Desconectar"), "xmark") { ListenBrainz.disconnect(); token = ""; AppModel.showToast(L("ListenBrainz desconectado")) }
-            } else {
-                Box(Modifier.fillMaxWidth().height(50.dp).glass(RoundedCornerShape(16.dp)).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
-                    if (token.isEmpty()) Text(L("Cole o seu token aqui"), style = Theme.font(15f, color = Theme.tertiary))
-                    BasicTextField(
-                        token, { token = it.trim(); error = null }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth(), textStyle = Theme.font(15f, color = Theme.text),
-                        cursorBrush = SolidColor(Theme.accent), visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                    )
-                }
-                Text(L("Pegar meu token"), style = Theme.font(14f, FontWeight.Medium, Theme.accent),
-                    modifier = Modifier.pressable(0.97f) {
-                        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ListenBrainz.TOKEN_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
-                    }.padding(vertical = 4.dp, horizontal = 6.dp))
-                error?.let { Text(it, style = Theme.font(13f, color = Theme.danger)) }
-                GlassButton(if (busy) L("Conectando…") else L("Conectar"), "link") {
-                    if (busy) return@GlassButton
-                    busy = true
-                    scope.launch {
-                        try {
-                            when (val r = ListenBrainz.connect(token)) {
-                                is LbConnect.Ok -> { token = ""; AppModel.showToast(L("Conectado como {0}", r.user)) }
-                                is LbConnect.Failed -> error = r.message
-                            }
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (_: Throwable) {
-                            error = L("Sem conexão. Tente de novo mais tarde.")
-                        } finally {
-                            busy = false
+            SettingsDivider()
+            SettingsActionRow("xmark.circle", SettingsTint.red, L("Desconectar"), titleColor = Theme.danger) {
+                ListenBrainz.disconnect(); token = ""; AppModel.showToast(L("ListenBrainz desconectado"))
+            }
+        } else {
+            Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+                if (token.isEmpty()) Text(L("Cole o seu token do ListenBrainz"), style = Theme.font(17f, color = Theme.tertiary))
+                BasicTextField(
+                    token, { token = it.trim(); error = null }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(), textStyle = Theme.font(17f, color = Theme.text),
+                    cursorBrush = SolidColor(Theme.accent), visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                )
+            }
+            SettingsDivider(false)
+            SettingsActionRow("arrow.up.right.square", SettingsTint.sky, L("Pegar meu token")) {
+                try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ListenBrainz.TOKEN_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+            }
+            SettingsDivider()
+            SettingsActionRow("link", SettingsTint.blue, if (busy) L("Conectando…") else L("Conectar")) {
+                if (busy) return@SettingsActionRow
+                busy = true
+                scope.launch {
+                    try {
+                        when (val r = ListenBrainz.connect(token)) {
+                            is LbConnect.Ok -> { token = ""; AppModel.showToast(L("Conectado como {0}", r.user)) }
+                            is LbConnect.Failed -> error = r.message
                         }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        error = L("Sem conexão. Tente de novo mais tarde.")
+                    } finally {
+                        busy = false
                     }
                 }
+            }
+            error?.let {
+                SettingsDivider(false)
+                Text(it, style = Theme.font(13.5f, color = Theme.danger), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
             }
         }
     }

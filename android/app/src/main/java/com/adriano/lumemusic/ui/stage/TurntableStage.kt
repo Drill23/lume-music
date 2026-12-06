@@ -117,15 +117,17 @@ private fun TurntableStage(track: Track, artwork: String, modifier: Modifier) {
     var rpm45 by remember { mutableStateOf(false) }
     var pitch by remember { mutableFloatStateOf(((AudioPlayer.varispeed - 1f) / 0.08f).coerceIn(-1f, 1f)) }
     val playing = AudioPlayer.isPlaying
+    rememberDeviceTilt()   // liga o sensor de inclinação só enquanto este palco está na tela (sem sensor = reflexo parado)
     val progressQ by remember { derivedStateOf { val d = PlaybackClock.duration; if (d > 0) ((PlaybackClock.currentTime / d).coerceIn(0.0, 1.0) * 400).roundToInt() else 0 } }
 
+    val chrome = LocalStageChrome.current
     BoxWithConstraints(modifier.fillMaxSize()) {
         val gw = maxWidth.value
         val gh = maxHeight.value
         val thick = if (store.turntable3D) 0.035f else 0f
-        val availH = (gh - 78f).coerceAtLeast(110f)
+        val availH = if (chrome) (gh - 78f).coerceAtLeast(110f) else (gh - 12f).coerceAtLeast(60f)
         // largura útil inclui as margens da base (sombra/pés): base = w·(1 + 2·marginX/aspect)
-        val w = min(min((gw - 16f) / (1f + 2f * DeckGeo.marginX / DeckGeo.aspect), availH / (1 + thick) * DeckGeo.aspect), 520f).coerceAtLeast(48f)
+        val w = min((gw - 16f) / (1f + 2f * DeckGeo.marginX / DeckGeo.aspect), availH / (1 + thick) * DeckGeo.aspect).let { if (chrome) min(it, 520f) else it }.coerceAtLeast(48f)
         val h = w / DeckGeo.aspect
 
         Column(Modifier.fillMaxSize().padding(top = 6.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -134,18 +136,20 @@ private fun TurntableStage(track: Track, artwork: String, modifier: Modifier) {
                 h = h, artwork = artwork, playing = playing, progressQ = progressQ, finish = store.turntableFinish, edition = store.vinylEdition,
                 is3D = store.turntable3D, rpm45 = rpm45, pitch = pitch, modifier = Modifier.size(w.dp, (h * (1 + thick)).dp),
             )
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 66.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SpeedPicker(rpm45) { rpm45 = it }
-                PlayDockButton(playing)
-                PitchSlider(pitch, Modifier.weight(1f).defaultMinSize(minWidth = 80.dp)) { v ->
-                    pitch = v
-                    AudioPlayer.setVarispeed(1f + v * 0.08f)
+            if (chrome) {
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 66.dp).height(50.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SpeedPicker(rpm45) { rpm45 = it }
+                    PlayDockButton(playing)
+                    PitchSlider(pitch, Modifier.weight(1f).defaultMinSize(minWidth = 80.dp)) { v ->
+                        pitch = v
+                        AudioPlayer.setVarispeed(1f + v * 0.08f)
+                    }
                 }
-            }
+            } else Spacer(Modifier.weight(1f))
         }
 
-        StageStyleOrb(icon = "slider.horizontal.3", desc = L("Personalizar toca-discos")) { TurntablePanel() }
+        if (chrome) StageStyleOrb(icon = "slider.horizontal.3", desc = L("Personalizar toca-discos")) { TurntablePanel() }
     }
 }
 
@@ -272,8 +276,15 @@ private fun VinylSwatch(e: VinylEdition) {
 private class SpinModel {
     var velocity = 0f
     fun step(angle: Float, dt: Float, target: Float): Float {
-        if (velocity < target) velocity = min(target, velocity + 320f * dt)
-        else if (velocity > target) velocity = max(target, velocity - 130f * dt)
+        // motor com torque que sobe suave na partida e chega macio na rotação; na parada o prato desliza e perde força devagar (6.4)
+        if (velocity < target) {
+            val gap = target - velocity
+            val a = 320f * min(1f, 0.30f + velocity / 40f) * min(1f, 0.15f + gap / 40f)
+            velocity = min(target, velocity + a * dt)
+        } else if (velocity > target) {
+            val a = 130f * min(1f, 0.25f + velocity / 60f)
+            velocity = max(target, velocity - a * dt)
+        }
         var a = angle + velocity * dt
         if (a > 360_000f || a < -360_000f) a %= 360f
         return a
@@ -311,12 +322,6 @@ private fun TurntableDeck(
             try { StageTextures.arm() } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         }
     }
-    val sheen by produceState<Bitmap?>(null, edition) {
-        value = withContext(Dispatchers.Default) {
-            try { StageTextures.sheen(edition == VinylEdition.PRISM_CRYSTAL, 360) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
-        }
-    }
-
     // ---- braço
     val armAngle = remember { Animatable(if (playing) DeckGeo.angle(progress).toFloat() else DeckGeo.restAngle.toFloat()) }
     val armLift = remember { Animatable(if (playing) 0f else 1f) }
@@ -339,17 +344,17 @@ private fun TurntableDeck(
         if (playing && armLift.value == 0f && !scratching) armAngle.animateTo(DeckGeo.angle(progress).toFloat(), tween(500, easing = LinearEasing))
     }
 
-    // ---- prato (inércia; o relógio só roda enquanto o prato está em movimento)
+    // ---- prato (6.5: SEMPRE gira enquanto a música toca, mesmo com animações do sistema reduzidas)
     val spinAngle = remember { mutableFloatStateOf(0f) }
     val model = remember { SpinModel() }
-    var spinActive by remember { mutableStateOf(playing && !reduce) }
+    var spinActive by remember { mutableStateOf(playing) }
     var scratchDelta by remember { mutableFloatStateOf(0f) }
     var scratchLast by remember { mutableStateOf<Float?>(null) }
     val degPerSec = (if (rpm45) 45f else 33.3333f) * 6f * (1 + pitch * 0.08f)
     val degPerSecNow by rememberUpdatedState(degPerSec)
-    val spinTarget by rememberUpdatedState(if (playing && !scratching && !reduce) degPerSec else 0f)
+    val spinTarget by rememberUpdatedState(if (playing && !scratching) degPerSec else 0f)
     LaunchedEffect(playing) {
-        if (playing) spinActive = !reduce else { delay(2800); if (!scratching) spinActive = false }
+        if (playing) spinActive = true else { delay(2800); if (!scratching) spinActive = false }
     }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(spinActive, scratching, lifecycle) {
@@ -370,6 +375,9 @@ private fun TurntableDeck(
         val mx = DeckGeo.marginX * h; val mt = DeckGeo.marginTop * h; val mb = DeckGeo.marginBottom * h
         // base estática
         baseBmp?.let { Image(it.asImageBitmap(), null, Modifier.offset(x = (-mx).dp, y = (-mt).dp).wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize((w + 2 * mx).dp, (h + mt + mb).dp), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds) }
+
+        // reflexo no tampo + luz de borda (pela inclinação; parado sem sensor)
+        DeckTopSheen(w, h, finish, Modifier.size(w.dp, h.dp))
 
         // lâmpada do estroboscópio
         val lampA by animateFloatAsState(if (playing) 1f else 0f, tween(500), label = "lamp")
@@ -421,10 +429,10 @@ private fun TurntableDeck(
             }
         }
 
-        // reflexo parado (gravata borboleta)
-        sheen?.let {
-            val rs = DeckGeo.recordD * h
-            Image(it.asImageBitmap(), null, Modifier.offset(x = (DeckGeo.platterCx * h - rs / 2).dp, y = (DeckGeo.platterCy * h - rs / 2).dp).size(rs.dp))
+        // reflexos do disco: X de luz nos sulcos (presa à luz), sombra do disco no prato e brilho de papel no selo
+        run {
+            val gs = (DeckGeo.platterD + 0.036f) * h
+            VinylGlossLayer(h, edition, Modifier.offset(x = (DeckGeo.platterCx * h - gs / 2).dp, y = (DeckGeo.platterCy * h - gs / 2).dp).size(gs.dp))
         }
 
         // pino central
@@ -451,8 +459,10 @@ private fun TurntableDeck(
                     alpha = 0.55f - 0.22f * lift
                     transformOrigin = origin
                     rotationZ = armAngle.value
-                    translationX = h * (0.010f + 0.034f * lift) * dens
-                    translationY = h * (0.014f + 0.046f * lift) * dens
+                    // a sombra do braço escorrega para o lado oposto da luz conforme o aparelho inclina
+                    val tl = DeviceTilt.tilt
+                    translationX = h * (0.010f + 0.034f * lift) * dens - tl.x * h * 0.030f * dens
+                    translationY = h * (0.014f + 0.046f * lift) * dens - tl.y * h * 0.030f * dens
                 },
             )
             Image(

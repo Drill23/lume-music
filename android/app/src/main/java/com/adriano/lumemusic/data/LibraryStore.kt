@@ -109,6 +109,58 @@ object LibraryStore {
     var lyricsFontScale by Saved(1f)
     /** Arte da tela de bloqueio: Automático (segue o palco), Capa, Vinil ou Fita K7. */
     var lockArtStyle by Saved(LockArtStyle.AUTOMATIC)
+    /** 6.5: nome pessoal do usuário (personaliza saudação e aba "Feito para [Nome]" no Explorar). */
+    var userName by mutableStateOf("")
+        private set
+
+    fun updateUserName(raw: String) {
+        val clean = raw.trim()
+        userName = clean
+        if (ready) {
+            appContext.getSharedPreferences("lume_profile", Context.MODE_PRIVATE)
+                .edit().putString("userName", clean).apply()
+        }
+    }
+
+    /** Importa conta e biblioteca recebidas via Lume Link (QR Code). */
+    fun importFromLumeLink(
+        favorites: List<Track>,
+        recents: List<Track>,
+        playlists: List<MusicPlaylist>,
+        followedArtists: List<String>,
+        savedAlbums: List<AlbumShowcase>,
+        playCounts: Map<String, Int>,
+        totalSeconds: Double,
+    ) {
+        registerAll(favorites)
+        registerAll(recents)
+        if (favorites.isNotEmpty()) {
+            val mergedFav = (favorites.map { it.id } + favoriteIds).distinct()
+            favoriteIds = mergedFav
+        }
+        if (recents.isNotEmpty()) {
+            val mergedRec = (recents.map { it.id } + recentIds).distinct().take(120)
+            recentIds = mergedRec
+        }
+        if (playlists.isNotEmpty()) {
+            val byId = this.playlists.associateBy { it.id }.toMutableMap()
+            for (pl in playlists) byId[pl.id] = pl
+            this.playlists = byId.values.toList()
+        }
+        if (followedArtists.isNotEmpty()) {
+            this.followedArtists = (followedArtists + this.followedArtists).distinct()
+        }
+        if (savedAlbums.isNotEmpty()) {
+            this.savedAlbums = (savedAlbums + this.savedAlbums).distinctBy { it.id }
+        }
+        if (playCounts.isNotEmpty()) {
+            val m = this.playCounts.toMutableMap()
+            for ((k, v) in playCounts) m[k] = maxOf(m[k] ?: 0, v)
+            this.playCounts = m
+        }
+        if (totalSeconds > totalListeningSeconds) totalListeningSeconds = totalSeconds
+        save()
+    }
 
     /** 6.0: ajuste fino de sincronia das letras por faixa (em segundos). */
     val lyricsOffsets = androidx.compose.runtime.mutableStateMapOf<String, Double>()
@@ -144,6 +196,10 @@ object LibraryStore {
         appContext = context.applicationContext
         load()
         reconcileOfflineFiles()
+        runCatching {
+            userName = appContext.getSharedPreferences("lume_profile", Context.MODE_PRIVATE).getString("userName", "").orEmpty()
+        }
+        LumeDNAEngine.init(appContext)
         runCatching {
             val prefs = appContext.getSharedPreferences("lume_lyrics_offsets", Context.MODE_PRIVATE)
             for ((k, v) in prefs.all) {
@@ -325,6 +381,7 @@ object LibraryStore {
         recentIds = (listOf(track.id) + recentIds.filter { it != track.id }).take(120)
         playCounts = playCounts + (track.id to ((playCounts[track.id] ?: 0) + 1))
         totalListeningSeconds += if (track.duration > 0) track.duration else 195.0
+        LumeDNAEngine.markPlayed(track)
         save()
     }
 

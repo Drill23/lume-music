@@ -284,6 +284,15 @@ fun ArtistAvatar(name: String, size: Dp = 32.dp) {
 
 // ============================================================ Faixas
 
+/** Cor da posição nas paradas (6.4.0, igual ao ChartRank do iPhone): 1º ouro, 2º prata, 3º bronze; o resto em cinza suave. */
+@Composable
+fun chartRankColor(rank: Int): Color = when (rank) {
+    1 -> hex(0xFFC861)
+    2 -> hex(0xC9CED6)
+    3 -> hex(0xD9895B)
+    else -> Theme.secondary
+}
+
 @Composable
 fun TrackRow(track: Track, rank: Int? = null, queue: List<Track>? = null, showArtwork: Boolean = true, onPlay: (() -> Unit)? = null, source: QueueLogic.QueueSource = QueueLogic.QueueSource.SINGLE) {
     val active = AudioPlayer.currentTrack?.id == track.id
@@ -297,7 +306,7 @@ fun TrackRow(track: Track, rank: Int? = null, queue: List<Track>? = null, showAr
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (rank != null) {
-            val c = when (rank) { 1 -> hex(0xF59E0B); 2 -> hex(0x94A3B8); 3 -> hex(0xD97706); else -> Theme.secondary }
+            val c = chartRankColor(rank)
             Text("$rank", style = Theme.font(14.5f, FontWeight.Bold, c), modifier = Modifier.width(26.dp), textAlign = TextAlign.Center)
         }
         if (showArtwork) {
@@ -444,4 +453,26 @@ fun PrismIcon(name: String, size: Dp, modifier: Modifier = Modifier) {
         modifier = modifier.size(size).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent { drawContent(); drawRect(brush, blendMode = BlendMode.SrcIn) },
     )
+}
+
+// ============================================================ Layout de fluxo alinhado à esquerda (6.4.0)
+
+/**
+ * Itens lado a lado que QUEBRAM LINHA quando faltam dp na largura (todos visíveis, nada cortado), alinhados à esquerda
+ * e centralizados na vertical dentro de cada linha. Equivale ao `WrapLayout` do iPhone (listas de pílulas).
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun WrapRow(
+    modifier: Modifier = Modifier,
+    spacing: Dp = 8.dp,
+    lineSpacing: Dp = 8.dp,
+    content: @Composable () -> Unit,
+) {
+    androidx.compose.foundation.layout.FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(spacing, Alignment.Start),
+        verticalArrangement = Arrangement.spacedBy(lineSpacing),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) { content() }
 }

@@ -9,13 +9,17 @@ import UIKit
 
 // MARK: relógio de inclinação
 
-/// `TimelineView` que entrega a inclinação suavizada a cada quadro; pausa quando `live == false`.
+/// `TimelineView` HyperCore que entrega a inclinação suavizada a 30 fps (ou 20 fps morno)
+/// e PAUSA automaticamente quando o aparelho está parado (Smart Gyro Sleep → 0% GPU).
 struct TiltTimeline<Content: View>: View {
   var live: Bool
   @ViewBuilder var content: (DeviceTilt.Tilt) -> Content
+  @ObservedObject private var tiltSensor = DeviceTilt.shared
+  @ObservedObject private var gov = PerfGovernor.shared
 
   var body: some View {
-    TimelineView(.animation(minimumInterval: PerfGovernor.shared.frameInterval, paused: !live)) { tl in
+    let running = live && gov.isActive && !gov.reduced && (tiltSensor.isMoving || !tiltSensor.isLive)
+    TimelineView(.animation(minimumInterval: gov.glossInterval, paused: !running)) { tl in
       content(DeviceTilt.shared.sample(at: tl.date.timeIntervalSinceReferenceDate))
     }
   }
@@ -355,10 +359,16 @@ struct ArmSpecular: View {
       let c = top + span * s
       let a = 0.50 * (0.6 + 0.4 * tilt.magnitude)
       let hw = span * 0.07
-      Rectangle()
-        .fill(LinearGradient(
-          stops: sorted(stops(center: c, half: hw, alpha: a) + (lite ? [] : secondary(center: c, half: hw, alpha: a * 0.35))),
-          startPoint: .top, endPoint: .bottom))
+      let lo = max(0.0, c - hw), hi = min(1.0, c + hw)
+      LinearGradient(
+        stops: [
+          .init(color: .white.opacity(0), location: 0),
+          .init(color: .white.opacity(0), location: lo),
+          .init(color: .white.opacity(a), location: max(lo, min(hi, c))),
+          .init(color: .white.opacity(0), location: hi),
+          .init(color: .white.opacity(0), location: 1),
+        ],
+        startPoint: .top, endPoint: .bottom)
     }
     .frame(width: width, height: height)
     .mask(Image(uiImage: arm).resizable().frame(width: width, height: height))

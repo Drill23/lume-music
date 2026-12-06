@@ -152,7 +152,6 @@ object AppModel {
             }
         } else {
             tab = t
-            if (t == AppTab.SEARCH) searchFocusToken++
         }
     }
 

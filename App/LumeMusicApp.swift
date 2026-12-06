@@ -71,6 +71,7 @@ struct LumeMusicApp: App {
         if ProcessInfo.processInfo.arguments.contains("-LMSelfTest") { await AccessSelfTest.run() }
       }
       .onChange(of: scenePhase) { _, phase in
+        PerfGovernor.shared.syncScenePhase(phase)
         if phase == .active {
           Task {
             await access.checkIfDue()

@@ -116,6 +116,9 @@ object AudioPlayer {
     private var playGeneration = 0
     private var crossfadeTriggered = false
     private var shouldFadeInNext = false
+    private var crossfadeMixJob: Job? = null
+    private var auxPrewarmedTrackId: String? = null
+    private var auxCrossfading = false
     private var started = false
 
     // P1/P2/P4: histórico real do "voltar", fila original do aleatório, crédito de "ouvida de verdade", sessão restaurada
@@ -333,18 +336,116 @@ object AudioPlayer {
             val base = baseVolume()
             val canAdvance = (currentIndex + 1 < queue.size || repeatMode == RepeatMode.ALL || autoplayRadio)
             val m = PlayerHolder.processor.silence
-            if (smartXf && rem <= 16.0 && rem > xf && !crossfadeTriggered && canAdvance && m.silentRunSec >= 0.85) {
+            // Lume Seamless Mix (6.5): pré-aquece a próxima faixa no segundo deck ExoPlayer ~12s antes da transição!
+            if (rem <= xf + 12.0 && !crossfadeTriggered && canAdvance) {
+                prewarmAuxNextTrack()
+            }
+            val triggerSmart = smartXf && rem <= 16.0 && rem > xf && !crossfadeTriggered && canAdvance && m.silentRunSec >= 0.75
+            val triggerWindow = rem <= xf && rem > 0.25 && !crossfadeTriggered && canAdvance
+            if (triggerSmart || triggerWindow) {
                 crossfadeTriggered = true
-                shouldFadeInNext = true
-                advance(QueueLogic.Origin.AUTO)
-            } else if (rem <= xf && rem > 0) {
-                p.volume = base * (rem / xf).toFloat().coerceIn(0.05f, 1f)
-                if (rem <= 0.65 && !crossfadeTriggered && canAdvance) {
-                    crossfadeTriggered = true
+                val mixDur = minOf(xf, maxOf(1.5, rem))
+                startDualDeckCrossfade(mixDur, base)
+            } else if (!crossfadeTriggered && !auxCrossfading && sleepRemainingSeconds == 0 && fadeJob?.isActive != true) {
+                p.volume = base
+            }
+        }
+    }
+
+    private fun nextTrackForCrossfade(): Track? = when {
+        currentIndex + 1 < queue.size -> queue[currentIndex + 1]
+        repeatMode == RepeatMode.ALL && queue.isNotEmpty() -> queue[0]
+        else -> null
+    }
+
+    private fun cancelDualDeckCrossfade() {
+        crossfadeMixJob?.cancel(); crossfadeMixJob = null
+        auxCrossfading = false
+        auxPrewarmedTrackId = null
+        runCatching {
+            PlayerHolder.auxPlayer?.let { aux ->
+                aux.pause()
+                aux.clearMediaItems()
+            }
+        }
+    }
+
+    private fun prewarmAuxNextTrack() {
+        val next = nextTrackForCrossfade() ?: return
+        if (next.sourceService == "Radio" || next.sourceService == "Podcast") return
+        if (auxPrewarmedTrackId == next.id) return
+        auxPrewarmedTrackId = next.id
+        runCatching {
+            val aux = PlayerHolder.ensureAuxPlayer()
+            aux.setMediaItem(buildItem(next), 0L)
+            aux.volume = 0f
+            aux.playWhenReady = false
+            aux.prepare()
+        }
+    }
+
+    /**
+     * Lume Seamless Mix (Android 6.5): crossfade sobreposto real em 2 decks ExoPlayer com curva equal-power (cos/sin) a 30 Hz.
+     * Deck A (`player`) continua tocando enquanto Deck B (`auxPlayer`) entra suave e sem silêncio, transferindo ao final.
+     */
+    private fun startDualDeckCrossfade(mixDurSec: Double, base: Float) {
+        val next = nextTrackForCrossfade()
+        if (next == null || next.sourceService == "Radio" || next.sourceService == "Podcast") {
+            shouldFadeInNext = true
+            advance(QueueLogic.Origin.AUTO)
+            return
+        }
+        crossfadeMixJob?.cancel()
+        val gen = playGeneration
+        auxCrossfading = true
+        crossfadeMixJob = scope.launch {
+            try {
+                val aux = PlayerHolder.ensureAuxPlayer()
+                if (auxPrewarmedTrackId != next.id || aux.mediaItemCount == 0) {
+                    auxPrewarmedTrackId = next.id
+                    aux.setMediaItem(buildItem(next), 0L)
+                    aux.volume = 0.001f
+                    aux.prepare()
+                }
+                aux.volume = 0.001f
+                aux.playWhenReady = true
+                // Aguarda deck B ficar pronto (máx 2s) enquanto deck A continua tocando normalmente!
+                val waitStart = SystemClock.elapsedRealtime()
+                while (gen == playGeneration && aux.playbackState != Player.STATE_READY && SystemClock.elapsedRealtime() - waitStart < 2000L) {
+                    delay(30)
+                }
+                if (gen != playGeneration) return@launch
+
+                val clamped = mixDurSec.coerceIn(1.2, 12.0)
+                val steps = maxOf(24, (clamped * 30.0).toInt())
+                val stepMs = maxOf(16L, ((clamped * 1000.0) / steps).toLong())
+                val startVolA = player.volume.coerceIn(0.05f, base)
+                for (step in 1..steps) {
+                    delay(stepMs)
+                    if (gen != playGeneration) return@launch
+                    val p = step.toDouble() / steps.toDouble()
+                    val angle = p * (kotlin.math.PI / 2.0)
+                    player.volume = (startVolA * kotlin.math.cos(angle)).toFloat().coerceAtLeast(0f)
+                    aux.volume = (base * kotlin.math.sin(angle)).toFloat().coerceIn(0f, base)
+                }
+                if (gen != playGeneration) return@launch
+                val handoffPos = aux.currentPosition.coerceAtLeast(0L)
+                // Transfere a faixa B já em andamento para o deck principal na posição exata
+                auxCrossfading = false
+                auxPrewarmedTrackId = null
+                shouldFadeInNext = false
+                if (currentIndex + 1 < queue.size) currentIndex += 1 else if (repeatMode == RepeatMode.ALL) currentIndex = 0
+                startCurrentTrack(QueueLogic.Origin.AUTO, resumeMs = handoffPos)
+                delay(120)
+                aux.pause()
+                aux.clearMediaItems()
+            } catch (_: Throwable) {
+                auxCrossfading = false
+                if (gen == playGeneration) {
                     shouldFadeInNext = true
                     advance(QueueLogic.Origin.AUTO)
                 }
-            } else if (!crossfadeTriggered && sleepRemainingSeconds == 0 && fadeJob?.isActive != true) p.volume = base
+            }
         }
     }
 
@@ -754,6 +855,7 @@ object AudioPlayer {
         playGeneration++
         advanceJob?.cancel(); advanceJob = null
         fadeJob?.cancel(); fadeJob = null
+        if (origin != QueueLogic.Origin.AUTO || !auxCrossfading) cancelDualDeckCrossfade()
         radioJob?.cancel(); radioJob = null
         radioMetadataJob?.cancel(); radioMetadataJob = null
         liveRadioNowPlaying = null

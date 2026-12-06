@@ -58,14 +58,34 @@ object StreamResolver {
 /** Dono do ExoPlayer único (processo todo) + processador de áudio (EQ/FFT). */
 object PlayerHolder {
     lateinit var player: ExoPlayer; private set
+    private lateinit var appCtx: Context
+    private var resolvingFactory: DataSource.Factory? = null
+    /** Segundo deck ExoPlayer para Lume Seamless Mix (crossfade sobreposto real sem roubar foco de áudio). */
+    var auxPlayer: ExoPlayer? = null; private set
     val processor = LumeAudioProcessor()
     @Volatile private var ready = false
+
+    @Synchronized
+    fun ensureAuxPlayer(): ExoPlayer {
+        auxPlayer?.let { return it }
+        val factory = resolvingFactory ?: throw IllegalStateException("PlayerHolder not initialized")
+        val aux = ExoPlayer.Builder(appCtx)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+        aux.trackSelectionParameters = aux.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+        aux.repeatMode = Player.REPEAT_MODE_OFF
+        auxPlayer = aux
+        return aux
+    }
 
     /** Garante UM único ExoPlayer no processo (Application e PlaybackService chamam; só a primeira chamada constrói). */
     @Synchronized
     fun init(context: Context) {
         if (ready) return
         val app = context.applicationContext
+        appCtx = app
         val renderers = object : DefaultRenderersFactory(app) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context)
@@ -104,6 +124,7 @@ object PlayerHolder {
             out
         }
 
+        resolvingFactory = resolving
         player = ExoPlayer.Builder(app, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(resolving))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)

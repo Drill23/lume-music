@@ -33,6 +33,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.rounded.NorthEast
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -67,7 +73,7 @@ fun PlaceChipsBar(selected: String, places: List<ChartPlace> = ChartPlace.chips(
         val i = places.indexOfFirst { it.id == selected }
         if (i >= 0) runCatching { state.animateScrollToItem(maxOf(0, i - 1)) }
     }
-    LazyRow(state = state, contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(state = state, contentPadding = PaddingValues(horizontal = FeedLayout.gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(places, key = { it.id }) { p -> PrismChip("${p.flag} ${p.short}", p.id == selected) { onSelect(p) } }
     }
 }
@@ -77,9 +83,9 @@ fun PlaceChipsBar(selected: String, places: List<ChartPlace> = ChartPlace.chips(
 @Composable
 fun ChartTrackList(list: ChartList?, loading: Boolean, limit: Int = 10, retry: () -> Unit) {
     if (list != null && list.songs.isNotEmpty()) {
-        Column { list.songs.take(limit).forEachIndexed { i, t -> TrackRow(t, rank = i + 1, queue = list.songs) } }
+        Column { list.songs.take(limit).distinctBy { it.id }.forEachIndexed { i, t -> RankedTrackRow(t, rank = i + 1, queue = list.songs) } }
     } else if (loading) {
-        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(horizontal = FeedLayout.gutter), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             repeat(minOf(limit, 10)) { Skeleton(Modifier.fillMaxWidth().height(50.dp)) }
         }
     } else {
@@ -124,59 +130,99 @@ fun PersonalizedMixCard(mix: PersonalizedMix) {
 
 @Composable
 fun ReleaseHeroCarousel(albums: List<AlbumShowcase>, kicker: ((Int, AlbumShowcase) -> String)? = null) {
-    val shown = albums.take(8)
+    val shown = albums.distinctBy { it.id }.take(8)
     if (shown.isEmpty()) return
     val pager = rememberPagerState { shown.size }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 20.dp), pageSpacing = 12.dp, modifier = Modifier.fillMaxWidth()) { idx ->
+        HorizontalPager(pager, contentPadding = PaddingValues(horizontal = FeedLayout.gutter), pageSpacing = 12.dp, modifier = Modifier.fillMaxWidth()) { idx ->
             val strip = buildList {
                 var i = idx
                 while (size < 4) { add(shown[i % shown.size]); i++; if (i - idx > shown.size) break }
             }
-            ReleaseHeroCard(shown[idx], strip, kicker?.invoke(idx, shown[idx]))
+            ReleaseHeroCard(shown[idx], strip, kicker?.invoke(idx, shown[idx]), rank = if (kicker == null) null else idx + 1)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
             for (i in shown.indices) {
                 val on = i == pager.currentPage
                 Box(Modifier.size(width = if (on) 18.dp else 6.dp, height = 6.dp).clip(CircleShape)
-                    .background(if (on) Theme.rose else Theme.tertiary))
+                    .then(if (on) Modifier.background(Theme.prismHorizontal) else Modifier.background(Theme.tertiary)))
+            }
+        }
+    }
+}
+
+/**
+ * 6.4.1 · Capa grande no centro com os dois próximos discos abertos em leque atrás; número da parada em degradê ao lado do título.
+ */
+@Composable
+private fun ReleaseHeroCard(album: AlbumShowcase, strip: List<AlbumShowcase>, kickerOverride: String?, rank: Int? = null) {
+    val shape = RoundedCornerShape(30.dp)
+    val kicker = kickerOverride ?: buildList {
+        add((album.kind?.let { L(it) } ?: L("Lançamento")).uppercase())
+        Theme.shortDate(album.releaseDate).takeIf { it.isNotEmpty() }?.let { add(it.uppercase()) }
+    }.joinToString(" · ")
+    val mainSide = 188.dp
+    val backSide = 148.dp
+    val next = strip.drop(1).take(2)
+    Box(
+        Modifier.fillMaxWidth().height(340.dp)
+            .shadow(20.dp, shape, ambientColor = Color.Black.copy(0.55f), spotColor = Color.Black.copy(0.55f))
+            .clip(shape).border(0.8.dp, Color.White.copy(0.18f), shape)
+            .pressable(0.98f) { Haptics.medium(); AppModel.push(LumeRoute.Album(album)) },
+    ) {
+        // fundo: a própria capa desfocada, escurecendo embaixo para o texto
+        ArtworkImage(album.artworkURL, Modifier.fillMaxSize().scale(1.6f).blur(34.dp), cornerRadius = 0.dp, sizePx = 128)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(0.10f), 0.55f to Color.Black.copy(0.18f), 1f to Color.Black.copy(0.62f))))
+        Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color.White.copy(0.12f), Color.Transparent))))
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 16.dp)) {
+                Text(kicker, style = Theme.font(11.5f, FontWeight.SemiBold, Color.White, letterSpacing = androidx.compose.ui.unit.TextUnit(0.6f, androidx.compose.ui.unit.TextUnitType.Sp)),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.height(26.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(0.18f))
+                        .border(0.6.dp, Color.White.copy(0.28f), RoundedCornerShape(50)).padding(horizontal = 12.dp).wrapContentHeight(Alignment.CenterVertically))
+            }
+            // capas: a principal grande no centro, os próximos em leque atrás dela
+            Box(Modifier.fillMaxWidth().height(mainSide + 8.dp).padding(top = 6.dp), contentAlignment = Alignment.Center) {
+                next.getOrNull(1)?.let { BackCover(it, backSide, 9f, 82f) }
+                next.getOrNull(0)?.let { BackCover(it, backSide, -9f, -82f) }
+                val s18 = RoundedCornerShape(18.dp)
+                Box(Modifier.size(mainSide).shadow(18.dp, s18, ambientColor = Color.Black.copy(0.45f), spotColor = Color.Black.copy(0.45f))) {
+                    ArtworkImage(album.artworkURL, Modifier.fillMaxSize(), 18.dp, sizePx = 560, icon = "square.stack.fill")
+                    Box(Modifier.fillMaxSize().clip(s18).background(Brush.linearGradient(0f to Color.White.copy(0.22f), 0.42f to Color.Transparent)))
+                    Box(Modifier.fillMaxSize().border(0.8.dp, Color.White.copy(0.35f), s18))
+                }
+            }
+            Spacer(Modifier.weight(1f).heightIn(min = 8.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (rank != null) {
+                    Text("$rank", style = Theme.rounded(46f, FontWeight.Black).copy(brush = Theme.prismHorizontal), maxLines = 1, softWrap = false)
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(album.title, style = Theme.font(21f, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(album.artist, style = Theme.font(14.5f, FontWeight.Medium, Color.White.copy(0.75f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Box(Modifier.size(42.dp).clip(CircleShape).background(Color.White.copy(0.18f)).border(0.6.dp, Color.White.copy(0.3f), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(androidx.compose.material.icons.Icons.Rounded.NorthEast, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ReleaseHeroCard(album: AlbumShowcase, strip: List<AlbumShowcase>, kickerOverride: String?) {
-    val shape = RoundedCornerShape(30.dp)
-    val kicker = kickerOverride ?: buildList {
-        add((album.kind?.let { L(it) } ?: L("Lançamento")).uppercase())
-        Theme.shortDate(album.releaseDate).takeIf { it.isNotEmpty() }?.let { add(it.uppercase()) }
-    }.joinToString(" · ")
+private fun BackCover(a: AlbumShowcase, side: androidx.compose.ui.unit.Dp, angle: Float, x: Float) {
+    val s = RoundedCornerShape(14.dp)
     Box(
-        Modifier.fillMaxWidth().height(332.dp).clip(shape).border(0.8.dp, Color.White.copy(0.22f), shape)
-            .pressable(0.98f) { Haptics.medium(); AppModel.push(LumeRoute.Album(album)) },
+        Modifier.size(side)
+            .graphicsLayer {
+                translationX = x.dp.toPx(); translationY = 10.dp.toPx()
+                rotationZ = angle; transformOrigin = TransformOrigin(0.5f, 1f)
+            }
+            .shadow(12.dp, s, ambientColor = Color.Black.copy(0.4f), spotColor = Color.Black.copy(0.4f)),
     ) {
-        // fundo: a capa ampliada e desfocada + véus
-        ArtworkImage(album.artworkURL, Modifier.fillMaxSize().scale(1.5f).blur(34.dp), cornerRadius = 0.dp, sizePx = 128)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(0.05f), Color.Black.copy(0.35f)))))
-        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Theme.lavender.copy(0.18f), Theme.rose.copy(0.12f)))))
-        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Column(Modifier.padding(horizontal = 22.dp).padding(top = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(kicker, style = Theme.font(11.5f, FontWeight.SemiBold, Color.White, letterSpacing = androidx.compose.ui.unit.TextUnit(0.6f, androidx.compose.ui.unit.TextUnitType.Sp)),
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(0.2f)).padding(horizontal = 12.dp, vertical = 5.dp))
-                Text(album.title, style = Theme.font(28f, FontWeight.Bold, Color.White), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(album.artist, style = Theme.font(15f, FontWeight.Medium, Color.White.copy(0.82f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Spacer(Modifier.weight(1f))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                strip.forEachIndexed { i, a ->
-                    val s = RoundedCornerShape(16.dp)
-                    ArtworkImage(a.artworkURL, Modifier.weight(1f).height(124.dp)
-                        .border(if (i == 0) 1.6.dp else 0.7.dp, Color.White.copy(if (i == 0) 0.9f else 0.35f), s)
-                        .pressable(0.96f) { Haptics.light(); AppModel.push(LumeRoute.Album(a)) }, 16.dp, icon = "square.stack.fill")
-                }
-            }
-        }
+        ArtworkImage(a.artworkURL, Modifier.fillMaxSize(), 14.dp, sizePx = 360, icon = "square.stack.fill")
+        Box(Modifier.fillMaxSize().clip(s).background(Color.Black.copy(0.28f)))
+        Box(Modifier.fillMaxSize().border(0.7.dp, Color.White.copy(0.22f), s))
     }
 }
 

@@ -57,6 +57,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -233,40 +235,43 @@ fun MomentMixesSection() {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeader(L("Mixes do momento"), L("Trilha certa para cada hora do dia"))
         HRow(spacing = 12.dp) {
-            items(items, key = { it.name }) { kind ->
-                val isNow = kind == now
-                val shape = RoundedCornerShape(22.dp)
-                Box(
-                    Modifier
-                        .width(168.dp)
-                        .height(132.dp)
-                        .clip(shape)
-                        .background(Brush.linearGradient(kind.colors))
-                        .border(if (isNow) 1.4.dp else 0.8.dp, Color.White.copy(if (isNow) 0.45f else 0.2f), shape)
-                        .pressable(0.96f) { MomentMixLauncher.launch(kind) }
-                        .padding(14.dp),
-                ) {
-                    Column(Modifier.fillMaxSize()) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(sf(kind.icon), null, tint = Color.White, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.weight(1f))
-                            if (isNow) {
-                                Box(
-                                    Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(Color.White.copy(0.24f))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                                ) {
-                                    Text(L("AGORA"), style = Theme.font(10f, FontWeight.ExtraBold, Color.White))
-                                }
-                            }
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Text(L(kind.titleKey), style = Theme.font(17f, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(L(kind.subtitleKey), style = Theme.font(12f, FontWeight.Medium, Color.White.copy(0.84f)), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            items(items, key = { it.name }) { kind -> MomentMixCard(kind, kind == now) }
+        }
+    }
+}
+
+/** Cartão de mix do momento (6.4: [width] nulo ocupa a largura toda, para a grade da folha "Mixes"). */
+@Composable
+fun MomentMixCard(kind: MomentMixKind, isNow: Boolean, width: androidx.compose.ui.unit.Dp? = 168.dp) {
+    val shape = RoundedCornerShape(22.dp)
+    val glow = kind.colors.first()
+    Box(
+        (if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
+            .height(132.dp)
+            .shadow(14.dp, shape, ambientColor = glow.copy(if (isNow) 0.36f else 0.18f), spotColor = glow.copy(if (isNow) 0.36f else 0.18f))
+            .clip(shape)
+            .background(Brush.linearGradient(kind.colors))
+            .drawBehind {
+                val c = androidx.compose.ui.geometry.Offset(size.width - 34.dp.toPx(), 25.dp.toPx())
+                drawCircle(Brush.radialGradient(listOf(Color.White.copy(0.20f), Color.Transparent), center = c, radius = 70.dp.toPx()), radius = 70.dp.toPx(), center = c)
+            }
+            .border(if (isNow) 1.4.dp else 0.8.dp, Color.White.copy(if (isNow) 0.45f else 0.2f), shape)
+            .pressable(0.96f) { MomentMixLauncher.launch(kind) }
+            .padding(14.dp),
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(sf(kind.icon), null, tint = Color.White, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.weight(1f))
+                if (isNow) {
+                    Box(Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(0.24f)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                        Text(L("AGORA"), style = Theme.font(10f, FontWeight.ExtraBold, Color.White, letterSpacing = androidx.compose.ui.unit.TextUnit(0.8f, androidx.compose.ui.unit.TextUnitType.Sp)))
                     }
                 }
             }
+            Spacer(Modifier.weight(1f))
+            Text(L(kind.titleKey), style = Theme.font(17f, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(L(kind.subtitleKey), style = Theme.font(12f, FontWeight.Medium, Color.White.copy(0.84f)), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
     }
 }

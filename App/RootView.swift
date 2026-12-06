@@ -490,7 +490,11 @@ struct RootView: View {
       await app.refreshArtistReleases()
     }
     .onChange(of: scenePhase) { _, phase in
+      PerfGovernor.shared.syncScenePhase(phase)
       if phase == .active { Task { await app.loadFeed() } }
+    }
+    .onChange(of: app.showPlayer) { _, open in
+      PerfGovernor.shared.setPlayerFullScreen(open)
     }
   }
 

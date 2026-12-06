@@ -59,6 +59,12 @@ import com.adriano.lumemusic.ui.pressable
 import com.adriano.lumemusic.ui.theme.Theme
 import com.adriano.lumemusic.ui.theme.sf
 
+/**
+ * Chave do "chrome" dos palcos (botões/pílulas sobrepostos). true = celular (padrão, tudo como sempre).
+ * false = TV: o palco desenha só o objeto (toca-discos, fita, ondas), no maior tamanho possível, sem nada focável.
+ */
+val LocalStageChrome = androidx.compose.runtime.staticCompositionLocalOf { true }
+
 // Cores do "chrome" dos palcos (o Tocando agora é sempre escuro, como no iOS com malha da capa).
 internal val StageText = Color.White
 internal val StageSecondary = Color.White.copy(alpha = 0.62f)

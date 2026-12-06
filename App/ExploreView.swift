@@ -5,11 +5,40 @@ import SwiftUI
 struct ExploreView: View {
   @ObservedObject private var app = AppModel.shared
   @ObservedObject private var home = HomeStore.shared
+  @ObservedObject private var store = LibraryStore.shared
 
+  enum ExploreTab: String, CaseIterable, Identifiable {
+    case discover = "discover"
+    case forYou = "forYou"
+    var id: String { rawValue }
+  }
+
+  @State private var activeTab: ExploreTab = .discover
   @State private var place: ChartPlace = HomeStore.shared.place
   @State private var list: ChartList?
   @State private var loadingChart = false
   @State private var artistScope: ArtistScope = .local
+
+  // Lume DNA — aba "Feito para [Nome]"
+  @State private var dnaFilterId: String = "all"
+  @State private var dnaItems: [DNADiscoveryItem] = []
+  @State private var dnaLoading = false
+  @State private var dnaSeed = 0
+  @State private var customStyleDraft = ""
+  @State private var activeCustomStyle = ""
+
+  private var forYouTabTitle: String {
+    let name = store.userName.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let first = name.split(separator: " ").first, !first.isEmpty {
+      return L("Feito para {0}", String(first))
+    }
+    return L("Feito para você")
+  }
+
+  private var dnaChips: [DNAFilterChip] { LumeDNAEngine.shared.discoveryFilterChips() }
+  private var selectedDNAChip: DNAFilterChip {
+    dnaChips.first { $0.id == dnaFilterId } ?? dnaChips[0]
+  }
 
   /// País da pessoa (ou "Global" se não há país).
   private var countryName: String { RegionService.localizedName(RegionService.current) }
@@ -30,29 +59,63 @@ struct ExploreView: View {
     LumeScroll {
       LazyVStack(alignment: .leading, spacing: FeedLayout.sectionGap) {
         header
-        entriesGrid
-        chartsSection
-        if let feed = app.feed ?? home.feed {
-          content(feed)
+        exploreTabPicker
+        if activeTab == .forYou {
+          forYouSection
             .transition(.opacity)
         } else {
-          skeleton
+          entriesGrid
+          chartsSection
+          if let feed = app.feed ?? home.feed {
+            content(feed)
+              .transition(.opacity)
+          } else {
+            skeleton
+          }
         }
       }
       .padding(.top, 6)
       .padding(.bottom, 16)
       .animation(.spring(response: 0.3, dampingFraction: 0.88), value: artistScope)
+      .animation(.spring(response: 0.32, dampingFraction: 0.88), value: activeTab)
       .animation(.easeInOut(duration: 0.25), value: app.feed == nil)
     }
     .lumeTabScroll()
     .background(backdrop)
     .refreshable {
-      await home.refresh()
-      await app.refreshArtistReleases()
-      await loadChart(force: true)
+      if activeTab == .forYou {
+        await loadDNA(spin: true)
+      } else {
+        await home.refresh()
+        await app.refreshArtistReleases()
+        await loadChart(force: true)
+      }
     }
     .navigationDestination(for: LumeHub.self) { hub in hub.destination }
     .task(id: place.id) { await loadChart() }
+    .task(id: "\(activeTab.rawValue)|\(dnaFilterId)|\(activeCustomStyle)|\(dnaSeed)") {
+      if activeTab == .forYou {
+        await loadDNA(spin: false)
+      }
+    }
+  }
+
+  private func loadDNA(spin: Bool) async {
+    if spin {
+      LumeDNAEngine.shared.markShownInRound(dnaItems.map(\.track))
+      dnaSeed += 1
+      return
+    }
+    dnaLoading = true
+    let res: [DNADiscoveryItem]
+    if !activeCustomStyle.isEmpty {
+      res = await LumeDNAEngine.shared.discoverCustomStyle(activeCustomStyle, seedOffset: dnaSeed, limit: 28)
+    } else {
+      res = await LumeDNAEngine.shared.discoverForYou(filter: selectedDNAChip, seedOffset: dnaSeed, limit: 28)
+    }
+    guard !Task.isCancelled else { return }
+    withAnimation(.easeOut(duration: 0.22)) { dnaItems = res }
+    dnaLoading = false
   }
 
   /// Mostra o cache na hora e atualiza em seguida.
@@ -68,14 +131,172 @@ struct ExploreView: View {
   private var backdrop: some View {
     ZStack(alignment: .top) {
       Theme.canvas
+      // HyperCore: gradiente pré-suavizado sem `.blur(radius: 20)` em tempo real.
       LinearGradient(
-        colors: [Theme.sky.opacity(0.14), Theme.lavender.opacity(0.06), .clear],
+        stops: [
+          .init(color: Theme.sky.opacity(0.14), location: 0.0),
+          .init(color: Theme.lavender.opacity(0.07), location: 0.4),
+          .init(color: Theme.lavender.opacity(0.02), location: 0.75),
+          .init(color: .clear, location: 1.0),
+        ],
         startPoint: .top, endPoint: .bottom
       )
-      .frame(height: 380)
-      .blur(radius: 20)
+      .frame(height: 400)
     }
     .ignoresSafeArea()
+  }
+
+  // MARK: Seletor Explorar / Feito para [Nome]
+
+  private var exploreTabPicker: some View {
+    HStack(spacing: 8) {
+      PrismChip(title: L("Explorar"), systemImage: "safari.fill", active: activeTab == .discover) {
+        activeTab = .discover
+      }
+      PrismChip(title: forYouTabTitle, systemImage: "sparkles", active: activeTab == .forYou) {
+        activeTab = .forYou
+      }
+      Spacer(minLength: 0)
+    }
+    .padding(.horizontal, FeedLayout.gutter)
+  }
+
+  // MARK: Aba Lume DNA — Feito para [Nome] (músicas inéditas fora do Top 50)
+
+  private var forYouSection: some View {
+    VStack(alignment: .leading, spacing: 18) {
+      // Cartão Hero Lume DNA
+      ZStack(alignment: .bottomLeading) {
+        Theme.prismDiagonal.opacity(0.2)
+        VStack(alignment: .leading, spacing: 8) {
+          HStack(spacing: 6) {
+            Image(systemName: "sparkles")
+              .font(.system(size: 11, weight: .bold))
+            Text("LUME DNA · " + L("DESCOBERTA INÉDITA"))
+              .font(Theme.font(10.5, .bold))
+              .tracking(0.9)
+          }
+          .foregroundStyle(Theme.text)
+          .padding(.horizontal, 10)
+          .frame(height: 24)
+          .glassCapsule()
+
+          Text(forYouTabTitle)
+            .font(Theme.font(26, .heavy))
+            .foregroundStyle(Theme.text)
+          Text(
+            !activeCustomStyle.isEmpty
+              ? L("Trava de estilo ativa · só {0} inédito na sua conta.", activeCustomStyle)
+              : (selectedDNAChip.id == "all"
+                  ? L("Mix personalizado · mistura todos os estilos que você ouve (só músicas que ainda NÃO tocaram na sua conta).")
+                  : L("Trava de estilo ativa · só {0} inédito na sua conta (sem misturar outros gêneros).", selectedDNAChip.title))
+          )
+            .font(Theme.font(13.5, .medium))
+            .foregroundStyle(Theme.secondary)
+
+          HStack(spacing: 10) {
+            PrismButton(title: L("Tocar inéditas"), systemImage: "play.fill", height: 40) {
+              let tracks = dnaItems.map(\.track)
+              if let first = tracks.first {
+                AudioPlayer.shared.play(first, in: tracks, context: forYouTabTitle)
+              }
+            }
+            .disabled(dnaItems.isEmpty)
+
+            GlassButton(title: L("Girar radar"), systemImage: "arrow.triangle.2.circlepath", height: 40) {
+              LumeDNAEngine.shared.markShownInRound(dnaItems.map(\.track))
+              dnaSeed += 1
+            }
+          }
+          .padding(.top, 4)
+        }
+        .padding(18)
+      }
+      .frame(maxWidth: .infinity)
+      .background(Theme.canvasRaised)
+      .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Theme.text.opacity(0.08), lineWidth: 0.8))
+      .lumeShadow(14, y: 8, opacity: 0.25)
+      .padding(.horizontal, FeedLayout.gutter)
+
+      // Filtros de TODOS os estilos (priorizando o seu gosto) + Trava de Estilo + Estilo livre!
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 8) {
+          ForEach(dnaChips) { chip in
+            PrismChip(title: chip.title, systemImage: chip.icon, active: activeCustomStyle.isEmpty && dnaFilterId == chip.id) {
+              activeCustomStyle = ""
+              dnaFilterId = chip.id
+            }
+          }
+        }
+        .padding(.horizontal, FeedLayout.gutter)
+      }
+
+      HStack(spacing: 8) {
+        Image(systemName: "sparkle.magnifyingglass")
+          .font(.system(size: 14, weight: .semibold))
+          .foregroundStyle(Theme.accent)
+        TextField(L("Outro estilo inédito (ex: Reggae Roots, Blues, Lo-Fi…)"), text: $customStyleDraft)
+          .font(Theme.font(13.5, .medium))
+          .foregroundStyle(Theme.text)
+          .submitLabel(.search)
+          .onSubmit {
+            let trimmed = customStyleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { activeCustomStyle = trimmed; dnaSeed = 0 }
+          }
+        if !customStyleDraft.isEmpty || !activeCustomStyle.isEmpty {
+          Button {
+            customStyleDraft = ""
+            activeCustomStyle = ""
+          } label: {
+            Image(systemName: "xmark.circle.fill")
+              .foregroundStyle(Theme.secondary)
+          }
+        }
+      }
+      .padding(.horizontal, 14)
+      .frame(height: 40)
+      .background(Theme.canvasRaised.opacity(0.9))
+      .clipShape(Capsule())
+      .overlay(Capsule().stroke(Theme.text.opacity(0.08), lineWidth: 0.8))
+      .padding(.horizontal, FeedLayout.gutter)
+
+      if dnaLoading && dnaItems.isEmpty {
+        SkeletonTrackRows(count: 8).padding(.horizontal, FeedLayout.gutter)
+      } else if dnaItems.isEmpty {
+        EmptyStateView(
+          icon: "sparkles",
+          title: L("Radar zerado nesta rodada"),
+          message: L("Você já descobriu tudo por aqui! Toque em Girar radar para buscar novas faixas inéditas.")
+        )
+      } else {
+        VStack(alignment: .leading, spacing: 6) {
+          HStack {
+            Text(L("{0} descobertas nunca ouvidas", dnaItems.count))
+              .font(Theme.font(13, .semibold))
+              .foregroundStyle(Theme.secondary)
+            Spacer()
+            if dnaLoading { ProgressView().scaleEffect(0.8) }
+          }
+          .padding(.horizontal, FeedLayout.gutter)
+
+          LazyVStack(spacing: 4) {
+            let queueTracks = dnaItems.map(\.track)
+            ForEach(dnaItems) { item in
+              VStack(alignment: .leading, spacing: 2) {
+                TrackRow(track: item.track, queue: queueTracks, continuesList: true)
+                Text(item.reason)
+                  .font(Theme.font(11.5, .medium))
+                  .foregroundStyle(Theme.accent)
+                  .padding(.leading, 62)
+                  .padding(.bottom, 4)
+              }
+            }
+          }
+          .padding(.horizontal, FeedLayout.gutter)
+        }
+      }
+    }
   }
 
   // MARK: Cabeçalho

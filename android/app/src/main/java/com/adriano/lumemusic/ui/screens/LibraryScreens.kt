@@ -95,145 +95,246 @@ import com.adriano.lumemusic.ui.pressable
 import com.adriano.lumemusic.ui.theme.Theme
 import com.adriano.lumemusic.ui.theme.sf
 import kotlinx.coroutines.launch
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.adriano.lumemusic.data.ArtistInfo
+import com.adriano.lumemusic.ui.ArtistBubble
+import com.adriano.lumemusic.ui.TallTrackCard
+import com.adriano.lumemusic.ui.theme.hex
 
-private val filters = listOf(N("Tudo"), N("Playlists"), N("Álbuns"), N("Artistas"), N("Baixadas"))
+private val libFilters = listOf(N("Playlists"), N("Álbuns"), N("Artistas"), N("Baixadas"))
+private val libSorts = listOf(N("Recentes"), N("A–Z"), N("Mais faixas"))
+
+private fun countText(n: Int): String = if (n == 1) L("1 música") else L("{0} músicas", n)
 
 @Composable
 fun LibraryScreen(bottomInset: Dp) {
-    var filter by remember { mutableStateOf("Tudo") }
+    /** null = tudo (tocar de novo na pílula ativa volta para cá). */
+    var category by remember { mutableStateOf<String?>(null) }
+    var sortMode by remember { mutableStateOf("Recentes") }
+    var filterText by remember { mutableStateOf("") }
     var showNew by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var plusMenu by remember { mutableStateOf(false) }
     val store = LibraryStore
     val failed = DownloadManager.failedItems
-    LazyColumn(Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyListState(), contentPadding = PaddingValues(top = 8.dp, bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(L("Biblioteca"), style = Theme.font(34f, FontWeight.Bold, Theme.text), modifier = Modifier.weight(1f))
-                GlassIconButton("qrcode", size = 42.dp, desc = L("Ler QR Code de um amigo")) {
-                    AppModel.queueShareInitialTab = "scan"
-                    AppModel.showQueueShare = true
+    val closeKeyboard = rememberKeyboardCloser()
+    val q = filterText.trim().lowercase()
+
+    val playlistsFiltered = remember(store.playlists, q, sortMode) {
+        var list = store.playlists
+        if (q.isNotEmpty()) list = list.filter { it.name.lowercase().contains(q) || it.subtitle.lowercase().contains(q) }
+        when (sortMode) {
+            "A–Z" -> list.sortedBy { it.name.lowercase() }
+            "Mais faixas" -> list.sortedByDescending { it.trackIds.size }
+            else -> list
+        }
+    }
+    val albumsFiltered = if (q.isEmpty()) store.savedAlbums else store.savedAlbums.filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) }
+    val artistsFiltered = (store.followedArtists + store.topListenedArtists).distinctBy { it.lowercase() }.filter { q.isEmpty() || it.lowercase().contains(q) }
+    val downloadedFiltered = store.downloadedTracks.let { l -> if (q.isEmpty()) l else l.filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) } }
+
+    Box(Modifier.fillMaxSize()) {
+        // Fundo da Biblioteca: véu rosa no topo, como no iPhone.
+        Box(Modifier.fillMaxWidth().height(360.dp).background(Brush.verticalGradient(listOf(Theme.rose.copy(alpha = 0.12f), Theme.lavender.copy(alpha = 0.05f), Color.Transparent))))
+        LazyColumn(Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyListState(), contentPadding = PaddingValues(top = 6.dp, bottom = bottomInset + 16.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+            // Cabeçalho: título + ordenar (vidro) + "+" (prisma, com menu)
+            item {
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(L("Biblioteca"), style = Theme.font(34f, FontWeight.Bold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Box {
+                        GlassIconButton("arrow.up.arrow.down", size = 44.dp, iconSize = 18.dp, desc = L("Ordenar")) { sortMenu = true }
+                        DropdownMenu(sortMenu, { sortMenu = false }, containerColor = Theme.canvasRaised) {
+                            libSorts.forEach { m ->
+                                DropdownMenuItem(
+                                    text = { Text(L(m), color = Theme.text) },
+                                    trailingIcon = { if (sortMode == m) Icon(sf("checkmark"), null, tint = Theme.text, modifier = Modifier.size(18.dp)) },
+                                    onClick = { Haptics.selection(); sortMode = m; sortMenu = false },
+                                )
+                            }
+                        }
+                    }
+                    Box {
+                        Box(
+                            Modifier.size(44.dp).pressable(0.9f) { Haptics.light(); plusMenu = true }.semantics { contentDescription = L("Nova playlist") }
+                                .clip(CircleShape).background(Theme.prismDiagonal),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(sf("plus"), null, tint = Theme.onPrism, modifier = Modifier.size(22.dp)) }
+                        DropdownMenu(plusMenu, { plusMenu = false }, containerColor = Theme.canvasRaised) {
+                            DropdownMenuItem(
+                                text = { Text(L("Nova playlist"), color = Theme.text) },
+                                leadingIcon = { Icon(sf("plus"), null, tint = Theme.text, modifier = Modifier.size(18.dp)) },
+                                onClick = { plusMenu = false; showNew = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(L("Importar playlist"), color = Theme.text) },
+                                leadingIcon = { Icon(sf("square.and.arrow.down"), null, tint = Theme.text, modifier = Modifier.size(18.dp)) },
+                                onClick = { plusMenu = false; AppModel.push(LumeRoute.ImportHub) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(L("Receber fila por QR"), color = Theme.text) },
+                                leadingIcon = { Icon(sf("qrcode"), null, tint = Theme.text, modifier = Modifier.size(18.dp)) },
+                                onClick = { plusMenu = false; AppModel.queueShareInitialTab = "scan"; AppModel.showQueueShare = true },
+                            )
+                        }
+                    }
                 }
-                GlassIconButton("plus", size = 42.dp, desc = L("Nova playlist")) { showNew = true }
             }
-        }
-        item { HRow(spacing = 8.dp) { items(filters) { f -> PrismChip(L(f), filter == f) { filter = f } } } }
-        if (DownloadManager.pendingCount > 0) item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).pressable(0.98f) { AppModel.push(LumeRoute.Downloads) }.glass(RoundedCornerShape(18.dp), tint = Theme.sky).padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(sf("arrow.down.circle.fill"), null, tint = Theme.sky, modifier = Modifier.size(22.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        if (DownloadManager.paused) L("Downloads pausados ({0})", DownloadManager.pendingCount)
-                        else if (DownloadManager.pendingCount == 1) L("Baixando 1 música…") else L("Baixando {0} músicas…", DownloadManager.pendingCount),
-                        style = Theme.font(15f, FontWeight.SemiBold, Theme.text),
-                    )
-                    LinearProgressIndicator(progress = { DownloadManager.overallProgress.toFloat() }, modifier = Modifier.fillMaxWidth().clip(CircleShape), color = Theme.sky, trackColor = Theme.fill)
+            // Busca na biblioteca
+            item {
+                val shape = RoundedCornerShape(12.dp)
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(40.dp).clip(shape).background(Theme.fill).border(0.7.dp, Theme.hairline, shape)
+                        .padding(start = 12.dp, end = if (filterText.isEmpty()) 12.dp else 0.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(sf("magnifyingglass"), null, tint = Theme.tertiary, modifier = Modifier.size(17.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (filterText.isEmpty()) Text(L("Buscar na biblioteca"), style = Theme.font(16f, color = Theme.tertiary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        BasicTextField(filterText, { filterText = it }, singleLine = true, textStyle = Theme.font(16f, color = Theme.text), cursorBrush = SolidColor(Theme.rose),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { closeKeyboard() }),
+                            modifier = Modifier.fillMaxWidth())
+                    }
+                    if (filterText.isNotEmpty()) Box(Modifier.size(40.dp).pressable(0.85f) { filterText = "" }.semantics { contentDescription = L("Limpar filtro") }, contentAlignment = Alignment.Center) {
+                        Icon(sf("xmark.circle.fill"), null, tint = Theme.tertiary, modifier = Modifier.size(18.dp))
+                    }
                 }
-                Icon(sf("chevron.right"), null, tint = Theme.tertiary, modifier = Modifier.size(16.dp))
             }
-        }
-        if (failed.isNotEmpty()) item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).pressable(0.98f) { DownloadManager.retryAllFailed() }.glass(RoundedCornerShape(18.dp), tint = Theme.danger).padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(sf("exclamationmark.triangle.fill"), null, tint = Theme.danger, modifier = Modifier.size(22.dp))
-                Column { Text(L("{0} downloads falharam", failed.size), style = Theme.font(15f, FontWeight.SemiBold, Theme.text)); Text(L("Toque para tentar novamente"), style = Theme.font(12.5f, color = Theme.secondary)) }
+            // Pílulas: Playlists · Álbuns · Artistas · Baixadas (sem "Tudo"; tocar de novo desmarca)
+            item { HRow(spacing = 8.dp) { items(libFilters) { f -> PrismChip(L(f), category == f) { category = if (category == f) null else f } } } }
+            if (DownloadManager.pendingCount > 0) item {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).pressable(0.98f) { AppModel.push(LumeRoute.Downloads) }.glass(RoundedCornerShape(20.dp), tint = Theme.sky).padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(sf("arrow.down.circle.fill"), null, tint = Theme.sky, modifier = Modifier.size(22.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            if (DownloadManager.paused) L("Downloads pausados ({0})", DownloadManager.pendingCount)
+                            else if (DownloadManager.pendingCount == 1) L("Baixando 1 música") else L("Baixando {0} músicas", DownloadManager.pendingCount),
+                            style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text),
+                        )
+                        LinearProgressIndicator(progress = { DownloadManager.overallProgress.toFloat() }, modifier = Modifier.fillMaxWidth().clip(CircleShape), color = Theme.sky, trackColor = Theme.fill)
+                    }
+                    Icon(sf("chevron.right"), null, tint = Theme.tertiary, modifier = Modifier.size(15.dp))
+                }
             }
-        }
-        if (filter == "Tudo") item {
-            val quick = listOf(
-                Triple(N("Curtidas"), "heart.fill", Pair(store.favoriteTracks, Theme.rose)),
-                Triple(N("Histórico"), "clock.fill", Pair(store.recentTracks, Theme.peach)),
-                Triple(N("Mais ouvidas"), "chart.line.uptrend.xyaxis", Pair(store.mostPlayedTracks, Theme.lavender)),
-                Triple(N("Baixadas"), "arrow.down.circle.fill", Pair(store.downloadedTracks, Theme.sky)),
-            )
-            Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                quick.chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        pair.forEach { (t, icon, data) ->
-                            val (list, tint) = data
-                            Row(
-                                Modifier.weight(1f).heightIn(min = 66.dp).pressable(0.96f) {
-                                    if (t == "Baixadas") AppModel.push(LumeRoute.Downloads)
-                                    else AppModel.push(LumeRoute.Tracks(L(t), list))
-                                }
-                                    .glass(RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Box(Modifier.size(36.dp).clip(CircleShape).background(tint.copy(0.18f)), contentAlignment = Alignment.Center) {
-                                    Icon(sf(icon), null, tint = tint, modifier = Modifier.size(18.dp))
-                                }
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                    Text(t, style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${list.size}", style = Theme.font(12.5f, color = Theme.secondary))
+            if (failed.isNotEmpty()) item {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).pressable(0.98f) { DownloadManager.retryAllFailed() }.glass(RoundedCornerShape(20.dp), tint = Theme.danger).padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(sf("exclamationmark.triangle.fill"), null, tint = Theme.danger, modifier = Modifier.size(22.dp))
+                    Column { Text(L("{0} downloads falharam", failed.size), style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text)); Text(L("Toque para tentar novamente"), style = Theme.font(12.5f, color = Theme.secondary)) }
+                }
+            }
+            // Atalhos 2×2 + Lume Replay (só na visão "tudo", sem texto no filtro)
+            if (q.isEmpty() && category == null) {
+                item {
+                    val favCount = store.favoriteIds.size
+                    val dlCount = store.downloadedTracks.size
+                    val histCount = store.recentIds.size
+                    val topTracks = store.mostPlayedTracks
+                    var dlSub = L("Ouça sem internet")
+                    if (dlCount > 0) {
+                        dlSub = countText(dlCount)
+                        val size = store.offlineStorageFormatted
+                        if (size.isNotEmpty()) dlSub += " · $size"
+                    }
+                    Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LibraryShortcutTile("heart.fill", L("Curtidas"), if (favCount > 0) countText(favCount) else L("Toque ♥ para guardar"), hex(0xFF7EB3), Modifier.weight(1f)) {
+                                AppModel.push(LumeRoute.Tracks(L("Curtidas"), store.favoriteTracks))
+                            }
+                            LibraryShortcutTile("arrow.down.circle.fill", L("Baixadas"), dlSub, hex(0x43CDB4), Modifier.weight(1f)) { AppModel.push(LumeRoute.Downloads) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LibraryShortcutTile("clock.fill", L("Histórico"), if (histCount > 0) countText(histCount) else L("O que você ouvir aparece aqui"), hex(0x9C7BFF), Modifier.weight(1f)) {
+                                AppModel.push(LumeRoute.Tracks(L("Histórico"), store.recentTracks))
+                            }
+                            LibraryShortcutTile("chart.bar.fill", L("Mais ouvidas"), if (topTracks.isEmpty()) L("O que você ouvir aparece aqui") else countText(topTracks.size), hex(0xFF9F6E), Modifier.weight(1f)) {
+                                AppModel.push(LumeRoute.Tracks(L("Mais ouvidas"), topTracks))
+                            }
+                        }
+                    }
+                }
+                item {
+                    val rep = store.replaySummary
+                    Box(Modifier.padding(horizontal = 20.dp)) {
+                        LibraryReplayBanner(
+                            if (rep.totalPlays > 0) (if (rep.totalPlays == 1) L("1 reprodução · {0} min ouvindo", rep.totalMinutes) else L("{0} reproduções · {1} min ouvindo", rep.totalPlays, rep.totalMinutes))
+                            else L("Descubra suas mais ouvidas e artistas favoritos"),
+                        ) { AppModel.push(LumeRoute.Replay) }
+                    }
+                }
+            }
+            // ---- Conteúdo do filtro ----
+            if (category == null || category == "Playlists") {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        SectionHeader(L("Suas playlists"), subtitle = if (playlistsFiltered.isEmpty()) null else "${playlistsFiltered.size} ${if (playlistsFiltered.size == 1) "playlist" else "playlists"}")
+                        if (q.isEmpty()) Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            LibraryActionRow("plus", L("Nova playlist"), L("Crie e organize do seu jeito"), dashed = true) { showNew = true }
+                            LibraryActionRow("square.and.arrow.down", L("Importar playlist"), L("Cole o link de outro app")) { AppModel.push(LumeRoute.ImportHub) }
+                            LibraryActionRow("qrcode", L("Receber fila por QR"), L("Leia o código de um amigo")) { AppModel.queueShareInitialTab = "scan"; AppModel.showQueueShare = true }
+                        }
+                        if (playlistsFiltered.isEmpty()) {
+                            if (q.isNotEmpty()) EmptyState("music.note.list", L("Nenhuma playlist encontrada"), L("Tente outro termo para filtrar."))
+                        } else Column(Modifier.padding(horizontal = 20.dp).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                            playlistsFiltered.distinctBy { it.id }.chunked(2).forEach { pair ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    pair.forEach { pl -> PlaylistCard(pl, Modifier.weight(1f)) }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 62.dp).pressable(0.97f) { AppModel.push(LumeRoute.Replay) }
-                        .glass(RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(Modifier.size(36.dp).clip(CircleShape).background(Theme.lavender.copy(0.18f)), contentAlignment = Alignment.Center) {
-                        Icon(sf("sparkles"), null, tint = Theme.lavender, modifier = Modifier.size(18.dp))
-                    }
-                    Text(L("Lume Replay · Seu Resumo"), style = Theme.font(15f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Icon(sf("chevron.right"), null, tint = Theme.tertiary, modifier = Modifier.size(17.dp))
-                }
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 62.dp).pressable(0.97f) { AppModel.push(LumeRoute.ImportHub) }
-                        .glass(RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(Modifier.size(36.dp).clip(CircleShape).background(Theme.sky.copy(0.18f)), contentAlignment = Alignment.Center) {
-                        Icon(sf("square.and.arrow.down"), null, tint = Theme.sky, modifier = Modifier.size(18.dp))
-                    }
-                    Text(L("Importar músicas"), style = Theme.font(15f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Icon(sf("chevron.right"), null, tint = Theme.tertiary, modifier = Modifier.size(17.dp))
+            }
+            if (category == null && q.isEmpty() && store.recentTracks.isNotEmpty()) item {
+                val tracks = store.recentTracks.take(12)
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionHeader(L("Tocadas recentemente"), actionLabel = L("Histórico"), onAction = { AppModel.push(LumeRoute.Tracks(L("Histórico"), store.recentTracks)) })
+                    HRow(spacing = 12.dp) { items(tracks.distinctBy { it.id }, key = { "rc${it.id}" }) { tr -> TallTrackCard(tr, queue = tracks) } }
                 }
             }
-        }
-        if (filter in listOf("Tudo", "Playlists")) item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionHeader(L("Suas playlists"))
-                if (store.playlists.isEmpty()) EmptyState("music.note.list", L("Nenhuma playlist"), L("Crie uma playlist ou importe as suas."))
-                else store.playlists.forEach { PlaylistRow(it) }
+            if ((category == null || category == "Álbuns") && albumsFiltered.isNotEmpty()) item {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SectionHeader(L("Álbuns salvos"), actionLabel = L("Ver tudo"), onAction = { AppModel.push(LumeRoute.Albums(L("Álbuns salvos"), albumsFiltered)) })
+                    HRow { items(albumsFiltered.distinctBy { it.id }, key = { it.id }) { a -> AlbumTile(a, 146.dp) { AppModel.push(LumeRoute.Album(a)) } } }
+                }
             }
-        }
-        if (filter in listOf("Tudo", "Álbuns")) item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionHeader(L("Álbuns salvos"))
-                if (store.savedAlbums.isEmpty()) EmptyState("square.stack.fill", L("Nenhum álbum salvo"), L("Salve álbuns para tê-los sempre à mão."))
-                else HRow { items(store.savedAlbums.distinctBy { it.id }, key = { it.id }) { a -> AlbumTile(a) { AppModel.push(LumeRoute.Album(a)) } } }
-            }
-        }
-        if (filter in listOf("Tudo", "Artistas")) item {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionHeader(L("Artistas"))
-                if (store.followedArtists.isEmpty()) EmptyState("person.fill", L("Nenhum artista encontrado"), L("Siga artistas pela página deles."))
-                else store.followedArtists.forEach { a ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).pressable(0.98f) { AppModel.openArtist(a, alreadySingle = true) }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        ArtistAvatar(a, 48.dp); Text(a, style = Theme.font(16f, color = Theme.text), maxLines = 1, modifier = Modifier.weight(1f)); Icon(sf("chevron.right"), null, tint = Theme.tertiary)
+            if (category == "Álbuns" && albumsFiltered.isEmpty()) item { EmptyState("square.stack", L("Nenhum álbum salvo"), L("Abra qualquer álbum e toque em salvar para vê-lo aqui.")) }
+            if (category == "Artistas") {
+                if (artistsFiltered.isEmpty()) item { EmptyState("music.mic", L("Nenhum artista encontrado"), L("Ouça ou siga artistas para montar sua coleção.")) }
+                else item {
+                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                        artistsFiltered.chunked(3).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                row.forEach { name ->
+                                    Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+                                        ArtistBubble(ArtistInfo(id = "lib_$name", name = name), 90.dp) { AppModel.openArtist(name, alreadySingle = true) }
+                                    }
+                                }
+                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
                     }
                 }
             }
-        }
-        if (filter in listOf("Tudo", "Baixadas")) {
-            val dl = store.downloadedTracks
-            item { SectionHeader(L("Baixadas ({0})", dl.size), actionLabel = L("Central"), onAction = { AppModel.push(LumeRoute.Downloads) }) }
-            if (dl.isEmpty()) item { EmptyState("arrow.down.circle", L("Nenhuma música baixada"), L("Baixe músicas para ouvir sem internet.")) }
-            else items(dl.distinctBy { it.id }.take(if (filter == "Tudo") 6 else 500), key = { "dl${it.id}" }) { TrackRow(it, queue = dl) }
-        }
-        if (filter == "Tudo" && store.recentTracks.isNotEmpty()) {
-            item { SectionHeader(L("Tocadas recentemente"), actionLabel = L("Ver tudo"), onAction = { AppModel.push(LumeRoute.Tracks(L("Histórico"), store.recentTracks)) }) }
-            items(store.recentTracks.distinctBy { it.id }.take(5), key = { "rc${it.id}" }) { TrackRow(it, queue = store.recentTracks) }
+            if (category == "Baixadas") {
+                if (downloadedFiltered.isEmpty()) item { EmptyState("arrow.down.circle", L("Nenhuma música baixada"), L("Baixe suas músicas ou playlists favoritas para ouvir sem internet.")) }
+                else {
+                    item { SectionHeader(L("Baixadas ({0})", downloadedFiltered.size), actionLabel = L("Gerenciar"), onAction = { AppModel.push(LumeRoute.Downloads) }) }
+                    items(downloadedFiltered.distinctBy { it.id }.take(500), key = { "dl${it.id}" }) { TrackRow(it, queue = downloadedFiltered) }
+                }
+            }
         }
     }
-    if (showNew) NewPlaylistDialog { showNew = false }
+    if (showNew) NewPlaylistDialog(onCreated = { AppModel.push(LumeRoute.Playlist(it.id)) }) { showNew = false }
 }
 
 @Composable
-fun NewPlaylistDialog(onDismiss: () -> Unit) {
+fun NewPlaylistDialog(onCreated: (MusicPlaylist) -> Unit = {}, onDismiss: () -> Unit) {
     var name by remember { mutableStateOf("") }
     val closeKeyboard = rememberKeyboardCloser()
     AlertDialog(
@@ -250,21 +351,9 @@ fun NewPlaylistDialog(onDismiss: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton({ if (name.isNotBlank()) { LibraryStore.createPlaylist(name.trim()); onDismiss() } }) { Text(L("Criar"), color = Theme.accent) } },
+        confirmButton = { TextButton({ if (name.isNotBlank()) { val pl = LibraryStore.createPlaylist(name.trim()); onDismiss(); onCreated(pl) } }) { Text(L("Criar"), color = Theme.accent) } },
         dismissButton = { TextButton(onDismiss) { Text(L("Cancelar"), color = Theme.secondary) } },
     )
-}
-
-@Composable
-private fun PlaylistRow(pl: MusicPlaylist) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).pressable(0.98f) { AppModel.push(LumeRoute.Playlist(pl.id)) }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        ArtworkImage(pl.artworkURL, Modifier.size(54.dp), 12.dp, icon = "music.note.list")
-        Column(Modifier.weight(1f)) {
-            Text(pl.name, style = Theme.font(16f, FontWeight.Medium, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(L("{0} músicas", pl.trackIds.size) + if (pl.sourceBadge != "Lume") " · ${L("Importada")}" else "", style = Theme.font(13f, color = Theme.secondary), maxLines = 1)
-        }
-        Icon(sf("chevron.right"), null, tint = Theme.tertiary, modifier = Modifier.size(18.dp))
-    }
 }
 
 @Composable

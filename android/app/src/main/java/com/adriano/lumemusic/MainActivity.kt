@@ -56,7 +56,14 @@ class MainActivity : ComponentActivity() {
                     androidx.compose.ui.platform.LocalLayoutDirection provides
                         if (com.adriano.lumemusic.i18n.Lang.isRtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
                 ) {
-                    androidx.compose.runtime.key(com.adriano.lumemusic.i18n.Lang.resolved) { RootScreen() }
+                    androidx.compose.runtime.key(com.adriano.lumemusic.i18n.Lang.resolved) {
+                        val isTv = androidx.compose.runtime.remember { com.adriano.lumemusic.link.LumeLink.isTvDevice(this@MainActivity) }
+                        if (isTv) {
+                            com.adriano.lumemusic.ui.screens.TvRootScreen()
+                        } else {
+                            RootScreen()
+                        }
+                    }
                 }
             }
         }

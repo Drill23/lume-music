@@ -21,9 +21,22 @@ android {
         applicationId = "com.adriano.lumemusic"
         minSdk = 26
         targetSdk = 36
-        versionCode = 41
-        versionName = "6.3.1"
+        versionCode = 48
+        versionName = "7.0.0"
         vectorDrawables.useSupportLibrary = true
+    }
+
+    // Permite gerar APK universal + APK 32-bit dedicado (armeabi-v7a) para Fire TV Stick / TVs Android 32-bit
+    val onlyArm32 = project.findProperty("lumeArm32") == "true"
+    if (onlyArm32) {
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include("armeabi-v7a")
+                isUniversalApk = false
+            }
+        }
     }
 
     signingConfigs {

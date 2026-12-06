@@ -53,6 +53,10 @@ final class LibraryStore: ObservableObject {
   @Published var economyMode: Bool = UserDefaults.standard.bool(forKey: "lume.economyMode") {
     didSet { UserDefaults.standard.set(economyMode, forKey: "lume.economyMode") }
   }
+  /// 6.5: nome pessoal do usuário (personaliza saudação e aba "Feito para [Nome]" no Explorar).
+  @Published var userName: String = UserDefaults.standard.string(forKey: "lume.profile.userName") ?? "" {
+    didSet { UserDefaults.standard.set(userName.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "lume.profile.userName") }
+  }
   /// Arte da tela de bloqueio: Automático (segue o palco), Capa, Vinil ou Fita K7.
   @Published var lockArtStyle: LockArtStyle = LockArtStyle(rawValue: UserDefaults.standard.string(forKey: "lume.lockArtStyle") ?? "") ?? .automatic {
     didSet { UserDefaults.standard.set(lockArtStyle.rawValue, forKey: "lume.lockArtStyle") }
@@ -247,6 +251,7 @@ final class LibraryStore: ObservableObject {
     if recentIds.count > 120 { recentIds = Array(recentIds.prefix(120)) }
     playCounts[track.id, default: 0] += 1
     totalListeningSeconds += track.duration > 0 ? track.duration : 195
+    LumeDNAEngine.shared.markPlayed(track)
     save()
   }
 

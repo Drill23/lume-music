@@ -47,6 +47,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -87,11 +89,12 @@ object WavesStage : PlayerStage {
 }
 
 /** Estilos do menu (5.0): "Anel Solar" saiu (vira Orbe) e "Desligado" vira as Ondas Líquidas. */
-private val waveStyles = listOf(VisualizerStyle.ARES, VisualizerStyle.AURORA, VisualizerStyle.ORB, VisualizerStyle.OSCILLOSCOPE, VisualizerStyle.NEBULA)
+private val waveStyles = listOf(VisualizerStyle.ARES, VisualizerStyle.AURORA, VisualizerStyle.ORB, VisualizerStyle.OSCILLOSCOPE, VisualizerStyle.NEBULA, VisualizerStyle.PULSE, VisualizerStyle.HORIZON)
 private fun resolved(s: VisualizerStyle) = when (s) { VisualizerStyle.SOLAR_RING -> VisualizerStyle.ORB; VisualizerStyle.OFF -> VisualizerStyle.ARES; else -> s }
 private fun titleFor(s: VisualizerStyle) = when (s) {
     VisualizerStyle.ARES -> L("Ondas Líquidas"); VisualizerStyle.AURORA -> L("Espectro"); VisualizerStyle.ORB -> L("Orbe")
     VisualizerStyle.SOLAR_RING -> L("Anel Solar"); VisualizerStyle.OSCILLOSCOPE -> L("Osciloscópio"); VisualizerStyle.NEBULA -> L("Nebulosa"); VisualizerStyle.OFF -> L("Desligado")
+    VisualizerStyle.PULSE -> L("Pulso"); VisualizerStyle.HORIZON -> L("Horizonte")
 }
 private fun iconFor(s: VisualizerStyle): ImageVector = if (s == VisualizerStyle.ARES) Icons.Rounded.Waves else sf(s.icon)
 
@@ -99,6 +102,18 @@ private fun iconFor(s: VisualizerStyle): ImageVector = if (s == VisualizerStyle.
 private fun WavesStageContent(track: Track, artwork: String, modifier: Modifier) {
     val store = LibraryStore
     val style = resolved(store.visualizerStyle)
+    val chrome = LocalStageChrome.current
+    if (!chrome) {
+        // TV: só as ondas, sem botão nem menu; o estilo vem de LibraryStore.visualizerStyle e troca com crossfade.
+        Box(modifier.fillMaxSize()) {
+            androidx.compose.animation.Crossfade(style, animationSpec = androidx.compose.animation.core.tween(500), label = "wavesStyle") { st ->
+                if (st == VisualizerStyle.PULSE || st == VisualizerStyle.HORIZON) rememberDeviceTilt()
+                SpectrumVisualizer(st, AudioPlayer.palette.vibrant, AudioPlayer.palette.vibrant2, artwork, AudioPlayer.isPlaying, track.id, Modifier.fillMaxSize())
+            }
+        }
+        return
+    }
+    if (style == VisualizerStyle.PULSE || style == VisualizerStyle.HORIZON) rememberDeviceTilt()   // paralaxe pela inclinação (sem sensor = parado)
     Box(modifier.fillMaxSize()) {
         SpectrumVisualizer(
             style, AudioPlayer.palette.vibrant, AudioPlayer.palette.vibrant2, artwork, AudioPlayer.isPlaying, track.id,
@@ -207,7 +222,7 @@ class SpectrumFrameBuilder {
     }
 }
 
-private class PeakHold {
+internal class PeakHold {
     var peaks = DoubleArray(40)
     var lastT = 0.0
     fun update(vals: DoubleArray, t: Double): DoubleArray {
@@ -244,7 +259,8 @@ private fun SpectrumVisualizer(style: VisualizerStyle, vibrant: Color, vibrant2:
     val dark = LocalDark.current
     val ctx = LocalContext.current
     val saver = remember { (ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true }
-    val rich = !saver
+    // Na TV (palco sem os botões do celular) usa o desenho econômico: o Fire Stick tem GPU fraca.
+    val rich = !saver && LocalStageChrome.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lstate by lifecycle.currentStateAsState()
     val active = lstate.isAtLeast(Lifecycle.State.STARTED)
@@ -256,19 +272,34 @@ private fun SpectrumVisualizer(style: VisualizerStyle, vibrant: Color, vibrant2:
     val ripples = remember { BeatRipples() }
     var tick by remember { mutableFloatStateOf(0f) }
     var kickState by remember { mutableFloatStateOf(0f) }
+    val pulsePeaks = remember { PeakHold() }
+    val shocks = remember { BeatShocks() }
+    val terrain = remember { HorizonTerrain() }
+    var bassState by remember { mutableFloatStateOf(0f) }
+    var glowState by remember { mutableFloatStateOf(0f) }
     val textColor = Theme.text
     val interval = if (saver) 33_000_000L else 15_000_000L
 
-    LaunchedEffect(paused, playing, trackId) {
-        if (paused) { builder.update(System.nanoTime(), playing, trackId); kickState = 0f; tick += 1f; return@LaunchedEffect }
+    LaunchedEffect(paused, playing, trackId, style) {
+        if (paused) { builder.update(System.nanoTime(), playing, trackId); kickState = 0f; glowState = 0f; bassState = 0f; tick += 1f; return@LaunchedEffect }
         var last = 0L
         while (true) {
             val now = withFrameNanos { it }
             if (now - last < interval) continue
+            val dt = if (last == 0L) 0.016 else ((now - last) / 1e9).coerceIn(0.004, 0.1)
             last = now
             val f = builder.update(System.nanoTime(), playing, trackId)
             ripples.update(f.beat, f.kick.toDouble(), now / 1e9)
             kickState = f.kick
+            bassState = f.bass
+            // brilho da batida suavizado (sobe junto com o kick, desce em ~0,3 s): bloom sem piscar
+            glowState += ((f.kick - glowState) * (1 - exp(-dt / (if (f.kick > glowState) 0.025 else 0.30)))).toFloat()
+            val sceneT = System.nanoTime() / 1e9
+            when (style) {
+                VisualizerStyle.PULSE -> shocks.update(f.beat, f.kick.toDouble(), if (playing) 0.0 else 1.0, sceneT)
+                VisualizerStyle.HORIZON -> terrain.update(sceneT, f, if (rich) 16 else 11, if (rich) 21 else 15, if (playing) 0.0 else 1.0)
+                else -> {}
+            }
             tick += 1f
         }
     }
@@ -293,12 +324,45 @@ private fun SpectrumVisualizer(style: VisualizerStyle, vibrant: Color, vibrant2:
             val f = builder.frame
             val t = System.nanoTime() / 1e9
             val g = DrawCtx(this, vibrant, vibrant2, dark, rich, textColor, ripples.ripples)
+            val tl = DeviceTilt.tilt
+            val par = Offset((tl.x - Tilt.Rest.x) * 18f * density, (tl.y - Tilt.Rest.y) * 12f * density)
             when (style) {
+                VisualizerStyle.PULSE -> drawPulse(size.width, size.height, f, t, glowState, par, shocks, pulsePeaks, vibrant, vibrant2, dark, rich)
+                // Corta o terreno nas bordas do palco (como no iPhone): senão as linhas passam por cima do título e dos controles
+                VisualizerStyle.HORIZON -> clipRect { drawHorizon(size.width, size.height, f, t, glowState, tl, par, terrain, vibrant, dark, rich) }
                 VisualizerStyle.AURORA -> g.drawBars(size.width, size.height, f, t, peaks)
                 VisualizerStyle.ORB, VisualizerStyle.SOLAR_RING -> g.drawOrb(size.width, size.height, f, t)
                 VisualizerStyle.OSCILLOSCOPE -> g.drawOscilloscope(size.width, size.height, f, t)
                 VisualizerStyle.NEBULA -> g.drawNebula(size.width, size.height, f, t)
                 else -> g.drawLiquid(size.width, size.height, f, t)
+            }
+        }
+        if (style == VisualizerStyle.PULSE) {
+            // a capa como um disco de vidro no centro do Pulso (por cima do Canvas)
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val dd = pulseBaseRadius(maxWidth.value, maxHeight.value) * 2f
+                Box(
+                    Modifier.align(Alignment.Center).size(dd.dp).graphicsLayer {
+                        val tl = DeviceTilt.tilt
+                        translationX = (tl.x - Tilt.Rest.x) * 18f * density
+                        translationY = (tl.y - Tilt.Rest.y) * 12f * density
+                        val sc = 1f + 0.055f * bassState + 0.025f * glowState
+                        scaleX = sc; scaleY = sc
+                    },
+                ) {
+                    ArtworkImage(artworkURL, Modifier.fillMaxSize(), shape = CircleShape)
+                    Canvas(Modifier.fillMaxSize()) {
+                        val r = size.minDimension / 2f
+                        if (r <= 1f) return@Canvas
+                        // sombra interna leve no aro (profundidade de vidro)
+                        drawCircle(Brush.radialGradient(colorStops = arrayOf(0f to Color.Transparent, 0.6f to Color.Transparent, 1f to Color.Black.copy(0.22f)), center = center, radius = r), r)
+                        val circ = Path().apply { addOval(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height)) }
+                        clipPath(circ) {
+                            tiltSheen(androidx.compose.ui.geometry.Rect(Offset.Zero, size), DeviceTilt.tilt, 0.42f + 0.12f * glowState, 0.30f, -28f)
+                        }
+                        drawCircle(Brush.linearGradient(listOf(Color.White.copy(0.65f), Color.White.copy(0.08f), Color.White.copy(0.30f)), Offset.Zero, Offset(size.width, size.height)), r - 0.6f * density, center, style = Stroke(1.2f * density))
+                    }
+                }
             }
         }
     }

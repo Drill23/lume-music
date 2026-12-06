@@ -283,7 +283,8 @@ struct TurntableDeck: View {
   private var platterPx: Int { max(2, Int((H * DeckGeo.platterD * displayScale / 2).rounded()) * 2) }
   private var basePx: Int { max(2, Int((W * displayScale).rounded())) }
   private var degPerSec: Double { (rpm45 ? 45 : 33.3333) * 6 * (1 + pitch * 0.08) }
-  private var spinTarget: Double { (isPlaying && !scratching && !reduceMotion) ? degPerSec : 0 }
+  /// 6.5: O disco de vinil SEMPRE gira enquanto a música toca (Reduzir Movimento só reduz reflexos/paralaxe).
+  private var spinTarget: Double { (isPlaying && !scratching) ? degPerSec : 0 }
   /// Reflexos vivos só com app ativo, sem economia e sem Reduzir Movimento (senão ficam parados no repouso).
   private var glossLive: Bool { gov.isActive && !gov.reduced && !reduceMotion }
   private var loadKey: String { "\(finish.rawValue)|\(edition.rawValue)|\(is3D)|\(platterPx)|\(basePx)" }
@@ -305,13 +306,16 @@ struct TurntableDeck: View {
     .frame(width: W, height: H, alignment: .topLeading)
     .task(id: loadKey) { await load() }
     .onAppear {
-      spinActive = isPlaying && !reduceMotion
+      spinActive = isPlaying
       armAngle = isPlaying ? DeckGeo.angle(forProgress: progress) : DeckGeo.restAngle
       armLift = isPlaying ? 0 : 1
     }
+    .onChange(of: gov.isActive) { _, active in
+      if active && isPlaying { spinActive = true }
+    }
     .task(id: isPlaying) {
       if isPlaying {
-        spinActive = !reduceMotion
+        spinActive = true
       } else {
         // espera o prato parar por inércia e então desliga o relógio (nada roda com a música pausada)
         try? await Task.sleep(for: .seconds(2.8))
@@ -398,6 +402,7 @@ struct TurntableDeck: View {
         }
         VinylLabel(diameter: labelD, artworkURL: artworkURL, rpmText: rpm45 ? L("LADO A · 45 RPM") : L("LADO A · 33⅓ RPM"))
       }
+      .drawingGroup(opaque: false)
       .rotationEffect(.degrees(a))
     }
     .frame(width: D, height: D)

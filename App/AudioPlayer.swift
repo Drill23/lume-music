@@ -20,10 +20,14 @@ final class PlaybackClock: ObservableObject {
 final class AudioPlayer: ObservableObject {
   static let shared = AudioPlayer()
 
-  @Published var currentTrack: Track?
+  @Published var currentTrack: Track? {
+    didSet { ActiveTrackState.shared.sync(trackId: currentTrack?.id, isPlaying: isPlaying) }
+  }
   @Published var queue: [Track] = []
   @Published var currentIndex: Int = 0
-  @Published var isPlaying: Bool = false
+  @Published var isPlaying: Bool = false {
+    didSet { ActiveTrackState.shared.sync(trackId: currentTrack?.id, isPlaying: isPlaying) }
+  }
   @Published var isLoading: Bool = false
   var currentTime: Double {
     get { PlaybackClock.shared.currentTime }
@@ -73,6 +77,15 @@ final class AudioPlayer: ObservableObject {
   private var player: AVPlayer?
   private var fadingOutPlayer: AVPlayer?
   private var fadeOutTask: Task<Void, Never>?
+  private var fadeInTask: Task<Void, Never>?
+  /// Lume Seamless Mix (6.5): pré-aquecimento da próxima faixa para sobreposição instantânea sem lacuna.
+  private var standbyTrackId: String?
+  private var standbyAsset: AVURLAsset?
+  private var standbyFallbackURL: URL?
+  private var standbyBitrateLabel: String?
+  private var standbyLoudnessDb: Double?
+  private var standbyPrepTask: Task<Void, Never>?
+  private var crossfadeDurationActive: Double = 0
   private var timeObserver: Any?
   private var endObserver: NSObjectProtocol?
   private var failObserver: NSObjectProtocol?
@@ -222,8 +235,116 @@ final class AudioPlayer: ObservableObject {
   private func cancelFadeOut() {
     fadeOutTask?.cancel()
     fadeOutTask = nil
+    fadeInTask?.cancel()
+    fadeInTask = nil
     fadingOutPlayer?.pause()
     fadingOutPlayer = nil
+    crossfadeDurationActive = 0
+  }
+
+  private func clearStandby() {
+    standbyPrepTask?.cancel()
+    standbyPrepTask = nil
+    standbyTrackId = nil
+    standbyAsset = nil
+    standbyFallbackURL = nil
+    standbyBitrateLabel = nil
+    standbyLoudnessDb = nil
+  }
+
+  /// Próxima faixa elegível para pré-aquecimento do Lume Seamless Mix.
+  private func nextTrackCandidate() -> Track? {
+    if currentIndex + 1 < queue.count { return queue[currentIndex + 1] }
+    if repeatMode == .all, !queue.isEmpty { return queue[0] }
+    return nil
+  }
+
+  /// Pré-resolve e pré-carrega o `AVURLAsset` da próxima faixa ~10 s antes da janela de crossfade.
+  private func prepareStandbyNextIfNeeded() {
+    guard let next = nextTrackCandidate(),
+          next.sourceService != "Radio",
+          next.sourceService != "Podcast",
+          standbyTrackId != next.id,
+          standbyPrepTask == nil else { return }
+    let targetId = next.id
+    let store = LibraryStore.shared
+    standbyPrepTask = Task { [weak self] in
+      defer { self?.standbyPrepTask = nil }
+      if store.isDownloaded(targetId) {
+        let localURL = store.localAudioURL(for: targetId)
+        if FileManager.default.fileExists(atPath: localURL.path) {
+          let asset = AVURLAsset(url: localURL)
+          _ = try? await asset.load(.isPlayable)
+          guard !Task.isCancelled, let self, self.nextTrackCandidate()?.id == targetId else { return }
+          self.standbyTrackId = targetId
+          self.standbyAsset = asset
+          self.standbyFallbackURL = nil
+          self.standbyBitrateLabel = L("Offline · AAC")
+          self.standbyLoudnessDb = LoudnessStore.shared.db(for: next.videoId, targetId)
+          return
+        }
+      }
+      guard !store.offlineMode else { return }
+      guard let vid = await MusicEngine.shared.resolveVideoId(for: next), !Task.isCancelled else { return }
+      await MainActor.run { LibraryStore.shared.updateVideoId(vid, for: targetId) }
+      guard let resolved = await MusicEngine.shared.resolveStream(videoId: vid), !Task.isCancelled else { return }
+      let asset = resolved.headers.isEmpty
+        ? AVURLAsset(url: resolved.url)
+        : AVURLAsset(url: resolved.url, options: ["AVURLAssetHTTPHeaderFieldsKey": resolved.headers])
+      _ = try? await asset.load(.isPlayable)
+      guard !Task.isCancelled, let self, self.nextTrackCandidate()?.id == targetId else { return }
+      self.standbyTrackId = targetId
+      self.standbyAsset = asset
+      self.standbyFallbackURL = resolved.audioOnly ? resolved.fallbackURL : nil
+      self.standbyBitrateLabel = resolved.audioOnly ? L("AAC · {0} kbps", max(96, resolved.bitrate / 1000)) : L("AAC · Estéreo")
+      self.standbyLoudnessDb = resolved.loudnessDb ?? LoudnessStore.shared.db(for: vid, targetId)
+    }
+  }
+
+  /// Lume Seamless Mix: mistura real em dois decks com curva de potência constante (sin/cos) a 30 Hz.
+  /// Garante sobreposição verdadeira sem queda de volume no meio e sem silêncio entre as faixas.
+  private func startEqualPowerCrossfade(incoming: AVPlayer, outgoing: AVPlayer?, duration mixDur: Double, baseVol: Float) {
+    fadeOutTask?.cancel()
+    fadeInTask?.cancel()
+    let clampedDur = max(1.2, min(12.0, mixDur))
+    let startOutVol = outgoing?.volume ?? baseVol
+
+    fadeInTask = Task { @MainActor [weak self, weak incoming, weak outgoing] in
+      // Aguarda até o deck B começar a entregar áudio (máx 1,6 s) enquanto o deck A continua tocando normalmente!
+      let waitStart = CACurrentMediaTime()
+      while !Task.isCancelled, let incoming, self?.player === incoming {
+        if incoming.timeControlStatus == .playing || incoming.currentItem?.status == .readyToPlay { break }
+        if CACurrentMediaTime() - waitStart > 1.6 { break }
+        try? await Task.sleep(for: .milliseconds(30))
+      }
+      guard !Task.isCancelled, let self, let incoming, self.player === incoming else {
+        outgoing?.pause()
+        return
+      }
+
+      let steps = max(24, Int((clampedDur * 30.0).rounded()))
+      let stepMs = max(16, Int(((clampedDur * 1000.0) / Double(steps)).rounded()))
+      for step in 1...steps {
+        try? await Task.sleep(for: .milliseconds(stepMs))
+        guard !Task.isCancelled, self.player === incoming else { return }
+        let p = Double(step) / Double(steps)
+        let angle = p * (.pi / 2.0)
+        // Curva equal-power (cos² + sin² = 1): sensação sonora constante durante toda a mistura!
+        incoming.volume = baseVol * Float(sin(angle))
+        if let outgoing {
+          outgoing.volume = max(0, startOutVol * Float(cos(angle)))
+        }
+      }
+      guard !Task.isCancelled else { return }
+      incoming.volume = baseVol
+      outgoing?.pause()
+      if let outgoing, self.fadingOutPlayer === outgoing {
+        self.fadingOutPlayer = nil
+      }
+      self.fadeInTask = nil
+      self.fadeOutTask = nil
+      self.crossfadeDurationActive = 0
+    }
   }
 
   /// Redesenha a arte da tela de bloqueio (ex.: o estilo mudou nos Ajustes).
@@ -748,11 +869,12 @@ final class AudioPlayer: ObservableObject {
     artTask?.cancel()
     prefetchTask?.cancel()
     retriedTrackIds.remove(track.id)
-    // A faixa anterior não pode mais disparar "fim"/"falha"/retentativa nem `handleTick`:
-    // no crossfade, move o player antigo para `fadingOutPlayer` com fade-out dedicado (~0,8 s) e zera `self.player`;
-    // fora do crossfade, para tudo imediatamente.
+    // Lume Seamless Mix (6.5): no crossfade real, o deck antigo CONTINUA tocando em `fadingOutPlayer`
+    // enquanto o novo deck entra; a curva equal-power (sin/cos) faz a mistura sobreposta de verdade.
     if shouldFadeInNext, let old = player {
-      cancelFadeOut()
+      fadeOutTask?.cancel()
+      fadeInTask?.cancel()
+      fadingOutPlayer?.pause()
       detachItemObservers()
       if let obs = timeObserver {
         old.removeTimeObserver(obs)
@@ -760,19 +882,13 @@ final class AudioPlayer: ObservableObject {
       }
       self.player = nil
       fadingOutPlayer = old
-      let startVol = old.volume
+      let safetySec = max(4.0, crossfadeDurationActive + 3.0)
       fadeOutTask = Task { @MainActor [weak self, weak old] in
-        for step in 1...10 {
-          try? await Task.sleep(for: .milliseconds(80))
-          guard !Task.isCancelled, let old else { return }
-          old.volume = max(0, startVol * (1.0 - Float(step) / 10.0))
-        }
-        guard !Task.isCancelled else { return }
-        old?.pause()
-        if let self, self.fadingOutPlayer === old {
-          self.fadingOutPlayer = nil
-          self.fadeOutTask = nil
-        }
+        try? await Task.sleep(for: .seconds(safetySec))
+        guard !Task.isCancelled, let self, let old, self.fadingOutPlayer === old else { return }
+        old.pause()
+        self.fadingOutPlayer = nil
+        self.fadeOutTask = nil
       }
     } else {
       cancelFadeOut()
@@ -815,7 +931,27 @@ final class AudioPlayer: ObservableObject {
     }
     }
 
-    // 3. Resolve playable audio (offline local .m4a first -> live radio -> live IOS AAC .m4a stream)
+    // 3. Resolve playable audio (standby pre-warmed deck -> offline local .m4a -> live radio -> live AAC stream)
+    if standbyTrackId == track.id, let warmAsset = standbyAsset, resumeAt == 0 {
+      let warmFallback = standbyFallbackURL
+      let warmBitrate = standbyBitrateLabel ?? "AAC"
+      let warmLoudness = standbyLoudnessDb
+      clearStandby()
+      self.currentBitrateLabel = warmBitrate
+      self.pendingFallbackURL = warmFallback
+      self.currentLoudnessDb = warmLoudness
+      self.beginAVPlayback(asset: warmAsset, track: track, resumeAt: 0)
+      let store = LibraryStore.shared
+      if !store.offlineMode && track.sourceService != "Podcast" {
+        if self.autoplayRadio && self.queue.count - self.currentIndex - 1 <= 3 {
+          Task { await self.appendRadio(for: track, expectedGen: gen) }
+        }
+        self.scheduleNextTrackPrefetch()
+      }
+      return
+    }
+    clearStandby()
+
     loadTask = Task {
       let store = LibraryStore.shared
       @MainActor func stale() -> Bool { if Task.isCancelled { return true }; return gen != self.playGen }
@@ -987,17 +1123,13 @@ final class AudioPlayer: ObservableObject {
     let p = AVPlayer(playerItem: item)
     p.automaticallyWaitsToMinimizeStalling = true
     let targetVol: Float = LibraryStore.shared.soundProfile == .night ? 0.72 : 1.0
-    p.volume = shouldFadeInNext ? 0.08 : targetVol
+    let doMix = shouldFadeInNext
+    let mixDur = crossfadeDurationActive > 0 ? crossfadeDurationActive : max(2.5, abs(LibraryStore.shared.crossfadeSeconds))
+    p.volume = doMix ? 0.001 : targetVol
     self.player = p
-    if shouldFadeInNext {
+    if doMix {
       shouldFadeInNext = false
-      Task { @MainActor [weak self, weak p] in
-        for step in 1...10 {
-          try? await Task.sleep(for: .milliseconds(90))
-          guard let self, let p, self.player === p else { return }
-          p.volume = targetVol * (Float(step) / 10.0)
-        }
-      }
+      startEqualPowerCrossfade(incoming: p, outgoing: fadingOutPlayer, duration: mixDur, baseVol: targetVol)
     }
 
     statusObs = item.observe(\.status, options: [.new]) { [weak self] it, _ in
@@ -1189,24 +1321,26 @@ final class AudioPlayer: ObservableObject {
       let rem = dur - now
       let baseVol: Float = LibraryStore.shared.soundProfile == .night ? 0.72 : 1.0
       let canAdvance = (currentIndex + 1 < queue.count || repeatMode == .all || autoplayRadio)
-      // Crossfade Inteligente: se detectar silêncio no final dos últimos 16s, antecipa a transição suave sem vazio.
+      // Lume Seamless Mix: pré-aquece a próxima faixa ~12 s antes de abrir a janela de crossfade.
+      if rem <= xf + 12, !crossfadeTriggered, canAdvance {
+        prepareStandbyNextIfNeeded()
+      }
+      // Crossfade Inteligente: se detectar silêncio/fade-out natural nos últimos 16 s, antecipa a sobreposição.
       if smartXf, rem <= 16, rem > xf, !crossfadeTriggered, canAdvance,
-         let s = AudioSpectrum.shared.silenceSnapshot(), s.age < 0.8, s.run >= 0.85, s.levelDb < -44 {
+         let s = AudioSpectrum.shared.silenceSnapshot(), s.age < 0.8, s.run >= 0.75, s.levelDb < -42 {
         crossfadeTriggered = true
         shouldFadeInNext = true
+        crossfadeDurationActive = min(4.5, max(1.8, rem))
         clock.currentTime = now
         nextTrack(fromCrossfade: true)
-      } else if rem <= xf && rem > 0 {
-        let ratio = max(0.05, min(1.0, Float(rem / xf)))
-        pl.volume = baseVol * ratio
-        if rem <= 0.65 && !crossfadeTriggered && canAdvance {
-          crossfadeTriggered = true
-          shouldFadeInNext = true
-          // O relógio pode estar congelado em segundo plano: sincroniza antes de trocar.
-          clock.currentTime = now
-          nextTrack(fromCrossfade: true)
-        }
-      } else if !crossfadeTriggered && sleepRemainingSeconds == 0 && pl.volume != baseVol {
+      } else if rem <= xf && rem > 0.25 && !crossfadeTriggered && canAdvance {
+        // Dispara o deck B IMEDIATAMENTE no início da janela `xf` (ex: 3s, 6s ou 9s restantes) para mistura real sobreposta!
+        crossfadeTriggered = true
+        shouldFadeInNext = true
+        crossfadeDurationActive = min(xf, max(1.5, rem))
+        clock.currentTime = now
+        nextTrack(fromCrossfade: true)
+      } else if !crossfadeTriggered && fadeInTask == nil && sleepRemainingSeconds == 0 && pl.volume != baseVol {
         pl.volume = baseVol
       }
     }

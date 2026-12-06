@@ -384,11 +384,22 @@ struct GenreHubView: View {
   let genre: MusicGenre
   @State private var bundle: GenreHubBundle?
   @State private var loading = true
+  // Lume DNA (6.5): descoberta inédita dentro do gênero + separação Modão vs Universitário no Sertanejo
+  @State private var sertanejoSub: SertanejoSubgenre = .all
+  @State private var unheardItems: [DNADiscoveryItem] = []
+  @State private var loadingUnheard = false
+  @State private var dnaSeed = 0
+
+  private var isSertanejo: Bool { genre.id == "sertanejo" }
 
   var body: some View {
     LumeScroll {
       VStack(alignment: .leading, spacing: 26) {
         hero
+        if isSertanejo {
+          sertanejoSubgenreBar
+        }
+        unheardDiscoverySection
         if loading && bundle == nil {
           SkeletonTrackRows(count: 6).padding(.horizontal, 20)
         } else if let b = bundle {
@@ -414,6 +425,99 @@ struct GenreHubView: View {
       if !fresh.topSongs.isEmpty { withAnimation(.easeOut(duration: 0.2)) { bundle = fresh } }
       if let arts = bundle?.topArtists { ArtworkStore.shared.register(arts) }
       loading = false
+    }
+    .task(id: "\(genre.id)|\(sertanejoSub.rawValue)|\(dnaSeed)") {
+      loadingUnheard = true
+      let items = await LumeDNAEngine.shared.discoverUnheard(
+        for: genre,
+        subgenre: isSertanejo ? sertanejoSub : .all,
+        seedOffset: dnaSeed,
+        limit: 18
+      )
+      guard !Task.isCancelled else { return }
+      withAnimation(.easeOut(duration: 0.2)) { unheardItems = items }
+      loadingUnheard = false
+    }
+  }
+
+  private var sertanejoSubgenreBar: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text(L("Escolha o estilo de Sertanejo"))
+        .font(Theme.font(13, .semibold))
+        .foregroundStyle(Theme.secondary)
+        .padding(.horizontal, 20)
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 8) {
+          ForEach(SertanejoSubgenre.allCases) { sub in
+            PrismChip(
+              title: sub.title,
+              systemImage: sub == .modao ? "guitars.fill" : (sub == .universitario ? "music.mic" : "sparkles"),
+              active: sertanejoSub == sub
+            ) {
+              sertanejoSub = sub
+            }
+          }
+        }
+        .padding(.horizontal, 20)
+      }
+    }
+  }
+
+  private var unheardDiscoverySection: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: 2) {
+          HStack(spacing: 6) {
+            Image(systemName: "sparkles")
+              .font(.system(size: 14, weight: .bold))
+              .foregroundStyle(Theme.accent)
+            Text(isSertanejo && sertanejoSub != .all
+                 ? L("Inéditas em {0}", sertanejoSub.title)
+                 : L("Descoberta Inédita · {0}", L(genre.title)))
+              .font(Theme.font(20, .bold))
+              .foregroundStyle(Theme.text)
+          }
+          Text(L("Músicas que ainda não tocaram na sua conta (fora do Top 30 repetitivo)"))
+            .font(Theme.font(12.5))
+            .foregroundStyle(Theme.secondary)
+        }
+        Spacer()
+        Button {
+          Haptics.selection()
+          LumeDNAEngine.shared.markShownInRound(unheardItems.map(\.track))
+          dnaSeed += 1
+        } label: {
+          Label(L("Renovar"), systemImage: "arrow.triangle.2.circlepath")
+            .font(Theme.font(12.5, .semibold))
+            .foregroundStyle(Theme.accent)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(Capsule().fill(Theme.fillStrong))
+        }
+        .buttonStyle(.plain)
+      }
+      .padding(.horizontal, 20)
+
+      if loadingUnheard && unheardItems.isEmpty {
+        SkeletonTrackRows(count: 4).padding(.horizontal, 20)
+      } else if !unheardItems.isEmpty {
+        let unheardTracks = unheardItems.map(\.track)
+        PlayShuffleBar(tracks: unheardTracks, context: L("Inéditas · {0}", isSertanejo && sertanejoSub != .all ? sertanejoSub.title : L(genre.title)))
+          .padding(.horizontal, 20)
+        VStack(spacing: 2) {
+          ForEach(unheardItems.prefix(10)) { item in
+            VStack(alignment: .leading, spacing: 1) {
+              TrackRow(track: item.track, queue: unheardTracks, continuesList: true)
+              Text(item.reason)
+                .font(Theme.font(11, .medium))
+                .foregroundStyle(Theme.accent)
+                .padding(.leading, 62)
+                .padding(.bottom, 3)
+            }
+          }
+        }
+        .padding(.horizontal, 20)
+      }
     }
   }
 
@@ -450,11 +554,20 @@ struct GenreHubView: View {
 
   @ViewBuilder
   private func content(_ b: GenreHubBundle) -> some View {
-    if !b.topSongs.isEmpty {
+    let filteredTopSongs: [Track] = {
+      if isSertanejo && sertanejoSub != .all {
+        let matched = b.topSongs.filter { LumeDNAEngine.classifySertanejo($0) == sertanejoSub }
+        if matched.count >= 5 { return matched }
+        return matched + unheardItems.map(\.track).filter { u in !matched.contains(where: { $0.id == u.id }) }
+      }
+      return b.topSongs
+    }()
+
+    if !filteredTopSongs.isEmpty {
       HStack(spacing: 10) {
-        PlayShuffleBar(tracks: b.topSongs, context: L(genre.title))
+        PlayShuffleBar(tracks: filteredTopSongs, context: isSertanejo && sertanejoSub != .all ? sertanejoSub.title : L(genre.title))
         GlassIconButton(systemName: "dot.radiowaves.left.and.right", size: 50) {
-          if let first = b.topSongs.first {
+          if let first = filteredTopSongs.first {
             AudioPlayer.shared.startRadio(from: first)
           }
         }

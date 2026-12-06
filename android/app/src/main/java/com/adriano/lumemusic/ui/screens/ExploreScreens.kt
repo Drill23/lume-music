@@ -34,6 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -95,17 +98,6 @@ private fun ExploreSkeleton() {
 // ============================================================ Explorar
 
 private enum class ArtistScope(val title: String) { BRAZIL(N("Brasil")), WORLD(N("Mundo")) }
-/** Grupos de "Gêneros, Climas & Décadas": "local" = do país da pessoa; "brasil" só aparece para quem não é do Brasil. */
-private val browseGroups = listOf("local", "brasil", "intl", "climas", "decadas")
-
-@Composable
-private fun browseGroupLabel(g: String): String = when (g) {
-    "local" -> L("Do seu país · {0}", regionLabel())
-    "brasil" -> L("Brasil")
-    "intl" -> L("Internacional")
-    "climas" -> L("Climas")
-    else -> L("Décadas")
-}
 
 /** Nome do país da pessoa no idioma do app ("Mundo" quando não há país). */
 @Composable
@@ -116,8 +108,9 @@ internal fun regionLabel(): String {
 }
 
 /**
- * Explorar — paradas por país e Global (seletor), cantores mais ouvidos (Brasil/Mundo),
- * gêneros reais, climas, décadas e lançamentos (igual ao ExploreView do iOS).
+ * Explorar (6.4) — grade de entradas coloridas (Gêneros, Climas, Países, Décadas, Lançamentos, Rádios, Podcasts),
+ * paradas por país e Global (seletor), cantores mais ouvidos e lançamentos da semana (igual ao ExploreView do iOS).
+ * A aba "Feito para [Nome]" é o Lume DNA.
  */
 @Composable
 fun ExploreScreen(bottomInset: Dp) {
@@ -127,15 +120,37 @@ fun ExploreScreen(bottomInset: Dp) {
     var list by remember { mutableStateOf<ChartList?>(null) }
     var loadingChart by remember { mutableStateOf(false) }
     var artistScope by remember { mutableStateOf(ArtistScope.BRAZIL) }
-    var group by remember { mutableStateOf(browseGroups[0]) }
     var reloadToken by remember { mutableStateOf(0) }
+    // Lume DNA (6.5): aba "Feito para [Nome]" dentro do Explorar
+    var forYouTab by remember { mutableStateOf(false) }
+    val dnaChips = remember { com.adriano.lumemusic.data.LumeDNAEngine.discoveryFilterChips() }
+    var dnaFilterId by remember { mutableStateOf(dnaChips.first().id) }
+    var dnaSeed by remember { mutableStateOf(0) }
+    var customStyleDraft by remember { mutableStateOf("") }
+    var activeCustomStyle by remember { mutableStateOf("") }
+    var dnaItems by remember { mutableStateOf<List<com.adriano.lumemusic.data.DNADiscoveryItem>>(emptyList()) }
+    var dnaLoading by remember { mutableStateOf(false) }
+    val selectedDnaChip = dnaChips.firstOrNull { it.id == dnaFilterId } ?: dnaChips.first()
+    val userNameFirst = com.adriano.lumemusic.data.LibraryStore.userName.trim().substringBefore(" ")
+    val forYouTitle = if (userNameFirst.isNotEmpty()) L("Feito para {0}", userNameFirst) else L("Feito para você")
+
+    LaunchedEffect(forYouTab, dnaFilterId, activeCustomStyle, dnaSeed) {
+        if (!forYouTab) return@LaunchedEffect
+        dnaLoading = true
+        com.adriano.lumemusic.engine.guarded {
+            dnaItems = if (activeCustomStyle.isNotBlank()) {
+                com.adriano.lumemusic.data.LumeDNAEngine.discoverCustomStyle(activeCustomStyle, seedOffset = dnaSeed, limit = 28)
+            } else {
+                com.adriano.lumemusic.data.LumeDNAEngine.discoverForYou(selectedDnaChip, seedOffset = dnaSeed, limit = 28)
+            }
+        }
+        dnaLoading = false
+    }
     val feed = AppModel.feed
     val region = com.adriano.lumemusic.engine.RegionService.current
     val regionName = regionLabel()
     // O país mudou (Ajustes › País da música): o seletor volta para o país novo.
     LaunchedEffect(HomeStore.place.id) { place = HomeStore.place }
-    val groups = browseGroups.filter { it != "brasil" }   // o grupo "Brasil" não aparece para ninguém: Brasil usa "local"
-    if (group !in groups) group = groups[0]
 
     // Mostra o cache na hora e atualiza em seguida.
     LaunchedEffect(place.id, reloadToken) {
@@ -150,40 +165,129 @@ fun ExploreScreen(bottomInset: Dp) {
 
     PullToRefreshBox(
         refreshing,
-        onRefresh = { scope.launch { refreshing = true; com.adriano.lumemusic.engine.guarded { HomeStore.refresh(); AppModel.refreshArtistReleases() }; reloadToken++; refreshing = false } },
+        onRefresh = {
+            if (forYouTab) {
+                com.adriano.lumemusic.data.LumeDNAEngine.markShownInRound(dnaItems.map { it.track })
+                dnaSeed++
+            } else {
+                scope.launch { refreshing = true; com.adriano.lumemusic.engine.guarded { HomeStore.refresh(); AppModel.refreshArtistReleases() }; reloadToken++; refreshing = false }
+            }
+        },
         modifier = Modifier.fillMaxSize(),
     ) {
-        LazyColumn(Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyListState(), contentPadding = PaddingValues(top = 6.dp, bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(30.dp)) {
-            // Cabeçalho
+        // Fundo: leve brilho céu/lavanda no topo (igual ao backdrop do iPhone)
+        Box(
+            Modifier.fillMaxWidth().height(400.dp).background(
+                Brush.verticalGradient(
+                    0f to Theme.sky.copy(alpha = 0.14f), 0.4f to Theme.lavender.copy(alpha = 0.07f),
+                    0.75f to Theme.lavender.copy(alpha = 0.02f), 1f to Color.Transparent,
+                ),
+            ),
+        )
+        LazyColumn(Modifier.fillMaxSize(), state = com.adriano.lumemusic.ui.rememberTopLazyListState(), contentPadding = PaddingValues(top = 6.dp, bottom = bottomInset + 16.dp), verticalArrangement = Arrangement.spacedBy(ExpLayout.sectionGap)) {
+            // Cabeçalho + Seletor Explorar / Feito para [Nome]
             item {
-                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(L("Explorar"), style = Theme.font(34f, FontWeight.Bold, Theme.text))
-                    Text(list?.caption ?: L("Paradas do mundo inteiro"), style = Theme.font(14f, color = Theme.secondary))
+                Column(Modifier.fillMaxWidth().statusBarsPadding(), verticalArrangement = Arrangement.spacedBy(ExpLayout.sectionGap)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = ExpLayout.gutter), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(L("Explorar"), style = Theme.font(34f, FontWeight.Bold, Theme.text))
+                        Text(list?.caption ?: L("Paradas do mundo inteiro"), style = Theme.font(14f, color = Theme.secondary))
+                    }
+                    Row(Modifier.padding(horizontal = ExpLayout.gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PrismChip(L("Explorar"), !forYouTab, "safari.fill") { forYouTab = false }
+                        PrismChip(forYouTitle, forYouTab, "sparkles") { forYouTab = true }
+                    }
                 }
             }
+
+            if (forYouTab) {
+                item {
+                    ExpDnaHeroCard(
+                        title = forYouTitle,
+                        message = when {
+                            activeCustomStyle.isNotBlank() -> L("Trava de estilo ativa · só {0} inédito na sua conta.", activeCustomStyle)
+                            selectedDnaChip.id == "all" -> L("Mix personalizado · mistura todos os estilos que você ouve (só músicas que ainda NÃO tocaram na sua conta).")
+                            else -> L("Trava de estilo ativa · só {0} inédito na sua conta (sem misturar outros gêneros).", selectedDnaChip.title)
+                        },
+                        canPlay = dnaItems.isNotEmpty(),
+                        onPlay = {
+                            val trs = dnaItems.map { it.track }
+                            if (trs.isNotEmpty()) AudioPlayer.play(trs.first(), trs, forYouTitle)
+                        },
+                        onSpin = {
+                            com.adriano.lumemusic.data.LumeDNAEngine.markShownInRound(dnaItems.map { it.track })
+                            dnaSeed++
+                        },
+                    )
+                }
+                // Filtros de TODOS os estilos (priorizando o seu gosto) + Trava de Estilo + Estilo livre
+                item {
+                    ExpRow(spacing = 8.dp) {
+                        items(dnaChips, key = { it.id }) { chip ->
+                            PrismChip(chip.title, activeCustomStyle.isBlank() && dnaFilterId == chip.id, chip.icon) {
+                                activeCustomStyle = ""
+                                dnaFilterId = chip.id
+                            }
+                        }
+                    }
+                }
+                item {
+                    ExpDnaStyleField(
+                        draft = customStyleDraft, onDraft = { customStyleDraft = it }, hasActive = activeCustomStyle.isNotBlank(),
+                        onSubmit = {
+                            val t = customStyleDraft.trim()
+                            if (t.isNotEmpty()) { activeCustomStyle = t; dnaSeed = 0 }
+                        },
+                        onClear = { customStyleDraft = ""; activeCustomStyle = "" },
+                    )
+                }
+                if (dnaLoading && dnaItems.isEmpty()) {
+                    item { Column(Modifier.padding(horizontal = ExpLayout.gutter), verticalArrangement = Arrangement.spacedBy(10.dp)) { repeat(8) { Skeleton(Modifier.fillMaxWidth().height(56.dp)) } } }
+                } else if (dnaItems.isEmpty()) {
+                    item { EmptyState("sparkles", L("Radar zerado nesta rodada"), L("Você já descobriu tudo por aqui! Toque em Girar radar para buscar novas faixas inéditas.")) }
+                } else {
+                    val qTracks = dnaItems.map { it.track }
+                    item {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = ExpLayout.gutter), verticalAlignment = Alignment.CenterVertically) {
+                            Text(L("{0} descobertas nunca ouvidas", dnaItems.size), style = Theme.font(13f, FontWeight.SemiBold, Theme.secondary), modifier = Modifier.weight(1f))
+                            if (dnaLoading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Theme.secondary)
+                        }
+                    }
+                    items(dnaItems, key = { it.track.id }) { item ->
+                        Column {
+                            TrackRow(item.track, queue = qTracks, source = QueueLogic.QueueSource.GENRE_CHART)
+                            Text(item.reason, style = Theme.font(11.5f, FontWeight.Medium, Theme.accent), modifier = Modifier.padding(start = 82.dp, bottom = 4.dp))
+                        }
+                    }
+                }
+            } else {
+            // Grade de entradas coloridas
+            item { ExpEntriesGrid() }
 
             // Paradas (país / Global)
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    SectionHeader(L("Paradas"), L("Top 10 de cada país e do mundo"), L("Top 50"), onAction = { AppModel.push(LumeRoute.Country(place.chartCountry)) })
-                    PlaceChipsBar(place.id) { place = it }
+                    ExpSectionHeader(L("Paradas"), L("Top 10 de cada país e do mundo"), L("Top 50"), onAction = { AppModel.push(LumeRoute.Country(place.chartCountry)) })
+                    ExpPlaceChipsBar(place.id) { place = it }
                     androidx.compose.runtime.key(place.id) {
-                        ChartTrackList(list, loadingChart, 10) { reloadToken++ }
+                        ExpChartTrackList(list, loadingChart, 10) { reloadToken++ }
                     }
                     val albums = list?.albums ?: emptyList()
                     if (albums.isNotEmpty()) Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionHeader(
-                            if (place.isGlobal) L("Álbuns em alta no mundo") else L("Álbuns mais ouvidos · {0}", L(place.name)),
-                            actionLabel = L("Ver tudo"), onAction = { AppModel.push(LumeRoute.Albums(L("Álbuns · {0}", L(place.name)), albums)) },
+                        ExpSectionHeader(
+                            if (place.isGlobal) L("Álbuns em alta no mundo") else L("Álbuns em alta · {0}", L(place.name)),
+                            if (place.isGlobal) L("Os mais ouvidos no mundo agora") else L("Os mais ouvidos no país agora"),
+                            L("Ver tudo"), onAction = { AppModel.push(LumeRoute.Albums(L("Álbuns · {0}", L(place.name)), albums)) },
                         )
-                        HRow { items(albums.distinctBy { it.id }.take(16), key = { it.id }) { a -> DatedAlbumTile(a) } }
+                        androidx.compose.runtime.key(place.id) {
+                            ReleaseHeroCarousel(albums, kicker = { idx, _ -> "#${idx + 1} · ${L(place.name).uppercase()}" })
+                        }
                     }
                 }
             }
 
             if (feed == null) {
                 item {
-                    Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Column(Modifier.padding(horizontal = ExpLayout.gutter), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                         Skeleton(Modifier.size(width = 200.dp, height = 22.dp), RoundedCornerShape(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             Skeleton(Modifier.size(width = 206.dp, height = 276.dp), RoundedCornerShape(26.dp))
@@ -192,95 +296,64 @@ fun ExploreScreen(bottomInset: Dp) {
                     }
                 }
             } else {
-                // Música brasileira de verdade (playlist "Top Brasil" do Deezer) — a parada da Apple traz muitos hits gringos.
+                // Música do país de verdade (playlist "Top <país>" do Deezer) — a parada da Apple traz muitos hits gringos.
                 val hits = if (region == com.adriano.lumemusic.engine.RegionService.WORLD) emptyList() else feed.brazilianHits ?: emptyList()
                 if (hits.isNotEmpty()) item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         val hitsTitle = if (region == "br") L("Música brasileira") else L("Mais tocadas · {0}", regionName)
-                        SectionHeader(hitsTitle, if (region == "br") L("Só o que é nacional e está tocando agora") else L("O que está tocando agora no seu país"), L("Tocar"),
+                        ExpSectionHeader(hitsTitle, L("Só o que é nacional e está tocando agora"), L("Tocar"),
                             onAction = { AudioPlayer.play(hits.first(), hits, hitsTitle) })
-                        HRow(spacing = 14.dp) { itemsIndexed(hits.take(15), key = { i, t -> "$i|${t.id}" }) { i, t -> TallTrackCard(t, rank = i + 1, queue = hits) } }
+                        ExpRow(spacing = 14.dp) { itemsIndexed(hits.take(15), key = { i, t -> "$i|${t.id}" }) { i, t -> TallTrackCard(t, rank = i + 1, queue = hits) } }
                     }
                 }
 
-                // Cantores mais ouvidos (Brasil | Mundo)
+                // Cantores mais ouvidos (país | Mundo)
                 item {
                     val world = feed.globalTopArtists ?: emptyList()
                     val artists: List<ArtistInfo> = if (artistScope == ArtistScope.WORLD && world.isNotEmpty()) world else feed.topArtists
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(L("Cantores mais ouvidos"), style = Theme.font(21f, FontWeight.Bold, Theme.text))
-                                Text(if (artistScope == ArtistScope.BRAZIL) (if (region == "br") L("Os mais tocados na parada brasileira") else L("Os mais tocados na parada de {0}", regionName)) else L("Os mais tocados na parada mundial"),
-                                    style = Theme.font(13f, color = Theme.secondary))
+                        Row(Modifier.padding(horizontal = ExpLayout.gutter), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(L("Cantores mais ouvidos"), style = Theme.font(21f, FontWeight.Bold, Theme.text), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Text(if (artistScope == ArtistScope.BRAZIL) L("Cantores em alta · {0}", regionName) else L("Os mais tocados na parada mundial"),
+                                    style = Theme.font(13f, color = Theme.secondary), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             }
-                            Row(
-                                Modifier.glass(RoundedCornerShape(50)).padding(3.dp),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 ArtistScope.entries.forEach { sc ->
                                     val on = artistScope == sc
-                                    Box(
-                                        Modifier.height(34.dp).clip(RoundedCornerShape(50))
-                                            .then(if (on) Modifier.background(Theme.prismDiagonal) else Modifier)
-                                            .pressable(0.94f) { com.adriano.lumemusic.platform.Haptics.selection(); artistScope = sc }
-                                            .padding(horizontal = 13.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(if (sc == ArtistScope.BRAZIL) regionName else L(sc.title), style = Theme.font(12.5f, FontWeight.SemiBold, if (on) Theme.onPrism else Theme.secondary), maxLines = 1)
+                                    Box(Modifier.height(44.dp).pressable(0.94f) { com.adriano.lumemusic.platform.Haptics.selection(); artistScope = sc }, contentAlignment = Alignment.Center) {
+                                        Box(
+                                            Modifier.height(32.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                                .background(if (on) Theme.prismDiagonal else androidx.compose.ui.graphics.SolidColor(Theme.fill))
+                                                .padding(horizontal = 12.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(if (sc == ArtistScope.BRAZIL) regionName else L(sc.title), style = Theme.font(12f, FontWeight.SemiBold, if (on) Theme.onPrism else Theme.secondary), maxLines = 1)
+                                        }
                                     }
                                 }
                             }
                         }
-                        HRow(spacing = 16.dp) { items(artists.distinctBy { it.id }.take(20), key = { it.id }) { a -> ArtistBubble(a) { AppModel.openArtist(a.name, a.deezerId, alreadySingle = true) } } }
+                        androidx.compose.runtime.key(artistScope) {
+                            ExpRow(spacing = 16.dp) { items(artists.distinctBy { it.id }.take(20), key = { it.id }) { a -> ArtistBubble(a) { AppModel.openArtist(a.name, a.deezerId, alreadySingle = true) } } }
+                        }
                     }
                 }
 
-                // Em alta no YouTube Music Brasil
+                // Em alta no YouTube Music do país
                 if (feed.trending.isNotEmpty()) item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionHeader(L("Vídeos musicais em alta"), if (region == "br") L("Vídeos de música em alta no Brasil") else L("Vídeos de música em alta · {0}", regionName), L("Ver tudo"),
-                            onAction = { AppModel.push(LumeRoute.Tracks(if (region == "br") L("Vídeos musicais em alta · Brasil") else L("Em alta · {0}", regionName), feed.trending)) })
-                        HRow(spacing = 12.dp) { items(feed.trending.distinctBy { it.id }.take(12), key = { it.id }) { t -> TallTrackCard(t, queue = feed.trending, width = 128.dp) } }
+                        ExpSectionHeader(L("Vídeos musicais em alta"), L("Em alta · {0}", regionName), L("Ver tudo"),
+                            onAction = { AppModel.push(LumeRoute.Tracks(L("Vídeos musicais em alta · {0}", regionName), feed.trending)) })
+                        ExpRow(spacing = 12.dp) { items(feed.trending.distinctBy { it.id }.take(12), key = { it.id }) { t -> TallTrackCard(t, queue = feed.trending, width = 128.dp) } }
                     }
                 }
 
-                // Gêneros, Climas e Décadas
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        SectionHeader(L("Gêneros, Climas & Décadas"))
-                        HRow(spacing = 8.dp) { items(groups) { g -> PrismChip(browseGroupLabel(g), group == g) { group = g } } }
-                        val cards: List<Triple<String, Pair<Long, Long>, () -> Unit>> = when (group) {
-                            "local" -> com.adriano.lumemusic.data.LocalGenres.forRegion(region, regionName).map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }
-                            "brasil" -> MusicGenre.all.filter { it.group == MusicGenre.Group.BRASIL }.map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }
-                            "intl" -> MusicGenre.all.filter { it.group == MusicGenre.Group.INTERNACIONAL }.map { g -> Triple(L(g.title), g.hexA to g.hexB) { AppModel.push(LumeRoute.Genre(g)) } }
-                            "climas" -> MoodCategory.activities.map { m -> Triple(L(m.title), m.hexA to m.hexB) { AppModel.push(LumeRoute.Mood(m)) } }
-                            else -> MoodCategory.decades.map { m -> Triple(L(m.title), m.hexA to m.hexB) { AppModel.push(LumeRoute.Mood(m)) } }
-                        }
-                        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            cards.chunked(2).forEach { pair ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    pair.forEach { (title, cols, click) -> GradientCard(title, null, null, cols.first, cols.second, Modifier.weight(1f).height(100.dp), onClick = click) }
-                                    if (pair.size == 1) Column(Modifier.weight(1f)) {}
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Lançamentos
-                if (AppModel.artistReleases.isNotEmpty()) item {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionHeader(L("Dos seus artistas"), L("Lançamentos de quem você ouve"), L("Ver tudo"), onAction = { AppModel.push(LumeRoute.Releases) })
-                        HRow { items(AppModel.artistReleases.distinctBy { it.id }.take(12), key = { it.id }) { a -> DatedAlbumTile(a, showDate = true) } }
-                    }
-                }
                 val week = feed.newReleases.ifEmpty { feed.brazilReleases }
                 if (week.isNotEmpty()) item {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        SectionHeader(L("Lançamentos da semana"), actionLabel = L("Ver tudo"), onAction = { AppModel.push(LumeRoute.Albums(L("Lançamentos da semana"), week)) })
-                        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        ExpSectionHeader(L("Lançamentos da semana"), actionLabel = L("Ver tudo"), onAction = { AppModel.push(LumeRoute.Albums(L("Lançamentos da semana"), week)) })
+                        Column(Modifier.padding(horizontal = ExpLayout.gutter), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                             week.take(6).chunked(2).forEach { pair ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                     pair.forEach { a -> Box(Modifier.weight(1f)) { BoxWithAlbum(a) } }
@@ -290,6 +363,7 @@ fun ExploreScreen(bottomInset: Dp) {
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -338,8 +412,8 @@ fun CountryChartScreen(country: ChartCountry, bottomInset: Dp) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             // Hero full-bleed até o topo (sem recorte branco sob o botão voltar)
             item {
-                Box(Modifier.fillMaxWidth().height(270.dp).background(Brush.linearGradient(listOf(hex(selected.hexA), hex(selected.hexB))))) {
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(0.24f), Color.Black.copy(0.15f), Color.Black.copy(0.48f)))))
+                Box(Modifier.fillMaxWidth().height(274.dp).clipToBounds().background(Brush.linearGradient(listOf(hex(selected.hexA), hex(selected.hexB))))) {
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(0.20f), Color.Black.copy(0.45f)))))
                     Text(selected.flag, style = Theme.font(130f), modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp).alpha(0.25f))
                     Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(L(selected.region).uppercase(), style = Theme.font(11f, FontWeight.Bold, Color.White.copy(0.85f), letterSpacing = androidx.compose.ui.unit.TextUnit(1.1f, androidx.compose.ui.unit.TextUnitType.Sp)))
@@ -353,8 +427,8 @@ fun CountryChartScreen(country: ChartCountry, bottomInset: Dp) {
                     }
                 }
             }
-            item { PlaceChipsBar(selected.code) { selected = it.chartCountry } }
-            item { HRow(spacing = 8.dp) { items(CountryScope.entries.toList()) { s -> PrismChip(L(s.title), scope == s) { scope = s } } } }
+            item { ExpPlaceChipsBar(selected.code) { selected = it.chartCountry } }
+            item { Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { CountryScope.entries.forEach { s -> PrismChip(L(s.title), scope == s) { scope = s } } } }
 
             val b = bundle
             if (loading && b == null) item { ExploreSkeleton() }
@@ -375,7 +449,7 @@ fun CountryChartScreen(country: ChartCountry, bottomInset: Dp) {
                             }
                         }
                     }
-                    itemsIndexed(b.topSongs, key = { i, t -> "$i|${t.id}" }) { i, t -> TrackRow(t, rank = i + 1, queue = b.topSongs) }
+                    itemsIndexed(b.topSongs, key = { i, t -> "$i|${t.id}" }) { i, t -> ExpRankedTrackRow(t, i + 1, b.topSongs) }
                 }
                 CountryScope.ALBUMS -> {
                     if (b.topAlbums.isEmpty()) item { EmptyState("square.stack", L("Sem álbuns"), L("Nenhum álbum ranqueado disponível agora.")) }
@@ -399,7 +473,7 @@ fun CountryChartScreen(country: ChartCountry, bottomInset: Dp) {
                     if (b.trending.isEmpty()) item { EmptyState("play.rectangle", L("Sem vídeos em alta"), L("Não encontramos vídeos em alta para este lugar agora.")) }
                     else {
                         item { PlayShuffleRow(b.trending, L("Em alta · {0}", L(b.country.name))) }
-                        itemsIndexed(b.trending, key = { i, t -> "$i|${t.id}" }) { i, t -> TrackRow(t, rank = i + 1, queue = b.trending) }
+                        itemsIndexed(b.trending, key = { i, t -> "$i|${t.id}" }) { i, t -> ExpRankedTrackRow(t, i + 1, b.trending) }
                     }
                 }
             }
@@ -414,6 +488,12 @@ fun CountryChartScreen(country: ChartCountry, bottomInset: Dp) {
 fun GenreHubScreen(genre: MusicGenre, bottomInset: Dp) {
     var hub by remember { mutableStateOf<GenreHubBundle?>(null) }
     var loading by remember { mutableStateOf(true) }
+    val isSertanejo = genre.id == "sertanejo"
+    var sertanejoSub by remember { mutableStateOf(com.adriano.lumemusic.data.SertanejoSubgenre.ALL) }
+    var unheardItems by remember { mutableStateOf<List<com.adriano.lumemusic.data.DNADiscoveryItem>>(emptyList()) }
+    var loadingUnheard by remember { mutableStateOf(false) }
+    var dnaSeed by remember { mutableStateOf(0) }
+
     LaunchedEffect(genre.id) {
         com.adriano.lumemusic.engine.guarded {
             val cached = CatalogExplorerService.cachedGenreHub(genre)
@@ -424,18 +504,65 @@ fun GenreHubScreen(genre: MusicGenre, bottomInset: Dp) {
         }
         loading = false
     }
+    LaunchedEffect(genre.id, sertanejoSub, dnaSeed) {
+        loadingUnheard = true
+        com.adriano.lumemusic.engine.guarded {
+            unheardItems = com.adriano.lumemusic.data.LumeDNAEngine.discoverUnheard(
+                genre = genre,
+                subgenre = if (isSertanejo) sertanejoSub else com.adriano.lumemusic.data.SertanejoSubgenre.ALL,
+                seedOffset = dnaSeed,
+                limit = 18,
+            )
+        }
+        loadingUnheard = false
+    }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     com.adriano.lumemusic.ui.RegisterScrollTop(listState)
     Box(Modifier.fillMaxSize()) {
         val h = hub
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(26.dp)) {
             item {
-                Box(Modifier.fillMaxWidth().height(265.dp).background(Brush.linearGradient(listOf(hex(genre.hexA), hex(genre.hexB))))) {
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(0.24f), Color.Black.copy(0.16f), Color.Black.copy(0.45f)))))
+                Box(Modifier.fillMaxWidth().height(268.dp).clipToBounds().background(Brush.linearGradient(listOf(hex(genre.hexA), hex(genre.hexB))))) {
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(0.22f), Color.Black.copy(0.42f)))))
+                    androidx.compose.material3.Icon(com.adriano.lumemusic.ui.theme.sf(genre.icon), null, tint = Color.White.copy(0.22f), modifier = Modifier.align(Alignment.BottomEnd).offset(x = 34.dp, y = (-6).dp).size(130.dp).rotate(14f))
                     Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(L(genre.group.raw).uppercase(), style = Theme.font(11f, FontWeight.Bold, Color.White.copy(0.84f), letterSpacing = androidx.compose.ui.unit.TextUnit(1.1f, androidx.compose.ui.unit.TextUnitType.Sp)))
                         Text(L(genre.title), style = Theme.font(34f, FontWeight.ExtraBold, Color.White), maxLines = 2)
                         Text(L(genre.subtitle), style = Theme.font(14f, FontWeight.Medium, Color.White.copy(0.85f)))
+                    }
+                }
+            }
+            if (isSertanejo) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(L("Escolha o estilo de Sertanejo"), style = Theme.font(13f, FontWeight.SemiBold, Theme.secondary), modifier = Modifier.padding(horizontal = 20.dp))
+                        HRow(spacing = 8.dp) {
+                            items(com.adriano.lumemusic.data.SertanejoSubgenre.entries.toList()) { sub ->
+                                PrismChip(sub.label(), sertanejoSub == sub) { sertanejoSub = sub }
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionHeader(
+                        if (isSertanejo && sertanejoSub != com.adriano.lumemusic.data.SertanejoSubgenre.ALL) L("Inéditas em {0}", sertanejoSub.label()) else L("Descoberta Inédita · {0}", L(genre.title)),
+                        L("Músicas que ainda não tocaram na sua conta"),
+                        L("Renovar"),
+                        onAction = { com.adriano.lumemusic.data.LumeDNAEngine.markShownInRound(unheardItems.map { it.track }); dnaSeed++ },
+                    )
+                    if (loadingUnheard && unheardItems.isEmpty()) {
+                        ExploreSkeleton()
+                    } else if (unheardItems.isNotEmpty()) {
+                        val trs = unheardItems.map { it.track }
+                        PlayShuffleRow(trs, L("Inéditas · {0}", if (isSertanejo && sertanejoSub != com.adriano.lumemusic.data.SertanejoSubgenre.ALL) sertanejoSub.label() else L(genre.title)))
+                        unheardItems.take(10).forEach { itItem ->
+                            Column {
+                                TrackRow(itItem.track, queue = trs, source = QueueLogic.QueueSource.GENRE_CHART)
+                                Text(itItem.reason, style = Theme.font(11.5f, FontWeight.Medium, Theme.accent), modifier = Modifier.padding(start = 82.dp, bottom = 3.dp))
+                            }
+                        }
                     }
                 }
             }
@@ -458,7 +585,7 @@ fun GenreHubScreen(genre: MusicGenre, bottomInset: Dp) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionHeader(L("Mais tocadas em {0}", L(genre.title)), actionLabel = if (h.topSongs.size > 10) L("Ver tudo") else null,
                             onAction = if (h.topSongs.size > 10) { { AppModel.push(LumeRoute.Tracks(L("Top {0}", L(genre.title)), h.topSongs, QueueLogic.QueueSource.GENRE_CHART)) } } else null)
-                        h.topSongs.take(12).forEachIndexed { i, t -> TrackRow(t, rank = i + 1, queue = h.topSongs, source = QueueLogic.QueueSource.GENRE_CHART) }
+                        h.topSongs.take(12).forEachIndexed { i, t -> ExpRankedTrackRow(t, i + 1, h.topSongs, QueueLogic.QueueSource.GENRE_CHART) }
                     }
                 }
                 if (h.topAlbums.isNotEmpty()) item {
@@ -532,6 +659,11 @@ fun GenresHubScreen(bottomInset: Dp) {
 
 @Composable
 fun MoodScreen(mood: MoodCategory, bottomInset: Dp) {
+    // Coleções do Explorar (Climas, Décadas, Países) chegam por esta rota com id marcado.
+    if (mood.id.startsWith(EXPLORE_COLLECTION_PREFIX)) {
+        ExploreCollectionScreen(mood.id.removePrefix(EXPLORE_COLLECTION_PREFIX), bottomInset)
+        return
+    }
     val tracks by produceState<List<Track>?>(null, mood) { value = com.adriano.lumemusic.engine.safely<List<Track>?>(emptyList()) { MusicEngine.searchSongs(mood.regionalQuery, 30) } }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     com.adriano.lumemusic.ui.RegisterScrollTop(listState)

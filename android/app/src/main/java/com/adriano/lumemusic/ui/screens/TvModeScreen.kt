@@ -1,0 +1,838 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
+package com.adriano.lumemusic.ui.screens
+
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.foundation.focusGroup
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.adriano.lumemusic.access.Access
+import com.adriano.lumemusic.access.AccessState
+import com.adriano.lumemusic.audio.AudioPlayer
+import com.adriano.lumemusic.audio.PlaybackClock
+import com.adriano.lumemusic.data.AlbumShowcase
+import com.adriano.lumemusic.data.DNADiscoveryItem
+import com.adriano.lumemusic.data.LibraryStore
+import com.adriano.lumemusic.data.LocalGenres
+import com.adriano.lumemusic.data.LumeDNAEngine
+import com.adriano.lumemusic.data.MoodCategory
+import com.adriano.lumemusic.data.MusicGenre
+import com.adriano.lumemusic.data.Track
+import com.adriano.lumemusic.engine.MusicEngine
+import com.adriano.lumemusic.engine.RegionService
+import com.adriano.lumemusic.engine.guarded
+import com.adriano.lumemusic.i18n.L
+import com.adriano.lumemusic.link.LumeLink
+import com.adriano.lumemusic.link.LumeLinkPayload
+import com.adriano.lumemusic.ui.AppModel
+import com.adriano.lumemusic.ui.ArtworkImage
+import com.adriano.lumemusic.ui.HomeStore
+import com.adriano.lumemusic.ui.QrMatrix
+import com.adriano.lumemusic.ui.theme.LocalDark
+import com.adriano.lumemusic.ui.theme.Theme
+import com.adriano.lumemusic.ui.theme.hex
+import com.adriano.lumemusic.ui.theme.sf
+import kotlinx.coroutines.delay
+
+private enum class TvMode { PAIR, SHELL, NOW_PLAYING }
+
+/** Cache leve entre visitas ao Início (a fileira "Feito para você" não recarrega a cada volta). */
+private object TvCache {
+    var dna: List<Track> = emptyList()
+}
+
+/**
+ * Lume Music TV — interface de 10 pés para Fire TV Stick / Android TV, 100% navegável pelo D-pad.
+ * Trilho lateral que expande no foco, início com herói + fileiras, Explorar, Buscar, Biblioteca, Rádios,
+ * Tocando agora em tela cheia, Ajustes e pareamento por QR com o Lume Link.
+ */
+@Composable
+fun TvRootScreen(onExitTvMode: (() -> Unit)? = null) {
+    CompositionLocalProvider(LocalDark provides true) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val metrics = remember(maxWidth) { tvMetrics(maxWidth) }
+            CompositionLocalProvider(LocalTvMetrics provides metrics) { TvRootContent(onExitTvMode) }
+        }
+    }
+}
+
+@Composable
+private fun TvRootContent(onExitTvMode: (() -> Unit)?) {
+    val ctx = LocalContext.current
+    val allowed0 = remember { LumeLink.tvAccessValid(ctx) }
+    var mode by remember { mutableStateOf(if (allowed0) TvMode.SHELL else TvMode.PAIR) }
+    var pairFirst by remember { mutableStateOf(!allowed0) }
+    var section by remember { mutableStateOf(TvSection.HOME) }
+    var detail by remember { mutableStateOf<TvDetail?>(null) }
+
+    val nav = remember(onExitTvMode) {
+        TvNav(
+            openNowPlaying = {
+                if (AudioPlayer.currentTrack != null) mode = TvMode.NOW_PLAYING
+                else AppModel.showToast(L("Escolha uma música para começar"))
+            },
+            openDetail = { detail = it },
+            goSection = { section = it; detail = null },
+            pair = { pairFirst = false; mode = TvMode.PAIR },
+            disconnect = {
+                if (AudioPlayer.isPlaying) AudioPlayer.togglePlayPause()
+                LumeLink.disconnectTv(ctx)
+                section = TvSection.HOME; detail = null
+                pairFirst = true; mode = TvMode.PAIR
+            },
+            exitTv = onExitTvMode,
+        )
+    }
+    // Músicas que começam sozinhas (mixes do momento) levam para o Tocando agora quando a primeira faixa chega.
+    val pendingNp = remember { mutableStateOf(false) }
+    val curId = AudioPlayer.currentTrack?.id
+    LaunchedEffect(curId) {
+        if (pendingNp.value && curId != null) { pendingNp.value = false; mode = TvMode.NOW_PLAYING }
+    }
+
+    // Portão: se o acesso deixar de valer (ex.: token de teste vencido), volta para o pareamento.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            if (mode != TvMode.PAIR && !LumeLink.tvAccessValid(ctx)) {
+                if (AudioPlayer.isPlaying) AudioPlayer.togglePlayPause()
+                pairFirst = true; mode = TvMode.PAIR
+            }
+        }
+    }
+
+    BackHandler(enabled = mode == TvMode.SHELL && (detail != null || section != TvSection.HOME)) {
+        if (detail != null) detail = null else section = TvSection.HOME
+    }
+    BackHandler(enabled = mode == TvMode.NOW_PLAYING) { mode = TvMode.SHELL }
+    BackHandler(enabled = mode == TvMode.PAIR && !pairFirst) { mode = TvMode.SHELL }
+
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent { handleMediaKey(it) }) {
+        TvAurora(drift = mode == TvMode.SHELL)
+        AnimatedContent(
+            targetState = mode,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                (fadeIn(tween(420, delayMillis = 80)) + scaleIn(tween(420), initialScale = 0.94f)) togetherWith
+                    (fadeOut(tween(240)) + scaleOut(tween(240), targetScale = 1.04f))
+            },
+            label = "tvMode",
+        ) { m ->
+            when (m) {
+                TvMode.PAIR -> TvPairScreen(
+                    first = pairFirst,
+                    onPaired = { p ->
+                        pairFirst = false
+                        section = TvSection.HOME
+                        detail = null
+                        mode = TvMode.SHELL
+                        if (p.sourceDevice.isNotBlank()) ctx.getSharedPreferences("lume_link_tv", android.content.Context.MODE_PRIVATE).edit().putString("device", p.sourceDevice).apply()
+                        val nm = p.userName.trim().substringBefore(" ")
+                        val lifetime = p.access.isLifetime || Access.service.lifetimeCode() != null
+                        AppModel.showToast(
+                            when {
+                                nm.isNotEmpty() && lifetime -> L("Bem-vindo, {0} · Vitalício ativo", nm)
+                                nm.isNotEmpty() -> L("Bem-vindo, {0}", nm)
+                                lifetime -> L("Bem-vindo · Vitalício ativo")
+                                else -> L("Conta conectada")
+                            },
+                        )
+                    },
+                    onClose = { mode = TvMode.SHELL },
+                )
+                TvMode.SHELL -> TvShell(section, detail, nav, pendingNp,
+                    onSection = { section = it; detail = null })
+                TvMode.NOW_PLAYING -> TvNowPlayingScreen(
+                    nav = nav,
+                    onBack = { mode = TvMode.SHELL },
+                    onOpenArtist = { name -> mode = TvMode.SHELL; detail = TvDetail.Artist(name, null) },
+                )
+            }
+        }
+        TvToastHost(Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+/** Teclas de mídia do controle: tocar/pausar, próxima, anterior, avançar/voltar 10 s. */
+private fun handleMediaKey(ev: KeyEvent): Boolean {
+    val k = ev.key
+    val media = k == Key.MediaPlayPause || k == Key.MediaPlay || k == Key.MediaPause || k == Key.MediaStop ||
+        k == Key.MediaNext || k == Key.MediaPrevious || k == Key.MediaFastForward || k == Key.MediaRewind
+    if (!media) return false
+    if (ev.type == KeyEventType.KeyDown && AudioPlayer.currentTrack != null) {
+        when (k) {
+            Key.MediaPlayPause -> AudioPlayer.togglePlayPause()
+            Key.MediaPlay -> if (!AudioPlayer.isPlaying) AudioPlayer.togglePlayPause()
+            Key.MediaPause, Key.MediaStop -> if (AudioPlayer.isPlaying) AudioPlayer.togglePlayPause()
+            Key.MediaNext -> AudioPlayer.nextTrack()
+            Key.MediaPrevious -> AudioPlayer.previousTrack()
+            Key.MediaFastForward -> AudioPlayer.seek(PlaybackClock.currentTime + 10.0)
+            Key.MediaRewind -> AudioPlayer.seek((PlaybackClock.currentTime - 10.0).coerceAtLeast(0.0))
+        }
+    }
+    return true
+}
+
+// ============================================================================================
+//  Casca (trilho + páginas)
+// ============================================================================================
+
+@Composable
+internal fun rememberAccessBadge(): Pair<String, Boolean> {
+    val st by Access.service.state.collectAsState()
+    return when (val s = st) {
+        is AccessState.Active -> when {
+            s.info.lifetime -> L("Vitalício") to true
+            s.info.trial -> L("Teste grátis") to false
+            else -> L("Acesso ativo") to false
+        }
+        else -> {
+            // Na TV o acesso vem do celular pelo pareamento (Lume Link)
+            val ctx = LocalContext.current
+            val kind = remember(st) { ctx.getSharedPreferences("lume_link_tv", android.content.Context.MODE_PRIVATE).getString("access_kind", null) }
+            when (kind) {
+                "lifetime", "lifetime_grant" -> L("Vitalício") to true
+                "token" -> L("Acesso ativo") to false
+                else -> if (s is AccessState.Open) L("Teste grátis") to false else L("Conectar celular") to false
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvShell(
+    section: TvSection,
+    detail: TvDetail?,
+    nav: TvNav,
+    pendingNp: androidx.compose.runtime.MutableState<Boolean>,
+    onSection: (TvSection) -> Unit,
+) {
+    val (badge, prism) = rememberAccessBadge()
+    val contentFocus = remember { FocusRequester() }
+    var railOpen by remember { mutableStateOf(false) }
+    val scrim by animateFloatAsState(if (railOpen) 0.62f else 0f, tween(170), label = "railScrim")
+    Box(Modifier.fillMaxSize()) {
+        AnimatedContent(
+            targetState = TvPage(section, detail),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = TvDims.railCollapsed + TvDims.gap, end = TvDims.overscanH, top = TvDims.overscanV, bottom = TvDims.overscanV)
+                .focusRequester(contentFocus)
+                .focusRestorer()
+                .focusGroup(),
+            transitionSpec = {
+                (fadeIn(tween(280)) + slideInHorizontally(tween(280)) { it / 20 }) togetherWith fadeOut(tween(180))
+            },
+            label = "tvPage",
+        ) { page ->
+            when (val d = page.detail) {
+                is TvDetail.Genre -> TvGenrePage(d.genre, nav)
+                is TvDetail.Mood -> TvMoodPage(d.mood, nav)
+                is TvDetail.Playlist -> TvPlaylistPage(d.id, nav)
+                is TvDetail.Album -> TvAlbumPage(d.album, nav)
+                is TvDetail.Artist -> TvArtistPage(d.name, d.deezerId, nav)
+                null -> when (page.section) {
+                    TvSection.HOME -> TvHomePage(nav, pendingNp)
+                    TvSection.FOR_YOU -> TvForYouPage(nav)
+                    TvSection.EXPLORE -> TvExplorePage(nav)
+                    TvSection.SEARCH -> TvSearchPage(nav)
+                    TvSection.LIBRARY -> TvLibraryPage(nav)
+                    TvSection.RADIO -> TvRadioPage(nav)
+                    TvSection.SETTINGS -> TvSettingsPage(nav)
+                }
+            }
+        }
+        if (scrim > 0.01f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = scrim }.background(Color.Black))
+        TvRail(
+            current = section,
+            badgeText = badge,
+            badgePrism = prism,
+            onSection = onSection,
+            onNowPlaying = nav.openNowPlaying,
+            onPair = nav.pair,
+            modifier = Modifier.align(Alignment.CenterStart),
+            contentFocus = contentFocus,
+            onOpenChange = { railOpen = it },
+        )
+    }
+}
+
+// ============================================================================================
+//  Pareamento por QR
+// ============================================================================================
+
+@Composable
+private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var session by remember { mutableStateOf<LumeLink.TvServerSession?>(null) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val paired by rememberUpdatedState(onPaired)
+    var denied by remember { mutableStateOf(false) }
+
+    // Inicia o receptor Lume Link e permite renovação manual/automática sem encerrar outros aparelhos conectados
+    DisposableEffect(refreshTick) {
+        denied = false
+        val s = LumeLink.startTvReceiver(ctx) { payload -> if (LumeLink.payloadHasAccess(payload)) paired(payload) else denied = true }
+        session = s
+        onDispose { LumeLink.stopTvReceiver() }
+    }
+
+    // Atualizador automático de rede/link: se o Wi-Fi reconectar ou o IP mudar, renova o QR automaticamente!
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(8_000)
+            if (!LumeLink.isTvReceiverHealthy()) {
+                refreshTick++
+            }
+        }
+    }
+    val focus = rememberInitialFocus()
+
+    // Duas animações baratas só nesta tela: anel girando (graphicsLayer) e ponto pulsante.
+    val inf = rememberInfiniteTransition(label = "pair")
+    val spin = inf.animateFloat(0f, 360f, infiniteRepeatable(tween(14000, easing = LinearEasing)), label = "spin")
+    val pulse = inf.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse")
+
+    Row(
+        Modifier.fillMaxSize().padding(horizontal = TvDims.overscanH, vertical = TvDims.overscanV),
+        horizontalArrangement = Arrangement.spacedBy(40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.clip(RoundedCornerShape(50)).background(Theme.prismHorizontal).padding(horizontal = 16.dp, vertical = 5.dp)) {
+                TvText("LUME LINK · TV", 15f, FontWeight.ExtraBold, Theme.onPrism, letterSpacing = androidx.compose.ui.unit.TextUnit(1.2f, androidx.compose.ui.unit.TextUnitType.Sp))
+            }
+            // Já conectado? Mostra quem está ligado em vez de pedir conexão de novo.
+            val linked = remember {
+                val p = ctx.getSharedPreferences("lume_link_tv", android.content.Context.MODE_PRIVATE)
+                val dev = p.getString("device", null)?.takeIf { it.isNotBlank() }
+                val kind = p.getString("access_kind", null)
+                if (dev == null && kind == null) null else Pair(dev ?: L("Seu celular"), kind)
+            }
+            TvText(if (linked != null && !first) L("Conectar outro aparelho") else L("Sua música na TV"), 52f, FontWeight.ExtraBold, Color.White, Modifier.fillMaxWidth())
+            if (linked != null && !first) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(50)).background(Theme.mint.copy(alpha = 0.14f)).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(Theme.mint))
+                    val kindTxt = when (linked.second) { "lifetime", "lifetime_grant" -> " · " + L("Vitalício"); "token" -> " · " + L("Acesso ativo"); else -> "" }
+                    TvText(L("Já conectado a") + " " + linked.first + kindTxt, 19f, FontWeight.SemiBold, Theme.mint)
+                }
+            }
+            val steps = listOf(
+                L("Abra o Lume Music no celular"),
+                L("Vá em Ajustes › Conectar TV ou Windows"),
+                L("Aponte a câmera para o QR ao lado"),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                steps.forEachIndexed { i, t ->
+                    Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Box(Modifier.size(36.dp).clip(CircleShape).background(Theme.prismDiagonal), contentAlignment = Alignment.Center) {
+                            TvText("${i + 1}", 20f, FontWeight.ExtraBold, Theme.onPrism, align = TextAlign.Center)
+                        }
+                        TvText(t, 21f, FontWeight.Medium, Color.White.copy(0.9f), Modifier.weight(1f), maxLines = 2)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val noWifi = session?.host == "127.0.0.1"
+                val tone = if (denied || noWifi) Theme.peach else Theme.mint
+                Box(Modifier.size(12.dp).graphicsLayer { alpha = if (denied || noWifi) 1f else pulse.value }.clip(CircleShape).background(tone))
+                TvText(
+                    when {
+                        denied -> L("Esse celular ainda não tem acesso liberado. Ative o Lume Music nele e leia de novo.")
+                        noWifi -> L("Sem Wi-Fi detectado na TV. Conecte à mesma rede do celular — o QR atualiza sozinho.")
+                        else -> if (linked != null && !first) L("Pronto para ler outro celular · Os aparelhos já conectados continuam funcionando") else L("Aguardando o celular · Múltiplos aparelhos liberados (PC + TV)")
+                    },
+                    19f, FontWeight.SemiBold, tone, Modifier.weight(1f), maxLines = 2,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                TvButton(L("Atualizar QR"), icon = "arrow.clockwise", focusRequester = if (first) focus else null) {
+                    refreshTick++
+                }
+                if (!first) TvButton(L("Voltar"), focusRequester = focus, onClick = onClose)
+            }
+        }
+
+        // QR em cartão branco com anel Prisma girando (rotação barata por graphicsLayer, recortada em cantos arredondados)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(284.dp).clip(RoundedCornerShape(40.dp)), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = spin.value; scaleX = 1.6f; scaleY = 1.6f }.background(Theme.prismSweep))
+                Box(Modifier.size(262.dp).clip(RoundedCornerShape(32.dp)).background(Color.White).padding(18.dp), contentAlignment = Alignment.Center) {
+                    val matrix = remember(session?.qrUrl) { session?.qrUrl?.let { QrMatrix.build(it) } }
+                    if (matrix != null) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val rows = matrix.size
+                            val cols = matrix.firstOrNull()?.size ?: 1
+                            val cw = size.width / cols
+                            val ch = size.height / rows
+                            for (y in 0 until rows) for (x in 0 until cols) {
+                                if (matrix[y][x]) drawRect(Color(0xFF0B0B14), Offset(x * cw, y * ch), Size(cw + 0.6f, ch + 0.6f))
+                            }
+                        }
+                    }
+                }
+            }
+            session?.let { TvText("${it.host}:${it.port}", 15f, FontWeight.Normal, Color.White.copy(0.5f), align = TextAlign.Center) }
+        }
+    }
+}
+
+// ============================================================================================
+//  Início
+// ============================================================================================
+
+private fun releaseAlbums(): List<AlbumShowcase> {
+    val feed = AppModel.feed
+    val regional = if (feed == null) emptyList() else if (HomeStore.homePlace.id == "br") feed.brazilReleases + feed.newReleases else feed.newReleases + feed.brazilReleases
+    return (AppModel.artistReleases + regional).distinctBy { it.id }.take(16)
+}
+
+@Composable
+private fun TvHomePage(nav: TvNav, pendingNp: androidx.compose.runtime.MutableState<Boolean>) {
+    LaunchedEffect(Unit) { guarded { HomeStore.start() } }
+    val m = LocalTvMetrics.current
+    val initial = rememberInitialFocus()
+
+    val recents = remember(LibraryStore.recentIds, LibraryStore.tracksById) { LibraryStore.recentTracks.distinctBy { it.id }.take(16) }
+    val favs = remember(LibraryStore.favoriteIds, LibraryStore.tracksById) { LibraryStore.favoriteTracks.distinctBy { it.id }.take(20) }
+    val place = HomeStore.homePlace
+    val feed = AppModel.feed
+    val top = (HomeStore.homeList?.songs ?: (if (place.id == "br") feed?.topBrazil else feed?.topGlobal) ?: emptyList()).distinctBy { it.id }.take(20)
+    val albums = remember(AppModel.feed, AppModel.artistReleases, place.id) { releaseAlbums() }
+
+    var dna by remember { mutableStateOf(TvCache.dna) }
+    LaunchedEffect(Unit) {
+        if (TvCache.dna.isEmpty()) guarded {
+            val chips = LumeDNAEngine.discoveryFilterChips()
+            val list = LumeDNAEngine.discoverForYou(chips.first(), 0, 16).map { it.track }.distinctBy { it.id }
+            TvCache.dna = list
+            dna = list
+        }
+    }
+
+    val heroTrack = AudioPlayer.currentTrack ?: recents.firstOrNull()
+    val first = LibraryStore.userName.trim().substringBefore(" ")
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item(key = "hero") { TvHero(heroTrack, recents, top, nav, initial) }
+        val others = recents.filter { it.id != heroTrack?.id }
+        if (others.isNotEmpty()) item(key = "recent") {
+            TvTrackShelf(L("Continuar ouvindo"), others, nav, m.cover)
+        }
+        if (favs.isNotEmpty()) item(key = "favs") { TvTrackShelf(L("Suas curtidas"), favs, nav, m.cover) }
+        if (dna.isNotEmpty()) item(key = "dna") {
+            TvTrackShelf(if (first.isNotEmpty()) L("Feito para {0}", first) else L("Feito para você"), dna, nav, m.cover, subtitle = "Lume DNA")
+        }
+        if (top.isNotEmpty()) item(key = "top") { TvTrackShelf(L("Top · {0}", L(place.name)), top, nav, m.cover) }
+        if (albums.isNotEmpty()) item(key = "releases") {
+            TvShelf(L("Lançamentos")) {
+                items(albums, key = { it.id }) { a ->
+                    TvPoster(a.artworkURL, a.title, a.artist, m.cover, onClick = { nav.openDetail(TvDetail.Album(a)) })
+                }
+            }
+        }
+        item(key = "moments") {
+            TvShelf(L("Mixes do momento"), L("Trilha certa para cada hora do dia")) {
+                val now = MomentMixKind.current()
+                items(MomentMixKind.orderedForNow(), key = { it.name }) { kind ->
+                    TvMixCard(kind, kind == now, m.cover) {
+                        pendingNp.value = true
+                        MomentMixLauncher.launch(kind, openPlayer = false)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvTrackShelf(title: String, tracks: List<Track>, nav: TvNav, cover: androidx.compose.ui.unit.Dp, subtitle: String? = null) {
+    val cur = AudioPlayer.currentTrack?.id
+    TvShelf(title, subtitle) {
+        items(tracks, key = { it.id }) { tr ->
+            TvPoster(tr.artworkURL, tr.title, tr.artist, cover, playing = cur == tr.id, onClick = { nav.play(tr, tracks, title) })
+        }
+    }
+}
+
+/** Cartão de "mix do momento": gradiente do Prisma suavizado (nada de cor pura saturada). */
+@Composable
+private fun TvMixCard(kind: MomentMixKind, isNow: Boolean, cover: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    val st = rememberTvFocusState()
+    val dim by st.dimAlpha()
+    val shape = RoundedCornerShape(22.dp)
+    val dark = Color(0xFF111116)
+    val a = lerp(kind.colors[0], dark, 0.55f)
+    val b = lerp(kind.colors.getOrElse(1) { kind.colors[0] }, dark, 0.72f)
+    Box(Modifier.padding(8.dp)) {
+        Column(
+            Modifier
+                .size(cover)
+                .tvFocusable(shape, st, null, 1.08f, onClick)
+                .clip(shape)
+                .background(Brush.linearGradient(listOf(a, b)))
+                .padding(14.dp)
+                .graphicsLayer { alpha = dim },
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(sf(kind.icon), null, tint = Color.White, modifier = Modifier.size(28.dp))
+                Spacer(Modifier.weight(1f))
+                if (isNow) TvBadge(L("AGORA"), false)
+            }
+            Column {
+                TvText(L(kind.titleKey), 20f, FontWeight.ExtraBold, Color.White, Modifier.fillMaxWidth())
+                TvText(L(kind.subtitleKey), 15f, FontWeight.Medium, Color.White.copy(0.8f), Modifier.fillMaxWidth(), maxLines = 2)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvHero(track: Track?, recents: List<Track>, top: List<Track>, nav: TvNav, focus: FocusRequester) {
+    val pal = AudioPlayer.palette
+    val shape = RoundedCornerShape(28.dp)
+    val cur = AudioPlayer.currentTrack
+    val isCur = track != null && cur?.id == track.id
+    val playing = isCur && AudioPlayer.isPlaying
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(196.dp)
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(pal.vibrant.copy(0.30f), pal.vibrant2.copy(0.10f), Color.White.copy(0.04f))))
+            .border(1.dp, Color.White.copy(0.08f), shape)
+            .padding(13.dp),
+        horizontalArrangement = Arrangement.spacedBy(22.dp),
+    ) {
+        if (track != null) {
+            ArtworkImage(if (isCur) AudioPlayer.currentArtwork.ifBlank { track.artworkURL } else track.artworkURL, Modifier.size(170.dp), 20.dp, sizePx = 480)
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+                TvText(
+                    if (playing) L("TOCANDO AGORA") else L("CONTINUAR OUVINDO"), 17f, FontWeight.Bold, Theme.accent,
+                    Modifier.fillMaxWidth(), letterSpacing = androidx.compose.ui.unit.TextUnit(1.2f, androidx.compose.ui.unit.TextUnitType.Sp),
+                )
+                TvText(track.title, 40f, FontWeight.ExtraBold, Color.White, Modifier.fillMaxWidth())
+                TvText(track.artist.ifBlank { " " }, 22f, FontWeight.Medium, Color.White.copy(0.75f), Modifier.fillMaxWidth())
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvButton(
+                        label = if (playing) L("Tocando agora") else if (isCur) L("Continuar") else L("Tocar"),
+                        icon = if (playing) "waveform" else "play.fill",
+                        primary = true,
+                        focusRequester = focus,
+                    ) {
+                        if (isCur) { if (!AudioPlayer.isPlaying) AudioPlayer.togglePlayPause(); nav.openNowPlaying() }
+                        else nav.play(track, recents.ifEmpty { listOf(track) }, L("Continuar ouvindo"))
+                    }
+                    if (recents.size > 1) TvButton(L("Aleatório"), icon = "shuffle") { nav.shuffle(recents, L("Continuar ouvindo")) }
+                }
+            }
+        } else {
+            Column(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp), verticalArrangement = Arrangement.Center) {
+                TvText(L("BEM-VINDO"), 17f, FontWeight.Bold, Theme.accent, Modifier.fillMaxWidth(), letterSpacing = androidx.compose.ui.unit.TextUnit(1.2f, androidx.compose.ui.unit.TextUnitType.Sp))
+                TvText(L("Lume Music na sua TV"), 40f, FontWeight.ExtraBold, Color.White, Modifier.fillMaxWidth())
+                TvText(L("Conecte o celular para trazer sua conta ou comece pelas paradas."), 20f, FontWeight.Medium, Color.White.copy(0.75f), Modifier.fillMaxWidth(), maxLines = 2)
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvButton(L("Tocar o Top"), icon = "play.fill", primary = true, focusRequester = focus) {
+                        if (top.isNotEmpty()) nav.play(top.first(), top, L("Top")) else AppModel.showToast(L("Carregando as paradas… tente de novo em instantes"))
+                    }
+                    TvButton(L("Conectar celular"), icon = "qrcode", onClick = nav.pair)
+                }
+            }
+        }
+    }
+}
+
+// ============================================================================================
+//  Feito para você (Lume DNA)
+// ============================================================================================
+
+@Composable
+private fun TvForYouPage(nav: TvNav) {
+    val m = LocalTvMetrics.current
+    val chips = remember { LumeDNAEngine.discoveryFilterChips() }
+    var selectedId by remember { mutableStateOf(chips.first().id) }
+    var seed by remember { mutableIntStateOf(0) }
+    var items by remember { mutableStateOf<List<DNADiscoveryItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    val chip = chips.firstOrNull { it.id == selectedId } ?: chips.first()
+    LaunchedEffect(selectedId, seed) {
+        loading = true
+        guarded { items = LumeDNAEngine.discoverForYou(chip, seed, 25).distinctBy { it.track.id } }
+        loading = false
+    }
+    val focus = rememberInitialFocus()
+    val nm = LibraryStore.userName.trim().substringBefore(" ")
+    val tracks = items.map { it.track }
+    val cur = AudioPlayer.currentTrack?.id
+
+    LazyVerticalGrid(
+        GridCells.Fixed(5),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(TvDims.gridGap),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
+            Column {
+                Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvPageHeader(
+                        if (nm.isNotEmpty()) L("Feito para {0}", nm) else L("Feito para você"),
+                        if (chip.id == "all") L("Mix personalizado · mistura os estilos que você ouve (só inéditas)")
+                        else L("Trava de estilo ativa · só {0} inédito na sua conta", chip.title),
+                        Modifier.weight(1f),
+                    )
+                    TvButton(L("Tocar inéditas"), icon = "play.fill", primary = true, focusRequester = focus) {
+                        if (tracks.isNotEmpty()) nav.play(tracks.first(), tracks, L("Lume DNA"))
+                    }
+                    TvButton(L("Girar radar"), icon = "arrow.clockwise") {
+                        LumeDNAEngine.markShownInRound(tracks); seed++
+                    }
+                }
+                TvChipRow(chips, key = { it.id }) { c -> TvChip(c.title, c.id == selectedId, icon = c.icon) { selectedId = c.id } }
+            }
+        }
+        if (loading && items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "load") { TvLoading(L("Buscando músicas inéditas para você…")) }
+        else if (items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+            TvEmpty("sparkles", L("Nada novo por enquanto"), L("Toque em Girar radar para procurar de novo."))
+        }
+        items(items, key = { it.track.id }) { it0 ->
+            TvPoster(it0.track.artworkURL, it0.track.title, it0.track.artist, m.gridCover, playing = cur == it0.track.id, onClick = { nav.play(it0.track, tracks, L("Feito para você")) })
+        }
+    }
+}
+
+// ============================================================================================
+//  Explorar (gêneros e climas → listas)
+// ============================================================================================
+
+@Composable
+private fun TvExplorePage(nav: TvNav) {
+    val genres = remember { (MusicGenre.shown + LocalGenres.forRegion(RegionService.current)).distinctBy { it.id } }
+    val moods = remember { MoodCategory.presetsFor(RegionService.current) }
+    val focus = rememberInitialFocus()
+    LazyVerticalGrid(
+        GridCells.Fixed(4),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(TvDims.gridGap + 4.dp),
+        verticalArrangement = Arrangement.spacedBy(TvDims.gridGap + 4.dp),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }, key = "head") { TvPageHeader(L("Explorar"), L("Escolha um gênero ou um clima")) }
+        items(genres.size, key = { "g_" + genres[it].id }) { i ->
+            val g = genres[i]
+            TvGenreCard(L(g.title), L(g.subtitle), g.icon, g.hexA, g.hexB, if (i == 0) focus else null) { nav.openDetail(TvDetail.Genre(g)) }
+        }
+        item(span = { GridItemSpan(maxLineSpan) }, key = "moods_head") {
+            TvText(L("Climas e momentos"), 24f, FontWeight.ExtraBold, Color.White, Modifier.padding(start = 4.dp, top = 6.dp).fillMaxWidth())
+        }
+        items(moods.size, key = { "m_" + moods[it].id }) { i ->
+            val md = moods[i]
+            TvGenreCard(L(md.title), "", md.icon, md.hexA, md.hexB, null) { nav.openDetail(TvDetail.Mood(md)) }
+        }
+    }
+}
+
+/** Cartão de gênero: gradiente suave da cor do gênero misturada com o escuro do Prisma (sem saturação pura). */
+@Composable
+private fun TvGenreCard(title: String, subtitle: String, icon: String, hexA: Long, hexB: Long, focus: FocusRequester?, onClick: () -> Unit) {
+    val st = rememberTvFocusState()
+    val dim by st.dimAlpha()
+    val shape = RoundedCornerShape(22.dp)
+    val dark = Color(0xFF101014)
+    val a = lerp(hex(hexA), dark, 0.58f)
+    val b = lerp(hex(hexB), dark, 0.74f)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(88.dp)
+            .tvFocusable(shape, st, focus, 1.08f, onClick)
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(a, b)))
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(0.14f)), contentAlignment = Alignment.Center) {
+            Icon(sf(icon), null, tint = Color.White, modifier = Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f).graphicsLayer { alpha = dim }, verticalArrangement = Arrangement.Center) {
+            TvText(title, 20f, FontWeight.ExtraBold, Color.White, Modifier.fillMaxWidth())
+            if (subtitle.isNotBlank()) TvText(subtitle, 15f, FontWeight.Medium, Color.White.copy(0.78f), Modifier.fillMaxWidth())
+        }
+    }
+}
+
+// ============================================================================================
+//  Buscar
+// ============================================================================================
+
+@Composable
+private fun TvSearchPage(nav: TvNav) {
+    val m = LocalTvMetrics.current
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    val focus = rememberInitialFocus()
+    val cur = AudioPlayer.currentTrack?.id
+
+    LaunchedEffect(query) {
+        val q = query.trim()
+        if (q.length < 2) { results = emptyList(); searching = false; return@LaunchedEffect }
+        delay(550)
+        searching = true
+        guarded {
+            results = MusicEngine.searchSongs(q, 30).distinctBy { it.id }
+            if (results.isNotEmpty()) LibraryStore.addSearchTerm(q)
+        }
+        searching = false
+    }
+
+    LazyVerticalGrid(
+        GridCells.Fixed(5),
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(TvDims.gridGap),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TvPageHeader(L("Buscar"), L("Músicas, artistas e álbuns · aperte OK no campo para abrir o teclado"))
+                TvSearchField(query, { query = it }, focus)
+                val hist = LibraryStore.searchHistory.distinct().take(8)
+                if (query.isBlank() && hist.isNotEmpty()) TvChipRow(hist, key = { it }) { h -> TvChip(h, false, icon = "clock.fill") { query = h } }
+            }
+        }
+        if (searching) item(span = { GridItemSpan(maxLineSpan) }, key = "load") { TvLoading(L("Buscando…")) }
+        else if (query.trim().length >= 2 && results.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
+            TvEmpty("magnifyingglass", L("Nada encontrado"), L("Tente outro nome de música ou artista."))
+        }
+        items(results, key = { it.id }) { tr ->
+            TvPoster(tr.artworkURL, tr.title, tr.artist, m.gridCover, playing = cur == tr.id, onClick = { nav.play(tr, results, query.trim()) })
+        }
+    }
+}
+
+@Composable
+private fun TvSearchField(query: String, onQuery: (String) -> Unit, focus: FocusRequester) {
+    val st = rememberTvFocusState()
+    val kb = LocalSoftwareKeyboardController.current
+    val shape = RoundedCornerShape(50)
+    BasicTextField(
+        value = query,
+        onValueChange = onQuery,
+        singleLine = true,
+        textStyle = Theme.font(24f, FontWeight.SemiBold, Color.White),
+        cursorBrush = SolidColor(Theme.rose),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { kb?.hide() }),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .tvFocusVisual(shape, st, 1.03f)
+            .focusRequester(focus)
+            .onFocusChanged { st.focused = it.isFocused }
+            .onKeyEvent { ev ->
+                // OK/Enter no controle abre o teclado do Fire TV.
+                if (ev.type == KeyEventType.KeyUp && (ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter)) kb?.show()
+                false
+            }
+            .clip(shape)
+            .background(Color.White.copy(0.10f))
+            .padding(horizontal = 22.dp),
+        decorationBox = { inner ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Icon(sf("magnifyingglass"), null, tint = Color.White.copy(0.7f), modifier = Modifier.size(28.dp))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) TvText(L("Digite música, cantor ou álbum…"), 24f, FontWeight.Medium, Color.White.copy(0.45f), Modifier.fillMaxWidth())
+                    inner()
+                }
+            }
+        },
+    )
+}

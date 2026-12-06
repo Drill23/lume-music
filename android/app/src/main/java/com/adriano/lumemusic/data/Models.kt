@@ -199,10 +199,13 @@ enum class VisualizerStyle(val raw: String, val title: String, val icon: String)
     SOLAR_RING("Anel Solar", N("Anel Solar"), "sun.max.circle.fill"),
     OSCILLOSCOPE("Osciloscópio", N("Osciloscópio"), "waveform.path.ecg"),
     NEBULA("Nebulosa", N("Nebulosa"), "sparkles"),
-    OFF("Desligado", N("Desligado"), "eye.slash");
+    OFF("Desligado", N("Desligado"), "eye.slash"),
+    // 6.4 (mesmos raw values do iPhone)
+    PULSE("Pulso", N("Pulso"), "dot.radiowaves.left.and.right"),
+    HORIZON("Horizonte", N("Horizonte"), "mountain.2.fill");
 
     companion object {
-        val activeStyles = listOf(ARES, AURORA, ORB, SOLAR_RING, OSCILLOSCOPE, NEBULA)
+        val activeStyles = listOf(ARES, AURORA, ORB, SOLAR_RING, OSCILLOSCOPE, NEBULA, PULSE, HORIZON)
         fun fromRaw(raw: String?) = entries.firstOrNull { it.raw == raw } ?: ARES
     }
 }

@@ -169,8 +169,9 @@ struct CassetteStage: View {
 
 /// Dois VUs analógicos discretos. Observa o espectro só aqui (e só com a música tocando), sem refazer o palco inteiro.
 private struct VUDock: View {
-  @ObservedObject private var player = AudioPlayer.shared
+  @ObservedObject private var activeTrack = ActiveTrackState.shared
   @ObservedObject private var gov = PerfGovernor.shared
+  @ObservedObject private var tiltSensor = DeviceTilt.shared
   @State private var phys = VUBallistics()
   @Environment(\.displayScale) private var displayScale
 
@@ -181,8 +182,8 @@ private struct VUDock: View {
       } else {
         let w = max(1, min(64, (g.size.width - 30) / 2))
         let face = LumeTextures.shared.vuFace(px: max(2, Int(w * displayScale)))
-        // Com a música parada só segue rodando (para o reflexo do vidro acompanhar a inclinação) se o desempenho permitir.
-        TimelineView(.animation(minimumInterval: gov.reduced ? 1.0 / 20.0 : 1.0 / 30.0, paused: !gov.isActive || (!player.isPlaying && gov.reduced))) { tl in
+        let tiltNeedsClock = !gov.reduced && (tiltSensor.isMoving || !tiltSensor.isLive)
+        TimelineView(.animation(minimumInterval: gov.glossInterval, paused: !gov.isActive || (!activeTrack.isPlaying && !tiltNeedsClock))) { tl in
           let now = tl.date.timeIntervalSinceReferenceDate
           let raw = levels(at: tl.date)
           let s = phys.step(now: now, targetL: raw.0, targetR: raw.1)
@@ -258,7 +259,7 @@ private struct VUDock: View {
       let r = 0.06 + Double(sp.level) * 0.58 + Double(high) * 0.26
       return (min(1, l), min(1, r))
     }
-    guard player.isPlaying else { return (0, 0) }
+    guard activeTrack.isPlaying else { return (0, 0) }
     let t = date.timeIntervalSinceReferenceDate
     let base = 0.55 + 0.20 * sin(t * 2.3) * cos(t * 0.7)
     let l = base + 0.16 * sin(t * 9.1) + 0.08 * sin(t * 17.3)
@@ -325,6 +326,7 @@ struct CassetteTape: View {
   @Environment(\.displayScale) private var displayScale
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @ObservedObject private var gov = PerfGovernor.shared
+  @ObservedObject private var tiltSensor = DeviceTilt.shared
   @State private var layers: CassetteLayers?
   @State private var depth: UIImage?
   @State private var reels = ReelState()
@@ -362,12 +364,15 @@ struct CassetteTape: View {
   @ViewBuilder
   private func tapeStage(L: CassetteLayers, w: CGFloat, h: CGFloat, parts: (hub: UIImage, pack: UIImage)) -> some View {
     if let live {
-      // Roda com a música tocando (carretéis) ou, com a música parada, só enquanto o desempenho deixa o brilho acompanhar a inclinação.
-      let still = reduceMotion || gov.reduced
-      TimelineView(.animation(minimumInterval: reduceMotion ? 1 : gov.frameInterval, paused: !gov.isActive || (!live.playing && still))) { tl in
+      // 6.5: Carretéis da fita SEMPRE giram ao tocar (mesmo com Reduzir Movimento ativo!).
+      // Quando pausada, entra em Smart Gyro Sleep se o celular estiver parado na mesa (0% GPU).
+      let tiltNeedsClock = !reduceMotion && !gov.reduced && (tiltSensor.isMoving || !tiltSensor.isLive)
+      let paused = !gov.isActive || (!live.playing && !tiltNeedsClock)
+      let interval = live.playing ? gov.frameInterval : gov.glossInterval
+      TimelineView(.animation(minimumInterval: interval, paused: paused)) { tl in
         let now = tl.date.timeIntervalSinceReferenceDate
         stageLayers(L: L, w: w, h: h, parts: parts, p: live.progress(at: tl.date), now: now,
-                    tilt: DeviceTilt.shared.sample(at: now), animate: live.playing && !reduceMotion)
+                    tilt: DeviceTilt.shared.sample(at: now), animate: live.playing)
       }
     } else {
       stageLayers(L: L, w: w, h: h, parts: parts, p: progress, now: 0, tilt: .rest, animate: false)

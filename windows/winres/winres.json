@@ -1,0 +1,55 @@
+{
+  "RT_GROUP_ICON": {
+    "APP": {
+      "0000": "../assets/lume-music.ico"
+    }
+  },
+  "RT_MANIFEST": {
+    "#1": {
+      "0409": {
+        "identity": {
+          "name": "com.adriano.lumemusic.windows",
+          "version": "7.0.0.0"
+        },
+        "description": "Lume Music — Player de Música (Windows 7 ao Windows 11)",
+        "minimum-os": "win7",
+        "execution-level": "as invoker",
+        "ui-access": false,
+        "auto-elevate": false,
+        "dpi-awareness": "system",
+        "disable-theming": false,
+        "disable-window-filtering": false,
+        "high-resolution-scrolling-aware": true,
+        "ultra-high-resolution-scrolling-aware": true,
+        "long-path-aware": true,
+        "printer-driver-isolation": false,
+        "gdi-scaling": false,
+        "segment-heap": false,
+        "use-common-controls-v6": true
+      }
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": {
+          "file_version": "7.0.0.0",
+          "product_version": "7.0.0.0"
+        },
+        "info": {
+          "0416": {
+            "Comments": "Lume Music 7.0.0 — Lume HyperCore Engine, Lume Seamless Mix, Lume DNA e Lume Link",
+            "CompanyName": "Demerzel Studio",
+            "FileDescription": "Lume Music Desktop (Windows 7 ao 11 · 32 e 64 bits)",
+            "FileVersion": "7.0.0",
+            "InternalName": "LumeMusic",
+            "LegalCopyright": "Copyright © Demerzel Studio",
+            "OriginalFilename": "LumeMusic.exe",
+            "ProductName": "Lume Music",
+            "ProductVersion": "7.0.0"
+          }
+        }
+      }
+    }
+  }
+}

@@ -268,8 +268,8 @@ fun RemotePlaylistScreen(pl: RemotePlaylist, bottomInset: Dp) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ArtworkImage(pl.artworkURL, Modifier.size(200.dp), 24.dp, icon = "music.note.list")
-                    Text(pl.title, style = Theme.font(23f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+                    ArtworkImage(pl.artworkURL, Modifier.size(220.dp), 18.dp, icon = "music.note.list")
+                    Text(pl.title, style = Theme.font(24f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
                     Text(L(pl.subtitle), style = Theme.font(13.5f, color = Theme.secondary))
                 }
             }
@@ -289,7 +289,7 @@ fun RemotePlaylistScreen(pl: RemotePlaylist, bottomInset: Dp) {
                         }
                     }
                 }
-                items(t.size) { TrackRow(t[it], queue = t, source = QueueLogic.QueueSource.IMPORTED_PLAYLIST) }
+                items(t.size) { ExpRankedTrackRow(t[it], it + 1, t, QueueLogic.QueueSource.IMPORTED_PLAYLIST) }
             }
         }
     }
@@ -304,7 +304,7 @@ fun MixScreen(mix: PersonalizedMix, bottomInset: Dp) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item { GradientCard(L(mix.title), mix.displaySubtitle(), mix.icon, mix.hexA, mix.hexB, Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(130.dp)) {} }
             item { PlayShuffleRow(mix.tracks, L(mix.title)) }
-            items(mix.tracks.size) { TrackRow(mix.tracks[it], queue = mix.tracks, source = QueueLogic.QueueSource.GENERATED_MIX) }
+            items(mix.tracks.size) { ExpRankedTrackRow(mix.tracks[it], it + 1, mix.tracks, QueueLogic.QueueSource.GENERATED_MIX) }
         }
     }
 }

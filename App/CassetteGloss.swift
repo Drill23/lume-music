@@ -59,55 +59,70 @@ struct CassetteGloss: View {
   var body: some View {
     let k = look
     let d = Self.lightDir(tilt)
-    // início do gradiente = lado da luz; fim = lado oposto
-    let a = UnitPoint(x: 0.5 + d.x * 0.5, y: 0.5 + d.y * 0.5)
-    let b = UnitPoint(x: 0.5 - d.x * 0.5, y: 0.5 - d.y * 0.5)
     let win = scaled(TapeGeo.windowRect, w)
     let mag = tilt.magnitude
     let narrowTilt = DeviceTilt.Tilt(x: tilt.x + 0.55, y: tilt.y)
     let winNarrowTilt = DeviceTilt.Tilt(x: tilt.x - 0.50, y: tilt.y)
-    ZStack {
-      // 1) plástico: sombreamento do lado oposto à luz + faixa larga + faixa fina
-      ZStack {
-        LinearGradient(stops: [
-          .init(color: .white.opacity(k.shadeLit), location: 0),
-          .init(color: .clear, location: 0.42),
-          .init(color: .black.opacity(k.shadeDark), location: 1),
-        ], startPoint: a, endPoint: b)
-        TiltSheen(tilt: tilt, intensity: k.plastic, width: 0.34, angle: -28)
+    // HyperCore Single-Pass Canvas: desenha todo o plástico, janelinha de vidro e biséis em 1 só passe GPU
+    // (substitui 14 views SwiftUI + 4 GeometryReaders + 4 passes .blendMode(.screen) por quadro!).
+    Canvas { ctx, size in
+      let full = CGRect(origin: .zero, size: size)
+      let pStart = CGPoint(x: size.width * (0.5 + d.x * 0.5), y: size.height * (0.5 + d.y * 0.5))
+      let pEnd = CGPoint(x: size.width * (0.5 - d.x * 0.5), y: size.height * (0.5 - d.y * 0.5))
+
+      // 1) plástico (corpo sem recorte da etiqueta)
+      ctx.drawLayer { layer in
+        let plasticPath = CassettePlasticShape().path(in: full)
+        layer.clip(to: plasticPath, style: FillStyle(eoFill: true))
+        layer.fill(Path(full), with: .linearGradient(
+          Gradient(stops: [
+            .init(color: .white.opacity(k.shadeLit), location: 0),
+            .init(color: .clear, location: 0.42),
+            .init(color: .black.opacity(k.shadeDark), location: 1),
+          ]),
+          startPoint: pStart, endPoint: pEnd))
+        TiltSheen.draw(in: &layer, rect: full, tilt: tilt, intensity: k.plastic, width: 0.34, angle: -28)
         if fancy {
-          TiltSheen(tilt: narrowTilt, intensity: k.narrow, width: 0.055, angle: -28)
+          TiltSheen.draw(in: &layer, rect: full, tilt: narrowTilt, intensity: k.narrow, width: 0.055, angle: -28)
         }
       }
-      .frame(width: w, height: h)
-      .clipShape(CassettePlasticShape(), style: FillStyle(eoFill: true))
 
-      // 2) janelinha: vidro com reflexo mais forte
-      ZStack {
-        TiltSheen(tilt: tilt, intensity: k.window, width: 0.40, angle: -22)
+      // 2) janelinha de vidro
+      let winPath = Path(roundedRect: win, cornerRadius: 0.06 * w, style: .circular)
+      ctx.drawLayer { layer in
+        layer.clip(to: winPath)
+        TiltSheen.draw(in: &layer, rect: win, tilt: tilt, intensity: k.window, width: 0.40, angle: -22)
         if fancy {
-          TiltSheen(tilt: winNarrowTilt, intensity: k.window * 0.8, width: 0.07, angle: -22)
+          TiltSheen.draw(in: &layer, rect: win, tilt: winNarrowTilt, intensity: k.window * 0.8, width: 0.07, angle: -22)
         }
       }
-      .frame(width: win.width, height: win.height)
-      .clipShape(RoundedRectangle(cornerRadius: 0.06 * w, style: .circular))
-      .position(x: win.midX, y: win.midY)
 
-      // 3) bisel: a borda acende do lado da luz e apaga do outro
-      RoundedRectangle(cornerRadius: 0.034 * w, style: .circular)
-        .strokeBorder(rim(a, b, lit: k.rimLit * (0.55 + 0.45 * mag), dark: k.rimDark), lineWidth: max(1, 0.0075 * w))
-        .frame(width: w, height: h)
+      // 3) biséis
+      let outerGrad = Gradient(stops: [
+        .init(color: .white.opacity(min(1, k.rimLit * (0.55 + 0.45 * mag))), location: 0),
+        .init(color: .white.opacity(0.05), location: 0.42),
+        .init(color: .black.opacity(0.0), location: 0.58),
+        .init(color: .black.opacity(min(1, k.rimDark)), location: 1),
+      ])
+      let outerStroke = max(1, 0.0075 * w)
+      ctx.stroke(Path(roundedRect: full.insetBy(dx: outerStroke / 2, dy: outerStroke / 2), cornerRadius: 0.034 * w, style: .circular),
+                 with: .linearGradient(outerGrad, startPoint: pStart, endPoint: pEnd), lineWidth: outerStroke)
+
       if fancy {
-        // sulco interno com o relevo invertido
-        RoundedRectangle(cornerRadius: 0.028 * w, style: .circular)
-          .inset(by: 0.0095 * w)
-          .strokeBorder(rim(b, a, lit: k.rimLit * 0.30, dark: k.rimDark * 0.45), lineWidth: max(0.8, 0.0026 * w))
-          .frame(width: w, height: h)
-        // lábio da janela
-        RoundedRectangle(cornerRadius: 0.06 * w, style: .circular)
-          .strokeBorder(rim(a, b, lit: k.rimLit * 0.50, dark: 0.35), lineWidth: max(0.8, 0.0035 * w))
-          .frame(width: win.width, height: win.height)
-          .position(x: win.midX, y: win.midY)
+        let innerGrad = Gradient(stops: [
+          .init(color: .white.opacity(min(1, k.rimLit * 0.30)), location: 0),
+          .init(color: .white.opacity(0.03), location: 0.42),
+          .init(color: .black.opacity(0.0), location: 0.58),
+          .init(color: .black.opacity(min(1, k.rimDark * 0.45)), location: 1),
+        ])
+        ctx.stroke(Path(roundedRect: full.insetBy(dx: 0.0095 * w, dy: 0.0095 * w), cornerRadius: 0.028 * w, style: .circular),
+                   with: .linearGradient(innerGrad, startPoint: pEnd, endPoint: pStart), lineWidth: max(0.8, 0.0026 * w))
+        let lipGrad = Gradient(stops: [
+          .init(color: .white.opacity(min(1, k.rimLit * 0.50)), location: 0),
+          .init(color: .white.opacity(0.04), location: 0.42),
+          .init(color: .black.opacity(0.35), location: 1),
+        ])
+        ctx.stroke(winPath, with: .linearGradient(lipGrad, startPoint: pStart, endPoint: pEnd), lineWidth: max(0.8, 0.0035 * w))
       }
     }
     .frame(width: w, height: h)

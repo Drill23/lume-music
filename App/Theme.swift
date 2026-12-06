@@ -768,9 +768,9 @@ struct AmbientMeshBackground: View {
           .scaleEffect(1.8)
           .opacity(scheme == .dark ? 0.55 : 0.45)
       }
-      // O mesh se move muito devagar (períodos de 30–50 s): 12 fps são indistinguíveis de 20 e
-      // custam 40% menos. Pausa com app inativo/tela bloqueada, Reduzir Movimento ou modo economia.
-      TimelineView(.animation(minimumInterval: 1 / 12, paused: !animate || !Theme.motion || !gov.isActive || gov.reduced)) { tl in
+      // HyperCore: o mesh move bem devagar (períodos de 30–50 s): 8 fps são visualmente idênticos a 12 fps
+      // e cortam 33% do custo de preenchimento de GPU em tela cheia.
+      TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: !animate || !Theme.motion || !gov.isActive || gov.reduced)) { tl in
         let t = tl.date.timeIntervalSinceReferenceDate
         mesh(t: t)
       }

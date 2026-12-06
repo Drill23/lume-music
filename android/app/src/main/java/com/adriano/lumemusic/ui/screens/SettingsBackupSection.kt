@@ -44,35 +44,30 @@ fun SettingsBackupSection() {
     var confirmRestore by remember { mutableStateOf(false) }
     val busy = LibraryBackup.busy
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(L("BACKUP DA BIBLIOTECA"), style = Theme.font(12f, FontWeight.SemiBold, Theme.secondary), modifier = Modifier.padding(start = 6.dp))
-        Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Icon(sf("cloud"), null, tint = Theme.accent, modifier = Modifier.size(26.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(L("Suas playlists, curtidas e artistas ficam guardados com o seu acesso. Ao levar o Vitalício para outro celular, tudo vem junto."),
-                        style = Theme.font(13.5f, color = Theme.secondary))
-                    Text(if (busy) L("Sincronizando…") else BackupText.last(LibraryBackup.lastBackupAt), style = Theme.font(13.5f, FontWeight.Medium, Theme.text))
-                }
-            }
-            GlassButton(if (busy) L("Aguarde…") else L("Fazer backup agora"), "cloud") {
-                if (busy) return@GlassButton
-                scope.launch {
-                    try {
-                        when (val r = LibraryBackup.backup(manual = true)) {
-                            is BackupOutcome.Done -> AppModel.showToast(L("Backup feito"))
-                            is BackupOutcome.Failed -> AppModel.showToast(r.message)
-                            BackupOutcome.Skipped -> AppModel.showToast(L("Não foi possível fazer o backup agora"))
-                        }
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (_: Throwable) {
-                        AppModel.showToast(L("Não foi possível fazer o backup agora"))
+    SettingsGroup(
+        L("Backup da biblioteca"),
+        L("Suas playlists, curtidas e artistas ficam guardados com o seu acesso. Ao levar o Vitalício para outro celular, tudo vem junto."),
+    ) {
+        SettingsInfoRow("clock.arrow.circlepath", SettingsTint.gray, if (busy) L("Sincronizando…") else BackupText.last(LibraryBackup.lastBackupAt))
+        SettingsDivider()
+        SettingsActionRow("icloud.and.arrow.up", SettingsTint.sky, if (busy) L("Aguarde…") else L("Fazer backup agora")) {
+            if (busy) return@SettingsActionRow
+            scope.launch {
+                try {
+                    when (val r = LibraryBackup.backup(manual = true)) {
+                        is BackupOutcome.Done -> AppModel.showToast(L("Backup feito"))
+                        is BackupOutcome.Failed -> AppModel.showToast(r.message)
+                        BackupOutcome.Skipped -> AppModel.showToast(L("Não foi possível fazer o backup agora"))
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    AppModel.showToast(L("Não foi possível fazer o backup agora"))
                 }
             }
-            GlassButton(L("Restaurar do backup"), "arrow.counterclockwise") { if (!busy) confirmRestore = true }
         }
+        SettingsDivider()
+        SettingsActionRow("icloud.and.arrow.down", SettingsTint.mint, L("Restaurar do backup")) { if (!busy) confirmRestore = true }
     }
 
     if (confirmRestore) AlertDialog(

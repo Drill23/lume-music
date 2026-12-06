@@ -126,6 +126,7 @@ object HomeStore {
     val current: ChartList? get() = lists[place.id]
     val homeList: ChartList? get() = lists[homePlace.id]
     val isLoadingCurrent: Boolean get() = loading[place.id] == true
+    val isLoadingHome: Boolean get() = loading[homePlace.id] == true
 
     fun init(ctx: Context) {
         appCtx = ctx.applicationContext

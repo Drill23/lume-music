@@ -89,6 +89,7 @@ struct SettingsView: View {
   @ObservedObject private var homeStore = HomeStore.shared   // recarrega o rótulo do país depois de trocar
   @AppStorage("lume.appearance") private var appearance = "system"
   @State private var confirmClear = false
+  @State private var showLumeLinkScanner = false
 
   private var currentPlayerStyleName: String {
     if let o = PlayerStyleOption.all.first(where: { $0.style == app.playerStyle }) { return L(o.shortTitle) }
@@ -104,6 +105,36 @@ struct SettingsView: View {
           AccessSummaryRow()
         }
         .listRowBackground(Theme.canvasRaised)
+      }
+
+      // PERFIL & LUME LINK (QR CODE PARA WINDOWS / TV)
+      Section {
+        HStack(spacing: 12) {
+          SettingsIcon(systemName: "person.crop.circle.fill", color: SettingsTint.pink)
+          TextField(L("Seu nome (para “Feito para você”)"), text: $store.userName)
+            .textContentType(.givenName)
+            .submitLabel(.done)
+        }
+        Button {
+          Haptics.medium()
+          showLumeLinkScanner = true
+        } label: {
+          SettingsLabel(
+            L("Conectar TV ou Windows (QR Code)"),
+            "qrcode.viewfinder",
+            SettingsTint.indigo,
+            subtitle: L("Leva sua conta, biblioteca e a música atual direto para a tela grande")
+          )
+          .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+      } header: {
+        Text(L("Conta e dispositivos"))
+      }
+      .listRowBackground(Theme.canvasRaised)
+      .sheet(isPresented: $showLumeLinkScanner) {
+        LumeLinkScannerSheet()
       }
 
       // SOM

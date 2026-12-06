@@ -125,8 +125,9 @@ private fun CassetteStageContent(track: Track, artwork: String, modifier: Modifi
     var sideB by remember(track.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    DisposableEffect(Unit) { AudioSpectrum.acquire(); onDispose { AudioSpectrum.release() } }
+    DisposableEffect(Unit) { AudioSpectrum.acquire(); onDispose { AudioSpectrum.release() } }   // alimenta os VU (e os reflexos); sem chrome o relógio dos VU nem existe
     val style = store.cassetteStyle
+    rememberDeviceTilt()   // liga o sensor de inclinação só enquanto este palco está na tela (sem sensor = reflexo parado)
     // aquece o outro lado para o flip não piscar
     LaunchedEffect(style) {
         val px = (380 * density.density).toInt()
@@ -135,10 +136,11 @@ private fun CassetteStageContent(track: Track, artwork: String, modifier: Modifi
         }
     }
 
+    val chrome = LocalStageChrome.current
     BoxWithConstraints(modifier.fillMaxSize()) {
         val gw = maxWidth.value; val gh = maxHeight.value
-        val availH = (gh - 82f).coerceAtLeast(110f)
-        val w = min(min(gw - 28f, availH * TapeGeo.aspect), 420f).coerceAtLeast(48f)
+        val availH = if (chrome) (gh - 82f).coerceAtLeast(110f) else (gh - 16f).coerceAtLeast(60f)
+        val w = (if (chrome) min(min(gw - 28f, availH * TapeGeo.aspect), 420f) else min(gw - 16f, availH * TapeGeo.aspect)).coerceAtLeast(48f)
         val flip by animateFloatAsState(if (sideB) 180f else 0f, spring(0.82f, 80f), label = "k7flip")
         val artBack = ArtworkStore.photo(track.artist) ?: artwork
 
@@ -152,8 +154,9 @@ private fun CassetteStageContent(track: Track, artwork: String, modifier: Modifi
                 if (flip < 90f) CassetteTape(w, track.title, track.artist, artwork, false, style, Modifier.fillMaxSize())
                 else Box(Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }) { CassetteTape(w, track.title, track.artist, artBack, true, style, Modifier.fillMaxSize()) }
             }
-            Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 66.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!chrome) Spacer(Modifier.weight(1f))
+            if (chrome) Spacer(Modifier.height(18.dp))
+            if (chrome) Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 66.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val shape = RoundedCornerShape(50)
                 Row(
                     Modifier.defaultMinSize(minWidth = 108.dp, minHeight = 44.dp).glass(shape).pressable(0.94f) {
@@ -170,7 +173,7 @@ private fun CassetteStageContent(track: Track, artwork: String, modifier: Modifi
             }
         }
 
-        StageStyleOrb(icon = "recordingtape", desc = L("Estilo da fita K7")) {
+        if (chrome) StageStyleOrb(icon = "recordingtape", desc = L("Estilo da fita K7")) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 4.dp)) {
                 StageSectionHeader(L("FITA"), L(store.cassetteStyle.raw))
                 for (st in CassetteStyle.entries) {
@@ -280,11 +283,25 @@ private fun Dial(face: Bitmap?, w: Float, h: Float, level: Double) {
         if (img != null) drawImage(img, dstSize = androidx.compose.ui.unit.IntSize(pw.roundToInt().coerceAtLeast(1), ph.roundToInt().coerceAtLeast(1)), filterQuality = FilterQuality.Medium)
         val lv = level.coerceIn(0.0, 1.0).toFloat()
         val needleW = 1.3f * density
+        val tl = DeviceTilt.tilt
+        // luz de fundo quente que respira com o nível
+        drawRect(Brush.radialGradient(listOf(Color(1f, 0.70f, 0.28f).copy(0.07f + 0.36f * lv), Color.Transparent), center = Offset(pw / 2, ph), radius = pw * 0.62f), blendMode = androidx.compose.ui.graphics.BlendMode.Screen)
+        // sombra da agulha sobre o mostrador (oposta à luz)
+        rotate(-48f + 96f * lv, Offset(pw / 2 + (1.0f - tl.x * 1.6f) * density, ph + 0.9f * density)) {
+            drawRoundRect(Color.Black.copy(0.22f), Offset(pw / 2 + (1.0f - tl.x * 1.6f) * density - needleW / 2, ph + 0.9f * density - ph * 0.80f), Size(needleW, ph * 0.80f), CornerRadius(needleW / 2))
+        }
         rotate(-48f + 96f * lv, Offset(pw / 2, ph)) {
             drawRoundRect(Color.Black.copy(0.85f), Offset(pw / 2 - needleW / 2, ph - ph * 0.80f), Size(needleW, ph * 0.80f), CornerRadius(needleW / 2))
         }
         drawCircle(Color.Black.copy(0.85f), ph * 0.10f / 2, Offset(pw / 2, ph * 0.99f))
         drawCircle(if (lv > 0.84f) Color.Red else Color.Red.copy(0.2f), ph * 0.09f / 2, Offset(pw * 0.88f, ph * 0.84f))
+        // vidro: reflexo que corre com a inclinação + borda de relevo
+        tiltSheen(androidx.compose.ui.geometry.Rect(Offset.Zero, size), tl, 0.55f, 0.30f, -24f)
+        drawRoundRect(
+            Brush.verticalGradient(listOf(Color.White.copy(0.45f), Color.Transparent, Color.Black.copy(0.35f))),
+            topLeft = Offset(0.4f * density, 0.4f * density), size = Size(pw - 0.8f * density, ph - 0.8f * density),
+            cornerRadius = CornerRadius(ph * 0.16f), style = Stroke(0.8f * density),
+        )
     }
 }
 
@@ -314,14 +331,20 @@ fun CassetteTape(
         if (L != null) {
             val sw = w * (1 + 2 * TapeGeo.shadowMarginX)
             val sh = h + w * (TapeGeo.shadowMarginTop + TapeGeo.shadowMarginBottom)
+            val dens = density.density
             Image(
                 L.shadow.asImageBitmap(), null,
-                Modifier.offset(x = (-(w * TapeGeo.shadowMarginX)).dp, y = (-(w * TapeGeo.shadowMarginTop)).dp).wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(sw.dp, sh.dp),
+                Modifier.offset(x = (-(w * TapeGeo.shadowMarginX)).dp, y = (-(w * TapeGeo.shadowMarginTop)).dp).wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(sw.dp, sh.dp)
+                    // a sombra cai para o lado oposto à luz
+                    .graphicsLayer { val tl = DeviceTilt.tilt; translationX = -tl.x * w * 0.030f * dens; translationY = -tl.y * w * 0.012f * dens },
                 contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
             )
             Image(L.back.asImageBitmap(), null, Modifier.size(w.dp, h.dp))
             parts?.let { (hub, pack) -> Reels(w, h, hub, pack) }
+            // os rolos ficam "atrás do plástico": levemente mais escuros, com sombra interna da janela
+            CassetteWindowDepth(w, style, Modifier.size(w.dp, h.dp))
             Image(L.front.asImageBitmap(), null, Modifier.size(w.dp, h.dp))
+            CassetteGlossLayer(w, style, Modifier.size(w.dp, h.dp))
             LabelText(w, title, artist, artworkURL, sideB)
         } else {
             Box(Modifier.size(w.dp, h.dp).clip(RoundedCornerShape((w * 0.034f).dp)).background(Color.White.copy(0.08f)))
@@ -346,13 +369,14 @@ private fun Reels(w: Float, h: Float, hub: Bitmap, pack: Bitmap) {
         snapshotFlow { PlaybackClock.currentTime }.collect { anchor.time = it; anchor.nanos = System.nanoTime() }
     }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(playing, reduce, lifecycle) {
+    // 6.5: carretéis da fita K7 SEMPRE giram ao tocar (mesmo com escala de animação 0x no Android!)
+    LaunchedEffect(playing, lifecycle) {
         anchor.time = PlaybackClock.currentTime; anchor.nanos = System.nanoTime()
         if (!playing) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             var last = 0L
             var lastFrame = 0L
-            val frameGap = if (reduce) 1_000_000_000L else 32_000_000L
+            val frameGap = 32_000_000L
             while (true) {
                 val now = withFrameNanos { it }
                 if (now - lastFrame < frameGap) continue
@@ -363,11 +387,9 @@ private fun Reels(w: Float, h: Float, hub: Bitmap, pack: Bitmap) {
                 live = p
                 val dt = if (last == 0L) 0f else min(0.1f, (now - last) / 1e9f)
                 last = now
-                if (!reduce) {
-                    val (rl, rr) = reelRadii(p)
-                    aL -= 14f / max(0.03f, rl) * dt
-                    aR -= 14f / max(0.03f, rr) * dt
-                }
+                val (rl, rr) = reelRadii(p)
+                aL -= 19.48f / max(0.03f, rl) * dt
+                aR -= 19.48f / max(0.03f, rr) * dt
                 tick += 1f
             }
         }
@@ -382,6 +404,13 @@ private fun Reels(w: Float, h: Float, hub: Bitmap, pack: Bitmap) {
         val cR = Offset(TapeGeo.reelRx * w * density, TapeGeo.reelRy * w * density)
         val s = w * density
         val tape = Color(0.30f, 0.18f, 0.10f)
+        val tl = DeviceTilt.tilt
+        // sombra de contato do rolo de fita no fundo da janela (oposta à luz) + paralaxe leve
+        for ((c, r) in listOf(cL to rL, cR to rR)) {
+            val end = max(1f, r * s * 1.22f)
+            val o = Offset(c.x - tl.x * s * 0.0035f + s * 0.0015f, c.y + s * 0.0045f)
+            drawCircle(Brush.radialGradient(colorStops = arrayOf(0f to Color.Transparent, 0.78f to Color.Transparent, 0.86f to Color.Black.copy(0.40f), 1f to Color.Transparent), center = o, radius = end), end, o)
+        }
         drawTape(w, rL, rR, tape)
         for ((c, r) in listOf(cL to rL, cR to rR)) {
             val d = (r * 2 * s).roundToInt()
@@ -390,6 +419,13 @@ private fun Reels(w: Float, h: Float, hub: Bitmap, pack: Bitmap) {
         val hd = (TapeGeo.hubR * 2 * s).roundToInt()
         rotate(aL, cL) { drawImage(hubImg, dstOffset = androidx.compose.ui.unit.IntOffset((cL.x - hd / 2f).roundToInt(), (cL.y - hd / 2f).roundToInt()), dstSize = androidx.compose.ui.unit.IntSize(hd, hd), filterQuality = FilterQuality.Medium) }
         rotate(aR, cR) { drawImage(hubImg, dstOffset = androidx.compose.ui.unit.IntOffset((cR.x - hd / 2f).roundToInt(), (cR.y - hd / 2f).roundToInt()), dstSize = androidx.compose.ui.unit.IntSize(hd, hd), filterQuality = FilterQuality.Medium) }
+        // brilho pontual no plástico do carretel (fixo: o carretel gira por baixo dele)
+        val ld = lightDir(tl)
+        for (c in listOf(cL, cR)) {
+            val gr = max(1f, TapeGeo.hubR * s)
+            val gc = Offset(c.x + ld.x * gr * 0.30f, c.y + ld.y * gr * 0.30f)
+            drawCircle(Brush.radialGradient(listOf(Color.White.copy(0.38f), Color.Transparent), center = gc, radius = gr * 0.9f), gr, c)
+        }
     }
 }
 
