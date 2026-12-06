@@ -454,23 +454,36 @@ private struct QRScannerCameraView: UIViewControllerRepresentable {
     }
 
     private func setupCamera() {
-      guard let device = AVCaptureDevice.default(for: .video),
-            let input = try? AVCaptureDeviceInput(device: device),
-            session.canAddInput(input) else {
+      guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+              ?? AVCaptureDevice.default(for: .video),
+            let input = try? AVCaptureDeviceInput(device: device) else {
+        onDenied?()
+        return
+      }
+      session.beginConfiguration()
+      if session.canSetSessionPreset(.high) { session.sessionPreset = .high }
+      guard session.canAddInput(input) else {
+        session.commitConfiguration()
         onDenied?()
         return
       }
       session.addInput(input)
       let output = AVCaptureMetadataOutput()
-      guard session.canAddOutput(output) else { return }
+      guard session.canAddOutput(output) else {
+        session.commitConfiguration()
+        return
+      }
       session.addOutput(output)
       output.setMetadataObjectsDelegate(self, queue: .main)
-      output.metadataObjectTypes = [.qr]
+      if output.availableMetadataObjectTypes.contains(.qr) {
+        output.metadataObjectTypes = [.qr]
+      }
+      session.commitConfiguration()
 
       let layer = AVCaptureVideoPreviewLayer(session: session)
       layer.videoGravity = .resizeAspectFill
       layer.frame = view.bounds
-      view.layer.addSublayer(layer)
+      view.layer.insertSublayer(layer, at: 0)
       preview = layer
 
       DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -478,9 +491,22 @@ private struct QRScannerCameraView: UIViewControllerRepresentable {
       }
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+      super.viewDidAppear(animated)
+      preview?.frame = view.bounds
+      if preview != nil && !session.isRunning && !fired {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+          self?.session.startRunning()
+        }
+      }
+    }
+
     override func viewDidLayoutSubviews() {
       super.viewDidLayoutSubviews()
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
       preview?.frame = view.bounds
+      CATransaction.commit()
     }
 
     override func viewWillDisappear(_ animated: Bool) {

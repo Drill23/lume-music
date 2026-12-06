@@ -1282,7 +1282,14 @@ struct AccessStatusCard: View {
       if access.gateEnabled {
         VStack(spacing: 10) {
           if access.isLifetime {
-            GlassButton(title: L("Ver meu código"), systemImage: "eye.fill", height: 46) { sheet = .reveal }
+            GlassButton(title: L("Ver meu código"), systemImage: "eye.fill", height: 46) {
+              if purchase.pinSet {
+                sheet = .reveal
+              } else {
+                Haptics.light()
+                withAnimation(.easeOut(duration: 0.2)) { revealed = true }
+              }
+            }
             GlassButton(title: L("Transferir para outro aparelho"), systemImage: "iphone.and.arrow.forward", height: 46) { sheet = .transfer }
             GlassButton(title: purchase.pinSet ? L("Trocar PIN") : L("Criar PIN de recuperação"), systemImage: "lock.shield.fill", height: 46) { sheet = .pin }
           } else {
@@ -1315,15 +1322,35 @@ struct AccessStatusCard: View {
     }
   }
 
-  /// Vitalício: o código só aparece depois do PIN ("Ver meu código"); aqui só a máscara e o nº do pedido.
+  /// Vitalício: mostra o código (se ainda não criou PIN, toque revela e copia direto para não perder; com PIN, pede o PIN).
   private func lifetimeCodeRow(_ info: AccessInfo) -> some View {
     VStack(spacing: 4) {
-      HStack {
-        Text(L("Código")).font(Theme.font(14)).foregroundStyle(Theme.secondary)
-        Spacer()
-        Text(info.maskedCode).font(.system(size: 17, weight: .bold, design: .monospaced)).foregroundStyle(Theme.text)
+      Button {
+        if purchase.pinSet {
+          sheet = .reveal
+        } else if revealed {
+          UIPasteboard.general.string = info.code
+          Haptics.success()
+          copied = true
+          Task { try? await Task.sleep(for: .seconds(1.6)); copied = false }
+        } else {
+          Haptics.light()
+          withAnimation(.easeOut(duration: 0.2)) { revealed = true }
+          Task { try? await Task.sleep(for: .seconds(15)); withAnimation { revealed = false } }
+        }
+      } label: {
+        HStack(spacing: 8) {
+          Text(L("Código vitalício")).font(Theme.font(14)).foregroundStyle(Theme.secondary)
+          Spacer()
+          Text(copied ? L("Copiado ✓") : ((!purchase.pinSet && revealed) ? info.code : info.maskedCode))
+            .font(.system(size: 17, weight: .bold, design: .monospaced))
+            .foregroundStyle(copied ? Theme.ok : Theme.text)
+          Image(systemName: copied ? "checkmark" : (purchase.pinSet ? "lock.fill" : (revealed ? "doc.on.doc" : "eye")))
+            .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.secondary)
+        }
       }
-      if let order = access.lifetimeOrder {
+      .buttonStyle(.plain)
+      if let order = access.lifetimeOrder ?? info.purchase {
         HStack {
           Text(L("Pedido")).font(Theme.font(14)).foregroundStyle(Theme.secondary)
           Spacer()

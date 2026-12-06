@@ -228,9 +228,13 @@ class PurchaseService(
 
     // ---------------- pedido pendente / preço / flags ----------------
 
+    /** Lê pedido pendente salvo mesmo que o prazo local tenha vencido há pouco (permite consultar se foi pago antes de descartar). */
+    fun pendingOrderRaw(): PurchaseOrder? =
+        store.get(K_PENDING)?.let { try { json.decodeFromString(PurchaseOrder.serializer(), it) } catch (_: Exception) { null } }
+
     fun pendingOrder(): PurchaseOrder? {
-        val o = store.get(K_PENDING)?.let { try { json.decodeFromString(PurchaseOrder.serializer(), it) } catch (_: Exception) { null } } ?: return null
-        if (o.expiresAt in 1 until now()) { clearPending(); return null }
+        val o = pendingOrderRaw() ?: return null
+        if (o.expiresAt in 1 until now()) return null
         return o
     }
     fun clearPending() = store.put(K_PENDING, null)
@@ -466,7 +470,64 @@ class PurchaseService(
         return err(r.code, r.body, L("Não foi possível atualizar a oferta agora."))
     }
 
+    /**
+     * Verifica no servidor se já existe pedido PAGO (Pix ou Stripe) para este aparelho — mesmo que o usuário tenha
+     * fechado a tela do Pix, o prazo local tenha expirado ou o app tenha sido reaberto sem orderId salvo.
+     * Ativa automaticamente o Vitalício e devolve ActivateResult.Success quando encontrado!
+     */
+    suspend fun checkPaidOrderForDevice(): ActivateResult.Success? {
+        val cur = (access.state.value as? AccessState.Active)?.info
+        if (cur?.lifetime == true) return null
+        var b = base()
+        if (b.isEmpty()) {
+            access.refreshConfig()
+            b = base()
+        }
+        if (b.isEmpty()) return null
+
+        // 1) Se há pedido salvo localmente (mesmo se acabou de vencer), consulta /api/purchase/status primeiro!
+        val rawPending = pendingOrderRaw()
+        if (rawPending != null) {
+            when (val st = status(rawPending.orderId)) {
+                is PurchaseResult.Ok -> {
+                    if (st.value.status == "paid" && st.value.code != null) {
+                        val act = activatePaid(st.value.code, rawPending.orderId)
+                        if (act is ActivateResult.Success) return act
+                    } else if (rawPending.expiresAt in 1 until now() && st.value.status != "review") {
+                        clearPending()
+                    }
+                }
+                is PurchaseResult.Err -> {}
+            }
+        }
+
+        // 2) Consulta direta por deviceId (POST /api/purchase/restore { device }): recupera pedidos pagos travados!
+        val r = access.restorePurchase(code = null, order = null, pin = null, deviceOnly = true)
+        if (r is ActivateResult.Success && r.info.lifetime) {
+            clearPending()
+            setPaidCode(null)
+            if (!hasLocalPin()) setPinPending(true)
+            return r
+        }
+        return null
+    }
+
     suspend fun create(method: String = "pix"): PurchaseResult<PurchaseOrder> {
+        // Trava anti-duplicidade: nunca cria um segundo Pix/Stripe se já existir pedido pago para este aparelho!
+        val alreadyPaid = checkPaidOrderForDevice()
+        if (alreadyPaid != null) {
+            return PurchaseResult.Ok(
+                PurchaseOrder(
+                    orderId = alreadyPaid.info.purchase ?: "",
+                    status = "paid",
+                    amount = 0,
+                    amountText = priceText(),
+                    plan = "Vitalício",
+                    code = alreadyPaid.info.code,
+                    method = method,
+                ),
+            )
+        }
         val b = base(); if (b.isEmpty()) return noPanel
         val hw = access.hardwareHash()
         val body = "{\"device\":\"${access.deviceId()}\",\"hw\":\"$hw\",\"platform\":\"${AccessConfig.PLATFORM}\",\"app\":\"${AccessConfig.APP_VERSION}\",\"method\":\"$method\"}"
@@ -520,10 +581,13 @@ class PurchaseService(
         return access.restorePurchase(parsed.first, parsed.second)
     }
 
-    /** Ativa o código vitalício recebido pelo pagamento (o painel já ativou este aparelho: activate devolve o token). */
-    suspend fun activatePaid(code: String): ActivateResult {
-        val r = access.activate(code, null)
-        if (r is ActivateResult.Success) { setPaidCode(null); setPinPending(true) }
+    /** Ativa o código vitalício recebido pelo pagamento usando /api/purchase/restore (reivindica a vaga 1/1 reservada para o aparelho). */
+    suspend fun activatePaid(code: String, orderId: String? = null): ActivateResult {
+        val r = access.restorePurchase(code, orderId ?: paidOrder())
+        if (r is ActivateResult.Success) {
+            setPaidCode(null)
+            if (!hasLocalPin()) setPinPending(true)
+        }
         return r
     }
 

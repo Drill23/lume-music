@@ -173,16 +173,50 @@ final class PurchaseService: ObservableObject {
 
   // MARK: Criar pedido
 
-  /// Ao abrir a tela: se já há pedido pendente, verifica status primeiro (nunca cria duplicado nem sobrescreve pago).
-  /// Sem pedido pendente, apenas lê o preço atual (sem poluir o painel com pendentes abandonados).
+  /// Ao abrir a tela: primeiro verifica se já existe pedido PAGO neste aparelho (inclusive pedidos antigos/travados),
+  /// depois checa pedido pendente e só então carrega o preço (nunca cria duplicado nem sobrescreve pago).
   func prepare() async {
     errorText = nil
     if debugUpgrade { loadDebugOrder(); return }
     guard available else { errorText = L("O painel ainda não está disponível. Tente de novo mais tarde."); return }
+    if await checkPaidOrderForDevice() { return }
+    await fetchConfig()
+  }
+
+  /// Consulta no servidor se existe QUALQUER pedido pago para este aparelho (Pix ou Stripe), mesmo sem `orderId` salvo
+  /// localmente (ex.: usuário fechou o Pix, app reiniciou, pedido expirou localmente ou travou em "Pago · App não ativou").
+  /// Se encontrar, ativa o Vitalício automaticamente na hora e mostra o código na tela!
+  @discardableResult
+  func checkPaidOrderForDevice() async -> Bool {
+    guard !debugUpgrade else { return false }
+    if access.isLifetime { return false }
+    await access.ensureConfig()
+    guard available else { return false }
+
+    // 1) Se havia pedido pendente salvo, consulta o status dele primeiro (mesmo que expiresAt tenha acabado de passar!)
     if order != nil {
       await refreshStatus()
+      if access.isLifetime || access.vault.get(AccessKeys.paidCode) != nil { return true }
     }
-    await fetchConfig()
+
+    // 2) Consulta direta por deviceId no servidor (POST /api/purchase/restore { device }): recupera pedidos pagos travados!
+    do {
+      let info = try await access.restoreLifetime(code: nil, order: nil, deviceOnly: true)
+      if info.lifetime {
+        stopPolling()
+        order = nil
+        savePending(nil)
+        access.vault.remove(AccessKeys.paidCode)
+        if let oid = info.purchase, !oid.isEmpty { access.noteLifetimeOrder(oid) }
+        if !pinSet { pinPending = true }
+        Popups.shared.showUpgrade = false
+        Popups.shared.present(.paid(code: info.code, order: info.purchase, debug: false))
+        return true
+      }
+    } catch {
+      // Sem compra paga para este aparelho (ou sem rede): segue fluxo normal silenciosamente.
+    }
+    return false
   }
 
   /// GET /api/purchase/config: consulta preço e oferta beta do aparelho sem criar pedido no painel.
@@ -303,9 +337,11 @@ final class PurchaseService: ObservableObject {
   }
 
   func resetOrderAndCreate() async {
+    errorText = nil
+    // Trava anti-duplicidade: antes de gerar um novo Pix, checa se o pedido anterior (ou qualquer outro) já foi pago!
+    if await checkPaidOrderForDevice() { return }
     order = nil
     savePending(nil)
-    errorText = nil
     await create()
   }
 
@@ -317,6 +353,8 @@ final class PurchaseService: ObservableObject {
     errorText = nil
     defer { loading = false }
     await access.ensureConfig()
+    // Trava anti-duplicidade: nunca cria um segundo Pix/Stripe se já existir pedido pago para este aparelho!
+    if await checkPaidOrderForDevice() { return nil }
     let useMethod = overrideMethod ?? selectedMethod
     let body: [String: Any] = ["device": access.deviceId, "hw": access.hardwareFingerprint, "platform": AccessConfig.platform, "app": AccessConfig.appVersion, "method": useMethod]
     do {
@@ -459,10 +497,14 @@ final class PurchaseService: ObservableObject {
     pollTask = nil
   }
 
-  /// Ao voltar para o app: uma consulta se houver pedido pendente.
+  /// Ao abrir ou voltar para o app: verifica pedido pendente E consulta pedido pago pelo deviceId (recupera pedidos travados!).
   func resumeIfPending() async {
-    guard order != nil, status != .paid else { return }
-    await refreshStatus()
+    if order != nil, status != .paid {
+      await refreshStatus()
+    }
+    if !access.isLifetime {
+      await checkPaidOrderForDevice()
+    }
   }
 
   // MARK: Restaurar / transferir / PIN

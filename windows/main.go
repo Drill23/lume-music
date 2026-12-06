@@ -1531,7 +1531,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		// 2) Rádio ao vivo ou Podcast direto (URL HTTP/HTTPS)
 		if strings.HasPrefix(vid, "radio:") || strings.HasPrefix(vid, "podcast:") {
 			direct := strings.TrimPrefix(strings.TrimPrefix(vid, "radio:"), "podcast:")
-			a.proxyMediaURL(w, r, direct, map[string]string{"User-Agent": "LumeMusic/7.0.0 (Windows)"})
+			a.proxyMediaURL(w, r, direct, map[string]string{"User-Agent": "LumeMusic/7.0.1 (Windows)"})
 			return
 		}
 
@@ -1663,7 +1663,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			u += "&tag=" + url.QueryEscape(tag)
 		}
 		req, _ := http.NewRequest("GET", u, nil)
-		req.Header.Set("User-Agent", "LumeMusic/7.0.0 (Windows)")
+		req.Header.Set("User-Agent", "LumeMusic/7.0.1 (Windows)")
 		resp, err := a.httpClient.Do(req)
 		if err != nil {
 			writeJSON(w, []any{})
@@ -1955,7 +1955,7 @@ func main() {
 	}()
 
 	appURL := fmt.Sprintf("http://127.0.0.1:%d/", port)
-	log.Printf("Lume Music 7.0.0 rodando em %s (LAN QR: %s:%d)", appURL, app.pairHost, app.pairPort)
+	log.Printf("Lume Music 7.0.1 rodando em %s (LAN QR: %s:%d)", appURL, app.pairHost, app.pairPort)
 
 	if *noLaunch || os.Getenv("LUME_NO_BROWSER") == "1" {
 		select {}

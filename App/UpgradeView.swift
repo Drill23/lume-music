@@ -521,6 +521,13 @@ struct PaidPopupCard: View {
       phase = .done
       return
     }
+    // Se já foi ativado automaticamente por checkPaidOrderForDevice(), exibe o código direto sem duplicar chamada!
+    if AccessService.shared.isLifetime, AccessService.shared.lifetimeCode == code {
+      shownOrder = order ?? AccessService.shared.lifetimeOrder
+      SoundFX.shared.play(.success)
+      phase = .done
+      return
+    }
     do {
       let info = try await purchase.activatePaid(code: code, order: order)
       shownOrder = info.purchase ?? order ?? AccessService.shared.lifetimeOrder

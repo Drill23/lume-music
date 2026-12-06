@@ -1,5 +1,15 @@
 package com.adriano.lumemusic.ui.screens
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.clip
+import androidx.core.content.ContextCompat
 import com.adriano.lumemusic.i18n.L
 import com.adriano.lumemusic.i18n.N
 import androidx.compose.foundation.rememberScrollState
@@ -164,6 +174,26 @@ fun SettingsScreen(bottomInset: Dp) {
             }
             if (showQrLinkDialog) {
                 var useCamera by remember { mutableStateOf(true) }
+                var hasCameraPerm by remember {
+                    mutableStateOf(
+                        ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
+                    )
+                }
+                var permRequested by remember { mutableStateOf(false) }
+                var cameraErr by remember { mutableStateOf<String?>(null) }
+                val cameraPermLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    hasCameraPerm = granted
+                    permRequested = true
+                    if (granted) cameraErr = null
+                }
+                LaunchedEffect(useCamera) {
+                    hasCameraPerm = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                    if (useCamera && !hasCameraPerm && !permRequested) {
+                        cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                }
                 AlertDialog(
                     onDismissRequest = { showQrLinkDialog = false },
                     containerColor = Theme.canvasRaised,
@@ -173,17 +203,53 @@ fun SettingsScreen(bottomInset: Dp) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(L("Aponte a câmera para o QR Code no Lume Music Windows ou TV Android / Fire Stick."), style = Theme.font(13f, color = Theme.secondary))
                             if (useCamera) {
-                                Box(Modifier.fillMaxWidth().height(220.dp).glass(RoundedCornerShape(16.dp))) {
-                                    QrCameraScannerView(Modifier.fillMaxSize()) { code ->
-                                        val target = com.adriano.lumemusic.link.LumeLinkTarget.parse(code)
-                                        if (target != null && !qrSending) {
-                                            qrSending = true
-                                            qrStatusMsg = L("Enviando conta para {0}…", target.deviceName)
-                                            linkScope.launch {
-                                                val res = com.adriano.lumemusic.link.LumeLink.sendToTarget(target)
-                                                qrSending = false
-                                                qrStatusMsg = res.fold({ it }, { it.message ?: L("Erro ao conectar") })
-                                                if (res.isSuccess) AppModel.showToast(qrStatusMsg!!)
+                                Box(
+                                    Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(16.dp)).glass(RoundedCornerShape(16.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (hasCameraPerm && cameraErr == null) {
+                                        QrCameraScannerView(
+                                            modifier = Modifier.fillMaxSize(),
+                                            onError = { cameraErr = it },
+                                        ) { code ->
+                                            val target = com.adriano.lumemusic.link.LumeLinkTarget.parse(code)
+                                            if (target != null && !qrSending) {
+                                                qrSending = true
+                                                qrStatusMsg = L("Enviando conta para {0}…", target.deviceName)
+                                                linkScope.launch {
+                                                    val res = com.adriano.lumemusic.link.LumeLink.sendToTarget(target)
+                                                    qrSending = false
+                                                    qrStatusMsg = res.fold({ it }, { it.message ?: L("Erro ao conectar") })
+                                                    if (res.isSuccess) AppModel.showToast(qrStatusMsg!!)
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Column(
+                                            Modifier.fillMaxSize().padding(18.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+                                        ) {
+                                            Icon(sf("camera.fill"), null, tint = Theme.accent, modifier = Modifier.size(34.dp))
+                                            Text(
+                                                cameraErr ?: L("Precisamos da permissão da câmera para ler o QR Code."),
+                                                style = Theme.font(13.5f, FontWeight.Medium, Theme.secondary),
+                                            )
+                                            PrismButton(
+                                                if (!hasCameraPerm && permRequested) L("Abrir ajustes do celular") else L("Permitir câmera"),
+                                                height = 38.dp,
+                                                modifier = Modifier,
+                                            ) {
+                                                cameraErr = null
+                                                if (!hasCameraPerm && permRequested) {
+                                                    runCatching {
+                                                        ctx.startActivity(
+                                                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null)),
+                                                        )
+                                                    }
+                                                } else {
+                                                    cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                                                }
                                             }
                                         }
                                     }

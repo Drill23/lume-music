@@ -246,25 +246,39 @@ fun AccessStatusCard() {
         }
         if (info.lifetime) {
             val rev = UpgradeModel.revealed
+            val hasPin = Purchase.service.hasLocalPin()
+            val directCode = if (!hasPin && info.code.length == 6) info.code else null
+            var inlineRevealed by remember { mutableStateOf(false) }
             androidx.compose.runtime.DisposableEffect(Unit) { onDispose { UpgradeModel.revealed = null } }
-            if (rev == null) {
+            val shownCode = rev?.first ?: if (inlineRevealed) directCode else null
+            val shownOrder = rev?.second ?: info.purchase ?: Access.service.lifetimeOrder()
+            if (shownCode == null) {
                 Row(
-                    Modifier.fillMaxWidth().height(52.dp).glass(RoundedCornerShape(16.dp)).padding(horizontal = 16.dp),
+                    Modifier.fillMaxWidth().height(52.dp).pressable(0.98f) {
+                        if (directCode != null) inlineRevealed = true
+                        else if (Purchase.service.pinPending()) UpgradeModel.pinMode = "create"
+                        else UpgradeModel.showReveal = true
+                    }.glass(RoundedCornerShape(16.dp)).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(L("Código  ••••••"), style = Theme.rounded(20f, FontWeight.Bold, Theme.text), modifier = Modifier.weight(1f))
+                    Text(L("Toque para ver"), style = Theme.font(12.5f, FontWeight.Medium, Theme.secondary))
                 }
-                // Quem tem vitalício mas ainda NÃO criou o PIN é levado primeiro a criá-lo (o texto explica por quê).
-                GlassButton(L("Ver meu código"), "lock.fill") { if (Purchase.service.pinPending()) UpgradeModel.pinMode = "create" else UpgradeModel.showReveal = true }
+                shownOrder?.let { Text(L("Pedido {0}", it), style = Theme.font(14f, FontWeight.SemiBold, Theme.secondary)) }
+                GlassButton(L("Ver meu código"), if (directCode != null) "eye.fill" else "lock.fill") {
+                    if (directCode != null) inlineRevealed = true
+                    else if (Purchase.service.pinPending()) UpgradeModel.pinMode = "create"
+                    else UpgradeModel.showReveal = true
+                }
             } else {
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).pressable(0.98f) { com.adriano.lumemusic.ui.screens.copyToClipboard(ctx, rev.first, sensitive = true); copied = true }.glass(RoundedCornerShape(16.dp)).padding(horizontal = 16.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).pressable(0.98f) { com.adriano.lumemusic.ui.screens.copyToClipboard(ctx, shownCode, sensitive = true); copied = true }.glass(RoundedCornerShape(16.dp)).padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(rev.first, style = Theme.rounded(22f, FontWeight.Bold, Theme.text), modifier = Modifier.weight(1f))
+                    Text(shownCode, style = Theme.rounded(22f, FontWeight.Bold, Theme.text), modifier = Modifier.weight(1f))
                     Text(if (copied) L("Copiado ✓") else L("Toque para copiar"), style = Theme.font(12.5f, FontWeight.Medium, Theme.secondary))
                 }
-                (rev.second ?: info.purchase)?.let { Text(L("Pedido {0}", it), style = Theme.font(15f, FontWeight.SemiBold, Theme.text)) }
+                shownOrder?.let { Text(L("Pedido {0}", it), style = Theme.font(15f, FontWeight.SemiBold, Theme.text)) }
                 // Usuário antigo (já tem PIN, sem pergunta de recuperação): convite discreto, uma vez, nada obrigatório.
                 val svc = Purchase.service
                 var promptOpen by remember(rev) { mutableStateOf(svc.hasLocalPin() && !svc.hasRecovery() && !svc.recoveryPrompted()) }

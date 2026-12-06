@@ -419,9 +419,9 @@ class AccessService(
         return postActivation("/api/access/activate", baseBody("code" to code, "name" to deviceName), code)
     }
 
-    /** "Restaurar compra" / restore automático (SÓ no mesmo aparelho; outro aparelho recebe transfer_required). */
-    suspend fun restorePurchase(code: String?, order: String?, pin: String? = null): ActivateResult {
-        if (code == null && order == null && pin == null) return ActivateResult.Failure("bad_request", L("Digite o código vitalício ou o número do pedido."))
+    /** "Restaurar compra" / restore automático (SÓ no mesmo aparelho; outro aparelho recebe transfer_required). Com deviceOnly=true consulta por deviceId. */
+    suspend fun restorePurchase(code: String?, order: String?, pin: String? = null, deviceOnly: Boolean = false): ActivateResult {
+        if (!deviceOnly && code == null && order == null && pin == null) return ActivateResult.Failure("bad_request", L("Digite o código vitalício ou o número do pedido."))
         val r = postActivation("/api/purchase/restore", baseBody("code" to code, "order" to order, "pin" to pin), code)
         if (r is ActivateResult.Failure && r.error in setOf("http_404", "http_405") && code != null) return activate(code)
         return r

@@ -1214,10 +1214,11 @@ fun UpgradeHost(onboarding: Boolean) {
 
     LaunchedEffect(Unit) { UpgradeModel.init() }
 
-    // Polling do pedido pendente: só em primeiro plano (pausa em segundo plano e retoma ao voltar).
+    // Auto-checagem de pedidos pagos + polling do pedido pendente em primeiro plano (retoma ao voltar do banco/Stripe!).
     LaunchedEffect(Unit) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             UpdateController.resume(ctx)
+            UpgradeModel.checkPaidOrderForDevice(force = true)
             var waited = 0L
             while (true) {
                 delay(1000); waited += 1000

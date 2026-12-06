@@ -1,7 +1,7 @@
-// Lume Music · Computador 7.0.0 — interface "Prisma" (Claude), motor HyperCore (Gemini)
+// Lume Music · Computador 7.0.1 — interface "Prisma" (Claude), motor HyperCore (Gemini)
 'use strict';
 
-const APP_VERSION = '7.0.0';
+const APP_VERSION = '7.0.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

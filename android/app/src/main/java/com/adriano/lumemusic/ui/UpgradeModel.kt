@@ -205,9 +205,10 @@ object UpgradeModel {
         priceText = activePriceText
     }
 
-    /** Ao abrir a tela: se já há pedido pendente, consulta se foi pago; senão só atualiza o preço (sem gerar pedido pendente no painel). */
+    /** Ao abrir a tela: primeiro verifica se já há pedido PAGO no servidor (inclusive travados), depois atualiza o preço. */
     suspend fun prepareUpgrade() {
         if (debugFake) { order = fakeOrder(); loading = false; return }
+        if (checkPaidOrderForDevice(force = true)) return
         if (order != null) {
             pollOnce()
         }
@@ -218,6 +219,26 @@ object UpgradeModel {
             }
             is PurchaseResult.Err -> {}
         }
+    }
+
+    private var lastAutoCheckAt = 0L
+
+    /** Checa automaticamente na abertura/retorno do app se existe pedido pago para este aparelho e ativa na hora! */
+    suspend fun checkPaidOrderForDevice(force: Boolean = false): Boolean {
+        if (debugFake || isLifetime() || paidCode != null) return false
+        val now = System.currentTimeMillis()
+        if (!force && now - lastAutoCheckAt < 12_000L) return false
+        lastAutoCheckAt = now
+        val res = svc.checkPaidOrderForDevice() ?: return false
+        showUpgrade = false
+        showBetaPopup = false
+        welcomeDays = null
+        order = null
+        paidOrder = res.info.purchase
+        paidCode = res.info.code
+        paidPhase = "done"
+        paidError = null
+        return true
     }
 
     /** Verifica no painel se este aparelho tem oferta beta (R$ 5) ativa ou pendente de decisão no fim do teste. */
@@ -284,6 +305,8 @@ object UpgradeModel {
     }
 
     suspend fun resetOrderAndCreate(): PurchaseOrder? {
+        // Trava anti-duplicidade: checa se já existe pedido pago antes de criar um segundo Pix!
+        if (checkPaidOrderForDevice(force = true)) return null
         order = null
         svc.clearPending()
         loadError = null
@@ -359,9 +382,14 @@ object UpgradeModel {
 
     fun activatePaid() {
         val code = paidCode ?: return
+        val cur = (Access.service.state.value as? AccessState.Active)?.info
+        if (cur?.lifetime == true && cur.code == code) {
+            paidPhase = "done"
+            return
+        }
         paidPhase = "activating"; paidError = null
         scope.launch {
-            when (val r = svc.activatePaid(code)) {
+            when (val r = svc.activatePaid(code, paidOrder)) {
                 is ActivateResult.Success -> paidPhase = "done"
                 is ActivateResult.Failure -> { paidPhase = if (r.explicit) "denied" else "error"; paidError = r.message }
             }
