@@ -1,20 +1,20 @@
 {
-  "versionName": "7.0.1",
-  "build": 49,
+  "versionName": "7.0.2",
+  "build": 50,
   "mandatory": false,
-  "notes": "Lume Music 7.0.1 — Correção importante ✨\n\n• Ativação automática de compras pagas (Pix e Stripe): ao abrir o app, quem já pagou recebe e ativa o acesso Vitalício automaticamente na hora (inclusive pedidos anteriores que tinham ficado aguardando ativação)\n• Proteção contra Pix duplicado para o mesmo aparelho\n• Código vitalício sempre acessível em Ajustes › Seu acesso (com número do pedido e cópia em um toque)\n• Câmera preta corrigida no leitor de QR Code (Conectar TV ou Windows) no Android e iPhone\n• Inclui todas as novidades da 7.0: visual novo, Lume HyperCore Engine, Lume Seamless Mix, Lume DNA + GenreLock, ondas Pulso/Horizonte, Windows e Fire Stick\n\nInstale por cima, sem desinstalar: suas playlists, curtidas e acesso continuam.\nDownloads e passo a passo: https://lume-music-enq.pages.dev",
+  "notes": "Lume Music 7.0.2 — correção importante no Pix e na câmera QR ✨\n\n• Pagamento Pix corrigido com e-mail do comprador (aprovação mais rápida no Mercado Pago e recibo do código)\n• Ativação automática de compras Pix e Stripe ao abrir ou voltar para o app (destrava pedidos antigos aguardando ativação)\n• Proteção contra Pix duplicado + código vitalício visível e copiável em Ajustes › Seu acesso\n• Câmera preta no leitor QR (Conectar TV ou Windows) corrigida no Android e iPhone\n\nInstale por cima, sem desinstalar: suas playlists, curtidas e acesso continuam.\nDownloads: https://lume-music-enq.pages.dev",
   "android": {
-    "build": 49,
-    "versionName": "7.0.1",
+    "build": 50,
+    "versionName": "7.0.2",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
-    "notes": "Lume Music 7.0.1 — Correção importante ✨\n\n• Ativação automática de compras pagas (Pix e Stripe): ao abrir o app, quem já pagou ativa o Vitalício automaticamente na hora\n• Proteção contra Pix duplicado para o mesmo aparelho\n• Código vitalício visível e copiável em Ajustes › Seu acesso\n• Correção total da câmera preta no leitor de QR Code (Conectar TV ou Windows)\n• Inclui todas as novidades da 7.0 (visual novo, HyperCore, Crossfade real, Lume DNA, Windows e Fire Stick)\n\nInstale por cima, sem desinstalar.",
+    "notes": "Lume Music 7.0.2 — correção importante no Pix e na câmera QR ✨\n\n• Pagamento Pix corrigido com e-mail do comprador (aprovação mais rápida no Mercado Pago e recibo do código)\n• Ativação automática de compras Pix e Stripe ao abrir ou voltar para o app (destrava pedidos antigos aguardando ativação)\n• Proteção contra Pix duplicado + código vitalício visível e copiável em Ajustes › Seu acesso\n• Câmera preta no leitor QR (Conectar TV ou Windows) corrigida no Android e iPhone\n\nInstale por cima, sem desinstalar: suas playlists, curtidas e acesso continuam.\nDownloads: https://lume-music-enq.pages.dev",
     "mandatory": false
   },
   "ios": {
-    "build": 49,
-    "versionName": "7.0.1",
+    "build": 50,
+    "versionName": "7.0.2",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
-    "notes": "Lume Music 7.0.1 — Correção importante ✨\n\n• Ativação automática de compras pagas (Pix e Stripe): ao abrir o app, quem já pagou ativa o Vitalício automaticamente na hora\n• Proteção contra Pix duplicado para o mesmo aparelho\n• Código vitalício visível e copiável em Ajustes › Seu acesso\n• Melhoria de estabilidade na câmera do leitor de QR Code (Conectar TV ou Windows)\n• Inclui todas as novidades da 7.0 (HyperCore, Crossfade real, Lume DNA, Windows e Fire Stick)\n\nInstale por cima, sem desinstalar.",
+    "notes": "Lume Music 7.0.2 — correção importante no Pix e na câmera QR ✨\n\n• Pagamento Pix corrigido com e-mail do comprador (aprovação mais rápida no Mercado Pago e recibo do código)\n• Ativação automática de compras Pix e Stripe ao abrir ou voltar para o app (destrava pedidos antigos aguardando ativação)\n• Proteção contra Pix duplicado + código vitalício visível e copiável em Ajustes › Seu acesso\n• Câmera preta no leitor QR (Conectar TV ou Windows) corrigida no Android e iPhone\n\nInstale por cima, sem desinstalar: suas playlists, curtidas e acesso continuam.\nDownloads: https://lume-music-enq.pages.dev",
     "mandatory": false
   }
 }
