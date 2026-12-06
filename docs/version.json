@@ -2,19 +2,19 @@
   "versionName": "7.0.0",
   "build": 48,
   "mandatory": false,
-  "notes": "• Visual novo no Android e na TV\n• Tela 96× mais rápida e celular mais leve\n• Zero silêncio entre músicas\n• Vinil e Fita K7 a 60 fps\n• Ondas novas: Pulso e Horizonte\n• Lume DNA: só músicas inéditas, com estilo travado\n• Agora também no Windows e na Fire Stick (conecte pelo QR)",
+  "notes": "Lume Music 7.0 — o maior salto da Lume ✨\n\n• Visual novo: Início, Explorar, Busca, Biblioteca e Ajustes redesenhados (Android igual ao iPhone)\n• 96× mais rápido para desenhar a tela: rolar e trocar de tela sem engasgo\n• Celular mais leve e mais frio: menos efeitos pesados, fundo que pausa sozinho\n• Zero silêncio entre músicas: uma entra enquanto a outra sai, sem queda de volume\n• Vinil e Fita K7 a 60 fps, até com \"Reduzir Movimento\" ligado\n• Ondas novas: Pulso e Horizonte (8 estilos no total)\n• Lume DNA: playlists só com músicas que você nunca ouviu — no Mix ou com estilo travado\n• Agora também no Windows e na TV (Fire Stick): em Ajustes › Conectar TV ou Windows, leia o QR e pronto\n\nInstale por cima, sem desinstalar: suas playlists, curtidas e acesso continuam.\nDownloads e passo a passo: https://lume-music-enq.pages.dev",
   "android": {
     "build": 48,
     "versionName": "7.0.0",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
-    "notes": "• Visual novo no Android e na TV\n• Tela 96× mais rápida e celular mais leve\n• Zero silêncio entre músicas\n• Vinil e Fita K7 a 60 fps\n• Ondas novas: Pulso e Horizonte\n• Lume DNA: só músicas inéditas, com estilo travado\n• Agora também no Windows e na Fire Stick (conecte pelo QR)",
+    "notes": "Lume Music 7.0 — o maior salto da Lume ✨\n\n• Visual novo: Início, Explorar, Busca, Biblioteca e Ajustes redesenhados (Android igual ao iPhone)\n• 96× mais rápido para desenhar a tela: rolar e trocar de tela sem engasgo\n• Celular mais leve e mais frio: menos efeitos pesados, fundo que pausa sozinho\n• Zero silêncio entre músicas: uma entra enquanto a outra sai, sem queda de volume\n• Vinil e Fita K7 a 60 fps, até com \"Reduzir Movimento\" ligado\n• Ondas novas: Pulso e Horizonte (8 estilos no total)\n• Lume DNA: playlists só com músicas que você nunca ouviu — no Mix ou com estilo travado\n• Agora também no Windows e na TV (Fire Stick): em Ajustes › Conectar TV ou Windows, leia o QR e pronto\n\nInstale por cima, sem desinstalar: suas playlists, curtidas e acesso continuam.\nDownloads e passo a passo: https://lume-music-enq.pages.dev",
     "mandatory": false
   },
   "ios": {
     "build": 48,
     "versionName": "7.0.0",
     "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
-    "notes": "• Visual novo no Android e na TV\n• Tela 96× mais rápida e celular mais leve\n• Zero silêncio entre músicas\n• Vinil e Fita K7 a 60 fps\n• Ondas novas: Pulso e Horizonte\n• Lume DNA: só músicas inéditas, com estilo travado\n• Agora também no Windows e na Fire Stick (conecte pelo QR)",
+    "notes": "Lume Music 7.0 — o maior salto da Lume ✨\n\n• Visual novo: Início, Explorar, Busca, Biblioteca e Ajustes redesenhados (Android igual ao iPhone)\n• 96× mais rápido para desenhar a tela: rolar e trocar de tela sem engasgo\n• Celular mais leve e mais frio: menos efeitos pesados, fundo que pausa sozinho\n• Zero silêncio entre músicas: uma entra enquanto a outra sai, sem queda de volume\n• Vinil e Fita K7 a 60 fps, até com \"Reduzir Movimento\" ligado\n• Ondas novas: Pulso e Horizonte (8 estilos no total)\n• Lume DNA: playlists só com músicas que você nunca ouviu — no Mix ou com estilo travado\n• Agora também no Windows e na TV (Fire Stick): em Ajustes › Conectar TV ou Windows, leia o QR e pronto\n\nInstale por cima, sem desinstalar: suas playlists, curtidas e acesso continuam.\nDownloads e passo a passo: https://lume-music-enq.pages.dev",
     "mandatory": false
   }
 }
