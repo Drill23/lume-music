@@ -11,7 +11,9 @@
   const ua = navigator.userAgent || '';
   const isAndroid = /Android/i.test(ua);
   const isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-  const os = isAndroid ? 'android' : isIOS ? 'ios' : '';
+  const isTV = /AFT[A-Z]|Silk|Android TV|GoogleTV|BRAVIA|SMART-TV|SmartTV/i.test(ua);
+  const isWin = /Windows NT/i.test(ua);
+  const os = isTV ? 'tv' : isAndroid ? 'android' : isIOS ? 'ios' : isWin ? 'windows' : '';
   if (os) {
     root.dataset.os = os;
     $$('[data-os="' + os + '"]').forEach((el) => el.classList.add('is-rec'));

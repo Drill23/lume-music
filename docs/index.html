@@ -3,89 +3,640 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Lume Music — Em manutenção</title>
-<meta name="robots" content="noindex, nofollow">
+<title>Lume Music 7.0 — Sua música, em outra luz.</title>
+<meta name="description" content="Lume Music 7.0: visual novo, 96× mais rápido para desenhar a tela, zero silêncio entre músicas e agora no iPhone, Android, Windows e Fire Stick. Baixe e veja como instalar em cada aparelho.">
 <meta name="theme-color" content="#F4F3F8" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0B0B12" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://lume-music-enq.pages.dev/">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-<link rel="stylesheet" href="styles.css?v=20261206-maint">
-<style>
-  .maint {
-    position: relative;
-    z-index: 1;
-    min-height: 100svh;
-    display: grid;
-    place-items: center;
-    padding: 32px 20px;
-  }
-  .maint__card {
-    max-width: 560px;
-    width: 100%;
-    padding: clamp(36px, 6vw, 56px) clamp(24px, 5vw, 48px);
-    text-align: center;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 18px;
-  }
-  .maint__logo {
-    width: 72px;
-    height: 72px;
-    border-radius: 20px;
-    box-shadow: 0 12px 32px rgba(60, 40, 130, 0.22);
-  }
-  .maint__badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 18px;
-    border-radius: 999px;
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--ink);
-    background: color-mix(in srgb, var(--lav) 26%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lav) 75%, transparent);
-  }
-  .maint__dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 10px var(--accent);
-  }
-  .maint h1 {
-    font-size: clamp(32px, 6vw, 48px);
-    line-height: 1.08;
-    letter-spacing: -0.03em;
-  }
-  .maint p {
-    color: var(--ink2);
-    font-size: clamp(16px, 1.8vw, 19px);
-    line-height: 1.6;
-    max-width: 34ch;
-  }
-  .maint__foot {
-    margin-top: 8px;
-    font-size: 14px;
-    color: var(--ink2);
-    opacity: 0.85;
-  }
-</style>
+
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:site_name" content="Lume Music">
+<meta property="og:title" content="Lume Music 7.0 — Mais rápido. Mais leve. Em todas as telas.">
+<meta property="og:description" content="Visual novo, Vinil e K7 a 60 fps, zero silêncio entre músicas e agora também no Windows e na TV (Fire Stick).">
+<meta property="og:url" content="https://lume-music-enq.pages.dev/">
+<meta property="og:image" content="https://lume-music-enq.pages.dev/assets/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Lume Music 7.0 — Mais rápido. Mais leve. Em todas as telas.">
+<meta name="twitter:description" content="Visual novo, Vinil e K7 a 60 fps, zero silêncio entre músicas. iPhone, Android, Windows e Fire Stick.">
+<meta name="twitter:image" content="https://lume-music-enq.pages.dev/assets/og.jpg">
+
+<link rel="preload" as="image" href="assets/v7/palcos.jpg">
+<link rel="stylesheet" href="styles.css?v=20261206-700">
+<script>document.documentElement.classList.add('js')</script>
 </head>
 <body>
+
+<!-- Ícones (pictogramas próprios) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-dl-android" viewBox="0 0 24 24"><rect x="6.5" y="2" width="11" height="20" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="5.1" r=".9" fill="currentColor"/><path d="M12 9.2v6.3M9.2 12.9l2.8 2.8 2.8-2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-dl-iphone" viewBox="0 0 24 24"><rect x="6.5" y="2" width="11" height="20" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="10" y="4.1" width="4" height="1.4" rx=".7" fill="currentColor"/><path d="M12 9.2v6.3M9.2 12.9l2.8 2.8 2.8-2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pc" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="12.5" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 20.5h8M12 16.5v4M12 7.2v5.6M9.6 10.6 12 13l2.4-2.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-tv" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="12.5" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 2.5 12 5l3.5-2.5M7 21h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.4 8.6v5.3l4.4-2.65z" fill="currentColor"/></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 18.5h1.5V20H14zM18.5 14H20v1.5h-1.5z" fill="currentColor"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.4a9.5 9.5 0 0 1 13 0M8.6 15.7a5 5 0 0 1 6.8 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="19" r="1.4" fill="currentColor"/></symbol>
+    <symbol id="i-lyrics" viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M7 9h10 M7 12h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-eq" viewBox="0 0 24 24"><path d="M4 4v16M8 4v16M12 4v16M16 4v16M20 4v16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><g fill="currentColor"><circle cx="4" cy="14" r="2.2"/><circle cx="8" cy="8" r="2.2"/><circle cx="12" cy="15.5" r="2.2"/><circle cx="16" cy="9" r="2.2"/><circle cx="20" cy="13" r="2.2"/></g></symbol>
+    <symbol id="i-offline" viewBox="0 0 24 24"><path d="M12 3v12M7 10.5l5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-replay" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.4h4.4M10.2 9v6l5-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="13" r="3.4" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="13" r=".8" fill="currentColor"/><path d="M10 6h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-feather" viewBox="0 0 24 24"><path d="M20 4c-8 0-14 4-14 11 0 1.2.2 2.2.6 3C8 19.5 9.5 20 11 20c7 0 9-8 9-16zM5 21c2-5 5-8 9-10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-disc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 4.5a7.5 7.5 0 0 1 6 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".6"/></symbol>
+    <symbol id="i-tape" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="8.5" cy="11.5" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="15.5" cy="11.5" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 16h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-rotate" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6 3.2c1.6-.9 3.3-1.2 5-1M18 20.8c-1.6.9-3.3 1.2-5 1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-dna" viewBox="0 0 24 24"><path d="M7 3c0 6 10 6 10 12 0 2.6-1.6 4.4-3.4 6M17 3c0 6-10 6-10 12 0 2.6 1.6 4.4 3.4 6M8.5 7h7M8.5 17h7M10 12h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  </defs>
+</svg>
+
 <div class="aurora" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-<main class="maint">
-  <section class="maint__card glass" aria-labelledby="maint-title">
-    <img class="maint__logo" src="assets/icon-512.png" width="72" height="72" alt="Lume Music">
-    <span class="maint__badge"><span class="maint__dot" aria-hidden="true"></span>Em manutenção</span>
-    <h1 id="maint-title">Voltaremos em breve <span class="grad">com novidades.</span></h1>
-    <p>O site do <strong>Lume Music</strong> está em manutenção enquanto preparamos uma grande atualização. Os downloads estão temporariamente pausados — voltaremos em breve com novidades!</p>
-    <p class="maint__foot">Lume Music · Demerzel Studio</p>
-  </section>
+
+<a class="skip" href="#conteudo">Ir para o conteúdo</a>
+
+<header class="nav" id="topo">
+  <nav class="nav__pill glass" aria-label="Principal">
+    <a class="brand" href="#topo"><img src="assets/mark.png" width="32" height="32" alt=""><span>Lume Music</span></a>
+    <ul class="nav__links">
+      <li><a href="#novidades">Novidades</a></li>
+      <li><a href="#palcos">Palcos</a></li>
+      <li><a href="#telas-grandes">TV e PC</a></li>
+      <li><a href="#ajuda">Ajuda</a></li>
+    </ul>
+    <div class="nav__actions">
+      <a class="btn btn--glass" href="#instalar" data-spec>Como instalar</a>
+      <a class="btn btn--ink" href="#baixar" data-spec>Baixar</a>
+    </div>
+  </nav>
+</header>
+
+<main id="conteudo">
+
+<!-- HERO -->
+<section class="hero">
+  <div class="wrap hero__grid">
+    <div class="hero__copy">
+      <p class="eyebrow" data-reveal><span class="v7-new">Novo</span> Lume Music 7.0</p>
+      <h1 data-reveal style="--d:80ms">Sua música, <span class="grad">em outra luz.</span></h1>
+      <p class="lead" data-reveal style="--d:160ms">Visual novo, muito mais rápido e leve. Agora no iPhone, no Android, no computador com Windows e na TV com Fire Stick.</p>
+      <div class="dlrow dlrow--4" data-reveal style="--d:240ms">
+        <div class="dlwrap" data-os="android">
+          <span class="rec-badge">Recomendado para o seu aparelho</span>
+          <a class="dl glass" data-spec href="https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk" rel="noopener">
+            <span class="dl__ico"><svg width="28" height="28" aria-hidden="true"><use href="#i-dl-android"/></svg></span>
+            <span class="dl__t"><small>Baixar para</small><strong>Android</strong><em>7.0.0 · .apk</em></span>
+          </a>
+        </div>
+        <div class="dlwrap" data-os="ios">
+          <span class="rec-badge">Recomendado para o seu aparelho</span>
+          <a class="dl glass" data-spec href="https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa" rel="noopener">
+            <span class="dl__ico"><svg width="28" height="28" aria-hidden="true"><use href="#i-dl-iphone"/></svg></span>
+            <span class="dl__t"><small>Baixar para</small><strong>iPhone</strong><em>7.0.0 · .ipa</em></span>
+          </a>
+        </div>
+        <div class="dlwrap" data-os="windows">
+          <span class="rec-badge">Recomendado para o seu aparelho</span>
+          <a class="dl glass" data-spec href="https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Windows-Instalador.exe" rel="noopener">
+            <span class="dl__ico"><svg width="28" height="28" aria-hidden="true"><use href="#i-pc"/></svg></span>
+            <span class="dl__t"><small>Baixar para</small><strong>Windows</strong><em>7 ao 11 · 32 e 64 bits</em></span>
+          </a>
+        </div>
+        <div class="dlwrap" data-os="tv">
+          <span class="rec-badge">Recomendado para o seu aparelho</span>
+          <a class="dl glass" data-spec href="#instalar-tv">
+            <span class="dl__ico"><svg width="28" height="28" aria-hidden="true"><use href="#i-tv"/></svg></span>
+            <span class="dl__t"><small>Instalar na</small><strong>Fire Stick</strong><em>pelo app Downloader</em></span>
+          </a>
+        </div>
+      </div>
+      <p class="fine" data-reveal style="--d:320ms">Teste grátis na primeira abertura · <a class="fine__link" href="#instalar">Como instalar em cada aparelho</a> · <a class="fine__link" href="#ajuda">Deu erro? Resolva aqui</a><br>Ao baixar, você concorda com os <a class="fine__link" href="termos.html">Termos de Uso</a>.</p>
+    </div>
+
+    <div class="hero__stage" data-tilt>
+      <div class="tilt">
+        <div class="phone" style="--w:var(--hero-w)">
+          <div class="phone__in"><div class="phone__screen">
+            <video class="lv" data-src="assets/v7/palcos.mp4" poster="assets/v7/palcos.jpg" width="506" height="1100" muted loop playsinline autoplay preload="none" disablepictureinpicture disableremoteplayback tabindex="-1" role="img" aria-label="Tela Tocando agora da Lume Music 7.0 trocando entre Capa, Vinil, Fita K7 e Ondas"></video>
+            <i class="isl"></i>
+          </div></div>
+        </div>
+      </div>
+      <div class="chip glass" data-chip="1" style="--x:-4%;--y:17%;--fd:0s">
+        <span class="chip__ico"><svg width="22" height="22" aria-hidden="true"><use href="#i-disc"/></svg></span>
+        <span class="chip__t"><strong>96× mais rápido</strong><small>para desenhar a tela</small></span>
+      </div>
+      <div class="chip glass" data-chip="2" style="--y:46%;--fd:-2s">
+        <span class="chip__ico chip__ico--eq" aria-hidden="true"><b></b><b></b><b></b><b></b></span>
+        <span class="chip__t"><strong>8 estilos de ondas</strong><small>Pulso e Horizonte novos</small></span>
+      </div>
+      <div class="chip glass" data-chip="3" style="--x:2%;--y:76%;--fd:-4s">
+        <span class="chip__ico"><svg width="22" height="22" aria-hidden="true"><use href="#i-tv"/></svg></span>
+        <span class="chip__t"><strong>4 telas</strong><small>celular, PC e TV</small></span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- NOVIDADES -->
+<section class="sec" id="novidades">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="eyebrow" data-reveal>O que mudou na 7.0</p>
+      <h2 data-reveal style="--d:80ms">O maior salto da Lume.</h2>
+      <p class="lead" data-reveal style="--d:160ms">Comparando com a versão anterior publicada (6.3.1). Em números que qualquer um entende.</p>
+    </div>
+    <div class="v7-stats" data-stagger>
+      <article class="v7-stat glass" data-reveal><strong class="grad">96×</strong><span>mais rápido para desenhar a tela</span><small>3,66 ms → 0,04 ms</small></article>
+      <article class="v7-stat glass" data-reveal><strong class="grad">0 s</strong><span>de silêncio entre uma música e outra</span><small>antes: 1,25 s de buraco</small></article>
+      <article class="v7-stat glass" data-reveal><strong class="grad">60 fps</strong><span>no Vinil e na K7, até com “Reduzir Movimento”</span><small>antes: parados</small></article>
+      <article class="v7-stat glass" data-reveal><strong class="grad">46,9 ms</strong><span>para o Lume DNA montar sua playlist inédita</span><small>mais rápido que piscar</small></article>
+      <article class="v7-stat glass" data-reveal><strong class="grad">4 telas</strong><span>iPhone, Android, Windows e Fire Stick</span><small>antes: 2</small></article>
+    </div>
+
+    <div class="v7-cards-head" data-reveal>
+      <h3>Veja os números de perto</h3>
+      <p>Toque em um card para abrir em tamanho grande. Pode salvar e compartilhar.</p>
+    </div>
+    <div class="v7-cards" role="region" aria-label="Cards com os números da versão 7.0" tabindex="0">
+      <a href="assets/v7/card-1.webp" target="_blank" rel="noopener"><img src="assets/v7/card-1.webp" width="1080" height="1350" loading="lazy" decoding="async" alt="Lume Music 7.0: mais rápido, mais leve, em todas as telas"></a>
+      <a href="assets/v7/card-2.webp" target="_blank" rel="noopener"><img src="assets/v7/card-2.webp" width="1080" height="1350" loading="lazy" decoding="async" alt="96 vezes mais rápido para desenhar a tela: 3,66 ms antes, 0,04 ms agora"></a>
+      <a href="assets/v7/card-3.webp" target="_blank" rel="noopener"><img src="assets/v7/card-3.webp" width="1080" height="1350" loading="lazy" decoding="async" alt="Menos esforço, celular mais frio: fita K7 de 14 camadas para 1, desfoque de 2 para 0, fundo animado de 12 para 8 fps, sensor de 60 para 0 leituras parado"></a>
+      <a href="assets/v7/card-4.webp" target="_blank" rel="noopener"><img src="assets/v7/card-4.webp" width="1080" height="1350" loading="lazy" decoding="async" alt="Zero segundo de silêncio entre músicas: antes 1,25 s de silêncio, agora 6 s de mistura suave"></a>
+      <a href="assets/v7/card-5.webp" target="_blank" rel="noopener"><img src="assets/v7/card-5.webp" width="1080" height="1350" loading="lazy" decoding="async" alt="Vinil e fita K7 agora giram para todo mundo: de 0 para 60 fps com Reduzir Movimento"></a>
+      <a href="assets/v7/card-6.webp" target="_blank" rel="noopener"><img src="assets/v7/card-6.webp" width="1080" height="1350" loading="lazy" decoding="async" alt="Lume DNA: só músicas que você nunca ouviu, em 46,9 ms"></a>
+      <a href="assets/v7/card-7.webp" target="_blank" rel="noopener"><img src="assets/v7/card-7.webp" width="1080" height="1350" loading="lazy" decoding="async" alt="Liso na TV: navegação 3 vezes mais suave, ondas a 50 fps"></a>
+      <a href="assets/v7/card-8.webp" target="_blank" rel="noopener"><img src="assets/v7/card-8.webp" width="1080" height="1350" loading="lazy" decoding="async" alt="Do celular pra TV e pro PC pelo QR Code"></a>
+      <a href="assets/v7/card-9.webp" target="_blank" rel="noopener"><img src="assets/v7/card-9.webp" width="1080" height="1350" loading="lazy" decoding="async" alt="Resumo da Lume Music 7.0: HyperCore, Seamless Mix, Lume DNA, Vinil e K7, Lume Link"></a>
+    </div>
+  </div>
+</section>
+
+<!-- PALCOS -->
+<section class="sec" id="palcos">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="eyebrow" data-reveal>Tocando agora</p>
+      <h2 data-reveal style="--d:80ms">Escolha o seu palco.</h2>
+      <p class="lead" data-reveal style="--d:160ms">Capa, Vinil, Fita K7 ou Ondas. Troque deslizando ou nos pontinhos embaixo da capa. Os vídeos abaixo são da 7.0.</p>
+    </div>
+    <div class="stages stages--4">
+      <article class="stage glass" data-reveal>
+        <div class="stage__phone"><div class="phone" style="--w:var(--stage-w)"><div class="phone__in"><div class="phone__screen">
+          <video class="lv" data-src="assets/v7/vinil.mp4" poster="assets/v7/vinil.jpg" width="506" height="1100" muted loop playsinline autoplay preload="none" disablepictureinpicture disableremoteplayback tabindex="-1" role="img" aria-label="Toca-discos da Lume Music 7.0 girando"></video><i class="isl"></i>
+        </div></div></div></div>
+        <h3>Vinil</h3>
+        <p>Toca-discos com braço que acompanha a música, 33⅓ ou 45 RPM, pitch e reflexo que muda quando você inclina o celular.</p>
+      </article>
+      <article class="stage glass" data-reveal style="--d:80ms">
+        <div class="stage__phone"><div class="phone" style="--w:var(--stage-w)"><div class="phone__in"><div class="phone__screen">
+          <video class="lv" data-src="assets/v7/k7.mp4" poster="assets/v7/k7.jpg" width="506" height="1100" muted loop playsinline autoplay preload="none" disablepictureinpicture disableremoteplayback tabindex="-1" role="img" aria-label="Fita K7 tocando na Lume Music 7.0"></video><i class="isl"></i>
+        </div></div></div></div>
+        <h3>Fita K7</h3>
+        <p>Etiqueta com o nome da música, carretéis girando, VU de ponteiro e Lado A / Lado B. Agora desenhada em uma camada só.</p>
+      </article>
+      <article class="stage glass" data-reveal style="--d:160ms">
+        <div class="stage__phone"><div class="phone" style="--w:var(--stage-w)"><div class="phone__in"><div class="phone__screen">
+          <video class="lv" data-src="assets/v7/pulso.mp4" poster="assets/v7/pulso.jpg" width="506" height="1100" muted loop playsinline autoplay preload="none" disablepictureinpicture disableremoteplayback tabindex="-1" role="img" aria-label="Ondas no estilo Pulso reagindo à música"></video><i class="isl"></i>
+        </div></div></div></div>
+        <h3>Ondas · Pulso <span class="v7-new">Novo</span></h3>
+        <p>Um anel de luz em volta da capa que pulsa com a batida.</p>
+      </article>
+      <article class="stage glass" data-reveal style="--d:240ms">
+        <div class="stage__phone"><div class="phone" style="--w:var(--stage-w)"><div class="phone__in"><div class="phone__screen">
+          <video class="lv" data-src="assets/v7/horizonte.mp4" poster="assets/v7/horizonte.jpg" width="506" height="1100" muted loop playsinline autoplay preload="none" disablepictureinpicture disableremoteplayback tabindex="-1" role="img" aria-label="Ondas no estilo Horizonte, um sol sobre uma grade que anda com a música"></video><i class="isl"></i>
+        </div></div></div></div>
+        <h3>Ondas · Horizonte <span class="v7-new">Novo</span></h3>
+        <p>Um sol no horizonte e uma estrada de luz que anda no ritmo da música.</p>
+      </article>
+    </div>
+    <div class="v7-waves glass" data-reveal>
+      <p><strong>8 estilos de ondas</strong> em todos os aparelhos:</p>
+      <ul><li>Ondas 3D</li><li>Espectro</li><li>Orbe</li><li>Anel Solar</li><li>Osciloscópio</li><li>Nebulosa</li><li class="is-new">Pulso</li><li class="is-new">Horizonte</li></ul>
+    </div>
+  </div>
+</section>
+
+<!-- LUME DNA -->
+<section class="sec" id="dna">
+  <div class="wrap">
+    <div class="v7-dna glass" data-reveal>
+      <div class="v7-dna__text">
+        <p class="eyebrow">Lume DNA · Feito para você</p>
+        <h2>Só músicas que você <span class="grad">nunca ouviu.</span></h2>
+        <p class="lead">O Lume DNA aprende o seu gosto e monta playlists só com músicas inéditas para você. Deixe no <strong>Mix</strong> para variar, ou <strong>trave um estilo</strong> e ele não sai dele. Não achou o seu? Digite qualquer estilo.</p>
+      </div>
+      <div class="v7-dna__side">
+        <div class="v7-dna__num"><strong class="grad">46,9 ms</strong><span>para montar a playlist</span></div>
+        <div class="v7-dna__modes"><span class="is-on">Mix do seu DNA</span><span>🔒 Estilo travado</span></div>
+        <div class="v7-dna__field">Outro estilo inédito… <b>digite qualquer um</b></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- TELAS -->
+<section class="sec sec--gallery" id="telas">
+  <div class="wrap gal-head">
+    <div class="sec-head sec-head--left">
+      <p class="eyebrow" data-reveal>Visual novo</p>
+      <h2 data-reveal style="--d:80ms">Tudo à mão, mais bonito.</h2>
+      <p class="lead" data-reveal style="--d:160ms">Início, Explorar, Busca, Biblioteca e Ajustes redesenhados na 7.0. Deslize para ver.</p>
+    </div>
+    <div class="arrows" aria-hidden="false">
+      <button class="arrow glass" type="button" data-dir="-1" aria-label="Telas anteriores"><svg width="22" height="22" aria-hidden="true"><use href="#i-chev"/></svg></button>
+      <button class="arrow glass" type="button" data-dir="1" aria-label="Próximas telas"><svg width="22" height="22" aria-hidden="true" style="transform:scaleX(-1)"><use href="#i-chev"/></svg></button>
+    </div>
+  </div>
+  <div class="gallery" tabindex="0" role="region" aria-label="Galeria de telas do app">
+    <figure class="shot"><div class="phone" style="--w:var(--shot-w)"><div class="phone__in"><div class="phone__screen"><img src="assets/v7/inicio.webp" width="720" height="1565" loading="lazy" decoding="async" alt="Início da Lume Music 7.0 com Continuar ouvindo, Feito pra agora e Em alta"><i class="isl"></i></div></div></div><figcaption>Início: continue de onde parou</figcaption></figure>
+    <figure class="shot"><div class="phone" style="--w:var(--shot-w)"><div class="phone__in"><div class="phone__screen"><img src="assets/v7/player.webp" width="720" height="1565" loading="lazy" decoding="async" alt="Tela Tocando agora com a capa do álbum"><i class="isl"></i></div></div></div><figcaption>Tocando agora com a capa</figcaption></figure>
+    <figure class="shot"><div class="phone" style="--w:var(--shot-w)"><div class="phone__in"><div class="phone__screen"><img src="assets/v7/explorar.webp" width="720" height="1565" loading="lazy" decoding="async" alt="Aba Explorar com gêneros, climas, países, décadas, lançamentos, rádios e podcasts"><i class="isl"></i></div></div></div><figcaption>Explorar: gêneros, climas, rádios e podcasts</figcaption></figure>
+    <figure class="shot"><div class="phone" style="--w:var(--shot-w)"><div class="phone__in"><div class="phone__screen"><img src="assets/v7/busca.webp" width="720" height="1565" loading="lazy" decoding="async" alt="Busca da Lume Music 7.0"><i class="isl"></i></div></div></div><figcaption>Busca até por trecho da letra</figcaption></figure>
+    <figure class="shot"><div class="phone" style="--w:var(--shot-w)"><div class="phone__in"><div class="phone__screen"><img src="assets/v7/biblioteca.webp" width="720" height="1565" loading="lazy" decoding="async" alt="Biblioteca com curtidas, baixadas, histórico e playlists"><i class="isl"></i></div></div></div><figcaption>Biblioteca: curtidas, baixadas e playlists</figcaption></figure>
+    <figure class="shot"><div class="phone" style="--w:var(--shot-w)"><div class="phone__in"><div class="phone__screen"><img src="assets/v7/ondas.webp" width="720" height="1565" loading="lazy" decoding="async" alt="Ondas reagindo à música"><i class="isl"></i></div></div></div><figcaption>Ondas que dançam com a música</figcaption></figure>
+    <figure class="shot"><div class="phone" style="--w:var(--shot-w)"><div class="phone__in"><div class="phone__screen"><img src="assets/v7/ajustes.webp" width="720" height="1565" loading="lazy" decoding="async" alt="Ajustes com equalizador, transição entre faixas e volume igual"><i class="isl"></i></div></div></div><figcaption>Ajustes simples, som do seu jeito</figcaption></figure>
+  </div>
+</section>
+
+<!-- TV E PC -->
+<section class="sec" id="telas-grandes">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="eyebrow" data-reveal>Novo na 7.0 · Lume Link</p>
+      <h2 data-reveal style="--d:80ms">Do celular pra TV <span class="grad">e pro PC.</span></h2>
+      <p class="lead" data-reveal style="--d:160ms">A Lume agora tem versão para Windows e para a TV com Fire Stick. Você liga o seu celular nelas lendo um QR Code, sem senha e sem cadastro.</p>
+    </div>
+    <div class="v7-devices">
+      <figure class="v7-dev" data-reveal>
+        <div class="v7-tv"><div class="v7-tv__scr"><img src="assets/v7/tv-a.webp" width="1600" height="900" loading="lazy" decoding="async" alt="Lume Music na TV com Fire Stick tocando uma música com as ondas Horizonte"></div></div>
+        <figcaption><strong>Fire Stick</strong>Tela feita para o controle remoto, com os 8 estilos de ondas e a letra embaixo do palco.</figcaption>
+      </figure>
+      <figure class="v7-dev" data-reveal style="--d:100ms">
+        <div class="v7-lap"><div class="v7-lap__lid"><div class="v7-lap__scr"><img src="assets/v7/win-home.webp" width="1600" height="1000" loading="lazy" decoding="async" alt="Lume Music no Windows, tela de início"></div></div><div class="v7-lap__base"></div></div>
+        <figcaption><strong>Windows 7 ao 11</strong>Funciona em PC novo e antigo, 32 e 64 bits. Instalador único ou versão portátil.</figcaption>
+      </figure>
+    </div>
+    <div class="v7-minis" data-reveal>
+      <img src="assets/v7/tv-vinil.webp" width="1600" height="900" loading="lazy" decoding="async" alt="Vinil na TV">
+      <img src="assets/v7/win-stage.webp" width="1600" height="1000" loading="lazy" decoding="async" alt="Ondas Pulso no Windows com a letra ao lado">
+      <img src="assets/v7/tv-capa.webp" width="1600" height="900" loading="lazy" decoding="async" alt="Capa do álbum na TV">
+    </div>
+    <ol class="v7-link" data-stagger>
+      <li class="glass" data-reveal><b><svg width="24" height="24" aria-hidden="true"><use href="#i-wifi"/></svg></b><span><strong>Mesmo Wi-Fi</strong><small>Celular e TV (ou PC) na mesma rede de casa.</small></span></li>
+      <li class="glass" data-reveal><b><svg width="24" height="24" aria-hidden="true"><use href="#i-qr"/></svg></b><span><strong>Leia o QR</strong><small>No celular: <em>Ajustes › Conectar TV ou Windows</em> e aponte para o QR da tela.</small></span></li>
+      <li class="glass" data-reveal><b>✓</b><span><strong>Pronto</strong><small>Sua conta, playlists e curtidas aparecem lá. Dá para ligar TV e PC juntos.</small></span></li>
+    </ol>
+  </div>
+</section>
+
+<!-- RECURSOS -->
+<section class="sec" id="recursos">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="eyebrow" data-reveal>Recursos</p>
+      <h2 data-reveal style="--d:80ms">Pequenos detalhes. Grande diferença.</h2>
+    </div>
+    <div class="features" data-stagger>
+      <article class="feat glass" data-reveal><span class="feat__ico"><svg width="26" height="26" aria-hidden="true"><use href="#i-eq"/></svg></span><h3>Transição sem silêncio</h3><p>Uma música entra enquanto a outra sai, por até 6 segundos, sem buraco e sem queda de volume. Com volume igual entre as faixas.</p></article>
+      <article class="feat glass" data-reveal><span class="feat__ico"><svg width="26" height="26" aria-hidden="true"><use href="#i-feather"/></svg></span><h3>Mais leve na bateria</h3><p>Menos efeitos pesados, fundo animado que pausa sozinho e sensor de movimento que dorme com o celular parado.</p></article>
+      <article class="feat glass" data-reveal><span class="feat__ico"><svg width="26" height="26" aria-hidden="true"><use href="#i-rotate"/></svg></span><h3>Cover Flow e Modo Carro</h3><p>Vire o celular para folhear as capas em 3D. No carro, botões gigantes e tela sempre acesa.</p></article>
+      <article class="feat glass" data-reveal><span class="feat__ico"><svg width="26" height="26" aria-hidden="true"><use href="#i-tape"/></svg></span><h3>Letra e Karaokê</h3><p>Letra sincronizada, ajuste fino do tempo e modo que abaixa a voz para você cantar.</p></article>
+      <article class="feat glass" data-reveal><span class="feat__ico"><svg width="26" height="26" aria-hidden="true"><use href="#i-mic"/></svg></span><h3>Rádios e Podcasts</h3><p>Mais de 100 mil rádios ao vivo do mundo todo e milhões de podcasts, com episódios offline.</p></article>
+      <article class="feat glass" data-reveal><span class="feat__ico"><svg width="26" height="26" aria-hidden="true"><use href="#i-offline"/></svg></span><h3>Offline e fila por QR</h3><p>Baixe para ouvir sem internet e passe sua fila para um amigo pelo QR Code.</p></article>
+      <article class="feat glass" data-reveal><span class="feat__ico"><svg width="26" height="26" aria-hidden="true"><use href="#i-lock"/></svg></span><h3>Tela de bloqueio e widgets</h3><p>Capa, vinil ou fita K7 na tela bloqueada e nos widgets da tela inicial.</p></article>
+      <article class="feat glass" data-reveal><span class="feat__ico"><svg width="26" height="26" aria-hidden="true"><use href="#i-replay"/></svg></span><h3>Mixes e Lume Replay</h3><p>Manhã leve, Foco, Treino e Madrugada com 1 toque, e o resumo das suas mais ouvidas.</p></article>
+      <article class="feat glass" data-reveal><span class="feat__ico"><svg width="26" height="26" aria-hidden="true"><use href="#i-lyrics"/></svg></span><h3>24 idiomas</h3><p>Do português ao japonês. Troque quando quiser em Ajustes › Idioma.</p></article>
+    </div>
+  </div>
+</section>
+
+<!-- VITALÍCIO -->
+<section class="sec" id="vitalicio" aria-labelledby="vit-t">
+  <div class="wrap wrap--narrow">
+    <div class="vit glass" data-reveal>
+      <p class="eyebrow">Período de teste e acesso Vitalício</p>
+      <h2 id="vit-t">Lume Music <span class="grad">Vitalício</span></h2>
+      <p class="vit__price vit__price--text"><strong>Período de teste grátis</strong><span>se gostar, adquira com pagamento único</span></p>
+      <ul class="vit__list">
+        <li><i aria-hidden="true"></i>Para sempre no seu aparelho</li>
+        <li><i aria-hidden="true"></i>Todas as atualizações</li>
+        <li><i aria-hidden="true"></i>Sem mensalidade</li>
+        <li><i aria-hidden="true"></i>Libera também a TV e o PC</li>
+      </ul>
+      <p class="vit__how">Baixe o app e aproveite o período de teste grátis automaticamente na primeira abertura, sem digitar código. Se você gostar, pode comprar o acesso Vitalício com pagamento único: o código de 6 caracteres aparece na hora depois do pagamento.</p>
+      <button type="button" class="vit__buy" id="vit-buy" data-spec>Adquirir Vitalício com Pix</button>
+      <p class="vit__msg" id="vit-msg" role="status" aria-live="polite" hidden></p>
+
+      <div class="vit__code" id="vit-done" hidden>
+        <h3>Pagamento confirmado!</h3>
+        <p>Este é o seu código vitalício:</p>
+        <output class="vit__codeval" id="vit-code" aria-label="Código vitalício"></output>
+        <button type="button" class="vit__btn vit__btn--prism" id="vit-copycode">Copiar código</button>
+        <p class="fine">No celular, abra o Lume Music, toque em “Tenho um código” e digite os 6 caracteres. Depois, crie seu PIN de recuperação.</p>
+      </div>
+
+      <div class="pixbox" id="pixbox" hidden>
+        <div class="pixbox__qr" id="pix-qr-dyn" hidden></div>
+        <div class="pixbox__txt">
+          <h3>Pague com Pix</h3>
+          <p id="pix-note"></p>
+          <div class="pixbox__btns">
+            <button type="button" class="vit__btn" id="pix-copy">Copiar Pix</button>
+          </div>
+        </div>
+      </div>
+      <button type="button" class="vit__btn vit__btn--prism" id="pix-paid" hidden>Informar pagamento de Pix anterior</button>
+      <p class="vit__msg" id="pix-msg" role="status" aria-live="polite" hidden></p>
+    </div>
+  </div>
+</section>
+
+<!-- BAIXAR -->
+<section class="sec" id="baixar">
+  <div class="wrap">
+    <div class="get glass" data-reveal>
+      <img class="get__icon" src="assets/icon-512.png" width="120" height="120" loading="lazy" decoding="async" alt="Ícone do app Lume Music">
+      <h2>Lume Music 7.0</h2>
+      <p class="lead">Escolha o seu aparelho. O aparelho em que você está aparece primeiro.</p>
+      <div class="dlrow dlrow--lg dlrow--4">
+        <div class="dlwrap" data-os="android">
+          <span class="rec-badge">Recomendado para o seu aparelho</span>
+          <a class="dl dl--lg glass" data-spec href="https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk" rel="noopener">
+            <span class="dl__ico"><svg width="32" height="32" aria-hidden="true"><use href="#i-dl-android"/></svg></span>
+            <span class="dl__t"><small>Baixar para</small><strong>Android</strong><em>Celular · Android 8 ou mais novo · 18 MB</em></span>
+          </a>
+        </div>
+        <div class="dlwrap" data-os="ios">
+          <span class="rec-badge">Recomendado para o seu aparelho</span>
+          <a class="dl dl--lg glass" data-spec href="https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa" rel="noopener">
+            <span class="dl__ico"><svg width="32" height="32" aria-hidden="true"><use href="#i-dl-iphone"/></svg></span>
+            <span class="dl__t"><small>Baixar para</small><strong>iPhone</strong><em>.ipa · LiveContainer ou SideStore · 10 MB</em></span>
+          </a>
+          <p class="dltip">Abra este site no <strong>Safari</strong>. Se o download não começar, toque e segure o botão e escolha “Baixar arquivo vinculado”.</p>
+        </div>
+        <div class="dlwrap" data-os="windows">
+          <span class="rec-badge">Recomendado para o seu aparelho</span>
+          <a class="dl dl--lg glass" data-spec href="https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Windows-Instalador.exe" rel="noopener">
+            <span class="dl__ico"><svg width="32" height="32" aria-hidden="true"><use href="#i-pc"/></svg></span>
+            <span class="dl__t"><small>Baixar para</small><strong>Windows</strong><em>Instalador · Windows 7 ao 11 · 32 e 64 bits · 6 MB</em></span>
+          </a>
+          <p class="dltip">Prefere sem instalar? Versão portátil (.zip): <a class="fine__link" href="https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Windows-64bit-Portatil.zip" rel="noopener">64 bits</a> · <a class="fine__link" href="https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Windows-32bit-Portatil.zip" rel="noopener">32 bits</a></p>
+        </div>
+        <div class="dlwrap" data-os="tv">
+          <span class="rec-badge">Recomendado para o seu aparelho</span>
+          <a class="dl dl--lg glass" data-spec href="https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-FireStick.apk" rel="noopener">
+            <span class="dl__ico"><svg width="32" height="32" aria-hidden="true"><use href="#i-tv"/></svg></span>
+            <span class="dl__t"><small>Baixar para</small><strong>Fire Stick</strong><em>TV · .apk · 18 MB</em></span>
+          </a>
+          <p class="dltip">Na TV, use o app <strong>Downloader</strong> e digite <code class="v7-code">lume-music-enq.pages.dev/tv</code>. <a class="fine__link" href="#instalar-tv">Passo a passo</a></p>
+        </div>
+      </div>
+      <p class="fine fine--dl">Ao baixar, você concorda com os <a class="fine__link" href="termos.html">Termos de Uso</a>. Todos os arquivos ficam na <a class="fine__link" href="https://github.com/Drill23/lume-music/releases/latest" rel="noopener">página oficial de versões</a>, com o código SHA-256 de cada um.</p>
+      <span class="pill">Versão 7.0.0 · Período de teste grátis · Pagamento único opcional</span>
+    </div>
+  </div>
+</section>
+
+<section class="sec sec--indep" id="independente">
+  <div class="wrap wrap--narrow">
+    <aside class="indep glass" data-reveal>
+      <h3>Um player pessoal e independente</h3>
+      <p>O Lume Music é um player de música pessoal e independente (<em>media player</em>). Ele não hospeda, não vende e não distribui músicas: apenas organiza sua biblioteca, conecta a rádios públicas abertas e reproduz conteúdo disponível publicamente, sem vínculo com plataformas de vídeo, streaming, gravadoras ou empresas de tecnologia. O uso é pessoal e de responsabilidade de cada pessoa. <a class="fine__link" href="termos.html">Leia os Termos de Uso</a>.</p>
+    </aside>
+  </div>
+</section>
+
+<!-- COMO INSTALAR -->
+<section class="sec" id="instalar">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="eyebrow" data-reveal>Passo a passo</p>
+      <h2 data-reveal style="--d:80ms">Como instalar em cada aparelho.</h2>
+      <p class="lead" data-reveal style="--d:160ms">Explicado botão por botão. Já tem uma versão antiga? Instale a 7.0 <strong>por cima</strong>, sem desinstalar: suas playlists, curtidas e seu acesso continuam.</p>
+    </div>
+    <div class="v7-jump" data-reveal>
+      <a href="#instalar-android" class="glass" data-os="android"><svg width="22" height="22" aria-hidden="true"><use href="#i-dl-android"/></svg>Android</a>
+      <a href="#instalar-iphone" class="glass" data-os="ios"><svg width="22" height="22" aria-hidden="true"><use href="#i-dl-iphone"/></svg>iPhone</a>
+      <a href="#instalar-windows" class="glass" data-os="windows"><svg width="22" height="22" aria-hidden="true"><use href="#i-pc"/></svg>Windows</a>
+      <a href="#instalar-tv" class="glass" data-os="tv"><svg width="22" height="22" aria-hidden="true"><use href="#i-tv"/></svg>Fire Stick</a>
+    </div>
+    <div class="install-grid" data-stagger>
+
+      <!-- ANDROID -->
+      <article class="install-card glass" id="instalar-android" data-os="android" data-reveal data-spec>
+        <div class="install-card__head">
+          <span class="install-card__ico"><svg width="26" height="26" aria-hidden="true"><use href="#i-dl-android"/></svg></span>
+          <div><h3>Android <span class="install-tag">Seu aparelho</span></h3><p class="install-card__sub">Arquivo .apk · Instalação direta</p></div>
+        </div>
+        <div class="need"><p class="need__t">O que você precisa</p><ul class="need__list"><li>Android 8 ou mais novo</li><li>O navegador <strong>Chrome</strong> (ou o da sua marca)</li><li>Uns <strong>100 MB</strong> livres</li></ul></div>
+        <details class="guide" open><summary><span>Passo a passo</span><i aria-hidden="true"></i></summary><div class="guide__body"><ol class="install-steps">
+<li><b>1</b><span><strong>Baixe o arquivo .apk</strong><small>Toque em <a class="fine__link" href="#baixar">Baixar para Android</a>. Se o Chrome avisar que o arquivo pode ser perigoso, toque em <strong>Baixar mesmo assim</strong>.</small></span></li>
+<li><b>2</b><span><strong>Abra o arquivo baixado</strong><small>Toque na notificação de download ou abra <strong>Arquivos › Downloads</strong> e toque em <code>Lume-Music-Android.apk</code>.</small></span></li>
+<li><b>3</b><span><strong>Permita instalar desta fonte</strong><small>Se aparecer <em>“Por segurança, seu telefone não permite instalar apps desconhecidos”</em>, toque em <strong>Configurações</strong>, ligue <strong>Permitir desta fonte</strong> e volte. O caminho de cada marca está logo abaixo.</small></span></li>
+<li><b>4</b><span><strong>Toque em Instalar</strong><small>Espere terminar e toque em <strong>Abrir</strong>. Na primeira abertura você já ganha os dias grátis, sem digitar código.</small></span></li>
+</ol></div></details>
+        <details class="guide"><summary><span>Onde liberar em cada marca</span><i aria-hidden="true"></i></summary><div class="guide__body"><ul class="guide__list">
+<li><strong>Samsung (One UI 6 ou mais novo):</strong> primeiro desligue o <strong>Bloqueador automático</strong>: <strong>Configurações › Segurança e privacidade › Bloqueador automático</strong> › desligue a chave (pede senha ou digital). Depois: <strong>Configurações › Aplicativos › ⋮ › Acesso especial › Instalar aplicativos desconhecidos</strong> › <strong>Chrome</strong> (ou <strong>Meus Arquivos</strong>) › <strong>Permitido</strong>. Pode religar o Bloqueador depois de instalar (mas com ele ligado, atualizações do Lume Music não instalam).</li>
+<li><strong>Xiaomi, Redmi e POCO (HyperOS / MIUI):</strong> <strong>Configurações › Privacidade e proteção</strong> (ou <strong>Apps</strong>) › <strong>Permissões especiais › Instalar apps desconhecidos</strong> › <strong>Chrome</strong> › <strong>Permitir</strong>. Se aparecer a verificação de segurança, aguarde e toque em <strong>Continuar instalação</strong>.</li>
+<li><strong>Motorola, Pixel e Android puro:</strong> <strong>Configurações › Apps › Acesso especial a apps › Instalar apps desconhecidos › Chrome › Permitir desta fonte</strong>.</li>
+</ul></div></details>
+        <details class="guide"><summary><span>Atualizar, TV/PC e Android Auto</span><i aria-hidden="true"></i></summary><div class="guide__body"><ul class="guide__list">
+<li>O app avisa quando sai versão nova (ou toque em <strong>Ajustes › Verificar atualizações</strong>). O download e a instalação acontecem dentro do próprio app.</li>
+<li>Sempre instale <strong>por cima</strong> da versão anterior, <strong>sem desinstalar</strong>: assim playlists, curtidas e seu acesso continuam salvos.</li>
+<li>Para ligar na TV ou no PC: <strong>Ajustes › Conectar TV ou Windows (QR Code)</strong>.</li>
+<li>No <strong>Android Auto</strong>, apps instalados fora da Play Store aparecem depois de ligar <em>Fontes desconhecidas</em>: no app Android Auto › Configurações › toque 10 vezes em <strong>Versão</strong> › ⋮ › <strong>Configurações do desenvolvedor</strong> › <strong>Fontes desconhecidas</strong>.</li>
+</ul></div></details>
+      </article>
+
+      <!-- IPHONE -->
+      <article class="install-card glass" id="instalar-iphone" data-os="ios" data-reveal data-spec style="--d:80ms">
+        <div class="install-card__head">
+          <span class="install-card__ico"><svg width="26" height="26" aria-hidden="true"><use href="#i-dl-iphone"/></svg></span>
+          <div><h3>iPhone <span class="install-tag">Seu aparelho</span></h3><p class="install-card__sub">Arquivo .ipa · LiveContainer ou SideStore</p></div>
+        </div>
+        <div class="need"><p class="need__t">O que você precisa</p><ul class="need__list">
+<li>iPhone com senha, iOS 18 ou mais novo, e <strong>Wi-Fi</strong></li>
+<li>Um <strong>computador</strong> (Mac ou Windows) e o cabo, <strong>só na primeira vez</strong></li>
+<li>Um <strong>Apple ID</strong> (pode ser grátis)</li>
+<li>Os apps <strong>LocalDevVPN</strong> (App Store) e <strong>SideStore</strong> ou <strong>LiveContainer + SideStore</strong> (instalados pelo <strong>iloader</strong> no computador)</li>
+</ul></div>
+        <details class="guide" open><summary><span>1. Preparar o iPhone (só na primeira vez)</span><i aria-hidden="true"></i></summary><div class="guide__body"><ol class="install-steps">
+<li><b>1</b><span><strong>Instale o LocalDevVPN</strong><small>Na <strong>App Store</strong>, procure <strong>LocalDevVPN</strong> e instale. Abra e toque em <strong>“Connect”</strong>. Se aparecer <em>“Allow VPN Configurations”</em>, toque em <strong>Permitir</strong> e digite a senha do iPhone.</small></span></li>
+<li><b>2</b><span><strong>Baixe o iloader no computador</strong><small>Entre em <a class="fine__link" href="https://iloader.app" target="_blank" rel="noopener">iloader.app</a> e instale. <em>No Windows, instale o iTunes antes.</em></small></span></li>
+<li><b>3</b><span><strong>Ligue o iPhone no computador</strong><small>Use o cabo. No iPhone, toque em <strong>Confiar</strong> em <em>“Confiar neste computador?”</em> e digite a senha.</small></span></li>
+<li><b>4</b><span><strong>Instale pelo iloader</strong><small>Abra o iloader, entre com seu <strong>Apple ID</strong>, escolha o seu iPhone e clique em <strong>“LiveContainer+SideStore”</strong> (recomendado, apps ilimitados) ou em <strong>“Install SideStore (Stable)”</strong>.</small></span></li>
+<li><b>5</b><span><strong>Confie no seu Apple ID</strong><small>No iPhone: <strong>Ajustes › Geral › VPN e Gerenciamento de Dispositivos</strong> › em <em>App de Desenvolvedor</em> toque no seu e-mail › <strong>Confiar</strong> › <strong>Confiar</strong>.</small></span></li>
+<li><b>6</b><span><strong>Ligue o Modo de Desenvolvedor</strong><small><strong>Ajustes › Privacidade e Segurança</strong> › role até o fim › <strong>Modo de Desenvolvedor</strong> › ligue. O iPhone reinicia; ao voltar, toque em <strong>Ativar</strong> e digite a senha.</small></span></li>
+<li><b>7</b><span><strong>Entre no SideStore</strong><small>Abra o <strong>LocalDevVPN</strong> e toque em <strong>“Connect”</strong>. Depois abra o <strong>SideStore</strong> (no LiveContainer, é o botão no topo à esquerda) e entre com o <strong>mesmo Apple ID</strong>. Pronto: o iPhone está preparado.</small></span></li>
+</ol></div></details>
+        <details class="guide"><summary><span>2. Instalar pelo LiveContainer <em class="guide__tag">Recomendado</em></span><i aria-hidden="true"></i></summary><div class="guide__body"><ol class="install-steps">
+<li><b>1</b><span><strong>Baixe o Lume Music pelo Safari</strong><small>Toque em <a class="fine__link" href="#baixar">Baixar para iPhone</a> e confirme. O arquivo vai para <strong>Arquivos › Downloads</strong>.</small></span></li>
+<li><b>2</b><span><strong>Importe o certificado (só na 1ª vez)</strong><small>Com o LocalDevVPN conectado, abra o SideStore de dentro do LiveContainer › <strong>My Apps</strong> › <strong>“Refresh All”</strong>. Feche, volte ao LiveContainer › <strong>Settings</strong> › <strong>“Import Certificate from SideStore”</strong> › <strong>OK</strong>. O botão passa a dizer <em>“Remove Certificate”</em>.</small></span></li>
+<li><b>3</b><span><strong>Adicione o Lume Music</strong><small>No LiveContainer, toque no <strong>+</strong> no canto superior direito, abra <strong>Downloads</strong> e escolha <code>Lume-Music-iPhone.ipa</code>. Se já tinha uma versão e ele perguntar o que fazer, escolha <strong>substituir</strong>: seus dados ficam.</small></span></li>
+<li><b>4</b><span><strong>Abra e aproveite</strong><small>Toque no <strong>Lume Music</strong> na lista. Na primeira abertura você já ganha os dias grátis, sem digitar código.</small></span></li>
+</ol></div></details>
+        <details class="guide"><summary><span>2. Instalar só pelo SideStore</span><i aria-hidden="true"></i></summary><div class="guide__body"><ol class="install-steps">
+<li><b>1</b><span><strong>Baixe o Lume Music pelo Safari</strong><small>Toque em <a class="fine__link" href="#baixar">Baixar para iPhone</a> e confirme. O arquivo vai para <strong>Arquivos › Downloads</strong>.</small></span></li>
+<li><b>2</b><span><strong>Ligue o LocalDevVPN</strong><small>Abra o LocalDevVPN e toque em <strong>“Connect”</strong>. Sem ele, o SideStore não instala nem renova apps.</small></span></li>
+<li><b>3</b><span><strong>Instale pelo SideStore</strong><small>Abra o SideStore › aba <strong>My Apps</strong> › toque no <strong>+</strong> › escolha <code>Lume-Music-iPhone.ipa</code> e espere terminar.</small></span></li>
+<li><b>4</b><span><strong>Abra e aproveite</strong><small>O Lume Music aparece na tela inicial. Na primeira abertura você já ganha os dias grátis.</small></span></li>
+</ol></div></details>
+        <details class="guide"><summary><span>Manter funcionando, atualizar e TV/PC</span><i aria-hidden="true"></i></summary><div class="guide__body"><ul class="guide__list">
+<li><strong>A cada 7 dias</strong> (limite da Apple para Apple ID grátis): ligue o <strong>LocalDevVPN</strong>, abra o SideStore › <strong>My Apps</strong> › <strong>“Refresh All”</strong>. Seus dados continuam.</li>
+<li>Com Apple ID grátis, o SideStore deixa até <strong>3 apps</strong> ativos ao mesmo tempo. O <strong>LiveContainer</strong> resolve isso: dentro dele cabem quantos apps você quiser.</li>
+<li><strong>Atualizar o Lume Music:</strong> o app avisa sozinho. Baixe o .ipa novo e adicione por cima. Playlists, curtidas e acesso continuam salvos.</li>
+<li><strong>Ligar na TV ou no PC:</strong> <strong>Ajustes › Conectar TV ou Windows</strong>. Na primeira vez o iPhone pergunta se pode <em>“encontrar dispositivos na rede local”</em>: toque em <strong>Permitir</strong>.</li>
+</ul></div></details>
+        <p class="install-note">Guias oficiais: <a class="fine__link" href="https://docs.sidestore.io/docs/installation/prerequisites" target="_blank" rel="noopener">SideStore</a> · <a class="fine__link" href="https://github.com/LiveContainer/LiveContainer" target="_blank" rel="noopener">LiveContainer</a> · <a class="fine__link" href="https://iloader.app" target="_blank" rel="noopener">iloader</a>.</p>
+      </article>
+
+      <!-- WINDOWS -->
+      <article class="install-card glass" id="instalar-windows" data-os="windows" data-reveal data-spec>
+        <div class="install-card__head">
+          <span class="install-card__ico"><svg width="26" height="26" aria-hidden="true"><use href="#i-pc"/></svg></span>
+          <div><h3>Windows <span class="v7-new">Novo</span> <span class="install-tag">Seu aparelho</span></h3><p class="install-card__sub">Instalador .exe ou versão portátil .zip</p></div>
+        </div>
+        <div class="need"><p class="need__t">O que você precisa</p><ul class="need__list"><li>Windows <strong>7, 8, 10 ou 11</strong>, de 32 ou 64 bits</li><li><strong>Internet</strong> durante a instalação</li><li>Uns <strong>150 MB</strong> livres</li><li>Seu celular com o Lume Music, para conectar a conta</li></ul></div>
+        <details class="guide" open><summary><span>Passo a passo (instalador)</span><i aria-hidden="true"></i></summary><div class="guide__body"><ol class="install-steps">
+<li><b>1</b><span><strong>Baixe o instalador</strong><small>Clique em <a class="fine__link" href="#baixar">Baixar para Windows</a>. Um instalador só serve para 32 e 64 bits. Se o navegador perguntar, escolha <strong>Manter</strong>.</small></span></li>
+<li><b>2</b><span><strong>Abra o arquivo</strong><small>Abra <code>Lume-Music-Windows-Instalador.exe</code> na pasta <strong>Downloads</strong>.</small></span></li>
+<li><b>3</b><span><strong>Passe pelo aviso azul do Windows</strong><small>Se aparecer <em>“O Windows protegeu o computador”</em>, clique em <strong>Mais informações</strong> e depois em <strong>Executar assim mesmo</strong>. Se perguntar <em>“Deseja permitir que este app faça alterações?”</em>, clique em <strong>Sim</strong>.</small></span></li>
+<li><b>4</b><span><strong>Instale e espere</strong><small>Clique em <strong>Instalar</strong>. Se faltar algo no seu PC, o instalador baixa sozinho um componente oficial (no Windows 10/11, o WebView2 da Microsoft; no Windows 7/8, um navegador compatível). Deixe terminar.</small></span></li>
+<li><b>5</b><span><strong>Libere a rede</strong><small>Ao abrir a Lume pela primeira vez, o Windows pode perguntar sobre o <strong>Firewall</strong>. Marque <strong>Redes privadas</strong> e clique em <strong>Permitir acesso</strong>. Sem isso, o celular não acha o PC.</small></span></li>
+<li><b>6</b><span><strong>Conecte o celular</strong><small>O PC mostra um QR Code. No celular: <strong>Ajustes › Conectar TV ou Windows (QR Code)</strong> e aponte para a tela. Pronto.</small></span></li>
+</ol></div></details>
+        <details class="guide"><summary><span>Versão portátil (sem instalar)</span><i aria-hidden="true"></i></summary><div class="guide__body"><ol class="install-steps">
+<li><b>1</b><span><strong>Descubra se o PC é 32 ou 64 bits</strong><small>Windows 10/11: <strong>Configurações › Sistema › Sobre › Tipo de sistema</strong>. Windows 7: <strong>Painel de Controle › Sistema</strong>. Na dúvida, use o instalador.</small></span></li>
+<li><b>2</b><span><strong>Baixe o .zip certo</strong><small><a class="fine__link" href="https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Windows-64bit-Portatil.zip" rel="noopener">Portátil 64 bits</a> ou <a class="fine__link" href="https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Windows-32bit-Portatil.zip" rel="noopener">Portátil 32 bits</a>.</small></span></li>
+<li><b>3</b><span><strong>Extraia tudo</strong><small>Clique com o botão direito no .zip › <strong>Extrair tudo…</strong> › <strong>Extrair</strong>. Não abra o programa de dentro do .zip.</small></span></li>
+<li><b>4</b><span><strong>Abra o LumeMusic.exe</strong><small>Dentro da pasta extraída. Os arquivos <code>WebView2Loader.dll</code> e <code>lume-music.ico</code> precisam ficar junto dele.</small></span></li>
+</ol></div></details>
+      </article>
+
+      <!-- FIRE STICK -->
+      <article class="install-card glass" id="instalar-tv" data-os="tv" data-reveal data-spec style="--d:80ms">
+        <div class="install-card__head">
+          <span class="install-card__ico"><svg width="26" height="26" aria-hidden="true"><use href="#i-tv"/></svg></span>
+          <div><h3>Fire Stick <span class="v7-new">Novo</span> <span class="install-tag">Seu aparelho</span></h3><p class="install-card__sub">Pelo app Downloader · sem computador</p></div>
+        </div>
+        <div class="need"><p class="need__t">O que você precisa</p><ul class="need__list"><li>Um <strong>Fire TV Stick</strong> (qualquer modelo) e o controle</li><li>A TV no <strong>mesmo Wi-Fi</strong> do celular</li><li>O app grátis <strong>Downloader</strong> (ícone laranja)</li><li>Seu celular com o Lume Music, para conectar a conta</li></ul></div>
+        <details class="guide" open><summary><span>Passo a passo</span><i aria-hidden="true"></i></summary><div class="guide__body"><ol class="install-steps">
+<li><b>1</b><span><strong>Instale o Downloader</strong><small>Na tela inicial da TV, vá na <strong>lupa (Buscar)</strong>, digite <strong>Downloader</strong>, escolha o ícone laranja e clique em <strong>Baixar</strong> (ou <strong>Obter</strong>).</small></span></li>
+<li><b>2</b><span><strong>Ative o modo desenvolvedor (só uma vez)</strong><small><strong>Configurações (engrenagem) › Minha Fire TV › Sobre</strong> › clique <strong>7 vezes</strong> no nome do aparelho (ex.: <em>Fire TV Stick</em>) até aparecer <em>“Você agora é um desenvolvedor”</em>. Volte uma tela.</small></span></li>
+<li><b>3</b><span><strong>Permita o Downloader instalar apps</strong><small><strong>Minha Fire TV › Opções do desenvolvedor › Instalar apps desconhecidos</strong> › <strong>Downloader</strong> › <strong>Ativado</strong>. Em modelos antigos, a opção chama <em>“Apps de fontes desconhecidas”</em> e é só ligar.</small></span></li>
+<li><b>4</b><span><strong>Baixe a Lume pelo Downloader</strong><small>Abra o Downloader (se pedir acesso a arquivos, <strong>Permitir</strong>). No campo de endereço digite <code class="v7-code">lume-music-enq.pages.dev/tv</code> e clique em <strong>Ir</strong>.</small></span></li>
+<li><b>5</b><span><strong>Instale</strong><small>Quando terminar de baixar, clique em <strong>Instalar</strong> e depois em <strong>Abrir</strong>. Se o Downloader perguntar se quer apagar o arquivo, escolha <strong>Excluir</strong> para liberar espaço.</small></span></li>
+<li><b>6</b><span><strong>Conecte o celular</strong><small>A TV mostra um QR Code. No celular: <strong>Ajustes › Conectar TV ou Windows (QR Code)</strong> e aponte para a TV. Sua conta e suas playlists aparecem na hora.</small></span></li>
+</ol></div></details>
+        <details class="guide"><summary><span>Atualizar e dicas da TV</span><i aria-hidden="true"></i></summary><div class="guide__body"><ul class="guide__list">
+<li><strong>Para atualizar:</strong> repita os passos 4 e 5. A versão nova entra por cima.</li>
+<li><strong>Nunca desinstale</strong> para atualizar: desinstalando, a TV perde a conexão com o celular e você precisa ler o QR de novo.</li>
+<li>Para achar a Lume depois: segure o botão <strong>Início</strong> do controle › <strong>Apps</strong>. Dá para mover o ícone para a primeira fileira.</li>
+<li>Também dá para baixar o arquivo da TV no computador: <a class="fine__link" href="https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-FireStick.apk" rel="noopener">Lume-Music-FireStick.apk</a>.</li>
+</ul></div></details>
+      </article>
+
+    </div>
+  </div>
+</section>
+
+<!-- AJUDA: PROBLEMAS -->
+<section class="sec" id="ajuda">
+  <div class="wrap wrap--narrow">
+    <div class="sec-head">
+      <p class="eyebrow" data-reveal>Deu erro?</p>
+      <h2 data-reveal style="--d:80ms">Resolva aqui.</h2>
+      <p class="lead" data-reveal style="--d:160ms">Os problemas que mais impedem a instalação e como corrigir cada um, por aparelho.</p>
+    </div>
+
+    <h3 class="v7-trouble-h" data-reveal><svg width="22" height="22" aria-hidden="true"><use href="#i-dl-android"/></svg>Android</h3>
+    <div class="faq" data-stagger>
+      <details class="glass" data-reveal><summary><span>“App bloqueado” ou alerta do Play Protect</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Como a Lume não está na Play Store, o Play Protect pode avisar. Toque em <strong>Mais detalhes</strong> e depois em <strong>Instalar mesmo assim</strong>. Se só aparecer o botão <strong>OK</strong>: abra a <strong>Play Store</strong> › sua foto › <strong>Play Protect</strong> › ⚙ › desligue <strong>Verificar apps com o Play Protect</strong>, instale a Lume e religue depois.</p></div></details>
+      <details class="glass" data-reveal><summary><span>“Instalação bloqueada” na Samsung</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>É o <strong>Bloqueador automático</strong>. Desligue em <strong>Configurações › Segurança e privacidade › Bloqueador automático</strong>, instale e, se quiser, religue depois. Com ele ligado, as atualizações da Lume não instalam.</p></div></details>
+      <details class="glass" data-reveal><summary><span>“Configuração restrita” (Android 13 ao 15)</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Abra <strong>Configurações › Apps › Chrome</strong> (ou o app que abriu o arquivo) › <strong>⋮</strong> no topo › <strong>Permitir configurações restritas</strong>. Depois abra o .apk de novo.</p></div></details>
+      <details class="glass" data-reveal><summary><span>“App não instalado”</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Quase sempre é um destes três: <strong>pouco espaço</strong> (libere uns 200 MB), <strong>download incompleto</strong> (apague o .apk e baixe de novo pelo Wi-Fi) ou uma <strong>Lume instalada de outro lugar</strong> (por exemplo, uma cópia que alguém te passou). Neste último caso, aí sim desinstale a antiga e instale a do site.</p></div></details>
+      <details class="glass" data-reveal><summary><span>O arquivo baixa como .zip ou .bin</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Alguns navegadores renomeiam o arquivo. Baixe pelo <strong>Chrome</strong>. Se mesmo assim vier com outro nome, renomeie para <code>Lume-Music-Android.apk</code> no app Arquivos e toque nele.</p></div></details>
+    </div>
+
+    <h3 class="v7-trouble-h" data-reveal><svg width="22" height="22" aria-hidden="true"><use href="#i-dl-iphone"/></svg>iPhone</h3>
+    <div class="faq" data-stagger>
+      <details class="glass" data-reveal><summary><span>O Safari não baixa o .ipa</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Toque e segure o botão <strong>Baixar para iPhone</strong> › <strong>Baixar arquivo vinculado</strong>. O arquivo vai para <strong>Arquivos › Downloads</strong>. Se o Safari abrir uma página de texto, volte e tente de novo pelo botão da <a class="fine__link" href="https://github.com/Drill23/lume-music/releases/latest" rel="noopener">página de versões</a>.</p></div></details>
+      <details class="glass" data-reveal><summary><span>Erro de conexão / “VPN not connected”</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Confirme o <strong>Wi-Fi</strong> ligado (dados móveis não servem) e o <strong>LocalDevVPN</strong> em <em>Connected</em>. Feche e abra o SideStore. Desligue bloqueadores de anúncio ou DNS enquanto instala.</p></div></details>
+      <details class="glass" data-reveal><summary><span>“Desenvolvedor não confiável”</span><i aria-hidden="true"></i></summary><div class="faq__a"><p><strong>Ajustes › Geral › VPN e Gerenciamento de Dispositivos</strong> › toque no seu e-mail › <strong>Confiar</strong>.</p></div></details>
+      <details class="glass" data-reveal><summary><span>O app parou de abrir depois de uns dias</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Passaram os 7 dias da Apple. Ligue o <strong>LocalDevVPN</strong>, abra o SideStore › <strong>My Apps</strong> › <strong>“Refresh All”</strong>. Seus dados continuam.</p></div></details>
+      <details class="glass" data-reveal><summary><span>“Pairing file” inválido (depois de atualizar o iOS)</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Ligue no computador, abra o iloader › <strong>“Delete Stored Pairing”</strong> › toque em <strong>Confiar</strong> no iPhone › <strong>“Manage Pairing File”</strong> › <strong>“Place”</strong> ao lado do SideStore.</p></div></details>
+      <details class="glass" data-reveal><summary><span>LiveContainer: “Certificate not found”</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>No SideStore de dentro do LiveContainer › Settings › <strong>“Export Signing Certificate…”</strong>, crie uma senha e salve. Depois, no LiveContainer › Settings › <strong>“Import Certificate”</strong>, escolha o arquivo e digite a senha.</p></div></details>
+    </div>
+
+    <h3 class="v7-trouble-h" data-reveal><svg width="22" height="22" aria-hidden="true"><use href="#i-pc"/></svg>Windows</h3>
+    <div class="faq" data-stagger>
+      <details class="glass" data-reveal><summary><span>O navegador diz que o arquivo “não é baixado com frequência”</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>No <strong>Edge</strong>: passe o mouse no download › <strong>⋯</strong> › <strong>Manter</strong> › <strong>Mostrar mais</strong> › <strong>Manter mesmo assim</strong>. No <strong>Chrome</strong>: clique em <strong>Manter</strong> (ou <strong>Baixar arquivo suspeito</strong>). É só porque o programa é novo e ainda pouco baixado.</p></div></details>
+      <details class="glass" data-reveal><summary><span>“O Windows protegeu o computador”</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>É o SmartScreen. Clique em <strong>Mais informações</strong> e depois em <strong>Executar assim mesmo</strong>.</p></div></details>
+      <details class="glass" data-reveal><summary><span>O antivírus apagou ou bloqueou o programa</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>No Windows Defender: <strong>Segurança do Windows › Proteção contra vírus e ameaças › Histórico de proteção</strong> › abra o item do Lume Music › <strong>Ações › Permitir no dispositivo</strong> (ou <strong>Restaurar</strong>). Depois rode o instalador de novo. Em outros antivírus, adicione a pasta do Lume Music nas <em>exceções</em>. O instalador também mostra esse passo a passo se perceber o bloqueio.</p></div></details>
+      <details class="glass" data-reveal><summary><span>Abre e fica com a tela branca ou vazia</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Falta o componente de janela da Microsoft. Rode o instalador de novo <strong>com internet</strong> (ele baixa sozinho) ou instale o <a class="fine__link" href="https://developer.microsoft.com/microsoft-edge/webview2/" target="_blank" rel="noopener">WebView2 Runtime</a> oficial e abra a Lume de novo. No Windows 7/8, a Lume abre num navegador compatível que o instalador coloca para você.</p></div></details>
+      <details class="glass" data-reveal><summary><span>Versão portátil: “WebView2Loader.dll não encontrado”</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>O programa foi aberto de dentro do .zip ou só o .exe foi copiado. Clique com o botão direito no .zip › <strong>Extrair tudo</strong> e abra o <code>LumeMusic.exe</code> dentro da pasta extraída.</p></div></details>
+      <details class="glass" data-reveal><summary><span>Não sei se meu PC é 32 ou 64 bits</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Use o <strong>instalador</strong>: ele descobre sozinho. Se quiser conferir: Windows 10/11 em <strong>Configurações › Sistema › Sobre › Tipo de sistema</strong>; Windows 7 em <strong>Painel de Controle › Sistema</strong>.</p></div></details>
+    </div>
+
+    <h3 class="v7-trouble-h" data-reveal><svg width="22" height="22" aria-hidden="true"><use href="#i-tv"/></svg>Fire Stick</h3>
+    <div class="faq" data-stagger>
+      <details class="glass" data-reveal><summary><span>Não aparece “Opções do desenvolvedor”</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Ela fica escondida. Vá em <strong>Configurações › Minha Fire TV › Sobre</strong> e clique <strong>7 vezes</strong> no nome do aparelho. Aparece <em>“Você agora é um desenvolvedor”</em> e a opção surge no menu anterior.</p></div></details>
+      <details class="glass" data-reveal><summary><span>O Downloader não baixa ou dá erro no endereço</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Confira se digitou exatamente <code class="v7-code">lume-music-enq.pages.dev/tv</code>, sem espaços. Se a TV estiver sem internet, o download não começa: teste abrindo outro app de vídeo. Se continuar, reinicie a Fire Stick (segure <strong>Selecionar + Play</strong> por 5 segundos).</p></div></details>
+      <details class="glass" data-reveal><summary><span>“App não instalado” na TV</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>A Fire Stick tem pouco espaço. Em <strong>Configurações › Aplicativos › Gerenciar aplicativos instalados</strong>, limpe o cache de apps grandes ou desinstale os que não usa, e apague downloads antigos no Downloader. Depois baixe de novo.</p></div></details>
+      <details class="glass" data-reveal><summary><span>Instalar fica cinza ou não responde</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>O Downloader ainda não tem permissão. Volte ao passo 3: <strong>Opções do desenvolvedor › Instalar apps desconhecidos › Downloader › Ativado</strong>.</p></div></details>
+    </div>
+
+    <h3 class="v7-trouble-h" data-reveal><svg width="22" height="22" aria-hidden="true"><use href="#i-qr"/></svg>Conectar celular na TV ou no PC</h3>
+    <div class="faq" data-stagger>
+      <details class="glass" data-reveal><summary><span>Li o QR e não conectou</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Os dois aparelhos precisam estar no <strong>mesmo Wi-Fi</strong>. Rede de <strong>visitantes/convidados</strong> do roteador não deixa os aparelhos se verem: use a rede principal. Desligue <strong>VPN</strong> e <strong>dados móveis</strong> no celular enquanto conecta. O QR da TV/PC se atualiza sozinho quando a rede muda.</p></div></details>
+      <details class="glass" data-reveal><summary><span>No iPhone não acontece nada ao ler o QR</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>O iPhone precisa de permissão para <strong>Rede Local</strong>. Abra <strong>Ajustes › Privacidade e Segurança › Rede Local</strong> e ligue o <strong>Lume Music</strong> (ou o <strong>LiveContainer</strong>, se instalou por ele). Depois leia o QR de novo.</p></div></details>
+      <details class="glass" data-reveal><summary><span>O celular não acha o PC com Windows</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>O Firewall está bloqueando. Deixe a rede como <strong>Privada</strong> (<strong>Configurações › Rede e Internet › Wi-Fi</strong> › sua rede › <strong>Perfil de rede: Privada</strong>) e permita a Lume em <strong>Painel de Controle › Firewall do Windows Defender › Permitir um aplicativo</strong> › marque <strong>Lume Music</strong> em <strong>Privada</strong>.</p></div></details>
+      <details class="glass" data-reveal><summary><span>“Esse celular ainda não tem acesso liberado”</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>A TV e o PC usam o acesso do celular. Abra a Lume no celular, ative o teste grátis ou o Vitalício e leia o QR de novo. Com o Vitalício, a TV e o PC ficam liberados para sempre; no teste, a liberação vale por até 30 dias e é só ler o QR de novo.</p></div></details>
+    </div>
+  </div>
+</section>
+
+<!-- PERGUNTAS -->
+<section class="sec" id="perguntas">
+  <div class="wrap wrap--narrow">
+    <div class="sec-head">
+      <p class="eyebrow" data-reveal>Dúvidas</p>
+      <h2 data-reveal style="--d:80ms">Perguntas frequentes.</h2>
+    </div>
+    <div class="faq" data-stagger>
+      <details class="glass" data-reveal><summary><span>Qual arquivo eu baixo?</span><i aria-hidden="true"></i></summary><div class="faq__a"><p><strong>Celular Android:</strong> Lume-Music-Android.apk. <strong>iPhone:</strong> Lume-Music-iPhone.ipa. <strong>Computador:</strong> o instalador do Windows (serve para 32 e 64 bits). <strong>TV com Fire Stick:</strong> instale pela própria TV com o app Downloader, digitando <code class="v7-code">lume-music-enq.pages.dev/tv</code>.</p></div></details>
+      <details class="glass" data-reveal><summary><span>Já tenho a Lume. Perco minhas coisas ao atualizar para a 7.0?</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Não, desde que você instale <strong>por cima</strong>, sem desinstalar. Playlists, curtidas, downloads e seu acesso continuam.</p></div></details>
+      <details class="glass" data-reveal><summary><span>Preciso pagar de novo para usar na TV ou no PC?</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Não. A TV e o computador usam o acesso do seu celular: é só ler o QR Code. Dá para ligar a TV e o PC ao mesmo tempo.</p></div></details>
+      <details class="glass" data-reveal><summary><span>Por que o celular ou o Windows diz que o arquivo pode ser perigoso?</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Porque a Lume não vem de uma loja oficial (Play Store, App Store ou Microsoft Store). O aviso aparece para qualquer app instalado fora delas. Baixe sempre pelos botões deste site: os arquivos vêm da página oficial do projeto, com o código SHA-256 publicado para conferência.</p></div></details>
+      <details class="glass" data-reveal><summary><span>Funciona em TV Box ou TV com Android TV?</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>A versão de TV foi feita e testada no Fire Stick. Em TV Box e Android TV o mesmo arquivo costuma funcionar (instale pelo Downloader da loja da TV), mas ainda não testamos todos os modelos.</p></div></details>
+      <details class="glass" data-reveal><summary><span>Preciso de código?</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Não para começar. Na primeira abertura, você ganha dias grátis automaticamente sem digitar nada. O código de 6 caracteres é usado depois para ativar o Vitalício ou um código que você recebeu.</p></div></details>
+      <details class="glass" data-reveal><summary><span>Como funciona o acesso?</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Ao instalar, você ganha um período de teste grátis automaticamente, sem digitar nada. Se você gostar do aplicativo, pode adquirir a licença vitalícia do software (player e recursos) em pagamento único, sem mensalidade. O valor remunera apenas o aplicativo e sua manutenção, não catálogos de terceiros.</p></div></details>
+      <details class="glass" data-reveal><summary><span>Comprei e troquei de celular, e agora?</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>No celular antigo, vá em Ajustes › Seu acesso › Transferir para outro aparelho e digite o código no novo. Perdeu o celular? Use seu código vitalício e o PIN de recuperação que você criou na compra. Se não lembrar, toque em “Esqueci meu PIN” para recuperar pela sua pergunta secreta. O vitalício é pessoal: funciona em um celular por vez.</p></div></details>
+      <details class="glass" data-reveal><summary><span>Posso passar meu código para outra pessoa?</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Não. O vitalício é pessoal e funciona em um celular por vez; quem quiser também pode testar grátis e adquirir o seu com pagamento único.</p></div></details>
+      <details class="glass" data-reveal><summary><span>Funciona sem internet?</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Sim, com as músicas baixadas. Baixe o que quiser ouvir e toque sem conexão.</p></div></details>
+      <details class="glass" data-reveal><summary><span>Em quais idiomas o app funciona?</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Em 24 idiomas. Troque quando quiser em Ajustes › Idioma.</p></div></details>
+      <details class="glass" data-reveal><summary><span>O Lume Music tem ligação com alguma plataforma de música?</span><i aria-hidden="true"></i></summary><div class="faq__a"><p>Não. O Lume Music é um projeto independente, sem afiliação, parceria, patrocínio ou aprovação de nenhuma plataforma de vídeo, streaming, gravadora ou empresa de tecnologia. Ele não hospeda músicas: organiza e reproduz conteúdo disponível publicamente, para uso pessoal. Veja os <a class="fine__link" href="termos.html">Termos de Uso</a>.</p></div></details>
+    </div>
+  </div>
+</section>
+
 </main>
+
+<footer class="foot">
+  <div class="wrap foot__in">
+    <a class="brand" href="#topo"><img src="assets/mark.png" width="28" height="28" alt=""><span>Lume Music</span></a>
+    <p>Desenvolvido por A.A · <a href="https://drill23.github.io/demerzel-studio/" rel="noopener">Demerzel Studio</a></p>
+    <p class="foot__legal">Lume Music é um projeto independente, sem afiliação, patrocínio ou aprovação de YouTube, Google, Apple, Amazon, Microsoft, Spotify ou qualquer outra empresa. Todas as marcas pertencem aos seus donos. O app não hospeda músicas; o uso é pessoal e de responsabilidade de cada pessoa. <a href="termos.html">Termos de Uso</a></p>
+    <p class="foot__c">© 2026 Lume Music · Versão 7.0.0</p>
+  </div>
+</footer>
+
+<script src="app.js?v=20261206-700" defer></script>
 </body>
 </html>
