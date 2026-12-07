@@ -108,8 +108,7 @@ import kotlin.math.roundToInt
 fun RootScreen() {
     val haze = rememberHazeState()
     val scrollRegistry = remember { ScrollTopRegistry() }
-    val visited = remember { mutableSetOf(AppTab.HOME) }
-    visited.add(AppModel.tab)
+    val tabStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val hasTrack = AudioPlayer.currentTrack != null
     // Espaço inferior central (dock = mini player + abas + navigationBars + folga); com o teclado aberto só sobra a folga,
     // porque o conteúdo já sobe acima do teclado (imePadding) e o dock some enquanto ele está aberto.
@@ -149,15 +148,9 @@ fun RootScreen() {
     androidx.compose.runtime.CompositionLocalProvider(LocalHaze provides haze, LocalScrollTopRegistry provides scrollRegistry) {
         Box(Modifier.fillMaxSize().background(Theme.canvas).keyboardDismissing()) {
             Box(Modifier.fillMaxSize().imePadding().hazeSource(haze)) {
-                for (t in AppTab.entries) {
-                    if (t !in visited) continue
-                    val active = AppModel.tab == t
-                    Box(
-                        if (active) Modifier.fillMaxSize().zIndex(1f)
-                        else Modifier.size(0.dp).zIndex(0f).graphicsLayer { alpha = 0f },
-                    ) {
-                        TabHost(t, bottomInset)
-                    }
+                val tab = AppModel.tab
+                tabStates.SaveableStateProvider(tab.name) {
+                    TabHost(tab, bottomInset)
                 }
             }
 

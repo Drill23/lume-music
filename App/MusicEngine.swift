@@ -578,7 +578,8 @@ actor MusicEngine {
       }
 
       // 1. Progressive formats (itag 18 MP4/AAC-LC) — toca a faixa inteira no AVPlayer sem PO-token.
-      if let fmt = preferredProgressive, let streamURL = progressiveURL {
+      if let fmt = preferredProgressive, let streamURL = progressiveURL,
+         await probeStreamAccessible(url: streamURL, userAgent: userAgent) {
         let br = max(96000, (fmt["bitrate"] as? Int) ?? 128000)
         return ResolvedStream(url: streamURL, headers: ["User-Agent": userAgent], bitrate: br, expiresAt: Date().addingTimeInterval(40 * 60), loudnessDb: loudness)
       }
@@ -598,7 +599,7 @@ actor MusicEngine {
     // 416 significa faixa curta (< 1 MB) acessível; 403 significa bloqueado.
     req.setValue("bytes=1100000-1101023", forHTTPHeaderField: "Range")
     do {
-      let (_, resp) = try await session.data(for: req)
+      let (_, resp) = try await session.bytes(for: req)
       if let http = resp as? HTTPURLResponse {
         return http.statusCode == 200 || http.statusCode == 206 || http.statusCode == 416
       }

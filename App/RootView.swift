@@ -404,17 +404,13 @@ struct RootView: View {
     ZStack(alignment: .bottom) {
       Theme.canvas.ignoresSafeArea()
 
-      ForEach(AppTab.allCases) { t in
-        let active = app.tab == t
-        let diff = tabOrder(t) - tabOrder(app.tab)
-        tabStack(t)
-          .opacity(active ? 1 : 0)
-          .offset(x: active ? 0 : (diff < 0 ? -16 : 16))
-          .scaleEffect(active ? 1 : 0.988)
-          .allowsHitTesting(active)
-          .accessibilityHidden(!active)
+      TabView(selection: $app.tab) {
+        ForEach(AppTab.allCases) { tab in
+          tabStack(tab)
+            .toolbar(.hidden, for: .tabBar)
+            .tag(tab)
+        }
       }
-      .animation(.spring(response: 0.30, dampingFraction: 0.90), value: app.tab)
 
       // Véu da barra de status: o conteúdo rolado some suavemente sob o relógio/bateria
       // (antes os textos passavam por baixo e se misturavam com a hora).
@@ -495,15 +491,6 @@ struct RootView: View {
     }
     .onChange(of: app.showPlayer) { _, open in
       PerfGovernor.shared.setPlayerFullScreen(open)
-    }
-  }
-
-  private func tabOrder(_ t: AppTab) -> Int {
-    switch t {
-    case .home: return 0
-    case .explore: return 1
-    case .library: return 2
-    case .search: return 3
     }
   }
 

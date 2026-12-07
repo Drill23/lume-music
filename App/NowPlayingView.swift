@@ -8,7 +8,6 @@ struct NowPlayingView: View {
   @ObservedObject private var app = AppModel.shared
   @ObservedObject private var player = AudioPlayer.shared
   @ObservedObject private var store = LibraryStore.shared
-  @Environment(\.dismiss) private var dismiss
 
   @State private var showQueue = false
   @State private var showOptions = false
@@ -120,7 +119,6 @@ struct NowPlayingView: View {
     if height > 120 || predicted > 320 {
       Haptics.light()
       app.showPlayer = false
-      dismiss()
     } else {
       withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { dragY = 0 }
     }
@@ -212,7 +210,6 @@ struct NowPlayingView: View {
         HStack {
           GlassIconButton(systemName: "chevron.down", size: 42) {
             app.showPlayer = false
-            dismiss()
           }
           .accessibilityLabel(L("Fechar player"))
           Spacer()

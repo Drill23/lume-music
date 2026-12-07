@@ -399,7 +399,10 @@ object LumeLink {
     fun startTvReceiver(context: Context, onPaired: (LumeLinkPayload) -> Unit): TvServerSession {
         stopTvReceiver()
         val token = UUID.randomUUID().toString().replace("-", "").take(12).uppercase()
-        val ip = localLanIp()
+        val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val ip = connectivity?.let { manager -> manager.activeNetwork?.let { manager.getLinkProperties(it) } }
+            ?.linkAddresses?.map { it.address }?.filterIsInstance<Inet4Address>()
+            ?.firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }?.hostAddress ?: localLanIp()
         val ss = runCatching {
             ServerSocket().apply {
                 reuseAddress = true

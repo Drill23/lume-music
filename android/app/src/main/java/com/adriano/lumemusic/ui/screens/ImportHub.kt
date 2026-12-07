@@ -146,7 +146,7 @@ enum class ImportServiceKind(
         "Amazon Music", N("Colar link ou CSV"), "waveform",
         0x4FE3F0, 0x1AA7D6, "https://music.amazon.com.br",
         listOf(
-            N("Abra o Amazon Music e entre na playlist."),
+            N("Para importar curtidas privadas, use Arquivo com um CSV de título e artista, ou cole a lista em texto. Para uma playlist pública, abra-a no Amazon Music."),
             N("Toque em Compartilhar › Copiar link."),
             N("Volte aqui e cole. Se a Amazon bloquear, exporte em CSV e use “Arquivo”."),
         ),

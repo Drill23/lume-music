@@ -79,7 +79,7 @@ enum ImportServiceKind: String, CaseIterable, Identifiable {
     case .deezer:
       return [L("Abra o Deezer e entre na playlist."), L("Toque em ••• › Compartilhar › Copiar link."), L("Volte aqui e toque em “Colar link e importar”. Funciona com playlists e álbuns.")]
     case .amazonMusic:
-      return [L("Abra o Amazon Music e entre na playlist."), L("Toque em Compartilhar › Copiar link."), L("Volte aqui e cole. Se a Amazon não deixar o Lume ler, exporte em CSV e use “Arquivo”.")]
+      return [L("Para importar curtidas privadas, use Arquivo com um CSV de título e artista, ou cole a lista em texto. Para uma playlist pública, abra-a no Amazon Music."), L("Toque em Compartilhar › Copiar link."), L("Volte aqui e cole. Se a Amazon não deixar o Lume ler, exporte em CSV e use “Arquivo”.")]
     case .tidal:
       return [L("Abra o Tidal e entre na playlist."), L("Toque em ••• › Compartilhar › Copiar link."), L("Volte aqui e cole. Se o Tidal não deixar o Lume ler, exporte em CSV e use “Arquivo”.")]
     case .appleMusic, .file:

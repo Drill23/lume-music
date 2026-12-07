@@ -489,20 +489,22 @@ final class LibraryStore: ObservableObject {
   private func reconcileOfflineFiles() {
     let dir = offlineDir
     let currentIds = downloadedIds
-    let nameMap: [(id: String, base: String)] = currentIds.map { ($0, safeName($0)) }
+    let knownIds = currentIds.union(tracksById.keys)
     Task.detached(priority: .utility) { [weak self] in
       let fm = FileManager.default
       var valid = Set<String>()
       var sizes: [String: Int64] = [:]
       var total: Int64 = 0
-      for item in nameMap {
-        let m4a = dir.appendingPathComponent("\(item.base).m4a")
-        let mp4 = dir.appendingPathComponent("\(item.base).mp4")
-        let target: URL? = fm.fileExists(atPath: m4a.path) ? m4a : (fm.fileExists(atPath: mp4.path) ? mp4 : nil)
+      guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey]) else { return }
+      let names = Set(files.map(\.lastPathComponent))
+      for id in knownIds {
+        let base = self?.safeName(id) ?? ""
+        let target = ["m4a", "mp4", "mp3"].map { "\(base).\($0)" }
+          .first(where: names.contains).map { dir.appendingPathComponent($0) }
         if let target {
-          valid.insert(item.id)
+          valid.insert(id)
           let sz = Int64((try? target.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-          sizes[item.id] = sz
+          sizes[id] = sz
           total += sz
         }
       }
@@ -519,7 +521,7 @@ final class LibraryStore: ObservableObject {
         guard let self else { return }
         // Preserva downloads adicionados enquanto a varredura rodava
         let newlyAdded = self.downloadedIds.subtracting(currentIds)
-        let merged = finalValid.union(newlyAdded)
+        let merged = finalValid.subtracting(currentIds.subtracting(self.downloadedIds)).union(newlyAdded)
         if merged != self.downloadedIds {
           self.downloadedIds = merged
           self.save()
@@ -538,7 +540,7 @@ final class LibraryStore: ObservableObject {
       let fm = FileManager.default
       guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey]) else { return }
       let total = files.reduce(Int64(0)) { acc, u in
-        guard u.pathExtension == "m4a" || u.pathExtension == "mp4" else { return acc }
+        guard u.pathExtension == "m4a" || u.pathExtension == "mp4" || u.pathExtension == "mp3" else { return acc }
         let sz = (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         return acc + Int64(sz)
       }
@@ -548,7 +550,7 @@ final class LibraryStore: ObservableObject {
     }
   }
 
-  private func safeName(_ id: String) -> String {
+  nonisolated private func safeName(_ id: String) -> String {
     id.replacingOccurrences(of: "[^A-Za-z0-9_-]", with: "_", options: .regularExpression)
   }
 

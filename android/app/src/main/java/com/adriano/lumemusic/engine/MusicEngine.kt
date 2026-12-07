@@ -474,7 +474,7 @@ object MusicEngine {
         val picked = pickProgressive(json) ?: return null
         // Se o cliente não devolveu MP4 progressivo (itag 18) e só áudio adaptativo (itag 140), testa se não dá 403
         // ANTES de aceitar e promover esse cliente (evita o bug de 403 em músicas oficiais do YouTube Music).
-        if (picked.third != 18 && !probeStreamAccessible(picked.first, userAgent)) return null
+        if (!probeStreamAccessible(picked.first, userAgent)) return null
         return ResolvedStream(picked.first, mapOf("User-Agent" to userAgent), picked.second,
             System.currentTimeMillis() + 40 * 60_000L, picked.third, parseLoudnessDb(json))
     }

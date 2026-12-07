@@ -243,7 +243,7 @@ actor ImportService {
       for (i, name) in h.enumerated() where keys.contains(where: { name.contains($0) }) && !exclude.contains(where: { name.contains($0) }) { return i }
       return nil
     }
-    let titleCol = col(["track name", "title", "song", "track", "música", "musica", "nome da faixa", "name", "nome"], exclude: ["artist", "album", "uri", "id", "playlist"])
+    let titleCol = col(["song title", "track title", "track name", "title", "song", "track", "música", "musica", "nome da faixa", "name", "nome"], exclude: ["artist", "album", "uri", "id", "playlist"])
     let artistCol = col(["artist name(s)", "artist name", "artist", "artista", "artistas"])
     let albumCol = col(["album name", "album", "álbum"], exclude: ["artist", "date", "uri", "id", "image"])
     let durCol = col(["duration (ms)", "duration_ms", "duration"])

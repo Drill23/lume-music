@@ -222,7 +222,7 @@ object ImportService {
             for ((i, n) in h.withIndex()) if (keys.any { it in n } && exclude.none { it in n }) return i
             return null
         }
-        val titleCol = col(listOf("track name", "title", "song", "track", "música", "musica", "nome da faixa", "name", "nome"), listOf("artist", "album", "uri", "id", "playlist"))
+        val titleCol = col(listOf("song title", "track title", "track name", "title", "song", "track", "música", "musica", "nome da faixa", "name", "nome"), listOf("artist", "album", "uri", "id", "playlist"))
         val artistCol = col(listOf("artist name(s)", "artist name", "artist", "artista", "artistas"))
         val albumCol = col(listOf("album name", "album", "álbum"), listOf("artist", "date", "uri", "id", "image"))
         val durCol = col(listOf("duration (ms)", "duration_ms", "duration"))
