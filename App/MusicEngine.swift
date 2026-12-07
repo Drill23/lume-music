@@ -350,13 +350,22 @@ actor MusicEngine {
 
   private static let defaultStreamClients: [StreamClientProfile] = [
     StreamClientProfile(
-      id: "android",
+      id: "android_20_08",
       clientName: "ANDROID",
-      clientVersion: "21.26.364",
-      userAgent: "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+      clientVersion: "20.08.41",
+      userAgent: "com.google.android.youtube/20.08.41 (Linux; U; Android 13; en_US) gzip",
       osName: "Android",
-      osVersion: "11",
-      androidSdkVersion: 30
+      osVersion: "13",
+      androidSdkVersion: 33
+    ),
+    StreamClientProfile(
+      id: "android_20_05",
+      clientName: "ANDROID",
+      clientVersion: "20.05.46",
+      userAgent: "com.google.android.youtube/20.05.46 (Linux; U; Android 14; en_US) gzip",
+      osName: "Android",
+      osVersion: "14",
+      androidSdkVersion: 34
     ),
     StreamClientProfile(
       id: "android_v2",
@@ -368,6 +377,24 @@ actor MusicEngine {
       androidSdkVersion: 34
     ),
     StreamClientProfile(
+      id: "android_20_03",
+      clientName: "ANDROID",
+      clientVersion: "20.03.35",
+      userAgent: "com.google.android.youtube/20.03.35 (Linux; U; Android 14; en_US) gzip",
+      osName: "Android",
+      osVersion: "14",
+      androidSdkVersion: 34
+    ),
+    StreamClientProfile(
+      id: "android",
+      clientName: "ANDROID",
+      clientVersion: "21.26.364",
+      userAgent: "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+      osName: "Android",
+      osVersion: "11",
+      androidSdkVersion: 30
+    ),
+    StreamClientProfile(
       id: "ios",
       clientName: "IOS",
       clientVersion: "21.02.3",
@@ -376,17 +403,6 @@ actor MusicEngine {
       deviceModel: "iPhone16,2",
       osName: "iPhone",
       osVersion: "18.3.2.22D82"
-    ),
-    StreamClientProfile(
-      id: "android_vr",
-      clientName: "ANDROID_VR",
-      clientVersion: "1.61.48",
-      userAgent: "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
-      deviceMake: "Oculus",
-      deviceModel: "Quest 3",
-      osName: "Android",
-      osVersion: "12L",
-      androidSdkVersion: 32
     ),
   ]
 
@@ -401,13 +417,13 @@ actor MusicEngine {
   private var streamConfigFetchedAt: Date = .distantPast
   private var streamConfigTTL: TimeInterval = 6 * 3600
   private var lastForceRefreshAt: Date = .distantPast
-  private var preferredClientId: String? = UserDefaults.standard.string(forKey: "lume.stream.winner.v2")
+  private var preferredClientId: String? = UserDefaults.standard.string(forKey: "lume.stream.winner.v3")
   private var streamClientByVideoId: [String: String] = [:]
   private var demotedUntil: [String: Date] = [:]
 
   private var streamConfigCacheURL: URL {
     FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("lume_stream_config_v1.json")
+      .appendingPathComponent("lume_stream_config_v2.json")
   }
 
   private func ensureStreamConfigLoaded() {
@@ -452,9 +468,25 @@ actor MusicEngine {
     return false
   }
 
+  private static func isKnownBrokenClient(_ p: StreamClientProfile) -> Bool {
+    if p.clientName == "ANDROID_MUSIC" && p.clientVersion == "8.10.52" { return true }
+    if p.clientName == "IOS" && p.clientVersion == "21.26.4" { return true }
+    if p.clientName == "ANDROID_VR" && (p.clientVersion == "1.65.10" || p.clientVersion == "1.61.48") { return true }
+    return false
+  }
+
   private func orderedClients() -> [StreamClientProfile] {
     ensureStreamConfigLoaded()
-    let base = streamClients.isEmpty ? Self.defaultStreamClients : streamClients
+    // Sempre mescla os clientes embutidos saudáveis com os do config remoto (sem perfis sabidamente quebrados),
+    // garantindo fallback mesmo se o config remoto estiver desatualizado.
+    var seen = Set<String>()
+    var base: [StreamClientProfile] = []
+    for p in (streamClients + Self.defaultStreamClients) {
+      if Self.isKnownBrokenClient(p) { continue }
+      let key = "\(p.clientName)|\(p.clientVersion)"
+      if seen.insert(key).inserted { base.append(p) }
+    }
+    if base.isEmpty { base = Self.defaultStreamClients }
     let now = Date()
     let active = base.filter { (demotedUntil[$0.id] ?? .distantPast) <= now }
     let demoted = base.filter { (demotedUntil[$0.id] ?? .distantPast) > now }
@@ -471,17 +503,17 @@ actor MusicEngine {
     demotedUntil.removeValue(forKey: id)
     guard preferredClientId != id else { return }
     preferredClientId = id
-    UserDefaults.standard.set(id, forKey: "lume.stream.winner.v2")
+    UserDefaults.standard.set(id, forKey: "lume.stream.winner.v3")
   }
 
-  /// Chamado quando o AVPlayer falha ao abrir/tocar o stream (ex.: HTTP 403): rebaixa esse cliente por 10 min.
+  /// Chamado quando o AVPlayer falha ao abrir/tocar o stream (ex.: HTTP 403): rebaixa esse cliente por 2 min.
   func reportStreamFailed(videoId: String) {
     streamCache.removeValue(forKey: videoId)
     if let cid = streamClientByVideoId.removeValue(forKey: videoId) {
-      demotedUntil[cid] = Date().addingTimeInterval(10 * 60)
+      demotedUntil[cid] = Date().addingTimeInterval(2 * 60)
       if preferredClientId == cid {
         preferredClientId = nil
-        UserDefaults.standard.removeObject(forKey: "lume.stream.winner.v2")
+        UserDefaults.standard.removeObject(forKey: "lume.stream.winner.v3")
       }
     }
   }
@@ -569,8 +601,8 @@ actor MusicEngine {
           return mime.hasPrefix("audio/mp4") && mime.contains("mp4a.40.2") && ($0["url"] as? String) != nil
         }))
       if let fmt = audioFmt, let urlStr = fmt["url"] as? String, let streamURL = URL(string: urlStr) {
-        // Verifica rapidamente se o áudio puro não retorna 403 (evita travar em clientes sem PO token como IOS itag=140).
-        if await probeStreamAccessible(url: streamURL, userAgent: userAgent) {
+        // Áudio adaptativo (itag 140) sem PO token pode retornar 403 após ~1 MB: exige confirmação positiva.
+        if await probeStream(url: streamURL, userAgent: userAgent) == .accessible {
           let br = max(96000, (fmt["bitrate"] as? Int) ?? 128000)
           return ResolvedStream(url: streamURL, headers: ["User-Agent": userAgent], bitrate: br, expiresAt: Date().addingTimeInterval(40 * 60),
                                 audioOnly: true, fallbackURL: progressiveURL, loudnessDb: loudness)
@@ -578,33 +610,38 @@ actor MusicEngine {
       }
 
       // 1. Progressive formats (itag 18 MP4/AAC-LC) — toca a faixa inteira no AVPlayer sem PO-token.
+      // Só descarta se o servidor rejeitar explicitamente (401/403/404/410); timeout em 4G lento não bloqueia o play.
       if let fmt = preferredProgressive, let streamURL = progressiveURL,
-         await probeStreamAccessible(url: streamURL, userAgent: userAgent) {
+         await probeStream(url: streamURL, userAgent: userAgent) != .blocked {
         let br = max(96000, (fmt["bitrate"] as? Int) ?? 128000)
         return ResolvedStream(url: streamURL, headers: ["User-Agent": userAgent], bitrate: br, expiresAt: Date().addingTimeInterval(40 * 60), loudnessDb: loudness)
       }
 
       // 2. HLS manifest if provided
-      if let hls = sd["hlsManifestUrl"] as? String, let hlsURL = URL(string: hls) {
+      if let hls = sd["hlsManifestUrl"] as? String, let hlsURL = URL(string: hls),
+         await probeStream(url: hlsURL, userAgent: userAgent, range: "bytes=0-1023") != .blocked {
         return ResolvedStream(url: hlsURL, headers: ["User-Agent": userAgent], bitrate: 128000, expiresAt: Date().addingTimeInterval(25 * 60), loudnessDb: loudness)
       }
     } catch {}
     return nil
   }
 
-  private func probeStreamAccessible(url: URL, userAgent: String) async -> Bool {
+  private enum StreamProbeResult { case accessible, blocked, networkError }
+
+  private func probeStream(url: URL, userAgent: String, range: String = "bytes=1100000-1101023") async -> StreamProbeResult {
     var req = URLRequest(url: url, timeoutInterval: 4)
     req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
     // Testa além de 1 MB: sem PO token, o itag 140 libera o byte 0 mas devolve 403 após ~1 MB.
-    // 416 significa faixa curta (< 1 MB) acessível; 403 significa bloqueado.
-    req.setValue("bytes=1100000-1101023", forHTTPHeaderField: "Range")
+    // 416 significa faixa curta (< 1 MB) acessível; 403/401/404/410 significa bloqueado.
+    req.setValue(range, forHTTPHeaderField: "Range")
     do {
       let (_, resp) = try await session.bytes(for: req)
       if let http = resp as? HTTPURLResponse {
-        return http.statusCode == 200 || http.statusCode == 206 || http.statusCode == 416
+        if http.statusCode == 200 || http.statusCode == 206 || http.statusCode == 416 { return .accessible }
+        if http.statusCode == 401 || http.statusCode == 403 || http.statusCode == 404 || http.statusCode == 410 { return .blocked }
       }
     } catch {}
-    return false
+    return .networkError
   }
 
   // MARK: - Official Apple Music Animated Artwork (.m3u8)

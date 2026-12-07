@@ -79,9 +79,13 @@ enum RegionService {
     }
   }
 
+  private static let isoRegionCodes: Set<String> = Set(
+    Locale.Region.isoRegions.map { $0.identifier.lowercased() }
+  )
+
   static func isCountryCode(_ s: String) -> Bool {
     s.count == 2 && s.unicodeScalars.allSatisfy { $0.value >= 97 && $0.value <= 122 }
-      && Locale.Region.isoRegions.contains { $0.identifier.lowercased() == s }
+      && isoRegionCodes.contains(s)
   }
 
   /// Todos os países (ISO-2 minúsculo) que têm nome.

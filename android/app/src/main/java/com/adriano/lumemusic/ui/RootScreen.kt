@@ -108,7 +108,9 @@ import kotlin.math.roundToInt
 fun RootScreen() {
     val haze = rememberHazeState()
     val scrollRegistry = remember { ScrollTopRegistry() }
-    val tabStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val mountedTabs = remember { androidx.compose.runtime.mutableStateListOf(AppTab.HOME) }
+    val activeTab = AppModel.tab
+    if (activeTab !in mountedTabs) mountedTabs.add(activeTab)
     val hasTrack = AudioPlayer.currentTrack != null
     // Espaço inferior central (dock = mini player + abas + navigationBars + folga); com o teclado aberto só sobra a folga,
     // porque o conteúdo já sobe acima do teclado (imePadding) e o dock some enquanto ele está aberto.
@@ -148,8 +150,10 @@ fun RootScreen() {
     androidx.compose.runtime.CompositionLocalProvider(LocalHaze provides haze, LocalScrollTopRegistry provides scrollRegistry) {
         Box(Modifier.fillMaxSize().background(Theme.canvas).keyboardDismissing()) {
             Box(Modifier.fillMaxSize().imePadding().hazeSource(haze)) {
-                val tab = AppModel.tab
-                tabStates.SaveableStateProvider(tab.name) {
+                KeepAliveTabsLayout(
+                    tabs = mountedTabs,
+                    activeTab = activeTab,
+                ) { tab ->
                     TabHost(tab, bottomInset)
                 }
             }
@@ -187,13 +191,37 @@ fun RootScreen() {
             Toast(Modifier.align(Alignment.TopCenter).zIndex(50f))
 
             if (onboarding) com.adriano.lumemusic.ui.screens.OnboardingScreen { onboarding = false }
-            else Box(Modifier.hazeSource(haze)) { com.adriano.lumemusic.ui.screens.AccessGateScreen() }
+            else com.adriano.lumemusic.ui.screens.AccessGateScreen()
 
             // Pop-ups de boas-vindas, upgrade, pagamento, PIN, transferência e atualização (sempre por cima de tudo).
             com.adriano.lumemusic.ui.screens.UpgradeHost(onboarding)
 
             // Aviso legal da primeira abertura (uma única vez), por cima de tudo.
             com.adriano.lumemusic.ui.screens.TermsNoticeHost(onboarding)
+        }
+    }
+}
+
+@Composable
+private fun KeepAliveTabsLayout(
+    tabs: List<AppTab>,
+    activeTab: AppTab,
+    content: @Composable (AppTab) -> Unit,
+) {
+    androidx.compose.ui.layout.Layout(
+        modifier = Modifier.fillMaxSize(),
+        content = {
+            for (t in tabs) {
+                androidx.compose.runtime.key(t) {
+                    Box(Modifier.fillMaxSize()) { content(t) }
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val activeIdx = tabs.indexOf(activeTab)
+        val placeable = if (activeIdx in measurables.indices) measurables[activeIdx].measure(constraints) else null
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            placeable?.placeRelative(0, 0)
         }
     }
 }
@@ -381,10 +409,19 @@ fun MiniPlayer(track: com.adriano.lumemusic.data.Track) {
 
 @Composable
 private fun MiniProgress(modifier: Modifier) {
-    val frac = if (PlaybackClock.duration > 0) (PlaybackClock.currentTime / PlaybackClock.duration).toFloat().coerceIn(0f, 1f) else 0f
     androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box(modifier.fillMaxWidth().height(2.5.dp).clip(CircleShape).background(Theme.text.copy(0.10f))) {
-            Box(Modifier.fillMaxWidth(frac).fillMaxSize().background(Theme.prismHorizontal))
+            // Leitura do PlaybackClock dentro do graphicsLayer: só redesenha a barra no GPU sem recompor nem relayoutar o dock com blur!
+            Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer {
+                        val d = PlaybackClock.duration
+                        val frac = if (d > 0) (PlaybackClock.currentTime / d).toFloat().coerceIn(0f, 1f) else 0f
+                        scaleX = frac
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                    }
+                    .background(Theme.prismHorizontal),
+            )
         }
     }
 }

@@ -121,8 +121,8 @@ actor ImportService {
       throw fail(3, L("Link inválido. Cole o link completo de uma playlist ou álbum."))
     }
 
-    // Links curtos (spotify.link, link.deezer.com, amzn.to…): segue o redirecionamento.
-    let shortHosts = ["spotify.link", "spotify.app.link", "link.deezer.com", "deezer.page.link", "dzr.page.link", "amzn.to", "amzn.eu", "amzn.asia", "music.youtube.com/s", "tidal.link", "apple.co"]
+    // Links curtos (spotify.link, link.deezer.com, amzn.to, a.co…): segue o redirecionamento.
+    let shortHosts = ["spotify.link", "spotify.app.link", "link.deezer.com", "deezer.page.link", "dzr.page.link", "amzn.to", "amzn.eu", "amzn.asia", "a.co", "music.youtube.com/s", "tidal.link", "apple.co"]
     if shortHosts.contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
       progress?(ImportProgress(phase: L("Abrindo o link"), done: 0, total: 0))
       if let resolved = await resolveRedirect(url) {
@@ -159,7 +159,7 @@ actor ImportService {
     if l.contains("music.youtube") || l.contains("youtube.com") || l.contains("youtu.be") { return "YouTube Music" }
     if l.contains("music.apple") { return "Apple Music" }
     if l.contains("tidal") { return "Tidal" }
-    if l.contains("amazon") || l.contains("amzn") { return "Amazon Music" }
+    if l.contains("amazon") || l.contains("amzn") || l.contains("a.co/") { return "Amazon Music" }
     return nil
   }
 
@@ -173,7 +173,13 @@ actor ImportService {
 
   // MARK: - 3. Import from Plain Text / M3U
 
+  private nonisolated static let leadingIndexRegex = try? NSRegularExpression(pattern: #"^(?:\d{1,4}[\.\)\-:\s]+|[•\-\*\u2022]+\s+)"#)
+
   func importFromText(_ text: String, name: String) -> ImportResult {
+    if Self.looksLikeCSV(text) {
+      let csvRes = importFromCSV(text, name: name)
+      if !csvRes.tracks.isEmpty { return csvRes }
+    }
     var tracks: [Track] = []
     for raw in text.components(separatedBy: .newlines) {
       let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -186,7 +192,30 @@ actor ImportService {
       } else if clean.hasPrefix("#") || clean.hasPrefix("http") {
         continue
       }
-      // Split "Artist - Title" or "Title - Artist"
+      // Remove numeração ou marcadores no início ("1. ", "01) ", "• ")
+      if let rx = Self.leadingIndexRegex {
+        let range = NSRange(clean.startIndex..., in: clean)
+        clean = rx.stringByReplacingMatches(in: clean, range: range, withTemplate: "").trimmingCharacters(in: .whitespaces)
+      }
+      guard !clean.isEmpty else { continue }
+
+      if clean.contains("\t") {
+        let parts = clean.split(separator: "\t", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        if parts.count >= 2 && !parts[0].isEmpty {
+          tracks.append(Track(title: parts[0], artist: parts[1], album: parts.count > 2 ? parts[2] : "", sourceService: "Lista"))
+          continue
+        }
+      }
+      // "Música by Artista" / "Música por Artista"
+      if let byRange = clean.range(of: " by ", options: .caseInsensitive) ?? clean.range(of: " por ", options: .caseInsensitive) {
+        let titlePart = String(clean[..<byRange.lowerBound]).trimmingCharacters(in: .whitespaces)
+        let artistPart = String(clean[byRange.upperBound...]).trimmingCharacters(in: .whitespaces)
+        if !titlePart.isEmpty && !artistPart.isEmpty {
+          tracks.append(Track(title: titlePart, artist: artistPart, sourceService: "Lista"))
+          continue
+        }
+      }
+      // Split "Artist - Title"
       if let sep = clean.range(of: " - ") ?? clean.range(of: " – ") ?? clean.range(of: " — ") {
         let a = String(clean[..<sep.lowerBound]).trimmingCharacters(in: .whitespaces)
         let b = String(clean[sep.upperBound...]).trimmingCharacters(in: .whitespaces)
@@ -200,7 +229,7 @@ actor ImportService {
 
   // MARK: - 4. Arquivo (CSV / M3U / TXT)
 
-  /// Lê um arquivo exportado (CSV do Exportify/TuneMyMusic/Soundiiz, M3U ou TXT) e devolve a playlist.
+  /// Lê um arquivo exportado (CSV do Exportify/TuneMyMusic/Soundiiz, TSV, M3U ou TXT) e devolve a playlist.
   func importFromFile(data: Data, filename: String) throws -> ImportResult {
     let text = String(data: data, encoding: .utf8)
       ?? String(data: data, encoding: .utf16)
@@ -213,7 +242,7 @@ actor ImportService {
     let ext = (filename as NSString).pathExtension.lowercased()
 
     var result: ImportResult
-    if ext == "csv" || (ext != "m3u" && ext != "m3u8" && Self.looksLikeCSV(text)) {
+    if ext == "csv" || ext == "tsv" || (ext != "m3u" && ext != "m3u8" && Self.looksLikeCSV(text)) {
       result = importFromCSV(text, name: name)
     } else {
       result = importFromText(text, name: name)
@@ -225,16 +254,43 @@ actor ImportService {
     return result
   }
 
+  private nonisolated static func stripExcelSepPreamble(_ text: String) -> (body: String, explicitDelimiter: Character?) {
+    var s = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+    if s.hasPrefix("\u{FEFF}") { s.removeFirst() }
+    if let nl = s.firstIndex(of: "\n") {
+      let first = s[..<nl].trimmingCharacters(in: .whitespaces)
+      if first.lowercased().hasPrefix("sep="), first.count == 5 {
+        let ch = first.last!
+        return (String(s[s.index(after: nl)...]), ch)
+      }
+    }
+    return (s, nil)
+  }
+
   private nonisolated static func looksLikeCSV(_ text: String) -> Bool {
-    guard let first = text.split(whereSeparator: \.isNewline).first else { return false }
+    let (body, explicit) = stripExcelSepPreamble(text)
+    if explicit != nil { return true }
+    guard let first = body.split(whereSeparator: \.isNewline).first else { return false }
     let l = first.lowercased()
-    return (l.contains(",") || l.contains(";")) && (l.contains("title") || l.contains("track") || l.contains("artist") || l.contains("nome") || l.contains("artista") || l.contains("música") || l.contains("musica") || l.contains("song"))
+    return (l.contains(",") || l.contains(";") || l.contains("\t")) &&
+      (l.contains("title") || l.contains("título") || l.contains("titulo") || l.contains("track") || l.contains("artist") || l.contains("nome") || l.contains("artista") || l.contains("música") || l.contains("musica") || l.contains("faixa") || l.contains("song"))
   }
 
   private func importFromCSV(_ text: String, name: String) -> ImportResult {
-    let firstLine = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-    let delimiter: Character = (firstLine.filter { $0 == ";" }.count > firstLine.filter { $0 == "," }.count) ? ";" : ","
-    let rows = Self.parseCSV(text, delimiter: delimiter)
+    let (body, explicitDelim) = Self.stripExcelSepPreamble(text)
+    let firstLine = body.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+    let delimiter: Character
+    if let explicitDelim {
+      delimiter = explicitDelim
+    } else {
+      let cTab = firstLine.filter { $0 == "\t" }.count
+      let cSemi = firstLine.filter { $0 == ";" }.count
+      let cComma = firstLine.filter { $0 == "," }.count
+      if cTab >= cSemi && cTab > cComma { delimiter = "\t" }
+      else if cSemi > cComma { delimiter = ";" }
+      else { delimiter = "," }
+    }
+    let rows = Self.parseCSV(body, delimiter: delimiter)
     guard let header = rows.first else { return ImportResult(playlistName: name, sourceBadge: N("Arquivo"), artworkURL: "", tracks: []) }
     let h = header.map { $0.lowercased().trimmingCharacters(in: .whitespaces) }
 
@@ -243,15 +299,29 @@ actor ImportService {
       for (i, name) in h.enumerated() where keys.contains(where: { name.contains($0) }) && !exclude.contains(where: { name.contains($0) }) { return i }
       return nil
     }
-    let titleCol = col(["song title", "track title", "track name", "title", "song", "track", "música", "musica", "nome da faixa", "name", "nome"], exclude: ["artist", "album", "uri", "id", "playlist"])
-    let artistCol = col(["artist name(s)", "artist name", "artist", "artista", "artistas"])
-    let albumCol = col(["album name", "album", "álbum"], exclude: ["artist", "date", "uri", "id", "image"])
-    let durCol = col(["duration (ms)", "duration_ms", "duration"])
+    let titleCol = col(
+      ["song title", "track title", "track name", "title", "título", "titulo", "song", "track", "faixa", "música", "musica", "nome da faixa", "name", "nome"],
+      exclude: ["artist", "album", "uri", "id", "playlist", "number", "count", "type", "date", "asin", "isrc", "duration", "image", "url", "href", "link"]
+    )
+    let artistCol = col(
+      ["artist name(s)", "artist name", "artists", "artist", "artista", "artistas", "cantor", "intérprete", "interprete"],
+      exclude: ["uri", "id", "asin", "image", "url", "href", "link", "date", "count"]
+    )
+    let albumCol = col(
+      ["album name", "album", "álbum"],
+      exclude: ["artist", "date", "uri", "id", "image", "url", "asin", "count"]
+    )
+    let typeCol = col(["type", "tipo", "kind"], exclude: ["mime", "content"])
+    let durCol = col(["duration (ms)", "duration_ms", "duration", "duração", "duracao"])
 
     var tracks: [Track] = []
     if let titleCol {
       for row in rows.dropFirst() {
         guard titleCol < row.count else { continue }
+        if let typeCol, typeCol < row.count {
+          let kind = row[typeCol].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+          if !kind.isEmpty && ["artist", "album", "playlist", "artista", "álbum"].contains(kind) { continue }
+        }
         let title = row[titleCol].trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { continue }
         var artist = (artistCol.flatMap { $0 < row.count ? row[$0] : nil } ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -518,23 +588,38 @@ actor ImportService {
       cover = img
     }
 
-    // Parse application/ld+json MusicPlaylist / MusicAlbum
+    // Parse application/ld+json MusicPlaylist / MusicAlbum (suporta objeto, array, @graph e itemListElement)
     let ldPattern = #"<script[^>]+type="application/ld\+json"[^>]*>(.*?)</script>"#
     if let regex = try? NSRegularExpression(pattern: ldPattern, options: [.dotMatchesLineSeparators]) {
+      func extractFromObj(_ obj: [String: Any]) {
+        if let graph = obj["@graph"] as? [[String: Any]] {
+          for g in graph { extractFromObj(g) }
+        }
+        if let name = obj["name"] as? String, !name.isEmpty, obj["track"] != nil || obj["itemListElement"] != nil {
+          playlistTitle = name
+        }
+        let rawList: [[String: Any]] = (obj["track"] as? [[String: Any]])
+          ?? (obj["itemListElement"] as? [[String: Any]])
+          ?? []
+        for rawItem in rawList {
+          let item = (rawItem["item"] as? [String: Any]) ?? rawItem
+          guard let name = item["name"] as? String, !name.isEmpty else { continue }
+          var artist = ""
+          if let by = item["byArtist"] as? [String: Any] { artist = (by["name"] as? String) ?? "" }
+          else if let byArr = item["byArtist"] as? [[String: Any]] { artist = byArr.compactMap { $0["name"] as? String }.joined(separator: ", ") }
+          else if let byStr = item["byArtist"] as? String { artist = byStr }
+          tracks.append(Track(title: name, artist: artist, album: playlistTitle, artworkURL: cover, sourceService: badge))
+        }
+      }
       let matches = regex.matches(in: html, range: NSRange(html.startIndex..., in: html))
       for m in matches {
         if let range = Range(m.range(at: 1), in: html),
            let jdata = String(html[range]).data(using: .utf8),
-           let obj = try? JSONSerialization.jsonObject(with: jdata) as? [String: Any] {
-          if let name = obj["name"] as? String, !name.isEmpty { playlistTitle = name }
-          if let list = obj["track"] as? [[String: Any]] {
-            for item in list {
-              guard let name = item["name"] as? String, !name.isEmpty else { continue }
-              var artist = ""
-              if let by = item["byArtist"] as? [String: Any] { artist = (by["name"] as? String) ?? "" }
-              else if let byArr = item["byArtist"] as? [[String: Any]] { artist = byArr.compactMap { $0["name"] as? String }.joined(separator: ", ") }
-              tracks.append(Track(title: name, artist: artist, album: playlistTitle, artworkURL: cover, sourceService: badge))
-            }
+           let parsed = try? JSONSerialization.jsonObject(with: jdata) {
+          if let obj = parsed as? [String: Any] {
+            extractFromObj(obj)
+          } else if let arr = parsed as? [[String: Any]] {
+            for obj in arr { extractFromObj(obj) }
           }
         }
       }

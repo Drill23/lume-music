@@ -170,8 +170,8 @@ private fun ReleaseHeroCard(album: AlbumShowcase, strip: List<AlbumShowcase>, ki
             .clip(shape).border(0.8.dp, Color.White.copy(0.18f), shape)
             .pressable(0.98f) { Haptics.medium(); AppModel.push(LumeRoute.Album(album)) },
     ) {
-        // fundo: a própria capa desfocada, escurecendo embaixo para o texto
-        ArtworkImage(album.artworkURL, Modifier.fillMaxSize().scale(1.6f).blur(34.dp), cornerRadius = 0.dp, sizePx = 128)
+        // fundo: a própria capa reduzida (48 px) desfocada e recortada, escurecendo embaixo para o texto
+        ArtworkImage(album.artworkURL, Modifier.fillMaxSize().clip(shape).scale(1.6f).blur(18.dp), cornerRadius = 0.dp, sizePx = 48)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(0.10f), 0.55f to Color.Black.copy(0.18f), 1f to Color.Black.copy(0.62f))))
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color.White.copy(0.12f), Color.Transparent))))
         Column(Modifier.fillMaxSize()) {

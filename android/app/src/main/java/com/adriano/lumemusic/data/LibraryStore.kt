@@ -90,6 +90,25 @@ object LibraryStore {
     var deletedPlaylists by mutableStateOf<List<DeletedPlaylist>>(emptyList()); private set
     var offlineStorageBytes by mutableStateOf(0L); private set
     var offlineFileSizes by mutableStateOf<Map<String, Long>>(emptyMap()); private set
+    @Volatile private var downloadedIdByVideoId: Map<String, String> = emptyMap()
+    @Volatile private var downloadedIdByStableId: Map<String, String> = emptyMap()
+
+    private fun rebuildDownloadIndexes() {
+        val byVid = HashMap<String, String>(downloadedIds.size)
+        val byStable = HashMap<String, String>(downloadedIds.size)
+        for (id in downloadedIds) {
+            val tr = tracksById[id]
+            if (tr != null) {
+                tr.videoId?.takeIf { it.isNotEmpty() }?.let { byVid[it] = id }
+                val st = Track.stableId(tr.title, tr.artist)
+                if (st.isNotEmpty()) byStable[st] = id
+            } else {
+                byVid[id] = id
+            }
+        }
+        downloadedIdByVideoId = byVid
+        downloadedIdByStableId = byStable
+    }
 
     // Preferências
     var visualizerStyle by Saved(VisualizerStyle.ARES)
@@ -213,6 +232,24 @@ object LibraryStore {
 
     private fun safeName(id: String) = id.replace(Regex("[^A-Za-z0-9_-]"), "_")
 
+    /** Resolve o ID baixado correspondente a uma faixa (por `id`, `videoId` ou `stableId(title, artist)`). */
+    fun resolvedDownloadedId(track: Track): String? {
+        if (track.id in downloadedIds) return track.id
+        val v = track.videoId
+        if (!v.isNullOrEmpty()) {
+            if (v in downloadedIds) return v
+            downloadedIdByVideoId[v]?.let { return it }
+        }
+        val st = Track.stableId(track.title, track.artist)
+        if (st in downloadedIds) return st
+        downloadedIdByStableId[st]?.let { return it }
+        return null
+    }
+
+    fun isDownloaded(track: Track): Boolean = resolvedDownloadedId(track) != null
+
+    fun localAudioFile(track: Track): File = localAudioFile(resolvedDownloadedId(track) ?: track.id)
+
     fun localAudioFile(trackId: String): File {
         val base = safeName(trackId)
         val m4a = File(offlineDir, "$base.m4a")
@@ -230,6 +267,7 @@ object LibraryStore {
         offlineFileSizes = offlineFileSizes - trackId
         offlineStorageBytes = (offlineStorageBytes - prev).coerceAtLeast(0L)
         downloadedIds = downloadedIds - trackId
+        rebuildDownloadIndexes()
         save()
         scope.launch {
             File(offlineDir, "$base.m4a").delete()
@@ -247,12 +285,14 @@ object LibraryStore {
         downloadedIds = emptySet()
         offlineFileSizes = emptyMap()
         offlineStorageBytes = 0L
+        rebuildDownloadIndexes()
         save()
         scope.launch {
             for (id in ids) {
                 val base = safeName(id)
                 File(offlineDir, "$base.m4a").delete()
                 File(offlineDir, "$base.mp4").delete()
+                File(offlineDir, "$base.mp3").delete()
                 File(offlineDir, "$base.part").delete()
             }
         }
@@ -274,28 +314,42 @@ object LibraryStore {
 
     private fun reconcileOfflineFiles() {
         val snapshotIds = downloadedIds
+        val knownIds = snapshotIds + tracksById.keys
         scope.launch {
             val dir = offlineDir
             val valid = HashSet<String>()
             val sizes = HashMap<String, Long>()
             var total = 0L
-            for (id in snapshotIds) {
+            for (id in knownIds) {
                 val f = localAudioFile(id)
                 if (f.exists()) {
-                    valid.add(id)
                     val len = f.length()
-                    sizes[id] = len
-                    total += len
+                    if (len > 4096L) {
+                        valid.add(id)
+                        sizes[id] = len
+                        total += len
+                    } else {
+                        f.delete()
+                    }
                 }
             }
             dir.listFiles()?.forEach { if (it.name.endsWith(".part") || it.name.endsWith(".strip.tmp")) it.delete() }
             kotlinx.coroutines.withContext(Dispatchers.Main) {
                 val newlyAdded = downloadedIds - snapshotIds
                 val merged = valid + newlyAdded
+                var changed = false
                 if (merged != downloadedIds) {
                     downloadedIds = merged
-                    save()
+                    rebuildDownloadIndexes()
+                    changed = true
                 }
+                // Auto Backup do Android restaura library_v1.json sem os áudios em OfflineAudio:
+                // se todas as faixas baixadas sumiram do disco, desliga offlineMode para não travar o app inteiro.
+                if (snapshotIds.isNotEmpty() && merged.isEmpty() && offlineMode) {
+                    offlineMode = false
+                    changed = true
+                }
+                if (changed) save()
                 val mergedSizes = HashMap(sizes)
                 var sum = total
                 for (id in newlyAdded) {
@@ -371,8 +425,22 @@ object LibraryStore {
         } else {
             favoriteIds = listOf(track.id) + favoriteIds
             Haptics.success()
-            if (autoDownloadFavorites && !isDownloaded(track.id)) DownloadManager.download(track)
+            if (autoDownloadFavorites && !isDownloaded(track)) DownloadManager.download(track)
         }
+        save(); LibraryBackup.markChanged()
+    }
+
+    /** Adiciona uma lista de faixas em Músicas Curtidas de uma vez (sem duplicar e com um único save). */
+    fun addFavorites(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        val existing = favoriteIds.toHashSet()
+        val toPrepend = ArrayList<String>()
+        for (t in tracks) {
+            register(t)
+            if (existing.add(t.id)) toPrepend.add(t.id)
+        }
+        if (toPrepend.isEmpty()) return
+        favoriteIds = toPrepend + favoriteIds
         save(); LibraryBackup.markChanged()
     }
 
@@ -468,6 +536,7 @@ object LibraryStore {
     fun markDownloaded(track: Track, fileSize: Long = -1L) {
         register(track)
         downloadedIds = downloadedIds + track.id
+        rebuildDownloadIndexes()
         if (fileSize > 0L) {
             val prev = offlineFileSizes[track.id] ?: 0L
             offlineFileSizes = offlineFileSizes + (track.id to fileSize)
@@ -689,6 +758,7 @@ object LibraryStore {
             lyricsFontScale = snap.lyricsFontScale
             lockArtStyle = LockArtStyle.fromRaw(snap.lockArtStyle)
             deletedPlaylists = snap.deletedPlaylists
+            rebuildDownloadIndexes()
         } catch (_: Exception) {}
     }
 

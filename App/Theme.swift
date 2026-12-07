@@ -745,6 +745,7 @@ struct PreblurredArtwork: View {
             .transition(.opacity)
         }
       }
+      .clipped()
       .task(id: url) {
         if let hit = BlurredArtworkCache.cached(url) { image = hit; return }
         let img = await BlurredArtworkCache.load(url)
@@ -798,8 +799,10 @@ struct AmbientMeshBackground: View {
       if !artworkURL.isEmpty {
         // 5.0: a capa chega JÁ desfocada (CoreImage, uma vez, fora da main). Antes era um
         // `.blur(radius: 70)` ao vivo em tela cheia, recomposto pela GPU a cada quadro do mesh.
+        // 7.0.5: `.clipped()` impede o scaleEffect(1.8) de vazar 40% acima do player ao abrir/fechar.
         PreblurredArtwork(url: artworkURL)
           .scaleEffect(1.8)
+          .clipped()
           .opacity(scheme == .dark ? 0.55 : 0.45)
       }
       // HyperCore: o mesh move bem devagar (períodos de 30–50 s): 8 fps são visualmente idênticos a 12 fps
@@ -817,6 +820,7 @@ struct AmbientMeshBackground: View {
         startPoint: .top, endPoint: .bottom
       )
     }
+    .clipped()
     .ignoresSafeArea()
   }
 

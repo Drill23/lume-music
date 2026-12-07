@@ -4,10 +4,12 @@ import SwiftUI
 /// o mix da hora, uma vitrine curta de paradas, novidades dos seus artistas e "Para você".
 /// A descoberta completa (gêneros, climas, países, paradas, rádios, podcasts) fica no Explorar.
 struct HomeView: View {
-  @ObservedObject private var app = AppModel.shared
+  // 7.0.5: não observa AppModel inteiro (evita re-renderizar a Home ao abrir/fechar player, mudar de aba ou exibir toast).
+  private var app: AppModel { AppModel.shared }
   @ObservedObject private var store = LibraryStore.shared
   @ObservedObject private var home = HomeStore.shared
   @ObservedObject private var lastSession = LastSessionStore.shared
+  @State private var artistReleasesList: [AlbumShowcase] = AppModel.shared.artistReleases
   @State private var cachedHistoryMixes: [PersonalizedMix] = []
   /// Posição salva da última sessão (a store publicada só avisa quando a faixa muda).
   @State private var lastPosition: Double = 0
@@ -16,7 +18,9 @@ struct HomeView: View {
 
   var body: some View {
     LumeScroll {
-      LazyVStack(alignment: .leading, spacing: FeedLayout.sectionGap) {
+      // 7.0.5: VStack para as 7 seções fixas (como na 5.3 fluida) — evita engasgo de construção tardia
+      // no meio da rolagem; os carrosséis horizontais continuam LazyHStack.
+      VStack(alignment: .leading, spacing: FeedLayout.sectionGap) {
         header
         pills
         continueSection
@@ -42,6 +46,9 @@ struct HomeView: View {
     .task { home.start() }
     .onAppear { refreshLastPosition() }
     .onChange(of: lastSession.session?.track.id) { _, _ in refreshLastPosition() }
+    .onReceive(AppModel.shared.$artistReleases) { list in
+      if artistReleasesList != list { artistReleasesList = list }
+    }
   }
 
   private func refreshLastPosition() {
@@ -83,7 +90,7 @@ struct HomeView: View {
   /// Quantos lançamentos dos artistas ouvidos a pessoa ainda não viu.
   private var unseenReleaseCount: Int {
     let seen = store.seenReleaseIds
-    return app.artistReleases.filter { !seen.contains($0.id) }.count
+    return artistReleasesList.filter { !seen.contains($0.id) }.count
   }
 
   private var subline: String {
@@ -122,7 +129,7 @@ struct HomeView: View {
       }
       Spacer(minLength: 8)
       HStack(spacing: 8) {
-        GlassIconButton(systemName: "bell", size: 40, badge: app.hasUnseenReleases) { app.push(.releases) }
+        GlassIconButton(systemName: "bell", size: 40, badge: unseenReleaseCount > 0) { app.push(.releases) }
           .accessibilityLabel(L("Novidades dos seus artistas"))
         Menu {
           Button { app.push(.replay) } label: { Label(L("Sugestões"), systemImage: "sparkles") }
@@ -251,7 +258,7 @@ struct HomeView: View {
 
   @ViewBuilder
   private var artistReleases: some View {
-    let items = app.artistReleases
+    let items = artistReleasesList
     if !items.isEmpty {
       VStack(alignment: .leading, spacing: 10) {
         FeedSectionHeader(title: L("Novidades dos seus artistas"), subtitle: L("Lançamentos de quem você ouve"), actionLabel: L("Ver tudo")) {

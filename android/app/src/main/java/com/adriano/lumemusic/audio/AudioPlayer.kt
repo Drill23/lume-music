@@ -118,6 +118,8 @@ object AudioPlayer {
     private var shouldFadeInNext = false
     private var crossfadeMixJob: Job? = null
     private var auxPrewarmedTrackId: String? = null
+    /** ID resolvido em LibraryStore quando a faixa atual está tocando de arquivo local offline. */
+    private var playingLocalTrackId: String? = null
     private var auxCrossfading = false
     private var started = false
 
@@ -545,7 +547,7 @@ object AudioPlayer {
                 return
             }
             val longPause = pausedAtMs > 0 && SystemClock.elapsedRealtime() - pausedAtMs > LONG_PAUSE_MS
-            if (longPause && cur != null && player.playbackState != Player.STATE_ENDED && !LibraryStore.isDownloaded(cur.id)) {
+            if (longPause && cur != null && player.playbackState != Player.STATE_ENDED && !LibraryStore.isDownloaded(cur)) {
                 // Pausada há mais de 5 min: o endereço do áudio pode ter expirado; reabre no mesmo ponto (usa o cache se ainda vale).
                 beginPlayback(cur, posMs)
                 pausedAtMs = 0L
@@ -783,10 +785,12 @@ object AudioPlayer {
     private fun buildItem(track: Track): MediaItem {
         val liveRadioUrl = if (track.sourceService == "Radio" && track.videoId?.startsWith("radio:") == true) track.videoId.removePrefix("radio:") else null
         val podcastUrl = if (track.sourceService == "Podcast" && track.videoId?.startsWith("podcast:") == true) track.videoId.removePrefix("podcast:") else null
-        val local = liveRadioUrl == null && LibraryStore.isDownloaded(track.id) && LibraryStore.localAudioFile(track.id).exists()
+        val resolvedDlId = if (liveRadioUrl == null) LibraryStore.resolvedDownloadedId(track) else null
+        val localFile = resolvedDlId?.let { LibraryStore.localAudioFile(it) }
+        val local = localFile != null && localFile.exists() && localFile.length() > 4096L
         val uri = when {
             liveRadioUrl != null -> android.net.Uri.parse(liveRadioUrl)
-            local -> File(LibraryStore.localAudioFile(track.id).path).toUri()
+            local -> File(localFile!!.path).toUri()
             podcastUrl != null -> android.net.Uri.parse(podcastUrl)
             else -> StreamResolver.uriFor(track)
         }
@@ -886,12 +890,16 @@ object AudioPlayer {
         silenceEpoch = -1; silencePendingEpoch = -1
 
         // Checa modo offline ANTES de disparar rede de capa/letra.
-        val hasLocalFile = LibraryStore.isDownloaded(track.id) && LibraryStore.localAudioFile(track.id).exists()
-        if (LibraryStore.isDownloaded(track.id) && !hasLocalFile) {
-            LibraryStore.removeDownload(track.id)
+        playingLocalTrackId = null
+        val resolvedDlId = if (track.sourceService != "Radio") LibraryStore.resolvedDownloadedId(track) else null
+        val localFile = resolvedDlId?.let { LibraryStore.localAudioFile(it) }
+        val hasLocalFile = localFile != null && localFile.exists() && localFile.length() > 4096L
+        if (resolvedDlId != null && !hasLocalFile) {
+            LibraryStore.removeDownload(resolvedDlId)
         }
         if (hasLocalFile) {
-            currentBitrateLabel = L("Offline · AAC")
+            playingLocalTrackId = resolvedDlId
+            currentBitrateLabel = if (track.sourceService == "Podcast") L("Offline · Podcast") else L("Offline · AAC")
         } else {
             if (LibraryStore.offlineMode) {
                 isLoading = false; isPlaying = false
@@ -1057,7 +1065,25 @@ object AudioPlayer {
         val track = currentTrack ?: return
         Log.w("LumeAudio", "Erro de reprodução (${error.errorCodeName}): ${StreamResolver.lastError ?: error.cause?.message ?: error.message}")
         val tries = errorRetries[track.id] ?: 0
-        if (!LibraryStore.isDownloaded(track.id) && tries < QueueLogic.MAX_EARLY_END_RETRIES) {
+        // Auto-cura offline: se o arquivo local falhou no ExoPlayer, remove o download corrompido
+        // e cai automaticamente para o stream online (quando não está em modo offline).
+        val badLocalId = playingLocalTrackId
+        if (badLocalId != null) {
+            playingLocalTrackId = null
+            LibraryStore.removeDownload(badLocalId)
+            if (!LibraryStore.offlineMode && tries < QueueLogic.MAX_EARLY_END_RETRIES) {
+                errorRetries[track.id] = tries + 1
+                val pos = maxOf(player.currentPosition, (PlaybackClock.currentTime * 1000).toLong()).coerceAtLeast(0L)
+                beginPlayback(track, pos)
+                return
+            }
+            player.playWhenReady = false
+            isLoading = false; isPlaying = false
+            errorToast = L("Arquivo offline corrompido. Baixe novamente quando estiver online.")
+            saveSession()
+            return
+        }
+        if (!LibraryStore.isDownloaded(track) && tries < QueueLogic.MAX_EARLY_END_RETRIES) {
             // Continua da POSIÇÃO atual com o stream resolvido de novo; nunca pula para a próxima por erro.
             errorRetries[track.id] = tries + 1
             track.videoId?.let { MusicEngine.reportStreamFailed(it) }
@@ -1089,7 +1115,7 @@ object AudioPlayer {
                 else if (PlaybackClock.duration > 0) PlaybackClock.duration else track.duration
             if (QueueLogic.endedTooEarly(posSec, durSec)) {
                 val n = earlyEndRetries[track.id] ?: 0
-                if (n < QueueLogic.MAX_EARLY_END_RETRIES && !LibraryStore.isDownloaded(track.id)) {
+                if (n < QueueLogic.MAX_EARLY_END_RETRIES && !LibraryStore.isDownloaded(track)) {
                     earlyEndRetries[track.id] = n + 1
                     track.videoId?.let { MusicEngine.reportStreamFailed(it) }
                     beginPlayback(track, (posSec * 1000).toLong())
@@ -1182,7 +1208,7 @@ object AudioPlayer {
         prefetchJob = scope.launch(Dispatchers.IO) {
             delay(1500)
             ArtworkStore.ensure(next)
-            if (!LibraryStore.isDownloaded(next.id)) {
+            if (!LibraryStore.isDownloaded(next)) {
                 MusicEngine.resolveVideoId(next)?.let { vid ->
                     launch(Dispatchers.Main) { LibraryStore.updateVideoId(vid, next.id) }
                     MusicEngine.resolveStream(vid)?.loudnessDb?.let { LoudnessStore.put(next.id, it) }

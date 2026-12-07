@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Buscar — autocomplete ao vivo, músicas, artistas, álbuns, playlists, busca por letra e navegador completo.
 struct SearchView: View {
-  @ObservedObject private var app = AppModel.shared
+  // 7.0.5: não observa AppModel inteiro (assina apenas os tokens de foco/busca por letra).
+  private var app: AppModel { AppModel.shared }
   @ObservedObject private var store = LibraryStore.shared
   // 120 Hz: SearchView só chama ações no player (nunca lê estado no body); observar AudioPlayer
   // re-renderizava esta aba oculta em background toda vez que o player mudava.
@@ -96,13 +97,13 @@ struct SearchView: View {
         suppressSuggestions = false
       }
     }
-    .onChange(of: app.searchFocusToken) { _, _ in focused = true }
-    .onChange(of: app.searchLyricsToken) { _, _ in
+    .onReceive(AppModel.shared.$searchFocusToken.dropFirst()) { _ in focused = true }
+    .onReceive(AppModel.shared.$searchLyricsToken.dropFirst()) { _ in
       scope = .lyrics
       focused = true
     }
-    .onChange(of: app.debugSearchText) { _, text in
-      if let text { query = text; focused = true; app.debugSearchText = nil }
+    .onReceive(AppModel.shared.$debugSearchText) { text in
+      if let text { query = text; focused = true; AppModel.shared.debugSearchText = nil }
     }
   }
 

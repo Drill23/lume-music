@@ -3,9 +3,11 @@ import SwiftUI
 /// Explorar (6.4) — a descoberta completa: grade de entradas coloridas (Gêneros, Climas, Países, Décadas,
 /// Lançamentos, Rádios, Podcasts), paradas por país e Global (seletor), cantores mais ouvidos e lançamentos da semana.
 struct ExploreView: View {
-  @ObservedObject private var app = AppModel.shared
+  // 7.0.5: não observa AppModel inteiro (evita re-render ao abrir/fechar player, trocar aba ou mostrar toast).
+  private var app: AppModel { AppModel.shared }
   @ObservedObject private var home = HomeStore.shared
   @ObservedObject private var store = LibraryStore.shared
+  @State private var appFeed: DiscoverFeed? = AppModel.shared.feed
 
   enum ExploreTab: String, CaseIterable, Identifiable {
     case discover = "discover"
@@ -57,7 +59,7 @@ struct ExploreView: View {
 
   var body: some View {
     LumeScroll {
-      LazyVStack(alignment: .leading, spacing: FeedLayout.sectionGap) {
+      VStack(alignment: .leading, spacing: FeedLayout.sectionGap) {
         header
         exploreTabPicker
         if activeTab == .forYou {
@@ -66,7 +68,7 @@ struct ExploreView: View {
         } else {
           entriesGrid
           chartsSection
-          if let feed = app.feed ?? home.feed {
+          if let feed = appFeed ?? home.feed {
             content(feed)
               .transition(.opacity)
           } else {
@@ -76,9 +78,6 @@ struct ExploreView: View {
       }
       .padding(.top, 6)
       .padding(.bottom, 16)
-      .animation(.spring(response: 0.3, dampingFraction: 0.88), value: artistScope)
-      .animation(.spring(response: 0.32, dampingFraction: 0.88), value: activeTab)
-      .animation(.easeInOut(duration: 0.25), value: app.feed == nil)
     }
     .lumeTabScroll()
     .background(backdrop)
@@ -97,6 +96,9 @@ struct ExploreView: View {
       if activeTab == .forYou {
         await loadDNA(spin: false)
       }
+    }
+    .onReceive(AppModel.shared.$feed) { f in
+      if appFeed?.updatedAt != f?.updatedAt { appFeed = f }
     }
   }
 
@@ -216,7 +218,7 @@ struct ExploreView: View {
       .background(Theme.canvasRaised)
       .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
       .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Theme.text.opacity(0.08), lineWidth: 0.8))
-      .lumeShadow(14, y: 8, opacity: 0.25)
+      .lumeCardShadow(cornerRadius: 26, radius: 14, y: 8, opacity: 0.25)
       .padding(.horizontal, FeedLayout.gutter)
 
       // Filtros de TODOS os estilos (priorizando o seu gosto) + Trava de Estilo + Estilo livre!
@@ -559,7 +561,7 @@ struct MoodCard: View {
       .frame(height: 100)
       .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
       .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white.opacity(0.18), lineWidth: 0.8))
-      .lumeShadow(10, y: 6, opacity: 0.45)
+      .lumeCardShadow(cornerRadius: 22, radius: 10, y: 6, opacity: 0.45)
       .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
     .buttonStyle(PressableStyle(scale: 0.97))

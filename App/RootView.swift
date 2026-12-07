@@ -392,58 +392,195 @@ final class AppModel: ObservableObject {
 // MARK: - Root view
 
 struct RootView: View {
-  @ObservedObject private var app = AppModel.shared
-  // 5.0 (desempenho): o RootView NÃO observa mais o player nem os downloads inteiros — qualquer
-  // @Published deles re-renderizava as 4 abas (todas vivas no ZStack).
-  private let player = AudioPlayer.shared
+  // 7.0.5 (desempenho): RootView não observa AppModel/AudioPlayer diretamente — cada camada
+  // (abas, véu, dock, toast, fullScreenCovers) assina só o campo exato de que precisa,
+  // evitando re-renderizar o app inteiro ao abrir/fechar o player, exibir toast ou navegar.
   @Environment(\.scenePhase) private var scenePhase
-
-  private var hasTrack: Bool { app.hasActiveTrack }
 
   var body: some View {
     ZStack(alignment: .bottom) {
       Theme.canvas.ignoresSafeArea()
 
-      TabView(selection: $app.tab) {
-        ForEach(AppTab.allCases) { tab in
-          tabStack(tab)
-            .toolbar(.hidden, for: .tabBar)
-            .tag(tab)
-        }
-      }
+      TabSwitcherHost()
 
-      // Véu da barra de status: o conteúdo rolado some suavemente sob o relógio/bateria
-      // (antes os textos passavam por baixo e se misturavam com a hora).
-      VStack(spacing: 0) {
-        GeometryReader { g in
-          // Só nas telas-raiz das abas: nas telas de detalhe o véu é do cabeçalho (LumeChrome), que não pode
-          // cobrir o botão de voltar.
-          LinearGradient(
-            stops: [
-              .init(color: Theme.canvas, location: 0),
-              .init(color: Theme.canvas.opacity(0.92), location: 0.55),
-              .init(color: Theme.canvas.opacity(0), location: 1),
-            ],
-            startPoint: .top, endPoint: .bottom)
-            .frame(height: g.safeAreaInsets.top + 14)
-            .offset(y: -g.safeAreaInsets.top)
-            .opacity(app.currentDepth == 0 ? 1 : 0)
-            .animation(.easeOut(duration: 0.2), value: app.currentDepth)
-        }
-        .frame(height: 0)
-        Spacer()
-      }
-      .allowsHitTesting(false)
-      .accessibilityHidden(true)
+      // Véu da barra de status: só aparece na raiz das abas (depth == 0).
+      StatusBarVeil()
 
-      // Véu da base: degradê do fundo atrás do dock para o conteúdo rolado não brigar com ele (não captura toques).
-      DockBackdrop(hasTrack: hasTrack)
+      // Véu da base: degradê do fundo atrás do dock (não captura toques).
+      DockBackdrop()
 
       // O dock fica no pé da tela, não sobe com o teclado e some enquanto ele está aberto.
       BottomBar()
         .ignoresSafeArea(.keyboard)
 
-      if let msg = app.toast {
+      ToastOverlay()
+    }
+    .modifier(PlayerPresentationHost())
+    .modifier(CoverFlowPresentationHost())
+    .modifier(PlaylistPickerHost())
+    .task {
+      LumeKeyboard.install()
+      AudioPlayer.shared.runDebugHooksIfNeeded()
+      AppModel.shared.runDebugRouteIfNeeded()
+      await AppModel.shared.loadFeed()
+      await AppModel.shared.refreshArtistReleases()
+    }
+    .onChange(of: scenePhase) { _, phase in
+      PerfGovernor.shared.syncScenePhase(phase)
+      if phase == .active { Task { await AppModel.shared.loadFeed() } }
+    }
+  }
+}
+
+/// Montagem preguiçosa e isolada das abas:
+/// - No boot, apenas `Início` é montada (0 trabalho para Explorar/Biblioteca/Buscar).
+/// - Depois de visitada, cada aba preserva sua posição de rolagem e pilha sem animação nas 4 árvores
+///   e sem conflito de UITabBarController/Liquid Glass do iOS 26.
+private struct TabSwitcherHost: View {
+  @State private var activeTab: AppTab = AppModel.shared.tab
+  @State private var visited: Set<AppTab> = [AppModel.shared.tab]
+
+  var body: some View {
+    ZStack {
+      ForEach(AppTab.allCases) { tab in
+        if visited.contains(tab) {
+          let active = activeTab == tab
+          TabStackHost(tab: tab)
+            .opacity(active ? 1 : 0)
+            .allowsHitTesting(active)
+            .accessibilityHidden(!active)
+            .zIndex(active ? 1 : 0)
+        }
+      }
+    }
+    .onReceive(AppModel.shared.$tab.removeDuplicates()) { next in
+      if !visited.contains(next) { visited.insert(next) }
+      if activeTab != next { activeTab = next }
+    }
+  }
+}
+
+/// Pilha isolada de uma única aba: navegações em Início nunca invalidam Explorar, Biblioteca ou Buscar.
+private struct TabStackHost: View {
+  let tab: AppTab
+  @State private var path: NavigationPath
+  @State private var hasTrack: Bool = AppModel.shared.hasActiveTrack
+
+  init(tab: AppTab) {
+    self.tab = tab
+    let app = AppModel.shared
+    switch tab {
+    case .home: _path = State(initialValue: app.homePath)
+    case .explore: _path = State(initialValue: app.explorePath)
+    case .library: _path = State(initialValue: app.libraryPath)
+    case .search: _path = State(initialValue: app.searchPath)
+    }
+  }
+
+  private var pathPublisher: AnyPublisher<NavigationPath, Never> {
+    let app = AppModel.shared
+    switch tab {
+    case .home: return app.$homePath.eraseToAnyPublisher()
+    case .explore: return app.$explorePath.eraseToAnyPublisher()
+    case .library: return app.$libraryPath.eraseToAnyPublisher()
+    case .search: return app.$searchPath.eraseToAnyPublisher()
+    }
+  }
+
+  private var pathBinding: Binding<NavigationPath> {
+    Binding(
+      get: { path },
+      set: { newValue in
+        path = newValue
+        let app = AppModel.shared
+        switch tab {
+        case .home: if app.homePath != newValue { app.homePath = newValue }
+        case .explore: if app.explorePath != newValue { app.explorePath = newValue }
+        case .library: if app.libraryPath != newValue { app.libraryPath = newValue }
+        case .search: if app.searchPath != newValue { app.searchPath = newValue }
+        }
+      }
+    )
+  }
+
+  var body: some View {
+    NavigationStack(path: pathBinding) {
+      Group {
+        switch tab {
+        case .home: HomeView()
+        case .explore: ExploreView()
+        case .library: LibraryView()
+        case .search: SearchView()
+        }
+      }
+      .toolbar(.hidden, for: .navigationBar)
+      .navigationDestination(for: LumeRoute.self) { route in
+        RouteView(route: route)
+      }
+    }
+    .environment(\.lumeHasMiniPlayer, hasTrack)
+    .environment(\.lumeTab, tab)
+    .tint(Theme.text)
+    .onReceive(pathPublisher) { updated in
+      if path != updated { path = updated }
+    }
+    .onReceive(AppModel.shared.$hasActiveTrack.removeDuplicates()) { active in
+      if hasTrack != active { hasTrack = active }
+    }
+  }
+}
+
+private struct StatusBarVeil: View {
+  @State private var atRoot = AppModel.shared.currentDepth == 0
+
+  var body: some View {
+    VStack(spacing: 0) {
+      GeometryReader { g in
+        LinearGradient(
+          stops: [
+            .init(color: Theme.canvas, location: 0),
+            .init(color: Theme.canvas.opacity(0.92), location: 0.55),
+            .init(color: Theme.canvas.opacity(0), location: 1),
+          ],
+          startPoint: .top, endPoint: .bottom)
+          .frame(height: g.safeAreaInsets.top + 14)
+          .offset(y: -g.safeAreaInsets.top)
+          .opacity(atRoot ? 1 : 0)
+          .animation(.easeOut(duration: 0.2), value: atRoot)
+      }
+      .frame(height: 0)
+      Spacer()
+    }
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
+    .onReceive(
+      Publishers.CombineLatest4(
+        AppModel.shared.$tab,
+        AppModel.shared.$homePath.map(\.count),
+        AppModel.shared.$explorePath.map(\.count),
+        Publishers.CombineLatest(AppModel.shared.$libraryPath.map(\.count), AppModel.shared.$searchPath.map(\.count))
+      )
+      .map { tab, h, e, ls -> Bool in
+        switch tab {
+        case .home: return h == 0
+        case .explore: return e == 0
+        case .library: return ls.0 == 0
+        case .search: return ls.1 == 0
+        }
+      }
+      .removeDuplicates()
+    ) { isRoot in
+      if atRoot != isRoot { atRoot = isRoot }
+    }
+  }
+}
+
+private struct ToastOverlay: View {
+  @State private var msg: String? = AppModel.shared.toast
+
+  var body: some View {
+    Group {
+      if let msg {
         VStack {
           Text(L(msg))
             .font(Theme.font(14, .semibold))
@@ -458,62 +595,81 @@ struct RootView: View {
           Spacer()
         }
         .transition(.move(edge: .top).combined(with: .opacity))
-        .allowsHitTesting(false)   // o aviso nunca rouba toque do botão que está embaixo dele
+        .allowsHitTesting(false)
         .zIndex(50)
       }
     }
-    .fullScreenCover(isPresented: $app.showPlayer) {
-      NowPlayingView()
-    }
-    // Separa os fullScreenCovers em nós distintos para o SwiftUI nunca conflitar no dismiss.
-    .background(
-      Color.clear
-        .allowsHitTesting(false)
-        .fullScreenCover(isPresented: $app.showCoverFlow) {
-          CoverFlowScreen()
-        }
-    )
-    .sheet(item: $app.playlistPickerTrack) { tr in
-      AddToPlaylistSheet(track: tr)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-    }
-    .task {
-      LumeKeyboard.install()
-      player.runDebugHooksIfNeeded()
-      app.runDebugRouteIfNeeded()
-      await app.loadFeed()
-      await app.refreshArtistReleases()
-    }
-    .onChange(of: scenePhase) { _, phase in
-      PerfGovernor.shared.syncScenePhase(phase)
-      if phase == .active { Task { await app.loadFeed() } }
-    }
-    .onChange(of: app.showPlayer) { _, open in
-      PerfGovernor.shared.setPlayerFullScreen(open)
+    .onReceive(AppModel.shared.$toast.removeDuplicates()) { next in
+      withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) { msg = next }
     }
   }
+}
 
-  @ViewBuilder
-  private func tabStack(_ t: AppTab) -> some View {
-    NavigationStack(path: app.path(for: t)) {
-      Group {
-        switch t {
-        case .home: HomeView()
-        case .explore: ExploreView()
-        case .library: LibraryView()
-        case .search: SearchView()
+private struct PlayerPresentationHost: ViewModifier {
+  @State private var isPresented = AppModel.shared.showPlayer
+
+  func body(content: Content) -> some View {
+    content
+      .fullScreenCover(isPresented: Binding(
+        get: { isPresented },
+        set: { v in
+          isPresented = v
+          if AppModel.shared.showPlayer != v { AppModel.shared.showPlayer = v }
+          PerfGovernor.shared.setPlayerFullScreen(v)
         }
+      )) {
+        NowPlayingView()
       }
-      .toolbar(.hidden, for: .navigationBar)
-      .navigationDestination(for: LumeRoute.self) { route in
-        RouteView(route: route)
+      .onReceive(AppModel.shared.$showPlayer.removeDuplicates()) { open in
+        if isPresented != open { isPresented = open }
+        PerfGovernor.shared.setPlayerFullScreen(open)
       }
-    }
-    // O espaço no fim de cada rolagem vem de `.lumeTabScroll()` (LumeChrome.swift), aplicado em cada tela.
-    .environment(\.lumeHasMiniPlayer, hasTrack)
-    .environment(\.lumeTab, t)
-    .tint(Theme.text)
+  }
+}
+
+private struct CoverFlowPresentationHost: ViewModifier {
+  @State private var isPresented = AppModel.shared.showCoverFlow
+
+  func body(content: Content) -> some View {
+    content
+      .background(
+        Color.clear
+          .allowsHitTesting(false)
+          .fullScreenCover(isPresented: Binding(
+            get: { isPresented },
+            set: { v in
+              isPresented = v
+              if AppModel.shared.showCoverFlow != v { AppModel.shared.showCoverFlow = v }
+            }
+          )) {
+            CoverFlowScreen()
+          }
+      )
+      .onReceive(AppModel.shared.$showCoverFlow.removeDuplicates()) { open in
+        if isPresented != open { isPresented = open }
+      }
+  }
+}
+
+private struct PlaylistPickerHost: ViewModifier {
+  @State private var track: Track? = AppModel.shared.playlistPickerTrack
+
+  func body(content: Content) -> some View {
+    content
+      .sheet(item: Binding(
+        get: { track },
+        set: { v in
+          track = v
+          if AppModel.shared.playlistPickerTrack?.id != v?.id { AppModel.shared.playlistPickerTrack = v }
+        }
+      )) { tr in
+        AddToPlaylistSheet(track: tr)
+          .presentationDetents([.medium, .large])
+          .presentationDragIndicator(.visible)
+      }
+      .onReceive(AppModel.shared.$playlistPickerTrack) { next in
+        if track?.id != next?.id { track = next }
+      }
   }
 }
 
@@ -552,9 +708,9 @@ struct RouteView: View {
 
 // MARK: - Dock único (6.4.0): mini player em cima + 4 abas embaixo, numa só peça de vidro
 
-/// Degradê do fundo atrás do dock. Observa o teclado sozinho (o RootView não pode re-renderizar as 4 abas por isso).
+/// Degradê do fundo atrás do dock. Isola teclado e faixa ativa (zero re-render no RootView).
 private struct DockBackdrop: View {
-  let hasTrack: Bool
+  @State private var hasTrack = AppModel.shared.hasActiveTrack
   @ObservedObject private var keyboard = KeyboardState.shared
 
   var body: some View {
@@ -581,18 +737,22 @@ private struct DockBackdrop: View {
     .animation(.spring(response: 0.42, dampingFraction: 0.86), value: hasTrack)
     .allowsHitTesting(false)
     .accessibilityHidden(true)
+    .onReceive(AppModel.shared.$hasActiveTrack.removeDuplicates()) { active in
+      if hasTrack != active { hasTrack = active }
+    }
   }
 }
 
 struct BottomBar: View {
-  @ObservedObject private var app = AppModel.shared
-  @ObservedObject private var player = AudioPlayer.shared
+  // 7.0.5: não observa AppModel nem AudioPlayer inteiros — apenas aba ativa, faixa atual e teclado.
+  @State private var activeTab: AppTab = AppModel.shared.tab
+  @State private var currentTrack: Track? = AudioPlayer.shared.currentTrack
   @ObservedObject private var keyboard = KeyboardState.shared
 
   var body: some View {
     let hidden = keyboard.visible
     VStack(spacing: 0) {
-      if let tr = player.currentTrack {
+      if let tr = currentTrack {
         MiniPlayer(track: tr)
           .transition(.opacity)
         Rectangle()
@@ -611,15 +771,23 @@ struct BottomBar: View {
     .allowsHitTesting(!hidden)
     .accessibilityHidden(hidden)
     .animation(.easeInOut(duration: 0.24), value: hidden)
-    .animation(.spring(response: 0.36, dampingFraction: 0.84), value: app.tab)
-    .animation(.spring(response: 0.42, dampingFraction: 0.86), value: player.currentTrack?.id)
+    .animation(.spring(response: 0.36, dampingFraction: 0.84), value: activeTab)
+    .animation(.spring(response: 0.42, dampingFraction: 0.86), value: currentTrack?.id)
+    .onReceive(AppModel.shared.$tab.removeDuplicates()) { next in
+      if activeTab != next { activeTab = next }
+    }
+    .onReceive(AudioPlayer.shared.$currentTrack) { next in
+      if currentTrack?.id != next?.id || currentTrack?.title != next?.title || currentTrack?.artist != next?.artist {
+        currentTrack = next
+      }
+    }
   }
 
   private var tabsRow: some View {
     HStack(spacing: 0) {
       ForEach(AppTab.allCases) { t in
-        let active = app.tab == t
-        Button { app.select(t) } label: {
+        let active = activeTab == t
+        Button { AppModel.shared.select(t) } label: {
           VStack(spacing: 3) {
             Image(systemName: active ? t.icon : t.icon.replacingOccurrences(of: ".fill", with: ""))
               .font(.system(size: 21, weight: .semibold))
@@ -645,16 +813,18 @@ struct BottomBar: View {
 }
 
 /// Linha do mini player dentro do dock (sem vidro próprio: o vidro é do dock).
+/// 7.0.5: isolado de AppModel, LibraryStore e dos 25 @Published do AudioPlayer (zero re-render por letra/paleta/timer).
 struct MiniPlayer: View {
   let track: Track
-  @ObservedObject private var player = AudioPlayer.shared
-  @ObservedObject private var app = AppModel.shared
-  @ObservedObject private var store = LibraryStore.shared
+  @State private var isPlaying = AudioPlayer.shared.isPlaying
+  @State private var isLoading = AudioPlayer.shared.isLoading
+  @State private var artworkURL: String = AudioPlayer.shared.displayArtwork(for: AudioPlayer.shared.currentTrack ?? Track(title: "", artist: ""))
+  @State private var liveRadio: String? = AudioPlayer.shared.liveRadioNowPlaying
   @State private var dragX: CGFloat = 0
 
   var body: some View {
     HStack(spacing: 11) {
-      ArtworkImage(url: player.displayArtwork(for: track), cornerRadius: 10, maxPixel: 160)
+      ArtworkImage(url: artworkURL.isEmpty ? track.artworkURL : artworkURL, cornerRadius: 10, maxPixel: 160)
         .frame(width: 42, height: 42)
         .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
 
@@ -663,7 +833,7 @@ struct MiniPlayer: View {
           .font(Theme.font(15, .semibold))
           .foregroundStyle(Theme.text)
           .lineLimit(1)
-        if track.sourceService == "Radio", let live = player.liveRadioNowPlaying, !live.isEmpty {
+        if track.sourceService == "Radio", let live = liveRadio, !live.isEmpty {
           HStack(spacing: 4) {
             Circle().fill(Theme.rose).frame(width: 5, height: 5)
             Text(live)
@@ -683,27 +853,15 @@ struct MiniPlayer: View {
 
       Spacer(minLength: 2)
 
-      let fav = store.isFavorite(track.id)
-      Button {
-        store.toggleFavorite(track)
-      } label: {
-        Image(systemName: fav ? "heart.fill" : "heart")
-          .font(.system(size: 16, weight: .semibold))
-          .foregroundStyle(fav ? Theme.rose : Theme.secondary)
-          .symbolEffect(.bounce, value: fav)
-          .frame(width: 34, height: 44)
-          .contentShape(Rectangle())
-      }
-      .buttonStyle(PressableStyle(scale: 0.85))
-      .accessibilityLabel(fav ? L("Remover das curtidas") : L("Curtir"))
+      MiniPlayerHeartButton(track: track)
 
       HStack(spacing: 0) {
-        Button { player.togglePlayPause() } label: {
+        Button { AudioPlayer.shared.togglePlayPause() } label: {
           ZStack {
-            if player.isLoading {
+            if isLoading {
               ProgressView().controlSize(.small).tint(Theme.text)
             } else {
-              Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+              Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(Theme.text)
                 .contentTransition(.symbolEffect(.replace))
@@ -714,7 +872,7 @@ struct MiniPlayer: View {
         }
         .buttonStyle(PressableStyle(scale: 0.85))
 
-        Button { player.nextTrack() } label: {
+        Button { AudioPlayer.shared.nextTrack() } label: {
           Image(systemName: "forward.fill")
             .font(.system(size: 20, weight: .semibold))
             .foregroundStyle(Theme.text)
@@ -737,20 +895,62 @@ struct MiniPlayer: View {
         .allowsHitTesting(false)
     }
     .contentShape(Rectangle())
-    .onTapGesture { Haptics.light(); app.openPlayer() }
+    .onTapGesture { Haptics.light(); AppModel.shared.openPlayer() }
     .gesture(
       DragGesture(minimumDistance: 16)
         .onChanged { v in if abs(v.translation.width) > abs(v.translation.height) { dragX = v.translation.width } }
         .onEnded { v in
-          if v.translation.width < -60 { player.nextTrack() }
-          else if v.translation.width > 60 { player.previousTrack() }
-          else if v.translation.height < -30 { app.openPlayer() }
+          if v.translation.width < -60 { AudioPlayer.shared.nextTrack() }
+          else if v.translation.width > 60 { AudioPlayer.shared.previousTrack() }
+          else if v.translation.height < -30 { AppModel.shared.openPlayer() }
           withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { dragX = 0 }
         }
     )
+    .onAppear {
+      artworkURL = AudioPlayer.shared.displayArtwork(for: track)
+      isPlaying = AudioPlayer.shared.isPlaying
+      isLoading = AudioPlayer.shared.isLoading
+      liveRadio = AudioPlayer.shared.liveRadioNowPlaying
+    }
+    .onChange(of: track.id) { _, _ in
+      artworkURL = AudioPlayer.shared.displayArtwork(for: track)
+    }
+    .onReceive(AudioPlayer.shared.$isPlaying.removeDuplicates()) { v in if isPlaying != v { isPlaying = v } }
+    .onReceive(AudioPlayer.shared.$isLoading.removeDuplicates()) { v in if isLoading != v { isLoading = v } }
+    .onReceive(AudioPlayer.shared.$currentArtwork.removeDuplicates()) { _ in
+      let next = AudioPlayer.shared.displayArtwork(for: track)
+      if artworkURL != next { artworkURL = next }
+    }
+    .onReceive(AudioPlayer.shared.$liveRadioNowPlaying.removeDuplicates()) { v in if liveRadio != v { liveRadio = v } }
     .accessibilityElement(children: .combine)
     .accessibilityLabel(L("Tocando agora: {0}, {1}", track.title, track.artist))
     .accessibilityAddTraits(.isButton)
+  }
+}
+
+private struct MiniPlayerHeartButton: View {
+  let track: Track
+  @State private var fav = false
+
+  var body: some View {
+    Button {
+      LibraryStore.shared.toggleFavorite(track)
+    } label: {
+      Image(systemName: fav ? "heart.fill" : "heart")
+        .font(.system(size: 16, weight: .semibold))
+        .foregroundStyle(fav ? Theme.rose : Theme.secondary)
+        .symbolEffect(.bounce, value: fav)
+        .frame(width: 34, height: 44)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(PressableStyle(scale: 0.85))
+    .accessibilityLabel(fav ? L("Remover das curtidas") : L("Curtir"))
+    .onAppear { fav = LibraryStore.shared.isFavorite(track.id) }
+    .onChange(of: track.id) { _, id in fav = LibraryStore.shared.isFavorite(id) }
+    .onReceive(LibraryStore.shared.$favoriteIds) { ids in
+      let next = ids.contains(track.id)
+      if fav != next { fav = next }
+    }
   }
 }
 

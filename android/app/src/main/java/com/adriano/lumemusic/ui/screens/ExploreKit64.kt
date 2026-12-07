@@ -159,7 +159,7 @@ internal fun ExpChartTrackList(list: ChartList?, loading: Boolean, limit: Int = 
 /** Chips de país com bandeira (PlaceChipsBar), margem de 18. */
 @Composable
 internal fun ExpPlaceChipsBar(selected: String, onSelect: (ChartPlace) -> Unit) {
-    val places = ChartPlace.chips()
+    val places = androidx.compose.runtime.remember(com.adriano.lumemusic.engine.RegionService.current) { ChartPlace.chips() }
     val state = rememberLazyListState()
     androidx.compose.runtime.LaunchedEffect(selected) {
         val i = places.indexOfFirst { it.id == selected }

@@ -175,11 +175,12 @@ final class LumeTextures: @unchecked Sendable {
     return img
   }
 
-  /// Gera em background o que o jogador provavelmente vai precisar e limpa caches antigos.
+  /// Gera em background o que o jogador provavelmente vai precisar e limpa caches antigos (após a 1ª tela estabilizar).
   @MainActor func prewarmInBackground() {
     guard !didPrewarm else { return }
     didPrewarm = true
-    Task.detached(priority: .utility) {
+    Task.detached(priority: .background) {
+      try? await Task.sleep(for: .seconds(1.5))
       if let dir = Self.cacheDir, let files = try? FileManager.default.contentsOfDirectory(atPath: dir.path) {
         for f in files where f.contains("_v42_") { try? FileManager.default.removeItem(at: dir.appendingPathComponent(f)) }
       }
@@ -191,7 +192,7 @@ final class LumeTextures: @unchecked Sendable {
   // MARK: Superfícies escovadas (disco)
 
   nonisolated static func surfaceImage(styleId: Int, size: Int = 512) -> UIImage {
-    let key = "surf_v42_\(styleId)_\(size)"
+    let key = "surf_v43_\(styleId)_\(size)"
     if let url = diskURL(key: key), let disk = UIImage(contentsOfFile: url.path) { return disk }
     let img = renderBrushedSurface(styleId: styleId, size: size)
     if let url = diskURL(key: key), let data = img.pngData() { try? data.write(to: url, options: .atomic) }

@@ -174,6 +174,8 @@ fun SettingsScreen(bottomInset: Dp) {
             }
             if (showQrLinkDialog) {
                 var useCamera by remember { mutableStateOf(true) }
+                var detectedTarget by remember { mutableStateOf<com.adriano.lumemusic.link.LumeLinkTarget?>(null) }
+                var pairedSuccess by remember { mutableStateOf(false) }
                 var hasCameraPerm by remember {
                     mutableStateOf(
                         ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
@@ -202,25 +204,71 @@ fun SettingsScreen(bottomInset: Dp) {
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(L("Aponte a câmera para o QR Code no Lume Music Windows ou TV Android / Fire Stick."), style = Theme.font(13f, color = Theme.secondary))
-                            if (useCamera) {
+                            if (pairedSuccess) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(sf("checkmark.circle.fill"), null, tint = Theme.mint, modifier = Modifier.size(44.dp))
+                                    Text(qrStatusMsg ?: L("Conectado com sucesso!"), style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text))
+                                }
+                            } else if (useCamera) {
                                 Box(
                                     Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(16.dp)).glass(RoundedCornerShape(16.dp)),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    if (hasCameraPerm && cameraErr == null) {
+                                    if (detectedTarget != null) {
+                                        val tgt = detectedTarget!!
+                                        Column(
+                                            Modifier.fillMaxSize().padding(18.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+                                        ) {
+                                            Icon(sf(if (tgt.platform == "windows") "desktopcomputer" else "tv"), null, tint = Theme.accent, modifier = Modifier.size(36.dp))
+                                            Text(tgt.deviceName, style = Theme.font(16f, FontWeight.Bold, Theme.text))
+                                            if (qrSending) {
+                                                androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp, color = Theme.accent)
+                                            } else {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    PrismButton(L("Tentar novamente"), height = 38.dp, modifier = Modifier) {
+                                                        qrSending = true
+                                                        qrStatusMsg = L("Enviando conta para {0}…", tgt.deviceName)
+                                                        linkScope.launch {
+                                                            val res = com.adriano.lumemusic.link.LumeLink.sendToTarget(tgt)
+                                                            qrSending = false
+                                                            qrStatusMsg = res.fold({ it }, { it.message ?: L("Erro ao conectar") })
+                                                            if (res.isSuccess) {
+                                                                pairedSuccess = true
+                                                                AppModel.showToast(qrStatusMsg!!)
+                                                            }
+                                                        }
+                                                    }
+                                                    GlassButton(L("Outro QR"), height = 38.dp, modifier = Modifier) {
+                                                        detectedTarget = null
+                                                        qrStatusMsg = null
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else if (hasCameraPerm && cameraErr == null) {
                                         QrCameraScannerView(
                                             modifier = Modifier.fillMaxSize(),
                                             onError = { cameraErr = it },
                                         ) { code ->
                                             val target = com.adriano.lumemusic.link.LumeLinkTarget.parse(code)
-                                            if (target != null && !qrSending) {
+                                            if (target != null && detectedTarget == null && !qrSending) {
+                                                detectedTarget = target
                                                 qrSending = true
                                                 qrStatusMsg = L("Enviando conta para {0}…", target.deviceName)
                                                 linkScope.launch {
                                                     val res = com.adriano.lumemusic.link.LumeLink.sendToTarget(target)
                                                     qrSending = false
                                                     qrStatusMsg = res.fold({ it }, { it.message ?: L("Erro ao conectar") })
-                                                    if (res.isSuccess) AppModel.showToast(qrStatusMsg!!)
+                                                    if (res.isSuccess) {
+                                                        pairedSuccess = true
+                                                        AppModel.showToast(qrStatusMsg!!)
+                                                    }
                                                 }
                                             }
                                         }
@@ -258,22 +306,26 @@ fun SettingsScreen(bottomInset: Dp) {
                                 androidx.compose.material3.OutlinedTextField(
                                     value = qrManualInput,
                                     onValueChange = { qrManualInput = it },
-                                    placeholder = { Text("lumelink://pair?host=192.168...", color = Theme.tertiary) },
+                                    placeholder = { Text("192.168.1.50:49821 CODIGO ou lumelink://...", color = Theme.tertiary) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(14.dp),
                                     colors = lumeDialogFieldColors(),
                                 )
                             }
-                            qrStatusMsg?.let { Text(it, style = Theme.font(13f, FontWeight.SemiBold, Theme.accent)) }
+                            if (!pairedSuccess) {
+                                qrStatusMsg?.let { Text(it, style = Theme.font(13f, FontWeight.SemiBold, Theme.accent)) }
+                            }
                         }
                     },
                     confirmButton = {
-                        if (!useCamera) {
+                        if (pairedSuccess) {
+                            PrismButton(L("Concluir"), height = 40.dp, modifier = Modifier) { showQrLinkDialog = false }
+                        } else if (!useCamera) {
                             PrismButton(L("Conectar"), height = 40.dp, modifier = Modifier) {
                                 if (qrSending) return@PrismButton
                                 val target = com.adriano.lumemusic.link.LumeLinkTarget.parse(qrManualInput)
                                 if (target == null) {
-                                    qrStatusMsg = L("Link inválido.")
+                                    qrStatusMsg = L("Link ou código inválido.")
                                 } else {
                                     qrSending = true
                                     qrStatusMsg = L("Conectando…")
@@ -281,11 +333,14 @@ fun SettingsScreen(bottomInset: Dp) {
                                         val res = com.adriano.lumemusic.link.LumeLink.sendToTarget(target)
                                         qrSending = false
                                         qrStatusMsg = res.fold({ it }, { it.message ?: L("Erro ao conectar") })
-                                        if (res.isSuccess) AppModel.showToast(qrStatusMsg!!)
+                                        if (res.isSuccess) {
+                                            pairedSuccess = true
+                                            AppModel.showToast(qrStatusMsg!!)
+                                        }
                                     }
                                 }
                             }
-                        } else {
+                        } else if (detectedTarget == null) {
                             GlassButton(L("Digitar"), height = 40.dp, modifier = Modifier) { useCamera = false }
                         }
                     },

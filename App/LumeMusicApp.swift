@@ -14,6 +14,7 @@ struct LumeMusicApp: App {
 
   var body: some Scene {
     WindowGroup {
+      let needsCode = access.needsCode
       ZStack {
         // .id(idioma): a interface inteira se redesenha na troca (abaixo do estado da abertura/onboarding, que não reinicia).
         RootView()
@@ -24,7 +25,7 @@ struct LumeMusicApp: App {
           .zIndex(85)
 
         // Código de acesso: usuário que perdeu o acesso (ou sem código) vê a tela de código; a biblioteca fica intacta.
-        if !showOnboarding && access.needsCode && !ProcessInfo.processInfo.arguments.contains("-LMDebugCarMode") {
+        if !showOnboarding && needsCode && !ProcessInfo.processInfo.arguments.contains("-LMDebugCarMode") {
           AccessGateView()
             .zIndex(90)
             .transition(.opacity)
@@ -46,7 +47,7 @@ struct LumeMusicApp: App {
         }
 
         // Pop-ups de vidro: boas-vindas, pagamento confirmado, PIN, transferência e nova versão.
-        PopupHost(blocked: showOnboarding || showIntro || access.needsCode)
+        PopupHost(blocked: showOnboarding || showIntro || needsCode)
           .zIndex(200)
       }
       .sheet(isPresented: $popups.showUpgrade) { UpgradeView() }
@@ -54,7 +55,7 @@ struct LumeMusicApp: App {
       .preferredColorScheme(scheme)
       .environment(\.locale, lang.locale)
       .environment(\.layoutDirection, lang.layoutDirection)
-      .animation(.easeInOut(duration: 0.3), value: access.needsCode)
+      .animation(.easeInOut(duration: 0.3), value: needsCode)
       .task {
         LumeExtras.start()
         AudioRouteManager.shared.start()

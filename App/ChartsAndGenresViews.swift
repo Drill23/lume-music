@@ -40,7 +40,7 @@ struct CountryFlagCard: View {
       .frame(maxWidth: (width == nil || !width!.isFinite) ? .infinity : nil)
       .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
       .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white.opacity(0.22), lineWidth: 0.8))
-      .lumeShadow(10, y: 6, opacity: 0.45)
+      .lumeCardShadow(cornerRadius: 22, radius: 10, y: 6, opacity: 0.45)
     }
     .buttonStyle(PressableStyle(scale: 0.97))
   }
@@ -82,7 +82,7 @@ struct GenreCard: View {
       .frame(height: 98)
       .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
       .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white.opacity(0.18), lineWidth: 0.8))
-      .lumeShadow(10, y: 6, opacity: 0.45)
+      .lumeCardShadow(cornerRadius: 22, radius: 10, y: 6, opacity: 0.45)
     }
     .buttonStyle(PressableStyle(scale: 0.97))
   }
@@ -101,7 +101,7 @@ struct RemotePlaylistCard: View {
         ArtworkImage(url: playlist.artworkURL, cornerRadius: 14, maxPixel: 420, placeholderIcon: "music.note.list")
           .frame(width: width, height: width)
           .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
-          .lumeShadow(10, y: 6, opacity: 0.45)
+          .lumeCardShadow(cornerRadius: 14, radius: 10, y: 6, opacity: 0.45)
         Text(playlist.title)
           .font(Theme.font(14, .medium))
           .foregroundStyle(Theme.text)
@@ -903,13 +903,14 @@ struct DownloadsCenterView: View {
         .listRowBackground(Theme.canvasRaised)
       }
 
+      let downloaded = store.downloadedTracks.uniqueById()
       Section {
         LabeledContent(L("Espaço ocupado"), value: store.offlineStorageFormatted)
-        LabeledContent(L("Faixas salvas"), value: "\(store.downloadedTracks.count)")
-        if !store.downloadedTracks.isEmpty {
+        LabeledContent(L("Faixas salvas"), value: "\(downloaded.count)")
+        if !downloaded.isEmpty {
           Button {
-            if let first = store.downloadedTracks.first {
-              AudioPlayer.shared.play(first, in: store.downloadedTracks, context: L("Baixadas"))
+            if let first = downloaded.first {
+              AudioPlayer.shared.play(first, in: downloaded, context: L("Baixadas"))
             }
           } label: {
             Label(L("Tocar todas offline"), systemImage: "play.fill")
@@ -923,11 +924,11 @@ struct DownloadsCenterView: View {
       }
       .listRowBackground(Theme.canvasRaised)
 
-      if !store.downloadedTracks.isEmpty {
+      if !downloaded.isEmpty {
         Section(L("Músicas baixadas")) {
-          ForEach(store.downloadedTracks.uniqueById()) { tr in
+          ForEach(downloaded) { tr in
             HStack(spacing: 12) {
-              TrackRow(track: tr, queue: store.downloadedTracks)
+              TrackRow(track: tr, queue: downloaded)
               let sz = store.fileSizeFormatted(for: tr.id)
               if !sz.isEmpty {
                 Text(sz)

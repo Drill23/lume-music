@@ -36,7 +36,7 @@ object ImportService {
     private val shortHosts = listOf(
         "spotify.link", "spotify.app.link",
         "link.deezer.com", "deezer.page.link", "dzr.page.link",
-        "amzn.to", "amzn.eu", "amzn.asia",
+        "amzn.to", "amzn.eu", "amzn.asia", "a.co",
         "tidal.link", "apple.co", "youtu.be",
     )
 
@@ -67,7 +67,7 @@ object ImportService {
             "music.youtube" in l || "youtube.com" in l || "youtu.be" in l -> "YouTube Music"
             "music.apple" in l || "apple.co" in l -> "Apple Music"
             "tidal" in l -> "Tidal"
-            "amazon" in l || "amzn" in l -> "Amazon Music"
+            "amazon" in l || "amzn" in l || "a.co/" in l -> "Amazon Music"
             else -> null
         }
     }
@@ -168,7 +168,13 @@ object ImportService {
     }
 
     // 3. Texto / M3U
+    private val leadingIndexRegex = Regex("""^(?:\d{1,4}[.)\-:\s]+|[•\-*\u2022]+\s+)""")
+
     fun importFromText(text: String, name: String): ImportResult {
+        if (looksLikeCSV(text)) {
+            val csvRes = importFromCSV(text, name)
+            if (csvRes.tracks.isNotEmpty()) return csvRes
+        }
         val tracks = mutableListOf<Track>()
         for (raw in text.lines()) {
             val line = raw.trim()
@@ -179,6 +185,24 @@ object ImportService {
                 if (comma < 0) continue
                 clean = clean.substring(comma + 1).trim()
             } else if (clean.startsWith("#") || clean.startsWith("http")) continue
+            clean = leadingIndexRegex.replace(clean, "").trim()
+            if (clean.isEmpty()) continue
+            if ('\t' in clean) {
+                val parts = clean.split('\t').map { it.trim() }
+                if (parts.size >= 2 && parts[0].isNotEmpty()) {
+                    tracks.add(newTrack(title = parts[0], artist = parts[1], album = parts.getOrNull(2).orEmpty(), sourceService = "Lista"))
+                    continue
+                }
+            }
+            val bySep = listOf(" by ", " por ").map { clean.indexOf(it, ignoreCase = true) to it }.firstOrNull { it.first > 0 }
+            if (bySep != null) {
+                val t = clean.substring(0, bySep.first).trim()
+                val a = clean.substring(bySep.first + bySep.second.length).trim()
+                if (t.isNotEmpty() && a.isNotEmpty()) {
+                    tracks.add(newTrack(title = t, artist = a, sourceService = "Lista"))
+                    continue
+                }
+            }
             val sep = listOf(" - ", " – ", " — ").map { clean.indexOf(it) to it }.firstOrNull { it.first >= 0 }
             if (sep != null) {
                 val a = clean.substring(0, sep.first).trim()
@@ -189,12 +213,12 @@ object ImportService {
         return ImportResult(name.ifEmpty { L("Playlist Importada") }, N("Importada"), "", tracks)
     }
 
-    // 4. Arquivo CSV (Exportify, TuneMyMusic, Soundiiz…), M3U ou TXT
+    // 4. Arquivo CSV (Exportify, TuneMyMusic, Soundiiz…), TSV, M3U ou TXT
     fun importFromFile(text: String, filename: String): ImportResult {
         if (text.isBlank()) throw ImportException(L("Não consegui ler esse arquivo. Use CSV, M3U ou TXT."))
         val base = filename.substringAfterLast('/').substringBeforeLast('.').ifBlank { L("Playlist Importada") }
         val ext = filename.substringAfterLast('.', "").lowercase()
-        val result = if (ext == "csv" || (ext != "m3u" && ext != "m3u8" && looksLikeCSV(text))) {
+        val result = if (ext == "csv" || ext == "tsv" || (ext != "m3u" && ext != "m3u8" && looksLikeCSV(text))) {
             importFromCSV(text, base)
         } else {
             importFromText(text, base)
@@ -205,15 +229,40 @@ object ImportService {
         return ImportResult(result.playlistName, N("Arquivo"), "", result.tracks)
     }
 
+    private fun stripExcelSepPreamble(text: String): Pair<String, Char?> {
+        val norm = text.replace("\r\n", "\n").replace("\r", "\n").removePrefix("\uFEFF")
+        val nl = norm.indexOf('\n')
+        if (nl > 0) {
+            val first = norm.substring(0, nl).trim()
+            if (first.lowercase().startsWith("sep=") && first.length == 5) {
+                return norm.substring(nl + 1) to first[4]
+            }
+        }
+        return norm to null
+    }
+
     private fun looksLikeCSV(text: String): Boolean {
-        val first = text.lineSequence().firstOrNull()?.lowercase() ?: return false
-        return (',' in first || ';' in first) && listOf("title", "track", "artist", "nome", "artista", "música", "musica", "song").any { it in first }
+        val (body, explicit) = stripExcelSepPreamble(text)
+        if (explicit != null) return true
+        val first = body.lineSequence().firstOrNull()?.lowercase() ?: return false
+        return (',' in first || ';' in first || '\t' in first) &&
+            listOf("title", "título", "titulo", "track", "artist", "nome", "artista", "música", "musica", "faixa", "song").any { it in first }
     }
 
     private fun importFromCSV(text: String, name: String): ImportResult {
-        val firstLine = text.lineSequence().firstOrNull() ?: ""
-        val delimiter = if (firstLine.count { it == ';' } > firstLine.count { it == ',' }) ';' else ','
-        val rows = parseCSV(text, delimiter)
+        val (body, explicitDelim) = stripExcelSepPreamble(text)
+        val firstLine = body.lineSequence().firstOrNull() ?: ""
+        val delimiter = explicitDelim ?: run {
+            val cTab = firstLine.count { it == '\t' }
+            val cSemi = firstLine.count { it == ';' }
+            val cComma = firstLine.count { it == ',' }
+            when {
+                cTab >= cSemi && cTab > cComma -> '\t'
+                cSemi > cComma -> ';'
+                else -> ','
+            }
+        }
+        val rows = parseCSV(body, delimiter)
         val header = rows.firstOrNull() ?: return ImportResult(name, N("Arquivo"), "", emptyList())
         val h = header.map { it.lowercase().trim() }
 
@@ -222,15 +271,29 @@ object ImportService {
             for ((i, n) in h.withIndex()) if (keys.any { it in n } && exclude.none { it in n }) return i
             return null
         }
-        val titleCol = col(listOf("song title", "track title", "track name", "title", "song", "track", "música", "musica", "nome da faixa", "name", "nome"), listOf("artist", "album", "uri", "id", "playlist"))
-        val artistCol = col(listOf("artist name(s)", "artist name", "artist", "artista", "artistas"))
-        val albumCol = col(listOf("album name", "album", "álbum"), listOf("artist", "date", "uri", "id", "image"))
-        val durCol = col(listOf("duration (ms)", "duration_ms", "duration"))
+        val titleCol = col(
+            listOf("song title", "track title", "track name", "title", "título", "titulo", "song", "track", "faixa", "música", "musica", "nome da faixa", "name", "nome"),
+            listOf("artist", "album", "uri", "id", "playlist", "number", "count", "type", "date", "asin", "isrc", "duration", "image", "url", "href", "link"),
+        )
+        val artistCol = col(
+            listOf("artist name(s)", "artist name", "artists", "artist", "artista", "artistas", "cantor", "intérprete", "interprete"),
+            listOf("uri", "id", "asin", "image", "url", "href", "link", "date", "count"),
+        )
+        val albumCol = col(
+            listOf("album name", "album", "álbum"),
+            listOf("artist", "date", "uri", "id", "image", "url", "asin", "count"),
+        )
+        val typeCol = col(listOf("type", "tipo", "kind"), listOf("mime", "content"))
+        val durCol = col(listOf("duration (ms)", "duration_ms", "duration", "duração", "duracao"))
 
         val tracks = mutableListOf<Track>()
         if (titleCol != null) {
             for (row in rows.drop(1)) {
                 if (titleCol >= row.size) continue
+                if (typeCol != null && typeCol < row.size) {
+                    val kind = row[typeCol].trim().lowercase()
+                    if (kind.isNotEmpty() && kind in setOf("artist", "album", "playlist", "artista", "álbum")) continue
+                }
                 val title = row[titleCol].trim()
                 if (title.isEmpty()) continue
                 val artist = (artistCol?.takeIf { it < row.size }?.let { row[it] } ?: "").trim().replace(";", ", ")
@@ -453,18 +516,27 @@ object ImportService {
         reOgTitle.find(html)?.let { playlistTitle = it.groupValues[1].replace(" no Apple Music", "").replace(" on Apple Music", "") }
         reOgImage.find(html)?.let { cover = it.groupValues[1] }
         val tracks = mutableListOf<Track>()
-        for (m in reLd.findAll(html)) {
-            val obj = DiscNet.parse(m.groupValues[1]).obj() ?: continue
-            obj["name"].str()?.takeIf { it.isNotEmpty() }?.let { playlistTitle = it }
-            for (item in obj["track"].objs()) {
+        fun extractObj(obj: JsonObject) {
+            for (g in obj["@graph"].objs()) extractObj(g)
+            val list = obj["track"].objs().ifEmpty { obj["itemListElement"].objs() }
+            if (list.isNotEmpty()) obj["name"].str()?.takeIf { it.isNotEmpty() }?.let { playlistTitle = it }
+            for (rawItem in list) {
+                val item = rawItem["item"].obj() ?: rawItem
                 val name = item["name"].str()?.takeIf { it.isNotEmpty() } ?: continue
                 val by = item["byArtist"]
                 val artist = when (by) {
                     is JsonObject -> by["name"].str() ?: ""
                     is JsonArray -> by.objs().mapNotNull { it["name"].str() }.joinToString(", ")
-                    else -> ""
+                    else -> by.str() ?: ""
                 }
                 tracks.add(newTrack(title = name, artist = artist, album = playlistTitle, artworkURL = cover, sourceService = badge))
+            }
+        }
+        for (m in reLd.findAll(html)) {
+            when (val el = DiscNet.parse(m.groupValues[1])) {
+                is JsonObject -> extractObj(el)
+                is JsonArray -> for (o in el.objs()) extractObj(o)
+                else -> {}
             }
         }
         if (tracks.isEmpty()) {

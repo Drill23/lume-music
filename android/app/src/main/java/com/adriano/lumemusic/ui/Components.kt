@@ -117,7 +117,7 @@ fun Modifier.glass(
     if (blur && haze != null) {
         val base = if (dark) hex(0x141418, 0.55f) else hex(0xF6F5FA, 0.50f)
         m = m.hazeEffect(haze, HazeStyle(
-            backgroundColor = base, tint = HazeTint(base), blurRadius = 26.dp, noiseFactor = 0.03f,
+            backgroundColor = base, tint = HazeTint(base), blurRadius = 20.dp, noiseFactor = 0f,
             fallbackTint = HazeTint(if (dark) hex(0x1B1B20, 0.92f) else hex(0xFFFFFF, 0.90f)),
         ))
     }
@@ -295,9 +295,9 @@ fun chartRankColor(rank: Int): Color = when (rank) {
 
 @Composable
 fun TrackRow(track: Track, rank: Int? = null, queue: List<Track>? = null, showArtwork: Boolean = true, onPlay: (() -> Unit)? = null, source: QueueLogic.QueueSource = QueueLogic.QueueSource.SINGLE) {
-    val active = AudioPlayer.currentTrack?.id == track.id
-    val downloaded = track.id in LibraryStore.downloadedIds
-    val progress = DownloadManager.progressById[track.id]
+    val active by remember(track.id) { androidx.compose.runtime.derivedStateOf { AudioPlayer.currentTrack?.id == track.id } }
+    val downloaded by remember(track.id, track.videoId) { androidx.compose.runtime.derivedStateOf { LibraryStore.isDownloaded(track) } }
+    val progress by remember(track.id) { androidx.compose.runtime.derivedStateOf { DownloadManager.progressById[track.id] } }
     Row(
         Modifier.fillMaxWidth().defaultMinHeight()
             .then(if (active) Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(14.dp)).background(Theme.fill) else Modifier)
@@ -327,8 +327,9 @@ fun TrackRow(track: Track, rank: Int? = null, queue: List<Track>? = null, showAr
                 Text(track.artist, style = Theme.font(13.5f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (progress != null) Box(Modifier.size(18.dp).drawBehind {
-            drawArc(Theme.accentStatic, -90f, (360f * progress.toFloat()), false, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round))
+        val prog = progress
+        if (prog != null) Box(Modifier.size(18.dp).drawBehind {
+            drawArc(Theme.accentStatic, -90f, (360f * prog.toFloat()), false, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round))
         })
         Box(Modifier.size(width = 44.dp, height = Chrome.minTouch).pressable(0.85f) { AppModel.showTrackMenu(track, queue, source) }.semantics { contentDescription = L("Mais opções") }, contentAlignment = Alignment.Center) {
             Icon(sf("ellipsis"), null, tint = Theme.secondary, modifier = Modifier.size(19.dp))

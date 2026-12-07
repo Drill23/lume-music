@@ -9,6 +9,24 @@ import java.nio.ByteBuffer
 
 /** Equivalente ao stripVideoTrack do iOS: tira a faixa de vídeo do MP4 baixado (sem recodificar). */
 object AudioRemux {
+    /** Confirma se o arquivo contém ao menos uma faixa de áudio decodificável (rejeita HTML/erro/arquivo corrompido). */
+    fun hasAudioTrack(file: File): Boolean {
+        if (!file.exists() || file.length() <= 4096L) return false
+        var extractor: MediaExtractor? = null
+        return try {
+            extractor = MediaExtractor().also { it.setDataSource(file.absolutePath) }
+            for (i in 0 until extractor.trackCount) {
+                val mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("audio/")) return true
+            }
+            false
+        } catch (_: Throwable) {
+            false
+        } finally {
+            try { extractor?.release() } catch (_: Throwable) {}
+        }
+    }
+
     /**
      * Copia só a faixa de áudio de [file] para um .m4a temporário (MediaExtractor + MediaMuxer, cópia bruta das amostras)
      * e troca o original por ele. Se qualquer passo falhar, o original fica intacto. Devolve o arquivo final.

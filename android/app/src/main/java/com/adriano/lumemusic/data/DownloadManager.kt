@@ -74,13 +74,13 @@ object DownloadManager {
     fun isDownloading(trackId: String) = statesById[trackId]?.isActive == true
 
     fun download(track: Track) {
-        if (LibraryStore.isDownloaded(track.id) || statesById[track.id]?.isActive == true) return
+        if (LibraryStore.isDownloaded(track) || statesById[track.id]?.isActive == true) return
         enqueue(track)
         refreshCounts(); pumpQueue()
     }
 
     fun downloadBatch(tracks: List<Track>) {
-        tracks.filter { !LibraryStore.isDownloaded(it.id) && statesById[it.id]?.isActive != true }.forEach { enqueue(it) }
+        tracks.filter { !LibraryStore.isDownloaded(it) && statesById[it.id]?.isActive != true }.forEach { enqueue(it) }
         refreshCounts(); pumpQueue()
     }
 
@@ -145,7 +145,7 @@ object DownloadManager {
         if (paused) return
         while (active.size < MAX_CONCURRENT && queued.isNotEmpty()) {
             val next = queued.removeAt(0)
-            if (LibraryStore.isDownloaded(next.id)) {
+            if (LibraryStore.isDownloaded(next)) {
                 statesById.remove(next.id); progressById.remove(next.id); continue
             }
             startTask(next)
@@ -163,10 +163,8 @@ object DownloadManager {
                 if (podcastDirectUrl != null) {
                     statesById[track.id] = DownloadState.Downloading(0.15); progressById[track.id] = 0.15
                     val baseDest = LibraryStore.localAudioFile(track.id)
-                    val ext = if (podcastDirectUrl.lowercase().substringBefore("?").endsWith(".m4a")) "m4a" else "mp3"
-                    val dest = File(baseDest.parentFile, "${baseDest.nameWithoutExtension}.$ext")
                     val part = File(baseDest.parentFile, "${baseDest.nameWithoutExtension}.part")
-                    val bytes = try {
+                    val fetched = try {
                         withContext(Dispatchers.IO) { fetchToFile(podcastDirectUrl, mapOf("User-Agent" to "LumeMusic/6.1 (Android)"), part) { f ->
                             val p = minOf(0.98, 0.15 + 0.83 * f)
                             scope.launch { if (statesById[track.id]?.isActive == true) { statesById[track.id] = DownloadState.Downloading(p); progressById[track.id] = p } }
@@ -178,11 +176,30 @@ object DownloadManager {
                         withContext(Dispatchers.IO) { part.delete() }
                         markFailed(track, N("Falha de rede")); return@launch
                     }
+                    val bytes = fetched.first
+                    val contentType = fetched.second.orEmpty().lowercase()
                     if (bytes <= 32768) {
                         withContext(Dispatchers.IO) { part.delete() }
                         markFailed(track, N("Arquivo incompleto")); return@launch
                     }
-                    withContext(Dispatchers.IO) { if (dest.exists()) dest.delete(); part.renameTo(dest) }
+                    val ext = when {
+                        contentType.contains("mp4") || contentType.contains("m4a") || contentType.contains("aac") -> "m4a"
+                        contentType.contains("mpeg") || contentType.contains("mp3") -> "mp3"
+                        podcastDirectUrl.lowercase().substringBefore("?").endsWith(".m4a") -> "m4a"
+                        else -> "mp3"
+                    }
+                    val dest = File(baseDest.parentFile, "${baseDest.nameWithoutExtension}.$ext")
+                    val validAudio = withContext(Dispatchers.IO) { AudioRemux.hasAudioTrack(part) }
+                    if (!validAudio) {
+                        withContext(Dispatchers.IO) { part.delete() }
+                        markFailed(track, N("Arquivo de áudio inválido")); return@launch
+                    }
+                    withContext(Dispatchers.IO) {
+                        File(baseDest.parentFile, "${baseDest.nameWithoutExtension}.m4a").delete()
+                        File(baseDest.parentFile, "${baseDest.nameWithoutExtension}.mp3").delete()
+                        File(baseDest.parentFile, "${baseDest.nameWithoutExtension}.mp4").delete()
+                        part.renameTo(dest)
+                    }
                     LibraryStore.markDownloaded(track, bytes)
                     statesById.remove(track.id); progressById.remove(track.id); failed.remove(track.id)
                     Haptics.success()
@@ -208,7 +225,7 @@ object DownloadManager {
                     withContext(Dispatchers.IO) { fetchToFile(resolved.url, resolved.headers, part) { f ->
                         val p = minOf(0.96, 0.20 + 0.76 * f)
                         scope.launch { if (statesById[track.id]?.isActive == true) { statesById[track.id] = DownloadState.Downloading(p); progressById[track.id] = p } }
-                    } }
+                    }.first }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     withContext(Dispatchers.IO) { part.delete() }
                     throw e
@@ -226,12 +243,16 @@ object DownloadManager {
                     progressById[track.id] = 0.98
                 }
 
-                // Só áudio: tira a faixa de vídeo do MP4 (remux sem recodificar; se não houver vídeo, move para .m4a)
+                // Só áudio: valida que há faixa de áudio real e tira a faixa de vídeo do MP4 (remux sem recodificar).
                 val finalFile = withContext(Dispatchers.IO) {
+                    if (!AudioRemux.hasAudioTrack(part)) {
+                        part.delete()
+                        return@withContext null
+                    }
                     val m4a = File(dest.parentFile, dest.nameWithoutExtension + ".m4a")
                     val mp4 = File(dest.parentFile, dest.nameWithoutExtension + ".mp4")
                     val stripped = AudioRemux.stripVideoTrack(part)
-                    if (stripped != part && stripped.exists() && stripped.length() > 32768) {
+                    if (stripped != part && stripped.exists() && stripped.length() > 32768 && AudioRemux.hasAudioTrack(stripped)) {
                         part.delete()
                         if (stripped != mp4) mp4.delete()
                         stripped
@@ -240,6 +261,9 @@ object DownloadManager {
                         mp4.delete()
                         if (part.renameTo(m4a)) m4a else part
                     }
+                }
+                if (finalFile == null || !finalFile.exists()) {
+                    markFailed(working, N("Arquivo de áudio inválido")); return@launch
                 }
                 val finalSize = withContext(Dispatchers.IO) { finalFile.length() }
 
@@ -261,7 +285,7 @@ object DownloadManager {
         refreshCounts()
     }
 
-    private suspend fun fetchToFile(url: String, headers: Map<String, String>, part: File, onProgress: (Double) -> Unit): Long {
+    private suspend fun fetchToFile(url: String, headers: Map<String, String>, part: File, onProgress: (Double) -> Unit): Pair<Long, String?> {
         val rb = Request.Builder().url(url)
         for ((k, v) in headers) rb.header(k, v)
         // Sem cabeçalho Range o YouTube estrangula o áudio puro (itag 140); com "bytes=0-" vem em velocidade total.
@@ -274,6 +298,7 @@ object DownloadManager {
             call.execute().use { resp ->
                 if (!resp.isSuccessful) throw java.io.IOException("HTTP ${resp.code}")
                 val body = resp.body ?: throw java.io.IOException(L("sem corpo"))
+                val contentType = resp.header("Content-Type")
                 val total = body.contentLength()
                 var written = 0L
                 var lastReport = 0L
@@ -291,8 +316,8 @@ object DownloadManager {
                         }
                     }
                 }
-                if (total > 0 && written < total) { part.delete(); throw java.io.IOException(L("incompleto")) }
-                return written
+                if (total > 0 && written < (total * 95L) / 100L) { part.delete(); throw java.io.IOException(L("incompleto")) }
+                return written to contentType
             }
         } finally {
             cancelHandle?.dispose()

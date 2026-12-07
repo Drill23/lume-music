@@ -152,6 +152,8 @@ final class AudioPlayer: ObservableObject {
   // Áudio 5.2: volume igual entre as músicas + pular silêncio
   /// Sonoridade da faixa atual (loudnessDb do YouTube; nil = sem dado → 0 dB).
   private var currentLoudnessDb: Double?
+  /// ID resolvido em `LibraryStore` quando a faixa atual está tocando de arquivo local offline.
+  private var playingLocalTrackId: String?
   private var skipSilenceOn = AudioPrefs.skipSilenceEnabled
   private var skipEndFired = false
   private var introSilenceDone = false
@@ -270,9 +272,10 @@ final class AudioPlayer: ObservableObject {
     let store = LibraryStore.shared
     standbyPrepTask = Task { [weak self] in
       defer { self?.standbyPrepTask = nil }
-      if store.isDownloaded(targetId) {
-        let localURL = store.localAudioURL(for: targetId)
-        if FileManager.default.fileExists(atPath: localURL.path) {
+      if let resolvedId = store.resolvedDownloadedId(for: next) {
+        let localURL = store.localAudioURL(for: resolvedId)
+        let size = (try? FileManager.default.attributesOfItem(atPath: localURL.path)[.size] as? Int64) ?? 0
+        if FileManager.default.fileExists(atPath: localURL.path), size > 4096 {
           let asset = AVURLAsset(url: localURL)
           _ = try? await asset.load(.isPlayable)
           guard !Task.isCancelled, let self, self.nextTrackCandidate()?.id == targetId else { return }
@@ -576,9 +579,15 @@ final class AudioPlayer: ObservableObject {
       // e continua da MESMA posição (nunca começa outra música).
       let long = pausedAt.map { Date().timeIntervalSince($0) > 300 } ?? false
       let failed = player.currentItem?.status == .failed
-      if (long || failed), let tr = currentTrack, !LibraryStore.shared.isDownloaded(tr.id) {
-        refreshStreamAndResume()
-        return
+      if let tr = currentTrack {
+        if failed && LibraryStore.shared.isDownloaded(tr) {
+          startCurrentTrack(resumeAt: livePosition())
+          return
+        }
+        if (long || failed), !LibraryStore.shared.isDownloaded(tr) {
+          refreshStreamAndResume()
+          return
+        }
       }
       pausedAt = nil
       player.playImmediately(atRate: playbackRate)
@@ -956,12 +965,15 @@ final class AudioPlayer: ObservableObject {
       let store = LibraryStore.shared
       @MainActor func stale() -> Bool { if Task.isCancelled { return true }; return gen != self.playGen }
       if stale() { return }
-      if store.isDownloaded(track.id) {
-        let localURL = store.localAudioURL(for: track.id)
-        if FileManager.default.fileExists(atPath: localURL.path) {
+      self.playingLocalTrackId = nil
+      if let resolvedId = store.resolvedDownloadedId(for: track) {
+        let localURL = store.localAudioURL(for: resolvedId)
+        let size = (try? FileManager.default.attributesOfItem(atPath: localURL.path)[.size] as? Int64) ?? 0
+        if FileManager.default.fileExists(atPath: localURL.path), size > 4096 {
           let asset = AVURLAsset(url: localURL)
+          self.playingLocalTrackId = resolvedId
           self.currentBitrateLabel = track.sourceService == "Podcast" ? L("Offline · Podcast") : L("Offline · AAC")
-          self.currentLoudnessDb = LoudnessStore.shared.db(for: track.videoId, track.id)
+          self.currentLoudnessDb = LoudnessStore.shared.db(for: track.videoId, resolvedId)
           let effectiveResume = (resumeAt == 0 && track.sourceService == "Podcast")
             ? PodcastStore.shared.savedPosition(for: track.id)
             : resumeAt
@@ -974,7 +986,7 @@ final class AudioPlayer: ObservableObject {
           }
           return
         } else {
-          store.removeDownload(track.id)
+          store.removeDownload(resolvedId)
         }
       }
 
@@ -1082,7 +1094,7 @@ final class AudioPlayer: ObservableObject {
       await ArtworkStore.shared.ensure(nextTrack)
       let art = await MainActor.run { ArtworkStore.shared.url(for: nextTrack) }
       if !art.isEmpty { _ = await ImagePipeline.shared.image(art, maxPixel: 700) }
-      if !LibraryStore.shared.isDownloaded(nextTrack.id) {
+      if !LibraryStore.shared.isDownloaded(nextTrack) {
         if let vid = await MusicEngine.shared.resolveVideoId(for: nextTrack) {
           await MainActor.run { LibraryStore.shared.updateVideoId(vid, for: nextTrack.id) }
           _ = await MusicEngine.shared.resolveStream(videoId: vid)
@@ -1147,8 +1159,27 @@ final class AudioPlayer: ObservableObject {
           // Item velho (já trocado por outra faixa/stream): ignora, senão a retentativa tocaria por cima.
           guard self.playGen == gen, self.player?.currentItem === it else { return }
           if self.tryProgressiveFallback(track: track) { return }
+          // Auto-cura offline: se um arquivo local corrompido falhou no AVPlayer, remove o download quebrado
+          // e cai automaticamente para o stream online (quando não está em modo offline).
+          if let badLocalId = self.playingLocalTrackId, self.currentTrack?.id == track.id {
+            self.playingLocalTrackId = nil
+            LibraryStore.shared.removeDownload(badLocalId)
+            if !LibraryStore.shared.offlineMode, !self.retriedTrackIds.contains(track.id) {
+              self.retriedTrackIds.insert(track.id)
+              let pos = self.livePosition()
+              self.startCurrentTrack(resumeAt: pos)
+              return
+            }
+            self.shouldFadeInNext = false
+            self.cancelFadeOut()
+            self.isLoading = false
+            self.isPlaying = false
+            self.markPaused()
+            self.errorToast = L("Arquivo offline corrompido. Baixe novamente quando estiver online.")
+            return
+          }
           if let vid = track.videoId,
-             !LibraryStore.shared.isDownloaded(track.id),
+             !LibraryStore.shared.isDownloaded(track),
              !self.retriedTrackIds.contains(track.id),
              self.currentTrack?.id == track.id {
             self.retriedTrackIds.insert(track.id)
@@ -1180,9 +1211,25 @@ final class AudioPlayer: ObservableObject {
     failObserver = NotificationCenter.default.addObserver(
       forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated {
+      Task { @MainActor [weak self] in
         guard let self, self.playGen == gen, self.player?.currentItem === item else { return }
-        _ = self.tryProgressiveFallback(track: track)
+        if self.tryProgressiveFallback(track: track) { return }
+        if let badLocalId = self.playingLocalTrackId, self.currentTrack?.id == track.id {
+          self.playingLocalTrackId = nil
+          LibraryStore.shared.removeDownload(badLocalId)
+          if !LibraryStore.shared.offlineMode, !self.retriedTrackIds.contains(track.id) {
+            self.retriedTrackIds.insert(track.id)
+            self.startCurrentTrack(resumeAt: self.livePosition())
+            return
+          }
+          self.failPlayback()
+          return
+        }
+        if !LibraryStore.shared.isDownloaded(track), !self.retriedTrackIds.contains(track.id) {
+          self.retriedTrackIds.insert(track.id)
+          let ok = await self.reconnectStream(track: track, at: self.livePosition(), gen: gen)
+          if !ok, self.playGen == gen { self.failPlayback() }
+        }
       }
     }
 
@@ -1917,7 +1964,7 @@ extension AudioPlayer {
   /// "Fim da faixa" antes da hora (posição < duração − 8 s, duração > 30 s): NÃO avança. Resolve o stream de novo e continua
   /// da posição (no máximo 2 tentativas por faixa); se falhar, pausa e mostra o erro. true = tratado aqui.
   fileprivate func handleEarlyEnd(item: AVPlayerItem, track: Track, gen: Int) -> Bool {
-    guard !LibraryStore.shared.isDownloaded(track.id) else { return false }
+    guard !LibraryStore.shared.isDownloaded(track) else { return false }
     let pos = livePosition()
     var d = item.duration.seconds
     if !(d.isFinite && d > 30) { d = track.duration }

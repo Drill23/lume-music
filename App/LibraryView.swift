@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Biblioteca — filtro rápido, central de downloads, Lume Replay, álbuns salvos, histórico e playlists.
 struct LibraryView: View {
-  @ObservedObject private var app = AppModel.shared
+  // 7.0.5: não observa AppModel (só usa `app.push`).
+  private var app: AppModel { AppModel.shared }
   @ObservedObject private var store = LibraryStore.shared
   @State private var showNewPlaylist = false
   @State private var showQRScanner = false
@@ -238,7 +239,7 @@ struct LibraryView: View {
     let title: String
     let subtitle: String
     let color: Color
-    let route: LumeRoute
+    let action: () -> Void
   }
 
   private func countText(_ n: Int) -> String {
@@ -247,9 +248,9 @@ struct LibraryView: View {
 
   private var shortcutItems: [Shortcut] {
     let favCount = store.favoriteIds.count
-    let dlCount = store.downloadedTracks.count
+    let dlCount = store.downloadedIds.count
     let histCount = store.recentIds.count
-    let topTracks = store.mostPlayedTracks
+    let topCount = store.playCounts.count
     var dlSub = L("Ouça sem internet")
     if dlCount > 0 {
       dlSub = countText(dlCount)
@@ -259,17 +260,23 @@ struct LibraryView: View {
     return [
       Shortcut(id: "fav", icon: "heart.fill", title: L("Curtidas"),
                subtitle: favCount > 0 ? countText(favCount) : L("Toque ♥ para guardar"),
-               color: Color(hex: 0xFF7EB3),
-               route: .tracks(L("Curtidas"), store.favoriteTracks, showRank: false)),
+               color: Color(hex: 0xFF7EB3)) {
+        app.push(.tracks(L("Curtidas"), store.favoriteTracks, showRank: false))
+      },
       Shortcut(id: "dl", icon: "arrow.down.circle.fill", title: L("Baixadas"), subtitle: dlSub,
-               color: Color(hex: 0x43CDB4), route: .downloads),
+               color: Color(hex: 0x43CDB4)) {
+        app.push(.downloads)
+      },
       Shortcut(id: "hist", icon: "clock.fill", title: L("Histórico"),
                subtitle: histCount > 0 ? countText(histCount) : L("O que você ouvir aparece aqui"),
-               color: Color(hex: 0x9C7BFF),
-               route: .tracks(L("Histórico"), store.recentTracks, showRank: false)),
+               color: Color(hex: 0x9C7BFF)) {
+        app.push(.tracks(L("Histórico"), store.recentTracks, showRank: false))
+      },
       Shortcut(id: "top", icon: "chart.bar.fill", title: L("Mais ouvidas"),
-               subtitle: topTracks.isEmpty ? L("O que você ouvir aparece aqui") : countText(topTracks.count),
-               color: Color(hex: 0xFF9F6E), route: .tracks(L("Mais ouvidas"), topTracks)),
+               subtitle: topCount == 0 ? L("O que você ouvir aparece aqui") : countText(topCount),
+               color: Color(hex: 0xFF9F6E)) {
+        app.push(.tracks(L("Mais ouvidas"), store.mostPlayedTracks))
+      },
     ]
   }
 
@@ -287,7 +294,7 @@ struct LibraryView: View {
     let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
     return Button {
       Haptics.light()
-      app.push(item.route)
+      item.action()
     } label: {
       VStack(alignment: .leading, spacing: 0) {
         Image(systemName: item.icon)
@@ -562,7 +569,7 @@ private struct LibraryDownloadBanner: View {
 
 struct PlaylistCard: View {
   let playlist: MusicPlaylist
-  @ObservedObject private var store = LibraryStore.shared
+  private var store: LibraryStore { LibraryStore.shared }
 
   var body: some View {
     Button {
@@ -571,7 +578,7 @@ struct PlaylistCard: View {
     } label: {
       VStack(alignment: .leading, spacing: 8) {
         PlaylistCover(playlist: playlist, cornerRadius: 14)
-          .lumeShadow(10, y: 6, opacity: 0.5)
+          .lumeCardShadow(cornerRadius: 14, radius: 10, y: 6, opacity: 0.5)
         VStack(alignment: .leading, spacing: 2) {
           Text(L(playlist.name))
             .font(Theme.font(14.5, .medium))
@@ -613,7 +620,7 @@ struct PlaylistCard: View {
 struct PlaylistCover: View {
   let playlist: MusicPlaylist
   var cornerRadius: CGFloat = 14
-  @ObservedObject private var store = LibraryStore.shared
+  private var store: LibraryStore { LibraryStore.shared }
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -626,22 +633,24 @@ struct PlaylistCover: View {
 
   @ViewBuilder
   private var content: some View {
-    let tracks = Array(store.tracks(in: playlist).prefix(4))
     if !playlist.artworkURL.isEmpty {
       ArtworkImage(url: playlist.artworkURL, cornerRadius: 0, maxPixel: 500)
-    } else if tracks.count >= 4 {
-      VStack(spacing: 1) {
-        HStack(spacing: 1) { cell(tracks[0]); cell(tracks[1]) }
-        HStack(spacing: 1) { cell(tracks[2]); cell(tracks[3]) }
-      }
-    } else if let first = tracks.first {
-      TrackArtwork(track: first, cornerRadius: 0, maxPixel: 500)
     } else {
-      ZStack {
-        Theme.prismDiagonal.opacity(0.55)
-        Image(systemName: "music.note.list")
-          .font(.system(size: 34, weight: .semibold))
-          .foregroundStyle(.white.opacity(0.9))
+      let tracks = playlist.trackIds.prefix(12).compactMap { store.tracksById[$0] }
+      if tracks.count >= 4 {
+        VStack(spacing: 1) {
+          HStack(spacing: 1) { cell(tracks[0]); cell(tracks[1]) }
+          HStack(spacing: 1) { cell(tracks[2]); cell(tracks[3]) }
+        }
+      } else if let first = tracks.first {
+        TrackArtwork(track: first, cornerRadius: 0, maxPixel: 500)
+      } else {
+        ZStack {
+          Theme.prismDiagonal.opacity(0.55)
+          Image(systemName: "music.note.list")
+            .font(.system(size: 34, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.9))
+        }
       }
     }
   }

@@ -56,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -95,6 +96,7 @@ import com.adriano.lumemusic.ui.pressable
 import com.adriano.lumemusic.ui.theme.LocalDark
 import com.adriano.lumemusic.ui.theme.Theme
 import com.adriano.lumemusic.ui.theme.sf
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 @Composable
@@ -102,7 +104,13 @@ fun NowPlayingScreen() {
     val track = AudioPlayer.currentTrack ?: run { AppModel.showPlayer = false; return }
     val pal = AudioPlayer.palette
     val art = AudioPlayer.currentArtwork.ifEmpty { track.artworkURL }
-    var dragY by remember { mutableFloatStateOf(0f) }
+    val dragOffset = remember { androidx.compose.animation.core.Animatable(0f) }
+    val dragScope = androidx.compose.runtime.rememberCoroutineScope()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val dismissThresholdPx = with(density) { 120.dp.toPx() }
+    LaunchedEffect(AppModel.showPlayer) {
+        if (AppModel.showPlayer) dragOffset.snapTo(0f)
+    }
     // Sugestões (mesmo artista / parecidas): só busca quando a faixa muda e fica parada ~600 ms (pular rápido não dispara rede).
     LaunchedEffect(track.id) { com.adriano.lumemusic.ui.SuggestionsModel.ensure(track, 600) }
     val q = pal.quadrants
@@ -115,26 +123,49 @@ fun NowPlayingScreen() {
 
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val bgReq = remember(art) {
-        if (art.isEmpty()) null else coil3.request.ImageRequest.Builder(ctx).data(art).size(128).build()
+        if (art.isEmpty()) null else coil3.request.ImageRequest.Builder(ctx).data(art).size(64).build()
     }
 
     // O Tocando agora tem sempre fundo escuro ambiente (igual ao iOS); forçar LocalDark=true faz o Liquid Glass
     // dos botões, StageSwitcher e menus de palco ficarem translúcidos escuros mesmo quando o aparelho está no modo claro.
     CompositionLocalProvider(LocalDark provides true) {
     Box(
-        Modifier.fillMaxSize().background(Color(0xFF09090B))
-            .graphicsLayer { translationY = maxOf(0f, dragY); alpha = 1f - (maxOf(0f, dragY) / 1800f) }
-            .pointerInput(Unit) {
-                detectDragGestures(onDragEnd = { if (dragY > 240f) AppModel.showPlayer = false; dragY = 0f }, onDragCancel = { dragY = 0f }) { change, d ->
-                    if (dragY > 0f || (d.y > 0f && abs(d.y) > abs(d.x))) {
-                        dragY = (dragY + d.y).coerceAtLeast(0f)
+        Modifier.fillMaxSize().clipToBounds()
+            .graphicsLayer {
+                val dy = maxOf(0f, dragOffset.value)
+                translationY = dy
+                alpha = 1f - (dy / 1800f).coerceIn(0f, 0.35f)
+            }
+            .background(Color(0xFF09090B))
+            .pointerInput(Unit) { detectTapGestures { /* absorve toques para nunca vazar para a tela de trás */ } }
+            .pointerInput(dismissThresholdPx) {
+                var lastDy = 0f
+                detectDragGestures(
+                    onDragEnd = {
+                        if (dragOffset.value > dismissThresholdPx || lastDy > 28f) {
+                            // NÃO zera dragOffset antes de fechar: evita o "pulo" de volta para o topo!
+                            AppModel.showPlayer = false
+                        } else {
+                            dragScope.launch { dragOffset.animateTo(0f, spring(0.85f, 420f)) }
+                        }
+                        lastDy = 0f
+                    },
+                    onDragCancel = {
+                        lastDy = 0f
+                        dragScope.launch { dragOffset.animateTo(0f, spring(0.85f, 420f)) }
+                    },
+                ) { change, d ->
+                    if (dragOffset.value > 0f || (d.y > 0f && abs(d.y) > abs(d.x))) {
+                        lastDy = d.y
+                        val next = (dragOffset.value + d.y).coerceAtLeast(0f)
+                        dragScope.launch { dragOffset.snapTo(next) }
                         change.consume()
                     }
                 }
             },
     ) {
-        // Fundo ambiente: capa reduzida (128 px) + borrada + malha de cores da capa + véu de legibilidade
-        if (bgReq != null) AsyncImage(bgReq, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.8f; scaleY = 1.8f; alpha = 0.55f }.blur(70.dp))
+        // Fundo ambiente: capa reduzida (64 px) + borrada + recortada nos limites + malha de cores + véu de legibilidade
+        if (bgReq != null) AsyncImage(bgReq, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clipToBounds().graphicsLayer { scaleX = 1.8f; scaleY = 1.8f; alpha = 0.55f }.blur(28.dp))
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(c0.copy(0.75f), Color.Transparent), center = Offset(0f, 0f), radius = 1400f)))
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(c1.copy(0.65f), Color.Transparent), center = Offset(1200f, 100f), radius = 1300f)))
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(c2.copy(0.6f), Color.Transparent), center = Offset(0f, 2200f), radius = 1500f)))

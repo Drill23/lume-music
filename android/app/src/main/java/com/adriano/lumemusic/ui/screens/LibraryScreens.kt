@@ -133,9 +133,15 @@ fun LibraryScreen(bottomInset: Dp) {
             else -> list
         }
     }
-    val albumsFiltered = if (q.isEmpty()) store.savedAlbums else store.savedAlbums.filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) }
-    val artistsFiltered = (store.followedArtists + store.topListenedArtists).distinctBy { it.lowercase() }.filter { q.isEmpty() || it.lowercase().contains(q) }
-    val downloadedFiltered = store.downloadedTracks.let { l -> if (q.isEmpty()) l else l.filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) } }
+    val albumsFiltered = remember(store.savedAlbums, q) {
+        if (q.isEmpty()) store.savedAlbums else store.savedAlbums.filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) }
+    }
+    val artistsFiltered = remember(store.followedArtists, store.playCounts, store.favoriteIds, q) {
+        (store.followedArtists + store.topListenedArtists).distinctBy { it.lowercase() }.filter { q.isEmpty() || it.lowercase().contains(q) }
+    }
+    val downloadedFiltered = remember(store.downloadedIds, store.tracksById, q) {
+        store.downloadedTracks.let { l -> if (q.isEmpty()) l else l.filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) } }
+    }
 
     Box(Modifier.fillMaxSize()) {
         // Fundo da Biblioteca: véu rosa no topo, como no iPhone.
@@ -231,9 +237,9 @@ fun LibraryScreen(bottomInset: Dp) {
             if (q.isEmpty() && category == null) {
                 item {
                     val favCount = store.favoriteIds.size
-                    val dlCount = store.downloadedTracks.size
+                    val dlCount = store.downloadedIds.size
                     val histCount = store.recentIds.size
-                    val topTracks = store.mostPlayedTracks
+                    val topCount = store.playCounts.size
                     var dlSub = L("Ouça sem internet")
                     if (dlCount > 0) {
                         dlSub = countText(dlCount)
@@ -251,17 +257,20 @@ fun LibraryScreen(bottomInset: Dp) {
                             LibraryShortcutTile("clock.fill", L("Histórico"), if (histCount > 0) countText(histCount) else L("O que você ouvir aparece aqui"), hex(0x9C7BFF), Modifier.weight(1f)) {
                                 AppModel.push(LumeRoute.Tracks(L("Histórico"), store.recentTracks))
                             }
-                            LibraryShortcutTile("chart.bar.fill", L("Mais ouvidas"), if (topTracks.isEmpty()) L("O que você ouvir aparece aqui") else countText(topTracks.size), hex(0xFF9F6E), Modifier.weight(1f)) {
-                                AppModel.push(LumeRoute.Tracks(L("Mais ouvidas"), topTracks))
+                            LibraryShortcutTile("chart.bar.fill", L("Mais ouvidas"), if (topCount == 0) L("O que você ouvir aparece aqui") else countText(topCount), hex(0xFF9F6E), Modifier.weight(1f)) {
+                                AppModel.push(LumeRoute.Tracks(L("Mais ouvidas"), store.mostPlayedTracks))
                             }
                         }
                     }
                 }
                 item {
-                    val rep = store.replaySummary
+                    val totalPlays = remember(store.playCounts) { store.playCounts.values.sum() }
+                    val totalMinutes = remember(totalPlays, store.totalListeningSeconds) {
+                        maxOf(Math.round(store.totalListeningSeconds / 60.0).toInt(), totalPlays * 3)
+                    }
                     Box(Modifier.padding(horizontal = 20.dp)) {
                         LibraryReplayBanner(
-                            if (rep.totalPlays > 0) (if (rep.totalPlays == 1) L("1 reprodução · {0} min ouvindo", rep.totalMinutes) else L("{0} reproduções · {1} min ouvindo", rep.totalPlays, rep.totalMinutes))
+                            if (totalPlays > 0) (if (totalPlays == 1) L("1 reprodução · {0} min ouvindo", totalMinutes) else L("{0} reproduções · {1} min ouvindo", totalPlays, totalMinutes))
                             else L("Descubra suas mais ouvidas e artistas favoritos"),
                         ) { AppModel.push(LumeRoute.Replay) }
                     }

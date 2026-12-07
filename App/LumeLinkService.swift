@@ -4,27 +4,60 @@ import UIKit
 
 // MARK: - Lume Link (6.5): Pareamento por QR Code para Windows & Android TV / Fire Stick
 
-/// Dados lidos do QR Code gerado pelo Lume Music Windows ou Android TV.
+/// Dados lidos do QR Code ou digitados manualmente para conectar ao Lume Music Windows ou Android TV.
 struct LumeLinkTarget: Equatable {
   let host: String
   let port: Int
   let token: String
   let deviceName: String
   let platform: String // "windows" | "tv" | "android"
+  let hosts: [String]
+
+  var candidateHosts: [String] {
+    var out: [String] = []
+    for h in [host] + hosts {
+      let clean = h.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !clean.isEmpty && !out.contains(clean) { out.append(clean) }
+    }
+    return out
+  }
 
   static func parse(_ raw: String) -> LumeLinkTarget? {
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard let url = URL(string: trimmed),
-          url.scheme?.lowercased() == "lumelink",
-          let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
-          let items = comps.queryItems else { return nil }
-    func q(_ name: String) -> String? { items.first(where: { $0.name == name })?.value }
-    guard let host = q("host"), !host.isEmpty,
-          let portStr = q("port"), let port = Int(portStr), port > 0 && port < 65536,
-          let token = q("token"), !token.isEmpty else { return nil }
-    let name = q("name") ?? (q("platform") == "windows" ? "Lume Music Windows" : "Lume Music TV")
-    let platform = q("platform") ?? "windows"
-    return LumeLinkTarget(host: host, port: port, token: token, deviceName: name, platform: platform)
+    guard !trimmed.isEmpty else { return nil }
+    if let url = URL(string: trimmed),
+       url.scheme?.lowercased() == "lumelink",
+       let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+       let items = comps.queryItems {
+      func q(_ name: String) -> String? { items.first(where: { $0.name == name })?.value }
+      guard let host = q("host")?.trimmingCharacters(in: .whitespacesAndNewlines), !host.isEmpty,
+            let portStr = q("port"), let port = Int(portStr), port > 0 && port < 65536,
+            let token = q("token")?.trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty else { return nil }
+      let platform = q("platform") ?? "windows"
+      let rawName = (q("name") ?? (platform == "windows" ? "Lume Music Windows" : "Lume Music TV"))
+        .replacingOccurrences(of: "+", with: " ")
+      let extraHosts = (q("hosts") ?? "")
+        .split(separator: ",")
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { !$0.isEmpty }
+      return LumeLinkTarget(host: host, port: port, token: token, deviceName: rawName, platform: platform, hosts: extraHosts)
+    }
+
+    // Entrada manual: "192.168.1.50:49821 ABCDEF123456" ou "192.168.1.50 49821 ABCDEF123456"
+    let tokens = trimmed
+      .replacingOccurrences(of: "|", with: " ")
+      .replacingOccurrences(of: ",", with: " ")
+      .split(whereSeparator: { $0.isWhitespace })
+      .map(String.init)
+    if tokens.count >= 2, tokens[0].contains(":") {
+      let hp = tokens[0].split(separator: ":", maxSplits: 1).map(String.init)
+      if hp.count == 2, let port = Int(hp[1]), port > 0 && port < 65536, !hp[0].isEmpty, !tokens[1].isEmpty {
+        return LumeLinkTarget(host: hp[0], port: port, token: tokens[1].uppercased(), deviceName: "Lume Music TV", platform: "tv", hosts: [])
+      }
+    } else if tokens.count >= 3, let port = Int(tokens[1]), port > 0 && port < 65536, !tokens[0].isEmpty, !tokens[2].isEmpty {
+      return LumeLinkTarget(host: tokens[0], port: port, token: tokens[2].uppercased(), deviceName: "Lume Music TV", platform: "tv", hosts: [])
+    }
+    return nil
   }
 }
 
@@ -178,7 +211,8 @@ final class LumeLinkSender: ObservableObject {
     statusMessage = L("Conectando a {0}…", target.deviceName)
     defer { busy = false }
 
-    guard let url = URL(string: "http://\(target.host):\(target.port)/lume-link/pair?token=\(target.token)") else {
+    let hostsToTry = target.candidateHosts
+    guard !hostsToTry.isEmpty else {
       errorMessage = L("Endereço de pareamento inválido.")
       return false
     }
@@ -189,45 +223,58 @@ final class LumeLinkSender: ObservableObject {
 
       // Sessão efêmera sem cache/keep-alive antigo para suportar múltiplos pareamentos (Windows + Fire Stick + TVs) em sequência!
       let cfg = URLSessionConfiguration.ephemeral
-      cfg.timeoutIntervalForRequest = 20
+      cfg.timeoutIntervalForRequest = 18
       cfg.timeoutIntervalForResource = 25
       cfg.waitsForConnectivity = false
       let session = URLSession(configuration: cfg)
       defer { session.invalidateAndCancel() }
 
-      var req = URLRequest(url: url, timeoutInterval: 20)
-      req.httpMethod = "POST"
-      req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
-      req.setValue(target.token, forHTTPHeaderField: "X-Lume-Token")
-      req.setValue("close", forHTTPHeaderField: "Connection")
-      req.httpBody = data
-
+      // No 1º pareamento no iOS, o alerta de "Rede Local" falha a primeira conexão imediatamente enquanto está na tela.
+      // Fazemos até 4 rodadas com pausas progressivas (1.2s, 2.0s, 2.5s) cobrindo todos os IPs candidatos da TV/PC.
+      let backoffNs: [UInt64] = [1_200_000_000, 2_000_000_000, 2_500_000_000]
       var lastError: Error?
-      for attempt in 1...2 {
-        do {
-          let (respData, resp) = try await session.data(for: req)
-          guard let http = resp as? HTTPURLResponse else {
-            throw URLError(.badServerResponse)
-          }
-          if (200..<300).contains(http.statusCode) {
-            Haptics.success()
-            statusMessage = L("Conta e reprodução enviadas para {0}!", target.deviceName)
-            return true
-          }
-          let msg = String(data: respData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-          errorMessage = msg.isEmpty ? L("Não foi possível conectar ({0}). Verifique se os dois aparelhos estão no mesmo Wi-Fi.", http.statusCode) : msg
-          return false
-        } catch {
-          lastError = error
-          if attempt < 2 {
-            try? await Task.sleep(nanoseconds: 450_000_000)
+
+      for round in 0...backoffNs.count {
+        if round == 1 {
+          statusMessage = L("Aguardando conexão na rede local (aceite o aviso do iPhone se aparecer)…")
+        }
+        for candidateHost in hostsToTry {
+          guard let url = URL(string: "http://\(candidateHost):\(target.port)/lume-link/pair?token=\(target.token)") else { continue }
+          var req = URLRequest(url: url, timeoutInterval: 15)
+          req.httpMethod = "POST"
+          req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+          req.setValue(target.token, forHTTPHeaderField: "X-Lume-Token")
+          req.setValue("close", forHTTPHeaderField: "Connection")
+          req.httpBody = data
+
+          do {
+            let (respData, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse else {
+              throw URLError(.badServerResponse)
+            }
+            if (200..<300).contains(http.statusCode) {
+              Haptics.success()
+              statusMessage = L("Conta e reprodução enviadas para {0}!", target.deviceName)
+              return true
+            }
+            let msg = String(data: respData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            errorMessage = msg.isEmpty ? L("Não foi possível conectar ({0}). Verifique se os dois aparelhos estão no mesmo Wi-Fi.", http.statusCode) : msg
+            return false
+          } catch {
+            lastError = error
           }
         }
+        if round < backoffNs.count {
+          try? await Task.sleep(nanoseconds: backoffNs[round])
+        }
       }
-      let detail = (lastError as NSError?)?.localizedDescription ?? ""
+
+      let nsErr = lastError as NSError?
+      let detail = nsErr?.localizedDescription ?? ""
+      let localNetworkHint = L("Confira se ambos estão no mesmo Wi-Fi e se Rede Local está ativada em Ajustes › Privacidade e Segurança › Rede Local › Lume Music.")
       errorMessage = detail.isEmpty
-        ? L("Sem resposta de {0}. Confira se ambos estão na mesma rede Wi-Fi.", target.deviceName)
-        : L("Sem resposta de {0} ({1}). Confira se ambos estão na mesma rede Wi-Fi.", target.deviceName, detail)
+        ? L("Sem resposta de {0}. {1}", target.deviceName, localNetworkHint)
+        : L("Sem resposta de {0} ({1}). {2}", target.deviceName, detail, localNetworkHint)
       return false
     } catch {
       errorMessage = L("Erro ao preparar dados da conta: {0}", error.localizedDescription)
@@ -392,7 +439,7 @@ struct LumeLinkScannerSheet: View {
         .foregroundStyle(Theme.secondary)
         .multilineTextAlignment(.center)
 
-      TextField("lumelink://pair?host=192.168...", text: $manualText)
+      TextField("192.168.1.50:49821 CODIGO ou lumelink://...", text: $manualText)
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .padding(14)

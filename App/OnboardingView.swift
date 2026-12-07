@@ -221,8 +221,7 @@ struct OnboardingView: View {
         }
       }
       .frame(width: geo.size.width, height: geo.size.height)
-      .compositingGroup()
-      .mask(revealMask(size: geo.size))
+      .modifier(ConditionalRevealMask(revealRadius: revealRadius, size: geo.size))
     }
     .ignoresSafeArea(.container, edges: .bottom)
     .onAppear {
@@ -428,20 +427,6 @@ struct OnboardingView: View {
   private func finishNow() {
     SoundFX.shared.end()
     onFinish()
-  }
-
-  @ViewBuilder
-  private func revealMask(size: CGSize) -> some View {
-    if let r = revealRadius {
-      Rectangle()
-        .fill(.black)
-        .overlay {
-          Circle().frame(width: r * 2, height: r * 2).blendMode(.destinationOut)
-        }
-        .compositingGroup()
-    } else {
-      Rectangle().fill(.black)
-    }
   }
 
   // MARK: Depuração
@@ -686,6 +671,7 @@ private struct GenresStep: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 20)
+        .environment(\.lumeFlatGlass, true)
       }
 
       bottomBar
@@ -1057,6 +1043,7 @@ private struct ImportStep: View {
         ImportHubPanel(coordinator: importer, compact: true, initialService: initialService)
           .padding(.horizontal, 22)
           .padding(.vertical, 20)
+          .environment(\.lumeFlatGlass, true)
       }
 
       VStack(spacing: 8) {
@@ -1148,5 +1135,30 @@ private struct DoneStep: View {
     if artists > 0 { parts.append(artists == 1 ? L("1 artista para acompanhar.") : L("{0} artistas para acompanhar.", artists)) }
     if imported > 0 { parts.append(L("{0} músicas importadas.", imported)) }
     return parts.joined(separator: " ")
+  }
+}
+
+/// 7.0.5: só ativa `.compositingGroup()` + `.mask()` durante os 0,75 s finais da revelação circular,
+/// evitando um buffer offscreen Retina 3x em tela cheia a 30 fps em todos os passos do onboarding.
+private struct ConditionalRevealMask: ViewModifier {
+  let revealRadius: CGFloat?
+  let size: CGSize
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if let r = revealRadius {
+      content
+        .compositingGroup()
+        .mask {
+          Rectangle()
+            .fill(.black)
+            .overlay {
+              Circle().frame(width: r * 2, height: r * 2).blendMode(.destinationOut)
+            }
+            .compositingGroup()
+        }
+    } else {
+      content
+    }
   }
 }

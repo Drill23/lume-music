@@ -14,15 +14,30 @@ enum DetailFormat {
 
   static func songCount(_ n: Int) -> String { n == 1 ? L("1 música") : L("{0} músicas", n) }
 
+  private static let fansLock = NSLock()
+  nonisolated(unsafe) private static var fansFmtCode = ""
+  nonisolated(unsafe) private static var fansFmt: NumberFormatter?
+
   /// "2,1 mi de fãs", "850 mil fãs".
   static func fans(_ n: Int) -> String {
     if n >= 1_000_000 {
-      let nf = NumberFormatter()
-      nf.locale = LumeI18n.locale
-      nf.numberStyle = .decimal
-      nf.maximumFractionDigits = 1
-      nf.minimumFractionDigits = 0
+      let code = LumeI18n.currentCode
+      fansLock.lock()
+      let nf: NumberFormatter
+      if let hit = fansFmt, fansFmtCode == code {
+        nf = hit
+      } else {
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: code)
+        f.numberStyle = .decimal
+        f.maximumFractionDigits = 1
+        f.minimumFractionDigits = 0
+        fansFmtCode = code
+        fansFmt = f
+        nf = f
+      }
       let s = nf.string(from: NSNumber(value: Double(n) / 1_000_000)) ?? String(format: "%.1f", Double(n) / 1_000_000)
+      fansLock.unlock()
       return L("{0} mi de fãs", s)
     }
     if n >= 1000 { return L("{0} mil fãs", n / 1000) }

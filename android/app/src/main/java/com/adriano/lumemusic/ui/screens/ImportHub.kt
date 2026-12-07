@@ -143,12 +143,12 @@ enum class ImportServiceKind(
         ),
     ),
     AMAZON_MUSIC(
-        "Amazon Music", N("Colar link ou CSV"), "waveform",
+        "Amazon Music", N("Curtidas (CSV), texto ou link"), "waveform",
         0x4FE3F0, 0x1AA7D6, "https://music.amazon.com.br",
         listOf(
-            N("Para importar curtidas privadas, use Arquivo com um CSV de título e artista, ou cole a lista em texto. Para uma playlist pública, abra-a no Amazon Music."),
-            N("Toque em Compartilhar › Copiar link."),
-            N("Volte aqui e cole. Se a Amazon bloquear, exporte em CSV e use “Arquivo”."),
+            N("A Amazon não gera link para “Músicas Curtidas”. Para trazer suas curtidas, toque em “Exportar Curtidas da Amazon (CSV)” abaixo (site gratuito TuneMyMusic › Arquivo CSV)."),
+            N("Depois toque em “Escolher arquivo CSV / TXT” aqui mesmo — ou cole sua lista de músicas em texto (uma por linha)."),
+            N("Para uma playlist pública da Amazon, copie o link dela e cole abaixo."),
         ),
     ),
     TIDAL(
@@ -189,7 +189,7 @@ class ImportCoordinator {
         phase = ImportPhase.Idle
     }
 
-    suspend fun run(service: String, work: suspend ((String) -> Unit) -> List<ImportService.ImportResult>) {
+    suspend fun run(service: String, alsoFavorite: Boolean = false, work: suspend ((String) -> Unit) -> List<ImportService.ImportResult>) {
         if (phase is ImportPhase.Running) return
         activeJob = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
         Haptics.medium()
@@ -199,6 +199,7 @@ class ImportCoordinator {
             kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.let { if (!it.isActive) return }
             val saved = packs.map { r ->
                 val pl = LibraryStore.createPlaylist(r.playlistName, sourceBadge = r.sourceBadge, artworkURL = r.artworkURL, tracks = r.tracks)
+                if (alsoFavorite) LibraryStore.addFavorites(r.tracks)
                 SummaryItem(r.playlistName, r.tracks.size, pl.artworkURL)
             }
             val total = saved.sumOf { it.count }
@@ -231,6 +232,7 @@ fun ImportHubPanel(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var sheetKind by remember { mutableStateOf<ImportServiceKind?>(null) }
+    var pendingFileAlsoFavorite by remember { mutableStateOf(false) }
 
     val devicePerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) {
@@ -241,14 +243,16 @@ fun ImportHubPanel(
     }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        val alsoFav = pendingFileAlsoFavorite
+        pendingFileAlsoFavorite = false
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            coordinator.run(L("Arquivo")) { onProgress ->
+            coordinator.run(L("Arquivo"), alsoFavorite = alsoFav) { onProgress ->
                 onProgress(L("Lendo arquivo…"))
                 val (name, text) = withContext(Dispatchers.IO) {
                     val displayName = queryFileName(ctx, uri) ?: "Playlist.csv"
-                    val content = ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-                    displayName to content
+                    val rawBytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                    displayName to decodeImportedBytes(rawBytes)
                 }
                 listOf(ImportService.importFromFile(text, name))
             }
@@ -286,12 +290,27 @@ fun ImportHubPanel(
         ServiceLinkSheet(
             kind = kind,
             onDismiss = { sheetKind = null },
-            onSubmit = { raw ->
+            onSubmit = { raw, alsoFav ->
                 sheetKind = null
-                val svc = ImportService.serviceNameForLink(raw) ?: kind.title
+                val hasLink = ImportService.firstLink(raw) != null || raw.trim().lowercase().startsWith("spotify:")
+                val svc = if (hasLink) (ImportService.serviceNameForLink(raw) ?: kind.title) else kind.title
                 scope.launch {
-                    coordinator.run(svc) { onProgress -> ImportService.importMultipleURLs(raw, onProgress) }
+                    coordinator.run(svc, alsoFavorite = alsoFav) { onProgress ->
+                        if (hasLink) {
+                            ImportService.importMultipleURLs(raw, onProgress)
+                        } else {
+                            val listName = if (kind == ImportServiceKind.AMAZON_MUSIC) L("Curtidas Amazon Music") else L("Playlist {0}", kind.title)
+                            val res = ImportService.importFromText(raw, listName)
+                            if (res.tracks.isEmpty()) throw ImportException(L("Cole um link válido ou pelo menos uma música (Artista - Música)."))
+                            listOf(res)
+                        }
+                    }
                 }
+            },
+            onPickFile = { alsoFav ->
+                pendingFileAlsoFavorite = alsoFav
+                sheetKind = null
+                filePicker.launch(arrayOf("text/*", "text/csv", "text/tab-separated-values", "application/vnd.ms-excel", "audio/x-mpegurl", "*/*"))
             },
         )
     }
@@ -405,11 +424,18 @@ private fun ImportFailedCard(message: String, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun ServiceLinkSheet(kind: ImportServiceKind, onDismiss: () -> Unit, onSubmit: (String) -> Unit) {
+private fun ServiceLinkSheet(
+    kind: ImportServiceKind,
+    onDismiss: () -> Unit,
+    onSubmit: (String, Boolean) -> Unit,
+    onPickFile: (Boolean) -> Unit,
+) {
     val ctx = LocalContext.current
     val closeKeyboard = rememberKeyboardCloser()
     var manual by remember { mutableStateOf("") }
     var clipLink by remember { mutableStateOf<String?>(null) }
+    val supportsLikedCsvFlow = kind == ImportServiceKind.AMAZON_MUSIC || kind == ImportServiceKind.TIDAL
+    var alsoFavorite by remember(kind) { mutableStateOf(kind == ImportServiceKind.AMAZON_MUSIC) }
 
     fun checkClipboard() {
         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -443,8 +469,38 @@ private fun ServiceLinkSheet(kind: ImportServiceKind, onDismiss: () -> Unit, onS
                         Box(Modifier.size(24.dp).clip(CircleShape).background(Theme.prismDiagonal), contentAlignment = Alignment.Center) {
                             Text("${idx + 1}", style = Theme.font(13f, FontWeight.Bold, Theme.onPrism))
                         }
-                        Text(line, style = Theme.font(14.5f, color = Theme.text), modifier = Modifier.weight(1f))
+                        Text(L(line), style = Theme.font(14.5f, color = Theme.text), modifier = Modifier.weight(1f))
                     }
+                }
+            }
+
+            if (supportsLikedCsvFlow) {
+                Row(
+                    Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(L("Salvar também em Músicas Curtidas"), style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text))
+                        Text(L("Além da playlist, curte todas as músicas importadas"), style = Theme.font(12f, color = Theme.secondary))
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = alsoFavorite,
+                        onCheckedChange = { alsoFavorite = it },
+                    )
+                }
+                if (kind == ImportServiceKind.AMAZON_MUSIC) {
+                    PrismButton(L("Exportar Curtidas da Amazon (CSV)"), "heart.fill", height = 50.dp) {
+                        runCatching {
+                            ctx.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.tunemymusic.com/transfer/amazon-music-to-file"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    }
+                }
+                GlassButton(L("Escolher arquivo CSV / TXT"), "doc.on.doc", height = 50.dp) {
+                    onPickFile(alsoFavorite)
                 }
             }
 
@@ -464,40 +520,69 @@ private fun ServiceLinkSheet(kind: ImportServiceKind, onDismiss: () -> Unit, onS
                     PrismButton(L("Colar link e importar"), "link", height = 50.dp) {
                         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         val full = cm?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
-                        onSubmit(full.ifBlank { link })
+                        onSubmit(full.ifBlank { link }, alsoFavorite)
                     }
                 }
             } else {
                 PrismButton(L("Colar link e importar"), "link", height = 50.dp) {
                     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                     val txt = cm?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
-                    if (txt.isNotBlank()) onSubmit(txt)
-                    else AppModel.showToast(L("Copie o link da playlist primeiro"))
+                    if (txt.isNotBlank()) onSubmit(txt, alsoFavorite)
+                    else AppModel.showToast(L("Copie o link ou lista de músicas primeiro"))
                 }
             }
 
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.fillMaxWidth().heightIn(min = 50.dp, max = 120.dp).glass(RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    if (manual.isEmpty()) Text(L("…ou cole 1 ou vários links aqui (um por linha)"), style = Theme.font(14.5f, color = Theme.tertiary))
+                Box(Modifier.fillMaxWidth().heightIn(min = 50.dp, max = 140.dp).glass(RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    if (manual.isEmpty()) {
+                        Text(
+                            if (supportsLikedCsvFlow) L("Cole link, CSV ou lista (Artista - Música)…") else L("…ou cole 1 ou vários links aqui (um por linha)"),
+                            style = Theme.font(14.5f, color = Theme.tertiary),
+                        )
+                    }
                     BasicTextField(
                         manual, { manual = it },
                         textStyle = Theme.font(15f, color = Theme.text),
                         cursorBrush = SolidColor(Theme.rose),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = { closeKeyboard(); if (manual.isNotBlank()) onSubmit(manual) }),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (supportsLikedCsvFlow) KeyboardType.Text else KeyboardType.Uri,
+                            imeAction = ImeAction.Go,
+                        ),
+                        keyboardActions = KeyboardActions(onGo = { closeKeyboard(); if (manual.isNotBlank()) onSubmit(manual, alsoFavorite) }),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 if (manual.isNotBlank()) {
-                    PrismButton(L("Importar do link"), "arrow.down.circle", height = 48.dp) {
+                    val hasLink = ImportService.firstLink(manual) != null
+                    PrismButton(if (hasLink) L("Importar do link") else L("Importar lista de músicas"), "arrow.down.circle", height = 48.dp) {
                         closeKeyboard()
-                        onSubmit(manual)
+                        onSubmit(manual, alsoFavorite)
                     }
                 }
             }
 
-            Text(L("Seus dados não saem do celular. O Lume só lê a playlist pública."), style = Theme.font(12f, color = Theme.tertiary), textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 12.dp))
+            Text(L("Seus dados não saem do celular. O Lume só lê a playlist pública ou o arquivo escolhido."), style = Theme.font(12f, color = Theme.tertiary), textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 12.dp))
         }
+    }
+}
+
+private fun decodeImportedBytes(bytes: ByteArray): String {
+    if (bytes.isEmpty()) return ""
+    // UTF-16 BOM (Excel/Windows)
+    if (bytes.size >= 2) {
+        val b0 = bytes[0].toInt() and 0xFF
+        val b1 = bytes[1].toInt() and 0xFF
+        if (b0 == 0xFF && b1 == 0xFE) return String(bytes, Charsets.UTF_16LE)
+        if (b0 == 0xFE && b1 == 0xFF) return String(bytes, Charsets.UTF_16BE)
+    }
+    // Tenta UTF-8 estrito; se houver bytes inválidos (ISO-8859-1 / Windows-1252 em PT-BR), cai para ISO-8859-1.
+    return try {
+        val dec = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+        dec.decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+    } catch (_: Throwable) {
+        String(bytes, Charsets.ISO_8859_1)
     }
 }
 

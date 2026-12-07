@@ -349,11 +349,15 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
     val paired by rememberUpdatedState(onPaired)
     var denied by remember { mutableStateOf(false) }
 
-    // Inicia o receptor Lume Link e permite renovação manual/automática sem encerrar outros aparelhos conectados
-    DisposableEffect(refreshTick) {
+    // Inicia o receptor Lume Link em Dispatchers.IO e permite renovação manual/automática sem encerrar outros aparelhos conectados
+    LaunchedEffect(refreshTick) {
         denied = false
-        val s = LumeLink.startTvReceiver(ctx) { payload -> if (LumeLink.payloadHasAccess(payload)) paired(payload) else denied = true }
+        val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            LumeLink.startTvReceiver(ctx) { payload -> if (LumeLink.payloadHasAccess(payload)) paired(payload) else denied = true }
+        }
         session = s
+    }
+    DisposableEffect(Unit) {
         onDispose { LumeLink.stopTvReceiver() }
     }
 
@@ -361,7 +365,10 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
     LaunchedEffect(Unit) {
         while (true) {
             delay(8_000)
-            if (!LumeLink.isTvReceiverHealthy()) {
+            val healthy = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                LumeLink.isTvReceiverHealthy(ctx)
+            }
+            if (!healthy) {
                 refreshTick++
             }
         }
@@ -455,7 +462,9 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
                     }
                 }
             }
-            session?.let { TvText("${it.host}:${it.port}", 15f, FontWeight.Normal, Color.White.copy(0.5f), align = TextAlign.Center) }
+            session?.let {
+                TvText("${it.host}:${it.port}  ·  ${it.token}", 15f, FontWeight.SemiBold, Color.White.copy(0.65f), align = TextAlign.Center)
+            }
         }
     }
 }

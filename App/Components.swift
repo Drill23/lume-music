@@ -174,8 +174,8 @@ struct TrackMenuItems: View {
       Label(store.isFavorite(track.id) ? L("Remover das curtidas") : L("Curtir"), systemImage: store.isFavorite(track.id) ? "heart.slash" : "heart")
     }
     Button { app.playlistPickerTrack = track } label: { Label(L("Adicionar a uma playlist"), systemImage: "text.badge.plus") }
-    if store.isDownloaded(track.id) {
-      Button(role: .destructive) { store.removeDownload(track.id) } label: { Label(L("Remover download"), systemImage: "trash") }
+    if let dlId = store.resolvedDownloadedId(for: track) {
+      Button(role: .destructive) { store.removeDownload(dlId) } label: { Label(L("Remover download"), systemImage: "trash") }
     } else if downloads.isDownloading(track.id) {
       Button { downloads.cancel(track.id) } label: { Label(L("Cancelar download"), systemImage: "xmark.circle") }
     } else {
@@ -201,7 +201,7 @@ struct TrackRow: View {
 
   var body: some View {
     let active = activeState.trackId == track.id
-    let downloaded = LibraryStore.shared.isDownloaded(track.id)
+    let downloaded = LibraryStore.shared.isDownloaded(track)
     HStack(spacing: 12) {
       if let rank {
         Text("\(rank)")

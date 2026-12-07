@@ -120,11 +120,19 @@ enum LumeI18n {
   /// Locale do idioma do app (datas, números) — seguro em qualquer thread.
   static var locale: Locale { Locale(identifier: currentCode) }
 
-  /// Formatador de data com modelo localizado (ex.: "dMMMMyyyy") no idioma do app.
+  private static let formatterLock = NSLock()
+  nonisolated(unsafe) private static var dateFormatters: [String: DateFormatter] = [:]
+
+  /// Formatador de data com modelo localizado (ex.: "dMMMMyyyy") no idioma do app (em cache: zero alocação ICU por render).
   static func dateFormatter(template: String) -> DateFormatter {
+    let code = currentCode
+    let key = "\(code)|\(template)"
+    formatterLock.lock(); defer { formatterLock.unlock() }
+    if let hit = dateFormatters[key] { return hit }
     let f = DateFormatter()
-    f.locale = locale
+    f.locale = Locale(identifier: code)
     f.setLocalizedDateFormatFromTemplate(template)
+    dateFormatters[key] = f
     return f
   }
 }

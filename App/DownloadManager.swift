@@ -66,7 +66,7 @@ final class DownloadManager: ObservableObject {
   }
 
   func download(_ track: Track) {
-    if LibraryStore.shared.isDownloaded(track.id) || statesById[track.id]?.isActive == true { return }
+    if LibraryStore.shared.isDownloaded(track) || statesById[track.id]?.isActive == true { return }
     LibraryStore.shared.register(track)
     failedTracks.removeValue(forKey: track.id)
     statesById[track.id] = .queued
@@ -79,7 +79,7 @@ final class DownloadManager: ObservableObject {
   }
 
   func downloadBatch(_ tracks: [Track]) {
-    let pending = tracks.filter { !LibraryStore.shared.isDownloaded($0.id) && statesById[$0.id]?.isActive != true }
+    let pending = tracks.filter { !LibraryStore.shared.isDownloaded($0) && statesById[$0.id]?.isActive != true }
     for t in pending {
       LibraryStore.shared.register(t)
       failedTracks.removeValue(forKey: t.id)
@@ -157,7 +157,7 @@ final class DownloadManager: ObservableObject {
     guard !paused else { return }
     while activeTasks.count < maxConcurrent, !queuedTracks.isEmpty {
       let next = queuedTracks.removeFirst()
-      if LibraryStore.shared.isDownloaded(next.id) {
+      if LibraryStore.shared.isDownloaded(next) {
         statesById.removeValue(forKey: next.id)
         progressById.removeValue(forKey: next.id)
         continue
@@ -193,11 +193,9 @@ final class DownloadManager: ObservableObject {
         req.timeoutInterval = 120
         req.setValue("LumeMusic/6.1 (iOS)", forHTTPHeaderField: "User-Agent")
         let destBase = await MainActor.run { LibraryStore.shared.localAudioURL(for: track.id).deletingPathExtension() }
-        let ext = podURL.pathExtension.lowercased() == "m4a" ? "m4a" : "mp3"
         let partURL = destBase.appendingPathExtension("part")
-        let finalURL = destBase.appendingPathExtension(ext)
         do {
-          let bytesWritten = try await NativeFileDownloader.download(
+          let result = try await NativeFileDownloader.download(
             request: req,
             destination: partURL,
             onProgress: { fraction in
@@ -210,13 +208,26 @@ final class DownloadManager: ObservableObject {
             }
           )
           if Task.isCancelled { try? FileManager.default.removeItem(at: partURL); return }
-          guard bytesWritten > 32768 else {
+          guard result.bytes > 32768 else {
             try? FileManager.default.removeItem(at: partURL)
             await MainActor.run { self?.markFailed(working, reason: N("Arquivo incompleto")) }
             return
           }
-          try? FileManager.default.removeItem(at: finalURL)
+          let mime = (result.mimeType ?? "").lowercased()
+          let ext: String
+          if mime.contains("mp4") || mime.contains("m4a") || mime.contains("aac") {
+            ext = "m4a"
+          } else if mime.contains("mpeg") || mime.contains("mp3") {
+            ext = "mp3"
+          } else {
+            ext = podURL.pathExtension.lowercased() == "m4a" ? "m4a" : "mp3"
+          }
+          let finalURL = destBase.appendingPathExtension(ext)
+          try? FileManager.default.removeItem(at: destBase.appendingPathExtension("m4a"))
+          try? FileManager.default.removeItem(at: destBase.appendingPathExtension("mp3"))
+          try? FileManager.default.removeItem(at: destBase.appendingPathExtension("mp4"))
           try FileManager.default.moveItem(at: partURL, to: finalURL)
+          let bytesWritten = result.bytes
           await MainActor.run {
             guard let self else { return }
             LibraryStore.shared.markDownloaded(working, fileSize: bytesWritten)
@@ -263,6 +274,7 @@ final class DownloadManager: ObservableObject {
       var req = URLRequest(url: resolved.url)
       req.timeoutInterval = 60
       for (k, v) in resolved.headers { req.setValue(v, forHTTPHeaderField: k) }
+      req.setValue("bytes=0-", forHTTPHeaderField: "Range")
 
       let destBase = await MainActor.run { LibraryStore.shared.localAudioURL(for: track.id).deletingPathExtension() }
       let dlURL = destBase.deletingLastPathComponent().appendingPathComponent(destBase.lastPathComponent + ".dl.mp4")
@@ -270,7 +282,7 @@ final class DownloadManager: ObservableObject {
       let mp4URL = destBase.appendingPathExtension("mp4")
 
       do {
-        let bytesWritten = try await NativeFileDownloader.download(
+        let dlResult = try await NativeFileDownloader.download(
           request: req,
           destination: dlURL,
           onProgress: { fraction in
@@ -282,6 +294,7 @@ final class DownloadManager: ObservableObject {
             }
           }
         )
+        let bytesWritten = dlResult.bytes
 
         if Task.isCancelled {
           try? FileManager.default.removeItem(at: dlURL)
@@ -303,10 +316,18 @@ final class DownloadManager: ObservableObject {
           self.progressById[track.id] = 0.98
         }
 
-        // Player só de áudio: extrai a faixa AAC por passthrough (~100ms, zero recodificação, fora da MainActor).
-        let finalURL = await Self.stripVideoTrackPassthrough(from: dlURL, toM4A: m4aURL, fallbackMP4: mp4URL)
+        // Player só de áudio: valida faixa AAC e extrai por passthrough (~100ms, zero recodificação, fora da MainActor).
+        guard let finalURL = await Self.stripVideoTrackPassthrough(from: dlURL, toM4A: m4aURL, fallbackMP4: mp4URL) else {
+          try? FileManager.default.removeItem(at: dlURL)
+          let failedTrack = working
+          await MainActor.run {
+            self?.markFailed(failedTrack, reason: N("Arquivo de áudio inválido"))
+          }
+          return
+        }
         if Task.isCancelled {
           try? FileManager.default.removeItem(at: dlURL)
+          try? FileManager.default.removeItem(at: finalURL)
           return
         }
 
@@ -358,12 +379,17 @@ final class DownloadManager: ObservableObject {
 /// Bridges URLSessionDownloadTask into Swift concurrency with native kernel-speed disk I/O
 /// and immediate task cancellation.
 private final class NativeFileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+  struct DownloadResult: Sendable {
+    let bytes: Int64
+    let mimeType: String?
+  }
+
   private let destination: URL
   private let onProgress: (Double) -> Void
   private let lock = NSLock()
   private var lastReported: Double = -1
   private var lastReportTime: CFTimeInterval = 0
-  private var continuation: CheckedContinuation<Int64, Error>?
+  private var continuation: CheckedContinuation<DownloadResult, Error>?
   private var downloadTask: URLSessionDownloadTask?
   private var session: URLSession?
   private var finished = false
@@ -396,7 +422,7 @@ private final class NativeFileDownloader: NSObject, URLSessionDownloadDelegate, 
     request: URLRequest,
     destination: URL,
     onProgress: @escaping (Double) -> Void
-  ) async throws -> Int64 {
+  ) async throws -> DownloadResult {
     let delegate = NativeFileDownloader(destination: destination, onProgress: onProgress)
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { cont in
@@ -467,9 +493,14 @@ private final class NativeFileDownloader: NSObject, URLSessionDownloadDelegate, 
       }
       let attrs = try FileManager.default.attributesOfItem(atPath: location.path)
       let size = (attrs[.size] as? Int64) ?? 0
+      let expected = downloadTask.countOfBytesExpectedToReceive
+      if expected > 0 && size < (expected * 95) / 100 {
+        cont?.resume(throwing: URLError(.networkConnectionLost))
+        return
+      }
       try? FileManager.default.removeItem(at: destination)
       try FileManager.default.moveItem(at: location, to: destination)
-      cont?.resume(returning: size)
+      cont?.resume(returning: DownloadResult(bytes: size, mimeType: downloadTask.response?.mimeType))
     } catch {
       cont?.resume(throwing: error)
     }
@@ -502,11 +533,17 @@ extension DownloadManager {
   /// Remuxa o arquivo baixado (`.part`) só com a faixa de áudio usando `AVAssetExportPresetPassthrough`
   /// (sem recodificar AAC, sem disputar o encoder de áudio com o AVPlayer).
   /// Executa fora da MainActor. Em caso de falha, move o arquivo original para `.mp4`.
-  nonisolated static func stripVideoTrackPassthrough(from dlURL: URL, toM4A m4aURL: URL, fallbackMP4 mp4URL: URL) async -> URL {
+  nonisolated static func stripVideoTrackPassthrough(from dlURL: URL, toM4A m4aURL: URL, fallbackMP4 mp4URL: URL) async -> URL? {
     let fm = FileManager.default
     let asset = AVURLAsset(url: dlURL, options: [AVURLAssetPreferPreciseDurationAndTimingKey: false])
     let videoTracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
     let audioTracks = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
+
+    // Rejeita arquivos corrompidos/HTML sem faixa de áudio reproduzível (evita salvar lixo como offline).
+    guard !audioTracks.isEmpty else {
+      try? fm.removeItem(at: dlURL)
+      return nil
+    }
 
     // Se já veio só áudio (stream audioOnly), apenas move para .m4a sem reprocessar.
     if videoTracks.isEmpty {

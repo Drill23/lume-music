@@ -225,13 +225,22 @@ object MusicEngine {
 
     private val defaultStreamClients: List<StreamClientProfile> = listOf(
         StreamClientProfile(
-            id = "android",
+            id = "android_20_08",
             clientName = "ANDROID",
-            clientVersion = "21.26.364",
-            userAgent = "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+            clientVersion = "20.08.41",
+            userAgent = "com.google.android.youtube/20.08.41 (Linux; U; Android 13; en_US) gzip",
             osName = "Android",
-            osVersion = "11",
-            androidSdkVersion = 30,
+            osVersion = "13",
+            androidSdkVersion = 33,
+        ),
+        StreamClientProfile(
+            id = "android_20_05",
+            clientName = "ANDROID",
+            clientVersion = "20.05.46",
+            userAgent = "com.google.android.youtube/20.05.46 (Linux; U; Android 14; en_US) gzip",
+            osName = "Android",
+            osVersion = "14",
+            androidSdkVersion = 34,
         ),
         StreamClientProfile(
             id = "android_v2",
@@ -243,6 +252,24 @@ object MusicEngine {
             androidSdkVersion = 34,
         ),
         StreamClientProfile(
+            id = "android_20_03",
+            clientName = "ANDROID",
+            clientVersion = "20.03.35",
+            userAgent = "com.google.android.youtube/20.03.35 (Linux; U; Android 14; en_US) gzip",
+            osName = "Android",
+            osVersion = "14",
+            androidSdkVersion = 34,
+        ),
+        StreamClientProfile(
+            id = "android",
+            clientName = "ANDROID",
+            clientVersion = "21.26.364",
+            userAgent = "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+            osName = "Android",
+            osVersion = "11",
+            androidSdkVersion = 30,
+        ),
+        StreamClientProfile(
             id = "ios",
             clientName = "IOS",
             clientVersion = "21.02.3",
@@ -251,17 +278,6 @@ object MusicEngine {
             deviceModel = "iPhone16,2",
             osName = "iPhone",
             osVersion = "18.3.2.22D82",
-        ),
-        StreamClientProfile(
-            id = "android_vr",
-            clientName = "ANDROID_VR",
-            clientVersion = "1.61.48",
-            userAgent = "com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
-            deviceMake = "Oculus",
-            deviceModel = "Quest 3",
-            osName = "Android",
-            osVersion = "12L",
-            androidSdkVersion = 32,
         ),
     )
 
@@ -278,8 +294,8 @@ object MusicEngine {
     @Volatile private var lastForceRefreshAt = 0L
     @Volatile private var preferredClientId: String? = null
 
-    private val streamConfigFile get() = DiscNet.caches("lume_stream_config_v2.json")
-    private val streamWinnerFile get() = DiscNet.caches("lume_stream_winner_v2.txt")
+    private val streamConfigFile get() = DiscNet.caches("lume_stream_config_v3.json")
+    private val streamWinnerFile get() = DiscNet.caches("lume_stream_winner_v3.txt")
     private val streamClientByVideoId = ConcurrentHashMap<String, String>()
     private val demotedUntil = ConcurrentHashMap<String, Long>()
 
@@ -351,9 +367,22 @@ object MusicEngine {
         return false
     }
 
+    private fun isKnownBrokenClient(p: StreamClientProfile): Boolean {
+        if (p.clientName == "ANDROID_MUSIC" && p.clientVersion == "8.10.52") return true
+        if (p.clientName == "IOS" && p.clientVersion == "21.26.4") return true
+        if (p.clientName == "ANDROID_VR" && (p.clientVersion == "1.65.10" || p.clientVersion == "1.61.48")) return true
+        return false
+    }
+
     fun orderedClients(): List<StreamClientProfile> {
         ensureStreamConfigLoaded()
-        val base = streamClients.ifEmpty { defaultStreamClients }
+        val seen = HashSet<String>()
+        val merged = ArrayList<StreamClientProfile>()
+        for (p in streamClients + defaultStreamClients) {
+            if (isKnownBrokenClient(p)) continue
+            if (seen.add("${p.clientName}|${p.clientVersion}")) merged.add(p)
+        }
+        val base = merged.ifEmpty { defaultStreamClients }
         val now = System.currentTimeMillis()
         val active = base.filter { (demotedUntil[it.id] ?: 0L) <= now }
         val demoted = base.filter { (demotedUntil[it.id] ?: 0L) > now }
@@ -372,11 +401,11 @@ object MusicEngine {
         runCatching { streamWinnerFile.writeText(id) }
     }
 
-    /** Chamado quando o ExoPlayer falha ao abrir/tocar o stream (ex.: HTTP 403): rebaixa esse cliente por 10 min. */
+    /** Chamado quando o ExoPlayer falha ao abrir/tocar o stream (ex.: HTTP 403): rebaixa esse cliente por 2 min. */
     fun reportStreamFailed(videoId: String) {
         streamCache.remove(videoId)
         val cid = streamClientByVideoId.remove(videoId) ?: return
-        demotedUntil[cid] = System.currentTimeMillis() + 10 * 60_000L
+        demotedUntil[cid] = System.currentTimeMillis() + 2 * 60_000L
         if (preferredClientId == cid) {
             preferredClientId = null
             runCatching { if (streamWinnerFile.exists()) streamWinnerFile.delete() }
@@ -449,17 +478,33 @@ object MusicEngine {
         return v.takeIf { it.isFinite() && it > -60.0 && it < 60.0 }
     }
 
-    private suspend fun probeStreamAccessible(url: String, userAgent: String): Boolean = withContext(Dispatchers.IO) {
+    private enum class ProbeResult { ACCESSIBLE, BLOCKED, NETWORK_ERROR }
+
+    private val probeClient by lazy {
+        DiscNet.client.newBuilder()
+            .connectTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
+    private suspend fun probeStream(url: String, userAgent: String): ProbeResult = withContext(Dispatchers.IO) {
         try {
             // Testa além de 1 MB: sem PO token, o itag 140 libera o byte 0 mas devolve 403 após ~1 MB.
-            // 416 significa faixa curta (< 1 MB) acessível; 403 significa bloqueado.
+            // 416 significa faixa curta (< 1 MB) acessível; 401/403/404/410 significa bloqueado.
             val req = okhttp3.Request.Builder()
                 .url(url)
                 .header("User-Agent", userAgent)
                 .header("Range", "bytes=1100000-1101023")
                 .build()
-            DiscNet.client.newCall(req).execute().use { resp -> resp.code == 200 || resp.code == 206 || resp.code == 416 }
-        } catch (_: Throwable) { false }
+            probeClient.newCall(req).execute().use { resp ->
+                when (resp.code) {
+                    200, 206, 416 -> ProbeResult.ACCESSIBLE
+                    401, 403, 404, 410 -> ProbeResult.BLOCKED
+                    else -> ProbeResult.NETWORK_ERROR
+                }
+            }
+        } catch (_: Throwable) { ProbeResult.NETWORK_ERROR }
     }
 
     private suspend fun requestPlayerStream(videoId: String, client: Map<String, Any>, userAgent: String): ResolvedStream? {
@@ -472,9 +517,11 @@ object MusicEngine {
             mapOf("User-Agent" to userAgent),
         ) ?: return null
         val picked = pickProgressive(json) ?: return null
-        // Se o cliente não devolveu MP4 progressivo (itag 18) e só áudio adaptativo (itag 140), testa se não dá 403
-        // ANTES de aceitar e promover esse cliente (evita o bug de 403 em músicas oficiais do YouTube Music).
-        if (!probeStreamAccessible(picked.first, userAgent)) return null
+        val probe = probeStream(picked.first, userAgent)
+        // Progressivo (itag 18): só rejeita em bloqueio explícito (403/404), nunca em timeout de rede móvel lenta.
+        // Adaptativo (itag 140): exige confirmação positiva além de 1 MB para evitar 403 sem PO token.
+        val ok = if (picked.third == 18) probe != ProbeResult.BLOCKED else probe == ProbeResult.ACCESSIBLE
+        if (!ok) return null
         return ResolvedStream(picked.first, mapOf("User-Agent" to userAgent), picked.second,
             System.currentTimeMillis() + 40 * 60_000L, picked.third, parseLoudnessDb(json))
     }

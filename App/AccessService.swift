@@ -152,6 +152,8 @@ final class AccessService: ObservableObject {
   private var configTask: Task<Void, Never>?
   private var monitorTask: Task<Void, Never>?
   private var checking = false
+  private var cachedMaxClock: TimeInterval = 0
+  private var lastPersistedMaxClock: TimeInterval = 0
   private var lastCheck: Date? {
     get { defaults.object(forKey: "lume.access.lastCheck") as? Date }
     set { defaults.set(newValue, forKey: "lume.access.lastCheck") }
@@ -171,6 +173,9 @@ final class AccessService: ObservableObject {
       if !saved.lifetime && lastCheck == nil { lastCheck = Date() }
     }
     migrateIntoSecrets()
+    let storedClock = Double(secrets.get(AccessKeys.maxClock) ?? "") ?? defaults.double(forKey: AccessKeys.maxClock)
+    cachedMaxClock = storedClock
+    lastPersistedMaxClock = storedClock
     trialUsedMessage = defaults.string(forKey: "lume.trial.usedMessage")
     if info == nil, let m = trialUsedMessage { lockedMessage = m }
     applyConfig(base: isShared ? AccessConfig.defaultAPIBase : "", required: true)
@@ -210,15 +215,24 @@ final class AccessService: ObservableObject {
 
   private static let trialMaxOfflineSeconds: TimeInterval = 48 * 3600
 
-  /// Maior relógio já observado (Keychain + UserDefaults): impedir voltar a data do aparelho para esticar o teste grátis.
+  /// Maior relógio já observado (cache em memória + persistência espaçada no Keychain/UserDefaults):
+  /// impede voltar a data do aparelho sem fazer I/O síncrono de Keychain na Main Thread a cada render.
   private var effectiveNow: Date {
     let raw = Date().timeIntervalSince1970
-    let savedSec = Double(secrets.get(AccessKeys.maxClock) ?? "") ?? defaults.double(forKey: AccessKeys.maxClock)
+    let savedSec = cachedMaxClock
     if raw > savedSec {
       if savedSec == 0 || raw - savedSec < 30 * 86400 {
-        let s = String(Int64(raw))
-        secrets.set(s, for: AccessKeys.maxClock)
-        defaults.set(raw, forKey: AccessKeys.maxClock)
+        cachedMaxClock = raw
+        if lastPersistedMaxClock == 0 || raw - lastPersistedMaxClock >= 300 {
+          lastPersistedMaxClock = raw
+          let s = String(Int64(raw))
+          defaults.set(raw, forKey: AccessKeys.maxClock)
+          if secrets is KeychainSecretStore {
+            DispatchQueue.global(qos: .utility).async { Keychain.set(s, for: AccessKeys.maxClock) }
+          } else {
+            secrets.set(s, for: AccessKeys.maxClock)
+          }
+        }
       }
       return Date(timeIntervalSince1970: raw)
     }
@@ -227,10 +241,16 @@ final class AccessService: ObservableObject {
 
   private func advanceMaxClock(_ date: Date = Date()) {
     let ts = date.timeIntervalSince1970
-    let savedSec = Double(secrets.get(AccessKeys.maxClock) ?? "") ?? defaults.double(forKey: AccessKeys.maxClock)
-    let best = max(ts, savedSec)
-    secrets.set(String(Int64(best)), for: AccessKeys.maxClock)
+    let best = max(ts, cachedMaxClock)
+    cachedMaxClock = best
+    lastPersistedMaxClock = best
+    let s = String(Int64(best))
     defaults.set(best, forKey: AccessKeys.maxClock)
+    if secrets is KeychainSecretStore {
+      DispatchQueue.global(qos: .utility).async { Keychain.set(s, for: AccessKeys.maxClock) }
+    } else {
+      secrets.set(s, for: AccessKeys.maxClock)
+    }
   }
 
   /// Apenas para Teste Grátis/acesso temporário (NUNCA para Vitalício): se ficar >48h sem conseguir falar com o painel (ex.: DNS bloqueado).

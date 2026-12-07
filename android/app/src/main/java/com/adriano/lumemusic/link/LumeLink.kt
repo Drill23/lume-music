@@ -45,24 +45,52 @@ import java.net.ServerSocket
 import java.net.URLEncoder
 import java.util.UUID
 
-/** Alvo de pareamento extraído do QR Code `lumelink://pair?host=...&port=...&token=...`. */
+/** Alvo de pareamento extraído do QR Code `lumelink://pair?...` ou digitado como `IP:porta CODIGO`. */
 data class LumeLinkTarget(
     val host: String,
     val port: Int,
     val token: String,
     val deviceName: String,
     val platform: String,
+    val hosts: List<String> = emptyList(),
 ) {
+    val candidateHosts: List<String>
+        get() = (listOf(host) + hosts).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
     companion object {
         fun parse(raw: String): LumeLinkTarget? {
-            val u = runCatching { Uri.parse(raw.trim()) }.getOrNull() ?: return null
-            if (!u.scheme.equals("lumelink", ignoreCase = true)) return null
-            val host = u.getQueryParameter("host")?.takeIf { it.isNotBlank() } ?: return null
-            val port = u.getQueryParameter("port")?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
-            val token = u.getQueryParameter("token")?.takeIf { it.isNotBlank() } ?: return null
-            val platform = u.getQueryParameter("platform") ?: "windows"
-            val name = u.getQueryParameter("name") ?: if (platform == "windows") "Lume Music Windows" else "Lume Music TV"
-            return LumeLinkTarget(host, port, token, name, platform)
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            val u = runCatching { Uri.parse(trimmed) }.getOrNull()
+            if (u != null && u.scheme.equals("lumelink", ignoreCase = true)) {
+                val host = u.getQueryParameter("host")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+                val port = u.getQueryParameter("port")?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+                val token = u.getQueryParameter("token")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+                val platform = u.getQueryParameter("platform") ?: "windows"
+                val name = (u.getQueryParameter("name") ?: if (platform == "windows") "Lume Music Windows" else "Lume Music TV")
+                    .replace("+", " ")
+                val extraHosts = u.getQueryParameter("hosts")
+                    ?.split(",")
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    .orEmpty()
+                return LumeLinkTarget(host, port, token, name, platform, extraHosts)
+            }
+            // Entrada manual: "192.168.1.50:49821 ABCDEF123456" ou "192.168.1.50 49821 ABCDEF123456"
+            val parts = trimmed.replace('|', ' ').replace(',', ' ').split(Regex("\\s+")).filter { it.isNotBlank() }
+            if (parts.size >= 2 && ':' in parts[0]) {
+                val hp = parts[0].split(':', limit = 2)
+                val port = hp.getOrNull(1)?.toIntOrNull()
+                if (hp.size == 2 && hp[0].isNotBlank() && port != null && port in 1..65535 && parts[1].isNotBlank()) {
+                    return LumeLinkTarget(hp[0], port, parts[1].uppercase(), "Lume Music TV", "tv")
+                }
+            } else if (parts.size >= 3) {
+                val port = parts[1].toIntOrNull()
+                if (parts[0].isNotBlank() && port != null && port in 1..65535 && parts[2].isNotBlank()) {
+                    return LumeLinkTarget(parts[0], port, parts[2].uppercase(), "Lume Music TV", "tv")
+                }
+            }
+            return null
         }
     }
 }
@@ -237,27 +265,82 @@ object LumeLink {
         LibraryStore.updateUserName("")
     }
 
-    /** IP LAN real (IPv4 não-loopback) do aparelho na rede Wi-Fi. */
-    fun localLanIp(): String {
-        return runCatching {
-            val ifaces = NetworkInterface.getNetworkInterfaces() ?: return "127.0.0.1"
-            var fallback = "127.0.0.1"
-            while (ifaces.hasMoreElements()) {
-                val ni = ifaces.nextElement()
-                if (!ni.isUp || ni.isLoopback) continue
-                val addrs = ni.inetAddresses
-                while (addrs.hasMoreElements()) {
-                    val a = addrs.nextElement()
-                    if (a is Inet4Address && !a.isLoopbackAddress) {
-                        val ip = a.hostAddress ?: continue
-                        if (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.")) return ip
-                        fallback = ip
+    private fun isPrivateLanIpv4(ip: String): Boolean {
+        if (ip.startsWith("192.168.") || ip.startsWith("10.")) return true
+        if (ip.startsWith("172.")) {
+            val second = ip.split('.').getOrNull(1)?.toIntOrNull() ?: return false
+            return second in 16..31
+        }
+        return false
+    }
+
+    private fun isIgnoredInterface(name: String): Boolean {
+        val n = name.lowercase()
+        return n.startsWith("tun") || n.startsWith("tap") || n.startsWith("ppp") ||
+            n.startsWith("wg") || n.startsWith("p2p") || n.startsWith("rmnet") ||
+            n.startsWith("ccmni") || n.startsWith("dummy") || n.startsWith("docker") ||
+            n.startsWith("virbr") || n.startsWith("veth") || n.startsWith("lo")
+    }
+
+    /**
+     * Lista ordenada de IPs IPv4 LAN válidos da TV/aparelho (Wi-Fi e Ethernet reais; exclui VPN, P2P e link-local).
+     * Usada tanto em `startTvReceiver` quanto em `isTvReceiverHealthy`, eliminando o loop de rotação de QR a cada 8 s.
+     */
+    fun resolveLanIps(context: Context? = null): List<String> {
+        val ranked = LinkedHashSet<String>()
+        // 1. ConnectivityManager: prioriza redes ativas Wi-Fi / Ethernet sem VPN.
+        runCatching {
+            val cm = context?.getSystemService(android.net.ConnectivityManager::class.java) ?: return@runCatching
+            val candidates = ArrayList<Pair<Int, String>>()
+            val networks = cm.allNetworks.ifEmpty { listOfNotNull(cm.activeNetwork).toTypedArray() }
+            for (net in networks) {
+                val caps = cm.getNetworkCapabilities(net) ?: continue
+                if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) continue
+                val isWifi = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                val isEth = caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)
+                if (!isWifi && !isEth) continue
+                val lp = cm.getLinkProperties(net) ?: continue
+                for (la in lp.linkAddresses) {
+                    val addr = la.address
+                    if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
+                        val ip = addr.hostAddress ?: continue
+                        val prio = (if (isWifi) 0 else 1) + (if (isPrivateLanIpv4(ip)) 0 else 4)
+                        candidates.add(prio to ip)
                     }
                 }
             }
-            fallback
-        }.getOrDefault("127.0.0.1")
+            candidates.sortedBy { it.first }.forEach { ranked.add(it.second) }
+        }
+        // 2. Fallback via NetworkInterface (ignora interfaces virtuais/VPN/P2P/celular).
+        runCatching {
+            val ifaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching
+            val ifaceCandidates = ArrayList<Pair<Int, String>>()
+            while (ifaces.hasMoreElements()) {
+                val ni = ifaces.nextElement()
+                if (!ni.isUp || ni.isLoopback || isIgnoredInterface(ni.name.orEmpty())) continue
+                val ifName = ni.name.orEmpty().lowercase()
+                val basePrio = when {
+                    ifName.startsWith("wlan") -> 10
+                    ifName.startsWith("eth") || ifName.startsWith("en") -> 11
+                    else -> 20
+                }
+                val addrs = ni.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val a = addrs.nextElement()
+                    if (a is Inet4Address && !a.isLoopbackAddress && !a.isLinkLocalAddress) {
+                        val ip = a.hostAddress ?: continue
+                        val prio = basePrio + (if (isPrivateLanIpv4(ip)) 0 else 5)
+                        ifaceCandidates.add(prio to ip)
+                    }
+                }
+            }
+            ifaceCandidates.sortedBy { it.first }.forEach { ranked.add(it.second) }
+        }
+        return ranked.toList()
     }
+
+    /** IP LAN real (IPv4 não-loopback) do aparelho na rede Wi-Fi/Ethernet. */
+    fun localLanIp(context: Context? = null): String = resolveLanIps(context).firstOrNull() ?: "127.0.0.1"
 
     // ---------- MODO ENVIAR (Celular → Windows / TV) ----------
 
@@ -313,18 +396,47 @@ object LumeLink {
         )
     }
 
+    private val linkClient by lazy {
+        DiscNet.client.newBuilder()
+            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(28, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
     suspend fun sendToTarget(target: LumeLinkTarget): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val payloadJson = json.encodeToString(LumeLinkPayload.serializer(), buildPayload())
-            val req = Request.Builder()
-                .url("http://${target.host}:${target.port}/lume-link/pair")
-                .header("X-Lume-Token", target.token)
-                .post(payloadJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
-            DiscNet.client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error(resp.body?.string()?.takeIf { it.isNotBlank() } ?: L("Falha ao conectar ({0})", resp.code))
-                L("Conta e reprodução enviadas para {0}!", target.deviceName)
+            val bodyBytes = payloadJson.toByteArray(Charsets.UTF_8)
+            val hosts = target.candidateHosts
+            if (hosts.isEmpty()) error(L("Endereço de pareamento inválido."))
+            var lastErr: Throwable? = null
+            for (attempt in 1..2) {
+                for (candidateHost in hosts) {
+                    val req = Request.Builder()
+                        .url("http://$candidateHost:${target.port}/lume-link/pair?token=${target.token}")
+                        .header("X-Lume-Token", target.token)
+                        .header("Connection", "close")
+                        .post(bodyBytes.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                        .build()
+                    try {
+                        linkClient.newCall(req).execute().use { resp ->
+                            if (resp.isSuccessful) {
+                                return@runCatching L("Conta e reprodução enviadas para {0}!", target.deviceName)
+                            }
+                            val msg = resp.body?.string()?.trim().orEmpty()
+                            error(msg.ifBlank { L("Falha ao conectar ({0}). Verifique se ambos estão no mesmo Wi-Fi.", resp.code) })
+                        }
+                    } catch (e: IllegalStateException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        lastErr = e
+                    }
+                }
+                if (attempt < 2) kotlinx.coroutines.delay(500)
             }
+            throw (lastErr ?: java.io.IOException(L("Sem resposta de {0}. Confira se ambos estão no mesmo Wi-Fi.", target.deviceName)))
         }
     }
 
@@ -335,15 +447,16 @@ object LumeLink {
     private var serverSocket: ServerSocket? = null
     private var serverJob: Job? = null
     @Volatile private var activeSession: TvServerSession? = null
+    private val applyScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    /** Verifica se o receptor LAN da TV ainda está vivo e no mesmo IP da rede atual. */
-    fun isTvReceiverHealthy(): Boolean {
+    /** Verifica se o receptor LAN da TV ainda está vivo e com um IP válido na rede atual. */
+    fun isTvReceiverHealthy(context: Context? = null): Boolean {
         val ss = serverSocket ?: return false
         val sess = activeSession ?: return false
         if (ss.isClosed) return false
-        val curIp = localLanIp()
-        if (curIp != "127.0.0.1" && sess.host != curIp) return false
-        return true
+        val ips = resolveLanIps(context)
+        if (ips.isEmpty()) return sess.host == "127.0.0.1"
+        return sess.host in ips
     }
 
     private fun writeHttp(out: java.io.OutputStream, status: String, body: String, contentType: String = "application/json; charset=utf-8") {
@@ -398,29 +511,31 @@ object LumeLink {
 
     fun startTvReceiver(context: Context, onPaired: (LumeLinkPayload) -> Unit): TvServerSession {
         stopTvReceiver()
+        val appCtx = context.applicationContext
         val token = UUID.randomUUID().toString().replace("-", "").take(12).uppercase()
-        val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
-        val ip = connectivity?.let { manager -> manager.activeNetwork?.let { manager.getLinkProperties(it) } }
-            ?.linkAddresses?.map { it.address }?.filterIsInstance<Inet4Address>()
-            ?.firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }?.hostAddress ?: localLanIp()
+        val lanIps = resolveLanIps(appCtx)
+        val ip = lanIps.firstOrNull() ?: "127.0.0.1"
+        val wildcard = java.net.InetAddress.getByAddress(byteArrayOf(0, 0, 0, 0))
         val ss = runCatching {
             ServerSocket().apply {
                 reuseAddress = true
-                bind(InetSocketAddress("0.0.0.0", 49821), 16)
+                bind(InetSocketAddress(wildcard, 49821), 16)
             }
         }.getOrElse {
             ServerSocket().apply {
                 reuseAddress = true
-                bind(InetSocketAddress("0.0.0.0", 0), 16)
+                bind(InetSocketAddress(wildcard, 0), 16)
             }
         }
         serverSocket = ss
         val port = ss.localPort
         val devName = URLEncoder.encode("${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Lume Music TV" }, "UTF-8")
-        val qrUrl = "lumelink://pair?host=$ip&port=$port&token=$token&name=$devName&platform=tv"
+            .replace("+", "%20")
+        val extraHostsParam = if (lanIps.size > 1) "&hosts=${lanIps.drop(1).take(3).joinToString(",")}" else ""
+        val qrUrl = "lumelink://pair?host=$ip&port=$port&token=$token&name=$devName&platform=tv$extraHostsParam"
         val session = TvServerSession(qrUrl, ip, port, token)
         activeSession = session
-        Log.i(TAG, "Receptor Lume Link TV ativo em $ip:$port")
+        Log.i(TAG, "Receptor Lume Link TV ativo em $ip:$port (candidatos=$lanIps)")
 
         serverJob = scope.launch {
             while (!ss.isClosed) {
@@ -518,12 +633,13 @@ object LumeLink {
                             return@launch
                         }
 
-                        withContext(Dispatchers.Main) {
-                            applyReceivedPayload(context, payload)
+                        // Responde 200 OK ANTES de aplicar o payload e desmontar a tela de QR (evita que onDispose feche o socket antes da resposta!).
+                        Log.i(TAG, "Pareamento TV aceito de ${payload.sourceDevice} (${payload.userName})")
+                        writeHttp(out, "200 OK", """{"ok":true}""")
+                        applyScope.launch {
+                            applyReceivedPayload(appCtx, payload)
                             onPaired(payload)
                         }
-                        Log.i(TAG, "Pareamento TV concluído com sucesso de ${payload.sourceDevice} (${payload.userName})")
-                        writeHttp(out, "200 OK", """{"ok":true}""")
                     } catch (e: Throwable) {
                         Log.e(TAG, "Falha na conexão Lume Link TV: ${e.message}", e)
                         runCatching {

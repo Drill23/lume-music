@@ -4,34 +4,20 @@ import SwiftUI
 
 struct LightShimmer: ViewModifier {
   @Environment(\.scenePhase) private var scenePhase
-  @State private var phase: CGFloat = -1
-  @State private var visible = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var dim = false
 
-  private var active: Bool { visible && scenePhase == .active && Theme.motion }
+  private var active: Bool { scenePhase == .active && !reduceMotion && !PerfGovernor.shared.reduced }
 
   func body(content: Content) -> some View {
+    // 7.0.5: pulso de opacidade leve (substitui 40 GeometryReaders + .mask(content) simultâneos durante carga).
     content
-      .overlay {
-        if active {
-          GeometryReader { g in
-            LinearGradient(colors: [.clear, .white.opacity(0.16), .clear], startPoint: .leading, endPoint: .trailing)
-              .frame(width: g.size.width * 0.55)
-              .offset(x: phase * g.size.width * 1.5)
-          }
-          .mask(content)
-          .allowsHitTesting(false)
-        }
+      .opacity(dim ? 0.52 : 1)
+      .onAppear {
+        guard active else { return }
+        withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
       }
-      .onAppear { visible = true }
-      .onDisappear { visible = false }
-      .task(id: active) {
-        if active {
-          phase = -1
-          withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { phase = 1 }
-        } else {
-          withAnimation(.linear(duration: 0)) { phase = -1 }
-        }
-      }
+      .onDisappear { dim = false }
   }
 }
 
@@ -293,12 +279,30 @@ struct ChartTrackList: View {
 }
 
 extension ChartList {
-  /// "Apple Music · atualizado há 5 min" — para o usuário saber de onde vem cada ranking.
+  private static let relLock = NSLock()
+  nonisolated(unsafe) private static var relCode = ""
+  nonisolated(unsafe) private static var relFormatter: RelativeDateTimeFormatter?
+
+  /// "Apple Music · atualizado há 5 min" — para o usuário saber de onde vem cada ranking (formatter em cache).
   var caption: String {
-    let f = RelativeDateTimeFormatter()
-    f.locale = LumeI18n.locale
-    f.unitsStyle = .short
-    let when = abs(updatedAt.timeIntervalSinceNow) < 60 ? L("agora") : f.localizedString(for: updatedAt, relativeTo: Date())
+    if abs(updatedAt.timeIntervalSinceNow) < 60 {
+      return L("Parada atualizada {0}", L("agora"))
+    }
+    let code = LumeI18n.currentCode
+    Self.relLock.lock()
+    let f: RelativeDateTimeFormatter
+    if let hit = Self.relFormatter, Self.relCode == code {
+      f = hit
+    } else {
+      let nf = RelativeDateTimeFormatter()
+      nf.locale = Locale(identifier: code)
+      nf.unitsStyle = .short
+      Self.relCode = code
+      Self.relFormatter = nf
+      f = nf
+    }
+    let when = f.localizedString(for: updatedAt, relativeTo: Date())
+    Self.relLock.unlock()
     return L("Parada atualizada {0}", when)
   }
 }

@@ -39,10 +39,16 @@ final class LastSessionStore: ObservableObject {
     return try? JSONDecoder().decode(LastSession.self, from: data)
   }
 
+  private var saveTask: Task<Void, Never>?
+
   func save(_ s: LastSession) {
-    guard let data = try? JSONEncoder().encode(s) else { return }
-    UserDefaults.standard.set(data, forKey: Self.key)
     if session?.track.id != s.track.id { session = s }
+    saveTask?.cancel()
+    saveTask = Task.detached(priority: .utility) {
+      guard let data = try? JSONEncoder().encode(s) else { return }
+      if Task.isCancelled { return }
+      UserDefaults.standard.set(data, forKey: LastSessionStore.key)
+    }
   }
 
   func clear() {

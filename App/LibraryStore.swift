@@ -7,14 +7,16 @@ import SwiftUI
 final class LibraryStore: ObservableObject {
   static let shared = LibraryStore()
 
-  @Published var tracksById: [String: Track] = [:]
-  @Published var favoriteIds: [String] = []
+  /// 7.0.5: não é `@Published` para evitar tempestade de re-render em todas as abas a cada `register`/upgrade de capa.
+  /// Listas observáveis (`favoriteIds`, `recentIds`, `playlists`, `downloadedIds`, `playCounts`) já disparam as telas certas.
+  var tracksById: [String: Track] = [:]
+  @Published var favoriteIds: [String] = [] { didSet { invalidateDerivedCaches() } }
   @Published var recentIds: [String] = []
   @Published var playlists: [MusicPlaylist] = []
-  @Published var downloadedIds: Set<String> = []
+  @Published var downloadedIds: Set<String> = [] { didSet { invalidateDerivedCaches() } }
   @Published var searchHistory: [String] = []
-  @Published var followedArtists: [String] = []
-  @Published var playCounts: [String: Int] = [:]
+  @Published var followedArtists: [String] = [] { didSet { invalidateDerivedCaches() } }
+  @Published var playCounts: [String: Int] = [:] { didSet { invalidateDerivedCaches() } }
   @Published var seenReleaseIds: Set<String> = []
   @Published var savedAlbums: [AlbumShowcase] = []
 
@@ -138,6 +140,37 @@ final class LibraryStore: ObservableObject {
   private var bookkeepingReady = false
   @Published private(set) var offlineStorageBytes: Int64 = 0
   private var cachedFileSizes: [String: Int64] = [:]
+  // 7.0.5: caches O(1) para propriedades derivadas O(N log N) lidas em View.body (Biblioteca / Downloads / Replay).
+  private var cachedReplaySummary: ReplaySummary?
+  private var cachedMostPlayed: [Track]?
+  private var cachedDownloadedTracks: [Track]?
+  private var cachedTopArtists: [String]?
+  private var downloadedIdByVideoId: [String: String] = [:]
+  private var downloadedIdByStableId: [String: String] = [:]
+
+  private func invalidateDerivedCaches() {
+    cachedReplaySummary = nil
+    cachedMostPlayed = nil
+    cachedDownloadedTracks = nil
+    cachedTopArtists = nil
+    rebuildDownloadIndexes()
+  }
+
+  private func rebuildDownloadIndexes() {
+    var byVid: [String: String] = [:]
+    var byStable: [String: String] = [:]
+    for id in downloadedIds {
+      if let tr = tracksById[id] {
+        if let v = tr.videoId, !v.isEmpty { byVid[v] = id }
+        let st = Track.stableId(title: tr.title, artist: tr.artist)
+        if !st.isEmpty { byStable[st] = id }
+      } else {
+        byVid[id] = id
+      }
+    }
+    downloadedIdByVideoId = byVid
+    downloadedIdByStableId = byStable
+  }
 
   private var storeURL: URL {
     let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -158,6 +191,29 @@ final class LibraryStore: ObservableObject {
     reconcileOfflineFiles()
     refreshBookkeeping()
     bookkeepingReady = true
+  }
+
+  /// Resolve o ID baixado correspondente a uma faixa (por `track.id`, `videoId` ou `stableId(title, artist)`).
+  /// Garante que músicas baixadas toquem offline mesmo se abertas pela Busca, Rádio ou após restauração de backup.
+  func resolvedDownloadedId(for track: Track) -> String? {
+    if downloadedIds.contains(track.id) { return track.id }
+    if let v = track.videoId, !v.isEmpty {
+      if downloadedIds.contains(v) { return v }
+      if let hit = downloadedIdByVideoId[v] { return hit }
+    }
+    let st = Track.stableId(title: track.title, artist: track.artist)
+    if downloadedIds.contains(st) { return st }
+    if let hit = downloadedIdByStableId[st] { return hit }
+    return nil
+  }
+
+  func isDownloaded(_ track: Track) -> Bool {
+    resolvedDownloadedId(for: track) != nil
+  }
+
+  func localAudioURL(for track: Track) -> URL {
+    let resolvedId = resolvedDownloadedId(for: track) ?? track.id
+    return localAudioURL(for: resolvedId)
   }
 
   func localAudioURL(for trackId: String) -> URL {
@@ -216,14 +272,15 @@ final class LibraryStore: ObservableObject {
     guard var tr = tracksById[trackId], tr.videoId != videoId else { return }
     tr.videoId = videoId
     tracksById[trackId] = tr
-    save()
+    if downloadedIds.contains(trackId) { downloadedIdByVideoId[videoId] = trackId }
+    save(metadataOnly: true)
   }
 
   func updateAnimatedArt(_ url: String, for trackId: String) {
     guard var tr = tracksById[trackId], tr.animatedArtworkURL != url else { return }
     tr.animatedArtworkURL = url
     tracksById[trackId] = tr
-    save()
+    save(metadataOnly: true)
   }
 
   func isFavorite(_ trackId: String) -> Bool {
@@ -237,10 +294,26 @@ final class LibraryStore: ObservableObject {
     } else {
       favoriteIds.insert(track.id, at: 0)
       Haptics.success()
-      if autoDownloadFavorites && !isDownloaded(track.id) {
+      if autoDownloadFavorites && !isDownloaded(track) {
         DownloadManager.shared.download(track)
       }
     }
+    save()
+  }
+
+  /// Adiciona uma lista de faixas em Músicas Curtidas de uma vez (sem duplicar e com um único `save()`).
+  func addFavorites(_ tracks: [Track]) {
+    guard !tracks.isEmpty else { return }
+    var existing = Set(favoriteIds)
+    var toPrepend: [String] = []
+    for t in tracks {
+      register(t)
+      if existing.insert(t.id).inserted {
+        toPrepend.append(t.id)
+      }
+    }
+    guard !toPrepend.isEmpty else { return }
+    favoriteIds = toPrepend + favoriteIds
     save()
   }
 
@@ -285,10 +358,12 @@ final class LibraryStore: ObservableObject {
   }
 
   func fileSizeBytes(for trackId: String) -> Int64 {
+    if let cached = cachedFileSizes[trackId], cached > 0 { return cached }
     let url = localAudioURL(for: trackId)
     guard FileManager.default.fileExists(atPath: url.path) else { return 0 }
-    let sz = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-    return Int64(sz)
+    let sz = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+    if sz > 0 { cachedFileSizes[trackId] = sz }
+    return sz
   }
 
   func fileSizeFormatted(for trackId: String) -> String {
@@ -310,6 +385,7 @@ final class LibraryStore: ObservableObject {
       for base in bases {
         try? fm.removeItem(at: dir.appendingPathComponent("\(base).mp4"))
         try? fm.removeItem(at: dir.appendingPathComponent("\(base).m4a"))
+        try? fm.removeItem(at: dir.appendingPathComponent("\(base).mp3"))
         try? fm.removeItem(at: dir.appendingPathComponent("\(base).part"))
         try? fm.removeItem(at: dir.appendingPathComponent("\(base).dl.mp4"))
       }
@@ -317,6 +393,7 @@ final class LibraryStore: ObservableObject {
   }
 
   var replaySummary: ReplaySummary {
+    if let cached = cachedReplaySummary { return cached }
     let totalPlays = playCounts.values.reduce(0, +)
     let mins = max(Int((totalListeningSeconds / 60.0).rounded()), totalPlays * 3)
     let topTracks: [(track: Track, count: Int)] = playCounts
@@ -337,7 +414,7 @@ final class LibraryStore: ObservableObject {
       artistScore[key] = (main, (artistScore[key]?.count ?? 0) + n)
     }
     let topArtists = artistScore.values.sorted { $0.count > $1.count }.prefix(10).map { ($0.name, $0.count) }
-    return ReplaySummary(
+    let summary = ReplaySummary(
       totalPlays: totalPlays,
       totalMinutes: mins,
       uniqueTracks: playCounts.count,
@@ -345,6 +422,8 @@ final class LibraryStore: ObservableObject {
       topTracks: topTracks,
       topArtists: topArtists
     )
+    cachedReplaySummary = summary
+    return summary
   }
 
   // MARK: - Artists (follow + listening stats)
@@ -367,11 +446,15 @@ final class LibraryStore: ObservableObject {
 
   /// Tracks ranked by how many times they were played.
   var mostPlayedTracks: [Track] {
-    playCounts.sorted { $0.value > $1.value }.compactMap { tracksById[$0.key] }
+    if let cached = cachedMostPlayed { return cached }
+    let list = playCounts.sorted { $0.value > $1.value }.compactMap { tracksById[$0.key] }
+    cachedMostPlayed = list
+    return list
   }
 
   /// Artists ranked by plays (main artist only), followed artists first.
   var topListenedArtists: [String] {
+    if let cached = cachedTopArtists { return cached }
     var score: [String: Int] = [:]
     var display: [String: String] = [:]
     for (id, n) in playCounts {
@@ -391,6 +474,7 @@ final class LibraryStore: ObservableObject {
     let ranked = score.sorted { $0.value > $1.value }.compactMap { display[$0.key] }
     var out = followedArtists
     for a in ranked where !out.contains(where: { $0.caseInsensitiveCompare(a) == .orderedSame }) { out.append(a) }
+    cachedTopArtists = out
     return out
   }
 
@@ -408,7 +492,7 @@ final class LibraryStore: ObservableObject {
     guard var tr = tracksById[trackId], tr.artworkURL != url else { return }
     tr.artworkURL = url
     tracksById[trackId] = tr
-    save()
+    save(metadataOnly: true)
   }
 
   func addSearchTerm(_ q: String) {
@@ -473,8 +557,11 @@ final class LibraryStore: ObservableObject {
   var favoriteTracks: [Track] { favoriteIds.compactMap { tracksById[$0] } }
   var recentTracks: [Track] { recentIds.compactMap { tracksById[$0] } }
   var downloadedTracks: [Track] {
-    downloadedIds.compactMap { tracksById[$0] }
+    if let cached = cachedDownloadedTracks { return cached }
+    let list = downloadedIds.compactMap { tracksById[$0] }
       .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+    cachedDownloadedTracks = list
+    return list
   }
 
   func tracks(in playlist: MusicPlaylist) -> [Track] {
@@ -502,10 +589,14 @@ final class LibraryStore: ObservableObject {
         let target = ["m4a", "mp4", "mp3"].map { "\(base).\($0)" }
           .first(where: names.contains).map { dir.appendingPathComponent($0) }
         if let target {
-          valid.insert(id)
           let sz = Int64((try? target.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-          sizes[id] = sz
-          total += sz
+          if sz > 4096 {
+            valid.insert(id)
+            sizes[id] = sz
+            total += sz
+          } else {
+            try? fm.removeItem(at: target)
+          }
         }
       }
       // Remove arquivos temporários órfãos de downloads interrompidos
@@ -524,6 +615,9 @@ final class LibraryStore: ObservableObject {
         let merged = finalValid.subtracting(currentIds.subtracting(self.downloadedIds)).union(newlyAdded)
         if merged != self.downloadedIds {
           self.downloadedIds = merged
+          if !currentIds.isEmpty && merged.isEmpty && self.offlineMode {
+            self.offlineMode = false
+          }
           self.save()
         }
         for (id, sz) in finalSizes { self.cachedFileSizes[id] = sz }
@@ -582,12 +676,13 @@ final class LibraryStore: ObservableObject {
     cassetteStyle = snap.cassetteStyle ?? .smokedStudio
     introEnabled = snap.introEnabled ?? true
     deletedPlaylists = snap.deletedPlaylists ?? []
+    invalidateDerivedCaches()
   }
 
   private var saveTask: Task<Void, Never>?
 
-  func save() {
-    trackLibraryChanges()
+  func save(metadataOnly: Bool = false) {
+    if !metadataOnly { trackLibraryChanges() }
     let snap = Snapshot(
       tracksById: tracksById,
       favoriteIds: favoriteIds,
@@ -616,9 +711,10 @@ final class LibraryStore: ObservableObject {
       deletedPlaylists: deletedPlaylists
     )
     let url = storeURL
+    let delayMs = metadataOnly ? 900 : 160
     saveTask?.cancel()
     saveTask = Task.detached(priority: .utility) {
-      try? await Task.sleep(for: .milliseconds(160))
+      try? await Task.sleep(for: .milliseconds(delayMs))
       if Task.isCancelled { return }
       if let data = try? JSONEncoder().encode(snap) {
         try? data.write(to: url, options: .atomic)
@@ -628,31 +724,37 @@ final class LibraryStore: ObservableObject {
 }
 
 extension LibraryStore {
-  private static var gbFormatter: NumberFormatter {
-    let f = NumberFormatter()
-    f.locale = LumeI18n.locale
-    f.numberStyle = .decimal
-    f.minimumFractionDigits = 2
-    f.maximumFractionDigits = 2
-    return f
-  }
+  private static var cachedFmtCode = ""
+  private static var cachedGbFmt: NumberFormatter?
+  private static var cachedMbFmt: NumberFormatter?
 
-  private static var mbFormatter: NumberFormatter {
-    let f = NumberFormatter()
-    f.locale = LumeI18n.locale
-    f.numberStyle = .decimal
-    f.minimumFractionDigits = 0
-    f.maximumFractionDigits = 1
-    return f
+  private static func ensureFormatters() {
+    let code = LumeI18n.currentCode
+    guard code != cachedFmtCode || cachedGbFmt == nil || cachedMbFmt == nil else { return }
+    cachedFmtCode = code
+    let loc = Locale(identifier: code)
+    let gb = NumberFormatter()
+    gb.locale = loc
+    gb.numberStyle = .decimal
+    gb.minimumFractionDigits = 2
+    gb.maximumFractionDigits = 2
+    cachedGbFmt = gb
+    let mb = NumberFormatter()
+    mb.locale = loc
+    mb.numberStyle = .decimal
+    mb.minimumFractionDigits = 0
+    mb.maximumFractionDigits = 1
+    cachedMbFmt = mb
   }
 
   /// "0 MB", "12,4 MB", "1,25 GB" (vírgula decimal pt-BR).
   static func formatMB(_ mb: Double) -> String {
     if mb < 0.05 { return "0 MB" }
+    ensureFormatters()
     if mb >= 1024 {
-      return (gbFormatter.string(from: NSNumber(value: mb / 1024)) ?? "0") + " GB"
+      return (cachedGbFmt?.string(from: NSNumber(value: mb / 1024)) ?? "0") + " GB"
     }
-    return (mbFormatter.string(from: NSNumber(value: mb)) ?? "0") + " MB"
+    return (cachedMbFmt?.string(from: NSNumber(value: mb)) ?? "0") + " MB"
   }
 }
 

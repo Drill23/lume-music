@@ -67,22 +67,33 @@ final class LumeDNAEngine: ObservableObject {
   private var persistedFingerprints: Set<String> = []
   private var sessionSkippedFingerprints: Set<String> = []
   private var cache: [String: (items: [DNADiscoveryItem], at: Date)] = [:]
+  private var cachedChipsKey: String = ""
+  private var cachedChips: [DNAFilterChip] = []
 
   private init() {
     if let saved = UserDefaults.standard.array(forKey: Self.playedKey) as? [String] {
       persistedFingerprints = Set(saved)
+      playedCount = persistedFingerprints.count
     }
-    hydrateFromLibrary()
+    hydrateFromLibraryAsync()
   }
 
   // MARK: - Impressão digital (identidade normalizada de faixa)
 
+  nonisolated private static let bracketSuffixRegex = try! NSRegularExpression(
+    pattern: #"\s*[\(\[][^\)\]]*(ao vivo|live|official|video|clipe|audio|lyric|letra|remaster|acustico|acoustic|feat\.?|part\.?|versao|version|edit|radio)[^\)\]]*[\)\]]"#
+  )
+  nonisolated private static let dashSuffixRegex = try! NSRegularExpression(
+    pattern: #"\s*-\s*(ao vivo|live|single|remaster.*|acustico.*)$"#
+  )
+  nonisolated private static let nonAlnumRegex = try! NSRegularExpression(pattern: #"[^a-z0-9\s]"#)
+
   nonisolated static func normalizeText(_ raw: String) -> String {
     var s = raw.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX")).lowercased()
     // Remove sufixos comuns que duplicam a mesma música ("(Ao Vivo)", "(Official Video)", "[Remastered]", etc.)
-    s = s.replacingOccurrences(of: #"\s*[\(\[][^\)\]]*(ao vivo|live|official|video|clipe|audio|lyric|letra|remaster|acustico|acoustic|feat\.?|part\.?|versao|version|edit|radio)[^\)\]]*[\)\]]"#, with: "", options: .regularExpression)
-    s = s.replacingOccurrences(of: #"\s*-\s*(ao vivo|live|single|remaster.*|acustico.*)$"#, with: "", options: .regularExpression)
-    s = s.replacingOccurrences(of: #"[^a-z0-9\s]"#, with: " ", options: .regularExpression)
+    s = bracketSuffixRegex.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "")
+    s = dashSuffixRegex.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "")
+    s = nonAlnumRegex.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: " ")
     return s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
   }
 
@@ -95,21 +106,40 @@ final class LumeDNAEngine: ObservableObject {
     fingerprint(title: track.title, artist: track.artist)
   }
 
-  func hydrateFromLibrary() {
+  /// 7.0.5: hidrata fora da Main Thread (antes rodava 3 regexes por faixa sincronicamente ao abrir Explorar).
+  func hydrateFromLibraryAsync() {
     let store = LibraryStore.shared
-    var added = false
+    var tracks: [(String, String)] = []
+    tracks.reserveCapacity(store.playCounts.count + store.recentIds.count)
     for (id, count) in store.playCounts where count > 0 {
-      if let tr = store.tracksById[id] {
-        if persistedFingerprints.insert(Self.fingerprint(for: tr)).inserted { added = true }
-      }
+      if let tr = store.tracksById[id] { tracks.append((tr.title, tr.artist)) }
     }
     for id in store.recentIds {
-      if let tr = store.tracksById[id] {
-        if persistedFingerprints.insert(Self.fingerprint(for: tr)).inserted { added = true }
+      if let tr = store.tracksById[id] { tracks.append((tr.title, tr.artist)) }
+    }
+    guard !tracks.isEmpty else { return }
+    let existing = persistedFingerprints
+    Task.detached(priority: .utility) { [weak self] in
+      var fresh: [String] = []
+      for (t, a) in tracks {
+        let fp = LumeDNAEngine.fingerprint(title: t, artist: a)
+        if !existing.contains(fp) { fresh.append(fp) }
+      }
+      guard !fresh.isEmpty else { return }
+      await MainActor.run { [weak self] in
+        guard let self else { return }
+        let before = self.persistedFingerprints.count
+        self.persistedFingerprints.formUnion(fresh)
+        if self.persistedFingerprints.count != before {
+          self.playedCount = self.persistedFingerprints.count
+          self.persistFingerprints()
+        }
       }
     }
-    playedCount = persistedFingerprints.count
-    if added { persistFingerprints() }
+  }
+
+  func hydrateFromLibrary() {
+    hydrateFromLibraryAsync()
   }
 
   func markPlayed(_ track: Track) {
@@ -537,6 +567,9 @@ final class LumeDNAEngine: ObservableObject {
 
   /// Chips disponíveis na aba "Feito para [Nome]": "Mix Para você" (mistura estilos) + TODOS os estilos com Trava de Gênero (Lume GenreLock)!
   func discoveryFilterChips() -> [DNAFilterChip] {
+    let store = LibraryStore.shared
+    let key = "\(RegionService.current)|\(LumeI18n.currentCode)|\(store.playCounts.count)|\(store.favoriteIds.count)|\(store.followedArtists.count)"
+    if key == cachedChipsKey && !cachedChips.isEmpty { return cachedChips }
     var chips: [DNAFilterChip] = [
       DNAFilterChip(id: "all", title: L("Mix Para você"), icon: "sparkles", genreId: nil, sertanejoSub: .all)
     ]
@@ -558,6 +591,8 @@ final class LumeDNAEngine: ObservableObject {
       chips.insert(DNAFilterChip(id: "sertanejo_univ", title: L("Sertanejo Univ."), icon: "music.mic", genreId: "sertanejo", sertanejoSub: .universitario), at: 1)
       chips.insert(DNAFilterChip(id: "sertanejo_modao", title: L("Modão & Raiz"), icon: "guitars.fill", genreId: "sertanejo", sertanejoSub: .modao), at: 1)
     }
+    cachedChipsKey = key
+    cachedChips = chips
     return chips
   }
 

@@ -27,7 +27,7 @@ enum ImportServiceKind: String, CaseIterable, Identifiable {
     case .spotify: return L("Colar link da playlist")
     case .youtubeMusic: return L("Colar link da playlist")
     case .deezer: return L("Colar link da playlist")
-    case .amazonMusic: return L("Colar link da playlist")
+    case .amazonMusic: return L("Curtidas (CSV), texto ou link")
     case .tidal: return L("Colar link da playlist")
     case .file: return L("CSV, M3U ou TXT")
     }
@@ -79,7 +79,11 @@ enum ImportServiceKind: String, CaseIterable, Identifiable {
     case .deezer:
       return [L("Abra o Deezer e entre na playlist."), L("Toque em ••• › Compartilhar › Copiar link."), L("Volte aqui e toque em “Colar link e importar”. Funciona com playlists e álbuns.")]
     case .amazonMusic:
-      return [L("Para importar curtidas privadas, use Arquivo com um CSV de título e artista, ou cole a lista em texto. Para uma playlist pública, abra-a no Amazon Music."), L("Toque em Compartilhar › Copiar link."), L("Volte aqui e cole. Se a Amazon não deixar o Lume ler, exporte em CSV e use “Arquivo”.")]
+      return [
+        L("A Amazon não gera link para “Músicas Curtidas”. Para trazer suas curtidas, toque em “Exportar Curtidas da Amazon (CSV)” abaixo (site gratuito TuneMyMusic › Arquivo CSV)."),
+        L("Depois toque em “Escolher arquivo CSV / TXT” aqui mesmo — ou cole sua lista de músicas em texto (uma por linha)."),
+        L("Para uma playlist pública da Amazon, copie o link dela e cole abaixo.")
+      ]
     case .tidal:
       return [L("Abra o Tidal e entre na playlist."), L("Toque em ••• › Compartilhar › Copiar link."), L("Volte aqui e cole. Se o Tidal não deixar o Lume ler, exporte em CSV e use “Arquivo”.")]
     case .appleMusic, .file:
@@ -142,31 +146,31 @@ final class ImportCoordinator: ObservableObject {
     }
   }
 
-  func runLink(_ text: String) {
+  func runLink(_ text: String, alsoFavorite: Bool = false) {
     let service = ImportService.serviceName(forLink: text) ?? N("link")
     start(service: service) { [weak self] progress in
       let res = try await ImportService.shared.importFromURL(text, progress: progress)
-      return await self?.commit([res], service: res.sourceBadge) ?? ImportSummary(service: service, items: [])
+      return await self?.commit([res], service: res.sourceBadge, alsoFavorite: alsoFavorite) ?? ImportSummary(service: service, items: [])
     }
   }
 
-  func runFile(url: URL) {
+  func runFile(url: URL, alsoFavorite: Bool = false) {
     start(service: N("Arquivo")) { [weak self] _ in
       let scoped = url.startAccessingSecurityScopedResource()
       defer { if scoped { url.stopAccessingSecurityScopedResource() } }
       let data = try Data(contentsOf: url)
       let res = try await ImportService.shared.importFromFile(data: data, filename: url.lastPathComponent)
-      return await self?.commit([res], service: N("Arquivo")) ?? ImportSummary(service: N("Arquivo"), items: [])
+      return await self?.commit([res], service: N("Arquivo"), alsoFavorite: alsoFavorite) ?? ImportSummary(service: N("Arquivo"), items: [])
     }
   }
 
-  func runText(_ text: String, name: String) {
+  func runText(_ text: String, name: String, alsoFavorite: Bool = false) {
     start(service: N("Lista")) { [weak self] _ in
       let res = await ImportService.shared.importFromText(text, name: name)
       guard !res.tracks.isEmpty else {
         throw NSError(domain: "LumeMusic", code: 20, userInfo: [NSLocalizedDescriptionKey: L("Cole pelo menos uma música na lista.")])
       }
-      return await self?.commit([res], service: N("Lista")) ?? ImportSummary(service: N("Lista"), items: [])
+      return await self?.commit([res], service: N("Lista"), alsoFavorite: alsoFavorite) ?? ImportSummary(service: N("Lista"), items: [])
     }
   }
 
@@ -196,10 +200,11 @@ final class ImportCoordinator: ObservableObject {
     }
   }
 
-  private func commit(_ results: [ImportService.ImportResult], service: String) -> ImportSummary {
+  private func commit(_ results: [ImportService.ImportResult], service: String, alsoFavorite: Bool = false) -> ImportSummary {
     var items: [ImportSummary.Item] = []
     for r in results {
       let pl = store.createPlaylist(name: r.playlistName, sourceBadge: r.sourceBadge, artworkURL: r.artworkURL, tracks: r.tracks)
+      if alsoFavorite { store.addFavorites(r.tracks) }
       items.append(.init(name: r.playlistName, count: r.tracks.count, artworkURL: pl.artworkURL))
     }
     return ImportSummary(service: service, items: items)
@@ -216,6 +221,7 @@ struct ImportHubPanel: View {
 
   @State private var sheetService: ImportServiceKind?
   @State private var pickingFile = false
+  @State private var pendingFileAlsoFavorite = false
   @Namespace private var ns
 
   var body: some View {
@@ -236,13 +242,30 @@ struct ImportHubPanel: View {
     }
     .animation(.spring(response: 0.45, dampingFraction: 0.86), value: coordinator.phase)
     .sheet(item: $sheetService) { kind in
-      ServiceLinkSheet(kind: kind) { link in
-        sheetService = nil
-        coordinator.runLink(link)
-      }
+      ServiceLinkSheet(
+        kind: kind,
+        onSubmitInput: { text, alsoFav in
+          sheetService = nil
+          if ImportService.firstLink(in: text) != nil || text.lowercased().hasPrefix("spotify:") {
+            coordinator.runLink(text, alsoFavorite: alsoFav)
+          } else {
+            let listName = kind == .amazonMusic ? L("Curtidas Amazon Music") : L("Playlist {0}", kind.title)
+            coordinator.runText(text, name: listName, alsoFavorite: alsoFav)
+          }
+        },
+        onPickFile: { alsoFav in
+          pendingFileAlsoFavorite = alsoFav
+          sheetService = nil
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            pickingFile = true
+          }
+        }
+      )
     }
     .fileImporter(isPresented: $pickingFile, allowedContentTypes: Self.fileTypes) { result in
-      if case .success(let url) = result { coordinator.runFile(url: url) }
+      let fav = pendingFileAlsoFavorite
+      pendingFileAlsoFavorite = false
+      if case .success(let url) = result { coordinator.runFile(url: url, alsoFavorite: fav) }
     }
     .onAppear {
       if let s = initialService, sheetService == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { sheetService = s } }
@@ -250,7 +273,7 @@ struct ImportHubPanel: View {
   }
 
   private static var fileTypes: [UTType] {
-    [UTType.commaSeparatedText, .plainText, .text, UTType(filenameExtension: "m3u"), UTType(filenameExtension: "m3u8"), UTType(filenameExtension: "csv")].compactMap { $0 }
+    [UTType.commaSeparatedText, .tabSeparatedText, .plainText, .text, UTType(filenameExtension: "m3u"), UTType(filenameExtension: "m3u8"), UTType(filenameExtension: "csv"), UTType(filenameExtension: "tsv")].compactMap { $0 }
   }
 
   private func tap(_ kind: ImportServiceKind) {
@@ -450,13 +473,24 @@ struct ImportFailedCard: View {
 
 struct ServiceLinkSheet: View {
   let kind: ImportServiceKind
-  let onLink: (String) -> Void
+  let onSubmitInput: (String, Bool) -> Void
+  let onPickFile: (Bool) -> Void
 
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
   @State private var manual = ""
   @State private var clipboardHasURL = false
   @State private var opened = false
+  @State private var alsoFavorite: Bool
+
+  init(kind: ImportServiceKind, onSubmitInput: @escaping (String, Bool) -> Void, onPickFile: @escaping (Bool) -> Void) {
+    self.kind = kind
+    self.onSubmitInput = onSubmitInput
+    self.onPickFile = onPickFile
+    self._alsoFavorite = State(initialValue: kind == .amazonMusic)
+  }
+
+  private var supportsLikedCsvFlow: Bool { kind == .amazonMusic || kind == .tidal }
 
   var body: some View {
     ZStack {
@@ -491,6 +525,31 @@ struct ServiceLinkSheet: View {
           .frame(maxWidth: .infinity, alignment: .leading)
           .glass(22)
 
+          if supportsLikedCsvFlow {
+            VStack(spacing: 12) {
+              Toggle(isOn: $alsoFavorite) {
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(L("Salvar também em Músicas Curtidas"))
+                    .font(Theme.font(14.5, .semibold)).foregroundStyle(Theme.text)
+                  Text(L("Além da playlist, curte todas as músicas importadas"))
+                    .font(Theme.font(12)).foregroundStyle(Theme.secondary)
+                }
+              }
+              .tint(Theme.rose)
+              .padding(.horizontal, 16).padding(.vertical, 12)
+              .glass(18)
+
+              if kind == .amazonMusic, let exportURL = URL(string: "https://www.tunemymusic.com/transfer/amazon-music-to-file") {
+                PrismButton(title: L("Exportar Curtidas da Amazon (CSV)"), systemImage: "heart.text.square", height: 50) {
+                  openURL(exportURL)
+                }
+              }
+              GlassButton(title: L("Escolher arquivo CSV / TXT"), systemImage: "doc.text.fill", height: 50) {
+                onPickFile(alsoFavorite)
+              }
+            }
+          }
+
           if let url = kind.openURL {
             GlassButton(title: L("Abrir {0}", kind.title), systemImage: "arrow.up.right.square", height: 50) {
               opened = true
@@ -513,23 +572,33 @@ struct ServiceLinkSheet: View {
           }
 
           VStack(spacing: 10) {
-            HStack(spacing: 8) {
-              Image(systemName: "link").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.secondary)
-              TextField(L("…ou escreva/cole o link aqui"), text: $manual)
-                .font(Theme.font(15)).foregroundStyle(Theme.text)
-                .autocorrectionDisabled().textInputAutocapitalization(.never).keyboardType(.URL)
-                .submitLabel(.go)
-                .onSubmit { send(manual) }
+            HStack(alignment: .top, spacing: 8) {
+              Image(systemName: supportsLikedCsvFlow ? "text.alignleft" : "link")
+                .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.secondary)
+                .padding(.top, 4)
+              TextField(
+                supportsLikedCsvFlow ? L("Cole link, CSV ou lista (Artista - Música)…") : L("…ou escreva/cole o link aqui"),
+                text: $manual,
+                axis: .vertical
+              )
+              .lineLimit(1...5)
+              .font(Theme.font(15)).foregroundStyle(Theme.text)
+              .autocorrectionDisabled().textInputAutocapitalization(.never)
+              .keyboardType(supportsLikedCsvFlow ? .default : .URL)
+              .submitLabel(.go)
+              .onSubmit { send(manual) }
             }
-            .padding(.horizontal, 16).frame(height: 48).glassCapsule()
-            if !manual.trimmingCharacters(in: .whitespaces).isEmpty {
-              PrismButton(title: L("Importar do link"), systemImage: "arrow.down.circle", height: 48) { send(manual) }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .glass(22)
+            if !manual.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+              let hasLink = ImportService.firstLink(in: manual) != nil
+              PrismButton(title: hasLink ? L("Importar do link") : L("Importar lista de músicas"), systemImage: "arrow.down.circle", height: 48) { send(manual) }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
           }
           .animation(.spring(response: 0.35, dampingFraction: 0.85), value: manual.isEmpty)
 
-          Text(L("Seus dados não saem do iPhone. O Lume só lê a playlist pública."))
+          Text(L("Seus dados não saem do iPhone. O Lume só lê a playlist pública ou o arquivo escolhido."))
             .font(Theme.font(12)).foregroundStyle(Theme.tertiary).padding(.bottom, 24)
         }
         .padding(.horizontal, 22)
@@ -557,7 +626,7 @@ struct ServiceLinkSheet: View {
   private func send(_ text: String) {
     let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !t.isEmpty else { return }
-    onLink(t)
+    onSubmitInput(t, alsoFavorite)
   }
 
   /// `detectPatterns` não lê o conteúdo (e não mostra o aviso de colagem): só diz se parece um link.
