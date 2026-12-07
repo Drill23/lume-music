@@ -11,10 +11,10 @@
     "mandatory": false
   },
   "ios": {
-    "build": 50,
-    "versionName": "7.0.2",
-    "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
-    "notes": "Lume Music 7.0.2 — correção importante no Pix e na câmera QR ✨\n\n• Pagamento Pix corrigido com e-mail do comprador (aprovação mais rápida no Mercado Pago e recibo do código)\n• Ativação automática de compras Pix e Stripe ao abrir ou voltar para o app (destrava pedidos antigos aguardando ativação)\n• Proteção contra Pix duplicado + código vitalício visível e copiável em Ajustes › Seu acesso\n• Câmera preta no leitor QR (Conectar TV ou Windows) corrigida no Android e iPhone\n\nInstale por cima, sem desinstalar: suas playlists, curtidas e acesso continuam.\nDownloads: https://lume-music-enq.pages.dev",
+    "build": 51,
+    "versionName": "7.0.3",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v7.0.3/Lume-Music-iPhone.ipa",
+    "notes": "Lume Music 7.0.3 (iPhone) — rolagem 120 Hz ProMotion ultrafluida ✨\n\n• Otimização completa de Liquid Glass (iOS 26) e ProMotion 120 Hz para iPhone 17 Pro e iPhones Pro\n• Fim dos engasgos na rolagem com música tocando (mini-player 100% GPU + sombras leves + capas pré-decodificadas fora da main thread)\n• Listas longas de álbuns, playlists e Início agora carregam sob demanda (LazyVStack)\n\nInstale por cima, sem desinstalar: suas playlists, curtidas e acesso continuam.\nDownloads: https://lume-music-enq.pages.dev",
     "mandatory": false
   }
 }
