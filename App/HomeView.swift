@@ -16,7 +16,7 @@ struct HomeView: View {
 
   var body: some View {
     LumeScroll {
-      VStack(alignment: .leading, spacing: FeedLayout.sectionGap) {
+      LazyVStack(alignment: .leading, spacing: FeedLayout.sectionGap) {
         header
         pills
         continueSection
@@ -384,7 +384,7 @@ private struct ContinueCard: View {
         .frame(width: side, height: side)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
-        .lumeShadow(10, y: 6, opacity: 0.45)
+        .lumeCardShadow(cornerRadius: 14, radius: 10, y: 6, opacity: 0.45)
 
         VStack(alignment: .leading, spacing: 1) {
           Text(track.title)
@@ -535,7 +535,7 @@ struct ReleaseHeroCard: View {
       .background { backdrop }
       .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
       .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).stroke(.white.opacity(0.18), lineWidth: 0.8))
-      .lumeShadow(20, y: 12, opacity: 0.55)
+      .lumeCardShadow(cornerRadius: 30, radius: 20, y: 12, opacity: 0.55)
       .environment(\.colorScheme, .dark)
     }
     .buttonStyle(PressableStyle(scale: 0.98))
@@ -560,8 +560,7 @@ struct ReleaseHeroCard: View {
         ],
         startPoint: .top, endPoint: .bottom
       )
-      RadialGradient(colors: [.white.opacity(0.16), .clear], center: .init(x: 0.5, y: 0.42), startRadius: 0, endRadius: 190)
-        .blendMode(.softLight)
+      RadialGradient(colors: [.white.opacity(0.11), .clear], center: .init(x: 0.5, y: 0.42), startRadius: 0, endRadius: 190)
     }
   }
 
@@ -582,12 +581,11 @@ struct ReleaseHeroCard: View {
           // brilho de vidro fixo no canto superior
           LinearGradient(
             stops: [
-              .init(color: .white.opacity(0.22), location: 0),
+              .init(color: .white.opacity(0.16), location: 0),
               .init(color: .white.opacity(0.0), location: 0.42),
             ],
             startPoint: .topLeading, endPoint: .bottomTrailing
           )
-          .blendMode(.screen)
           .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(.white.opacity(0.35), lineWidth: 0.8))

@@ -130,26 +130,31 @@ private struct VerticalScrollViewFinder: UIViewRepresentable {
 
   func updateUIView(_ uiView: ProbeView, context: Context) {
     uiView.onFind = onFind
-    uiView.scheduleResolve()
+    // 120 Hz: não refaz BFS na árvore de UIViews a cada re-render se o UIScrollView já foi encontrado.
+    if !uiView.hasResolvedScrollView {
+      uiView.scheduleResolve()
+    }
   }
 
   final class ProbeView: UIView {
     var onFind: ((UIScrollView) -> Void)?
     private weak var resolved: UIScrollView?
+    var hasResolvedScrollView: Bool { resolved?.window != nil }
 
     override func didMoveToWindow() {
       super.didMoveToWindow()
-      if window != nil { scheduleResolve() }
+      if window != nil && !hasResolvedScrollView { scheduleResolve() }
     }
 
     override func layoutSubviews() {
       super.layoutSubviews()
-      if resolved == nil { scheduleResolve() }
+      if !hasResolvedScrollView { scheduleResolve() }
     }
 
     func scheduleResolve() {
+      guard !hasResolvedScrollView else { return }
       DispatchQueue.main.async { [weak self] in
-        guard let self, self.window != nil else { return }
+        guard let self, self.window != nil, !self.hasResolvedScrollView else { return }
         if let sv = self.findPrimaryVerticalScrollView() {
           if self.resolved !== sv {
             self.resolved = sv
@@ -204,6 +209,8 @@ struct LumeScrollTopTracker: ViewModifier {
   @State private var token = ScrollTopToken()
 
   func body(content: Content) -> some View {
+    // 120 Hz ProMotion: lê `contentOffset.y` direto do UIScrollView sob demanda ao tocar na aba,
+    // sem `.onScrollGeometryChange` disparando 120x/s no grafo SwiftUI a cada quadro rolado.
     content
       .background(
         VerticalScrollViewFinder { sv in
@@ -213,17 +220,6 @@ struct LumeScrollTopTracker: ViewModifier {
         .frame(width: 0, height: 0)
         .allowsHitTesting(false)
       )
-      .onScrollGeometryChange(for: Int.self) { g in
-        // 1 = no topo · 0 = rolou · -1 = ignorar (rolagem horizontal interna, ex.: carrosséis).
-        let scrollsVertically = g.contentSize.height > g.containerSize.height + 1
-        let horizontalOnly = !scrollsVertically && g.contentSize.width > g.containerSize.width + 1
-        if horizontalOnly { return -1 }
-        let y = g.contentOffset.y + g.contentInsets.top
-        return y <= 4 ? 1 : 0
-      } action: { _, now in
-        guard now >= 0, let _ = tab else { return }
-        ScrollTopRegistry.shared.setAtTop(id: token.id, now == 1)
-      }
       .onAppear {
         guard let tab else { return }
         ScrollTopRegistry.shared.appear(id: token.id, tab: tab, scrollView: token.scrollView) {
@@ -261,7 +257,13 @@ struct LumeScroll<Content: View>: View {
 
   var body: some View {
     ScrollView(showsIndicators: false) {
-      content.lumeScrollAnchor()
+      content
+        .lumeScrollAnchor()
+        // iOS 26 Liquid Glass / 120 Hz ProMotion (diretriz oficial da Apple):
+        // O vidro refrativo em tempo real fica na camada flutuante (dock, cabeçalho de detalhe, popups).
+        // Conteúdo rolando dentro do ScrollView usa superfície translúcida leve (`lumeFlatGlass = true`),
+        // evitando dezenas de passes de refração Metal a cada 8,3 ms no iPhone 17 Pro.
+        .environment(\.lumeFlatGlass, true)
     }
   }
 }

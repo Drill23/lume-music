@@ -85,12 +85,17 @@ struct LibraryView: View {
   private var backdrop: some View {
     ZStack(alignment: .top) {
       Theme.canvas
+      // 120 Hz: gradiente multi-stop suave sem `.blur(radius: 20)` ao vivo em tela cheia.
       LinearGradient(
-        colors: [Theme.rose.opacity(0.12), Theme.lavender.opacity(0.05), .clear],
+        stops: [
+          .init(color: Theme.rose.opacity(0.12), location: 0.0),
+          .init(color: Theme.lavender.opacity(0.06), location: 0.4),
+          .init(color: Theme.lavender.opacity(0.015), location: 0.75),
+          .init(color: .clear, location: 1.0),
+        ],
         startPoint: .top, endPoint: .bottom
       )
       .frame(height: 360)
-      .blur(radius: 20)
     }
     .ignoresSafeArea()
   }

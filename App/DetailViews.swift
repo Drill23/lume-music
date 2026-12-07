@@ -215,7 +215,7 @@ struct AlbumView: View {
 
   @ViewBuilder
   private var trackList: some View {
-    VStack(alignment: .leading, spacing: 0) {
+    LazyVStack(alignment: .leading, spacing: 0) {
       if loading {
         TrackSkeletonRows()
       } else if tracks.isEmpty {
@@ -644,12 +644,17 @@ struct PlaylistView: View {
   private var background: some View {
     ZStack(alignment: .top) {
       Theme.canvas
+      // 120 Hz: gradiente multi-stop suave sem `.blur(radius: 20)` ao vivo.
       LinearGradient(
-        colors: [Theme.lavender.opacity(0.16), Theme.rose.opacity(0.06), .clear],
+        stops: [
+          .init(color: Theme.lavender.opacity(0.16), location: 0.0),
+          .init(color: Theme.rose.opacity(0.07), location: 0.42),
+          .init(color: Theme.rose.opacity(0.02), location: 0.76),
+          .init(color: .clear, location: 1.0),
+        ],
         startPoint: .top, endPoint: .bottom
       )
       .frame(height: 420)
-      .blur(radius: 20)
     }
     .ignoresSafeArea()
   }
@@ -698,7 +703,7 @@ struct PlaylistView: View {
           EmptyStateView(icon: "music.note", title: L("Playlist vazia"), message: L("Adicione músicas pelo menu de três pontos de qualquer faixa."))
             .padding(.top, 20)
         } else {
-          VStack(spacing: 0) {
+          LazyVStack(spacing: 0) {
             ForEach(Array(tracks.uniqueById().enumerated()), id: \.element.id) { idx, tr in
               HStack(spacing: 4) {
                 if editing {
@@ -777,7 +782,7 @@ private struct PlaylistRecommendationsSection: View {
   let tracks: [Track]
 
   @ObservedObject private var store = LibraryStore.shared
-  @ObservedObject private var player = AudioPlayer.shared
+  @ObservedObject private var activeState = ActiveTrackState.shared
   @ObservedObject private var app = AppModel.shared
 
   @State private var pool: [Track] = []
@@ -868,7 +873,7 @@ private struct PlaylistRecommendationsSection: View {
   }
 
   private func recRow(_ tr: Track) -> some View {
-    let active = player.currentTrack?.id == tr.id
+    let active = activeState.trackId == tr.id
     let albumClean = tr.album.trimmingCharacters(in: .whitespacesAndNewlines)
     let subtitleText: String = {
       if !albumClean.isEmpty && albumClean.caseInsensitiveCompare(tr.title) != .orderedSame {
@@ -890,7 +895,7 @@ private struct PlaylistRecommendationsSection: View {
                 Image(systemName: "waveform")
                   .font(.system(size: 15, weight: .bold))
                   .foregroundStyle(.white)
-                  .symbolEffect(.variableColor.iterative, isActive: player.isPlaying)
+                  .symbolEffect(.variableColor.iterative, isActive: activeState.isPlaying)
               }
             }
           VStack(alignment: .leading, spacing: 2) {

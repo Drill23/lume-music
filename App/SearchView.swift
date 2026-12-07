@@ -4,7 +4,9 @@ import SwiftUI
 struct SearchView: View {
   @ObservedObject private var app = AppModel.shared
   @ObservedObject private var store = LibraryStore.shared
-  @ObservedObject private var player = AudioPlayer.shared
+  // 120 Hz: SearchView só chama ações no player (nunca lê estado no body); observar AudioPlayer
+  // re-renderizava esta aba oculta em background toda vez que o player mudava.
+  private var player: AudioPlayer { AudioPlayer.shared }
   @ObservedObject private var recents = RecentSearchStore.shared
 
   @State private var showAllRecents = false

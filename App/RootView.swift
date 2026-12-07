@@ -771,18 +771,17 @@ private struct MiniPlayerProgressBar: View {
   @ObservedObject private var clock = PlaybackClock.shared
 
   var body: some View {
-    GeometryReader { g in
-      if g.size.width <= 1 || g.size.height <= 1 {
-        Color.clear
-      } else {
-        let frac = clock.duration > 0 ? max(0, min(1, clock.currentTime / clock.duration)) : 0
-        Capsule().fill(Theme.text.opacity(0.10))
-          .overlay(alignment: .leading) {
-            Capsule().fill(Theme.prism).frame(width: max(0, g.size.width * frac))
-          }
+    // 120 Hz / iOS 26: `scaleEffect(x:)` move só a matriz GPU sem invalidar o layout do dock `.glass(30)` 6,7x/s.
+    let frac = clock.duration > 0 ? max(0, min(1, clock.currentTime / clock.duration)) : 0
+    Capsule()
+      .fill(Theme.text.opacity(0.10))
+      .overlay {
+        Capsule()
+          .fill(Theme.prism)
+          .scaleEffect(x: frac, y: 1, anchor: .leading)
       }
-    }
-    .environment(\.layoutDirection, .leftToRight)
-    .frame(height: 2.5)
+      .clipShape(Capsule())
+      .environment(\.layoutDirection, .leftToRight)
+      .frame(height: 2.5)
   }
 }

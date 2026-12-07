@@ -131,8 +131,7 @@ struct PersonalizedMixCard: View {
           LinearGradient(colors: [Theme.hex(mix.hexA), Theme.hex(mix.hexB)], startPoint: .topLeading, endPoint: .bottomTrailing)
           if let art = mix.tracks.first(where: { !$0.artworkURL.isEmpty })?.artworkURL {
             ArtworkImage(url: art, cornerRadius: 0, maxPixel: 320)
-              .opacity(0.32)
-              .blendMode(.overlay)
+              .opacity(0.24)
           }
           LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
 
@@ -165,7 +164,7 @@ struct PersonalizedMixCard: View {
         .frame(width: 178, height: 192)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(.white.opacity(0.22), lineWidth: 0.8))
-        .lumeShadow(12, y: 8, opacity: 0.5)
+        .lumeCardShadow(cornerRadius: 24, radius: 12, y: 8, opacity: 0.5)
         .environment(\.colorScheme, .dark)
       }
     }
@@ -686,7 +685,7 @@ struct RemotePlaylistView: View {
         .padding(.horizontal, 20)
         .padding(.top, 20)
 
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
           if loading {
             VStack(spacing: 12) {
               ForEach(0..<8, id: \.self) { _ in

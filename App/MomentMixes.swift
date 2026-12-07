@@ -203,11 +203,13 @@ struct MomentMixHeroCard: View {
       .background {
         ZStack(alignment: .topLeading) {
           LinearGradient(colors: kind.gradient, startPoint: .topLeading, endPoint: .bottomTrailing)
-          Circle()
-            .fill(.white.opacity(0.20))
-            .frame(width: 190, height: 190)
-            .blur(radius: 34)
-            .offset(x: 190, y: -70)
+          // 120 Hz: RadialGradient pré-suavizado (substitui Circle + .blur(radius: 34) ao vivo durante a rolagem).
+          RadialGradient(
+            colors: [.white.opacity(0.22), .white.opacity(0.06), .clear],
+            center: .init(x: 0.85, y: 0.12),
+            startRadius: 8,
+            endRadius: 150
+          )
         }
         .allowsHitTesting(false)
       }
@@ -287,12 +289,13 @@ private struct MomentMixCard: View {
       ZStack(alignment: .topLeading) {
         LinearGradient(colors: kind.gradient, startPoint: .topLeading, endPoint: .bottomTrailing)
 
-        // Brilho líquido sutil
-        Circle()
-          .fill(.white.opacity(0.20))
-          .frame(width: 110, height: 110)
-          .blur(radius: 26)
-          .offset(x: 80, y: -30)
+        // Brilho líquido sutil (RadialGradient sem .blur(radius: 26) ao vivo)
+        RadialGradient(
+          colors: [.white.opacity(0.22), .white.opacity(0.05), .clear],
+          center: .init(x: 0.88, y: 0.12),
+          startRadius: 4,
+          endRadius: 96
+        )
 
         VStack(alignment: .leading, spacing: 0) {
           HStack {

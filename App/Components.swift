@@ -300,7 +300,7 @@ struct AlbumTile: View {
         ArtworkImage(url: album.artworkURL, cornerRadius: 12, maxPixel: 420)
           .frame(width: width, height: width)
           .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
-          .lumeShadow(10, y: 6, opacity: 0.5)
+          .lumeCardShadow(cornerRadius: 12, radius: 10, y: 6, opacity: 0.5)
         VStack(alignment: .leading, spacing: 1) {
           Text(album.title)
             .font(Theme.font(14, .medium))
@@ -346,7 +346,7 @@ struct ArtistBubble: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .overlay(Circle().stroke(Theme.hairline, lineWidth: 0.5))
-        .lumeShadow(10, y: 5, opacity: 0.45)
+        .lumeCircleShadow(radius: 10, y: 5, opacity: 0.45)
         .overlay(alignment: .topLeading) {
           if let rank {
             Text("#\(rank)")
@@ -448,7 +448,7 @@ struct TallTrackCard: View {
       .frame(width: 206, height: 276)
       .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
       .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Color.white.opacity(0.14), lineWidth: 0.8))
-      .lumeShadow(16, y: 10, opacity: 0.6)
+      .lumeCardShadow(cornerRadius: 26, radius: 16, y: 10, opacity: 0.6)
     }
     .buttonStyle(PressableStyle())
     .contextMenu { TrackMenuItems(track: track) }
@@ -488,7 +488,7 @@ struct PlayCard: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
-        .lumeShadow(10, y: 6, opacity: 0.45)
+        .lumeCardShadow(cornerRadius: 20, radius: 10, y: 6, opacity: 0.45)
         Text(track.title).font(Theme.font(13.5, .medium)).foregroundStyle(Theme.text).lineLimit(1)
           .frame(width: size, alignment: .leading)
         Text(track.artist).font(Theme.font(12.5)).foregroundStyle(Theme.secondary).lineLimit(1)

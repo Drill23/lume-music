@@ -164,11 +164,11 @@ struct GlassSurface<S: Shape>: ViewModifier {
       content
         .background {
           ZStack {
-            shape.fill(Theme.fillStrong)
-            if let tint { shape.fill(tint.opacity(0.16)) }
+            shape.fill(clear ? AnyShapeStyle(Color.black.opacity(0.32)) : AnyShapeStyle(Theme.fillStrong))
+            if let tint { shape.fill(tint.opacity(0.18)) }
           }
         }
-        .overlay(shape.stroke(Theme.hairline, lineWidth: 0.7))
+        .overlay(shape.stroke(clear ? Color.white.opacity(0.24) : Theme.hairline, lineWidth: 0.7))
     } else if #available(iOS 26.0, *) {
       content.glassEffect(glass, in: shape)
     } else {
@@ -222,12 +222,43 @@ extension View {
     shadow(color: Theme.shadow.opacity(opacity), radius: radius, y: y)
   }
 
-  @ViewBuilder
+  /// 120 Hz ProMotion shadow: anexa a sombra a um RoundedRectangle opaco atrás do cartão
+  /// para o Core Animation usar `shadowPath` implícito (zero offscreen alpha pass durante rolagem).
+  func lumeCardShadow(cornerRadius: CGFloat, radius: CGFloat = 12, y: CGFloat = 6, opacity: Double = 0.5) -> some View {
+    background(
+      RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        .fill(Theme.canvasRaised)
+        .shadow(color: Theme.shadow.opacity(opacity), radius: radius, y: y)
+    )
+  }
+
+  /// 120 Hz ProMotion circular shadow: `shadowPath` implícito em círculo opaco (zero offscreen pass).
+  func lumeCircleShadow(radius: CGFloat = 10, y: CGFloat = 5, opacity: Double = 0.45) -> some View {
+    background(
+      Circle()
+        .fill(Theme.canvasRaised)
+        .shadow(color: Theme.shadow.opacity(opacity), radius: radius, y: y)
+    )
+  }
+
   func glassGroup(spacing: CGFloat = 12) -> some View {
-    if #available(iOS 26.0, *) {
-      GlassEffectContainer(spacing: spacing) { self }
+    modifier(LumeGlassGroupModifier(spacing: spacing))
+  }
+}
+
+/// Em modo `lumeFlatGlass` (conteúdo dentro de ScrollView), evita criar `GlassEffectContainer` no iOS 26+.
+private struct LumeGlassGroupModifier: ViewModifier {
+  let spacing: CGFloat
+  @Environment(\.lumeFlatGlass) private var flat
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if flat {
+      content
+    } else if #available(iOS 26.0, *) {
+      GlassEffectContainer(spacing: spacing) { content }
     } else {
-      self
+      content
     }
   }
 }
@@ -534,7 +565,9 @@ actor ImagePipeline {
       kCGImageSourceThumbnailMaxPixelSize: max(64, maxPixel),
     ] as CFDictionary
     guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, thumbOpts) else { return UIImage(data: data) }
-    return UIImage(cgImage: cg)
+    let ui = UIImage(cgImage: cg)
+    // Pré-decodifica no formato exato de tela fora da main thread (evita micro-engasgo ao rolar a 120 Hz).
+    return ui.preparingForDisplay() ?? ui
   }
 }
 
@@ -562,7 +595,6 @@ struct ArtworkImage: View {
           Image(uiImage: image)
             .resizable()
             .scaledToFill()
-            .transition(.opacity)
         } else {
           placeholder
         }
@@ -570,13 +602,15 @@ struct ArtworkImage: View {
       .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
       .task(id: url) {
         if let hit = ImagePipeline.shared.cached(url, maxPixel: maxPixel) {
-          image = hit
+          if image !== hit { image = hit }
           return
         }
-        image = nil
+        if image != nil { image = nil }
         let img = await ImagePipeline.shared.image(url, maxPixel: maxPixel)
         guard !Task.isCancelled else { return }
-        withAnimation(.easeOut(duration: 0.25)) { image = img }
+        if let img {
+          withAnimation(.easeOut(duration: 0.14)) { image = img }
+        }
       }
   }
 
