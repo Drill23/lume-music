@@ -25,51 +25,48 @@ struct NowPlayingView: View {
 
   var body: some View {
     ZStack {
-      ZStack {
-        AmbientMeshBackground(
-          palette: player.palette,
-          artworkURL: player.currentArtwork,
-          animate: player.isPlaying && app.showPlayer && dragY == 0
-        )
-
-        GeometryReader { geo in
-          // iPhone SE / mini em modo compacto: espaços e botões menores, o rodapé nunca é cortado.
-          let tight = geo.size.height < 690
-          VStack(spacing: 0) {
-            topBar
-              .padding(.horizontal, 20)
-              .padding(.top, 6)
-              .contentShape(Rectangle())
-              .gesture(dismissDrag)
-
-            StageSwipeHost(
-              styles: Self.swipeStyles,
-              current: app.playerStyle,
-              enabled: mode != .lyrics && player.currentTrack != nil,
-              caption: styleCaption,
-              onSelect: { selectStyle($0) },
-              onDismissChanged: { dismissChanged($0) },
-              onDismissEnded: { h, predicted in dismissEnded(h, predicted: predicted) }
-            ) {
-              stage
-            }
-            .padding(.top, 6)
-
-            controls(tight: tight)
-              .padding(.horizontal, 24)
-              .padding(.top, 6)
-              .padding(.bottom, 8)
-              .zIndex(10)
-          }
-          .frame(width: geo.size.width, height: geo.size.height)
-        }
-      }
+      AmbientMeshBackground(
+        palette: player.palette,
+        artworkURL: player.currentArtwork,
+        animate: player.isPlaying && app.showPlayer && dragY == 0
+      )
       .clipShape(RoundedRectangle(cornerRadius: dragY > 2 ? 38 : 0, style: .continuous))
-      .ignoresSafeArea(edges: dragY > 2 ? [] : .all)
-      .offset(y: dragY)
-      .scaleEffect(1 - min(dragY, 300) / 3000, anchor: .top)
+      .ignoresSafeArea()
+
+      GeometryReader { geo in
+        // iPhone SE / mini em modo compacto: espaços e botões menores, o rodapé nunca é cortado.
+        let tight = geo.size.height < 690
+        VStack(spacing: 0) {
+          topBar
+            .padding(.horizontal, 20)
+            .padding(.top, 6)
+            .contentShape(Rectangle())
+            .gesture(dismissDrag)
+
+          StageSwipeHost(
+            styles: Self.swipeStyles,
+            current: app.playerStyle,
+            enabled: mode != .lyrics && player.currentTrack != nil,
+            caption: styleCaption,
+            onSelect: { selectStyle($0) },
+            onDismissChanged: { dismissChanged($0) },
+            onDismissEnded: { h, predicted in dismissEnded(h, predicted: predicted) }
+          ) {
+            stage
+          }
+          .padding(.top, 6)
+
+          controls(tight: tight)
+            .padding(.horizontal, 24)
+            .padding(.top, 6)
+            .padding(.bottom, 8)
+            .zIndex(10)
+        }
+        .frame(width: geo.size.width, height: geo.size.height)
+      }
     }
-    .clipped()
+    .offset(y: dragY)
+    .scaleEffect(1 - min(dragY, 300) / 3000, anchor: .top)
     .background(Color.black.opacity(dragY > 0 ? max(0.0, 0.55 - Double(dragY) / 500.0) : 0).ignoresSafeArea())
     .animation(.spring(response: 0.36, dampingFraction: 0.88), value: mode)
     .sheet(isPresented: $showQueue) {
