@@ -77,4 +77,54 @@ class Audit705FixesTest {
         assertFalse(clients.any { it.clientName == "IOS" && it.clientVersion == "21.26.4" })
         assertFalse(clients.any { it.clientName == "ANDROID_VR" && it.clientVersion == "1.65.10" })
     }
+
+    @Test fun podcastChronologicalQueueAdvancesChapter2ToChapter3NeverToChapter1() {
+        val rss = """
+            <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+              <channel>
+                <title>Quemar tu casa</title>
+                <item>
+                  <title>Capítulo 3 - El desenlace</title>
+                  <pubDate>Wed, 03 Jun 2026 10:00:00 +0000</pubDate>
+                  <enclosure url="https://example.com/ep3.mp3" type="audio/mpeg" />
+                </item>
+                <item>
+                  <title>Capítulo 2 - La sospecha</title>
+                  <pubDate>Tue, 02 Jun 2026 10:00:00 +0000</pubDate>
+                  <enclosure url="https://example.com/ep2.mp3" type="audio/mpeg" />
+                </item>
+                <item>
+                  <title>Capítulo 1 - El inicio</title>
+                  <pubDate>Mon, 01 Jun 2026 10:00:00 +0000</pubDate>
+                  <enclosure url="https://example.com/ep1.mp3" type="audio/mpeg" />
+                </item>
+              </channel>
+            </rss>
+        """.trimIndent().toByteArray()
+        val parsed = com.adriano.lumemusic.ui.screens.PodcastRssParser.parse(rss, "show_qtc")
+        assertEquals(3, parsed.episodes.size)
+        val queue = com.adriano.lumemusic.ui.screens.PodcastRssParser.chronologicalEpisodes(parsed.episodes, parsed.isSerial)
+        assertEquals("Capítulo 1 - El inicio", queue[0].title)
+        assertEquals("Capítulo 2 - La sospecha", queue[1].title)
+        assertEquals("Capítulo 3 - El desenlace", queue[2].title)
+        // Terminando o Capítulo 2 (índice 1), o próximo na fila é o Capítulo 3 (índice 2), nunca o 1!
+        val idxCap2 = queue.indexOfFirst { it.title.contains("Capítulo 2") }
+        assertEquals("Capítulo 3 - El desenlace", queue[idxCap2 + 1].title)
+    }
+
+    @Test fun podcastSameDayEpisodesUseChapterNumberOrder() {
+        val rss = """
+            <rss version="2.0">
+              <channel>
+                <title>Quemar tu casa</title>
+                <item><title>Capítulo 3</title><pubDate>Mon, 01 Jun 2026 10:00:00 +0000</pubDate><enclosure url="https://e/3.mp3" /></item>
+                <item><title>Capítulo 2</title><pubDate>Mon, 01 Jun 2026 10:00:00 +0000</pubDate><enclosure url="https://e/2.mp3" /></item>
+                <item><title>Capítulo 1</title><pubDate>Mon, 01 Jun 2026 10:00:00 +0000</pubDate><enclosure url="https://e/1.mp3" /></item>
+              </channel>
+            </rss>
+        """.trimIndent().toByteArray()
+        val parsed = com.adriano.lumemusic.ui.screens.PodcastRssParser.parse(rss, "show_same_day")
+        val queue = com.adriano.lumemusic.ui.screens.PodcastRssParser.chronologicalEpisodes(parsed.episodes)
+        assertEquals(listOf("Capítulo 1", "Capítulo 2", "Capítulo 3"), queue.map { it.title })
+    }
 }

@@ -591,7 +591,7 @@ object AudioPlayer {
         }
         else if (autoplayRadio) {
             val cur = currentTrack
-            if (cur != null) {
+            if (cur != null && cur.sourceService != "Podcast" && cur.sourceService != "Radio") {
                 // Um avanço pendente por vez (crossfade + fim natural da faixa não podem disparar dois), e só vale
                 // se nenhuma outra faixa foi iniciada enquanto a rádio buscava (senão pularia a música que o usuário escolheu).
                 if (advanceJob?.isActive == true) return
@@ -1108,12 +1108,15 @@ object AudioPlayer {
         }
         val track = currentTrack
         if (track != null) {
-            // "Fim da faixa" antes da hora (stream que expirou/caiu): não avança; resolve de novo e continua do ponto (até 2 vezes).
             val posSec = player.currentPosition / 1000.0
             val durMs = player.duration
             val durSec = if (durMs > 0 && durMs != androidx.media3.common.C.TIME_UNSET) durMs / 1000.0
                 else if (PlaybackClock.duration > 0) PlaybackClock.duration else track.duration
-            if (QueueLogic.endedTooEarly(posSec, durSec)) {
+            if (track.sourceService == "Podcast") {
+                val finalDur = maxOf(durSec, posSec, 20.0)
+                com.adriano.lumemusic.ui.screens.PodcastStore.recordProgress(track.id, finalDur, finalDur, forceSave = true)
+            } else if (track.sourceService != "Radio" && QueueLogic.endedTooEarly(posSec, durSec)) {
+                // "Fim da faixa" antes da hora (stream que expirou/caiu): não avança; resolve de novo e continua do ponto (até 2 vezes).
                 val n = earlyEndRetries[track.id] ?: 0
                 if (n < QueueLogic.MAX_EARLY_END_RETRIES && !LibraryStore.isDownloaded(track)) {
                     earlyEndRetries[track.id] = n + 1

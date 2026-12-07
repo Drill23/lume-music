@@ -119,6 +119,9 @@ data class PodcastEpisode(
     val artworkUrl: String,
     val duration: Double,
     val pubDateText: String,
+    val pubTimestamp: Long = 0L,
+    val episodeNumber: Int? = null,
+    val seasonNumber: Int? = null,
 ) {
     fun asTrack(show: PodcastShow): Track = Track(
         id = id,
@@ -151,17 +154,19 @@ object PodcastRssParser {
         val summary: String,
         val artworkUrl: String,
         val episodes: List<PodcastEpisode>,
+        val isSerial: Boolean = false,
     )
 
     private val reStyleScript = Regex("""(?is)<(style|script)\b[^>]*>.*?</\1>""")
     private val reHtmlTags = Regex("""<[^>]+>""")
     private val reMultiSpace = Regex("""\s+""")
 
-    fun parse(bytes: ByteArray, showId: String, maxEpisodes: Int = 60): ParsedFeed {
+    fun parse(bytes: ByteArray, showId: String, maxEpisodes: Int = 150): ParsedFeed {
         var channelTitle = ""
         var channelAuthor = ""
         var channelSummary = ""
         var channelArtwork = ""
+        var channelSerial = false
         val episodes = ArrayList<PodcastEpisode>()
 
         runCatching {
@@ -178,13 +183,15 @@ object PodcastRssParser {
                 private var epDuration = 0.0
                 private var epPubDate = ""
                 private var epGuid = ""
+                private var epNumber: Int? = null
+                private var epSeason: Int? = null
 
                 override fun startElement(uri: String?, localName: String?, qName: String?, attrs: Attributes?) {
                     val el = (qName ?: localName ?: "").lowercase()
                     buf.setLength(0)
                     if (el == "item") {
                         inItem = true
-                        epTitle = ""; epSummary = ""; epAudioUrl = ""; epArtwork = ""; epDuration = 0.0; epPubDate = ""; epGuid = ""
+                        epTitle = ""; epSummary = ""; epAudioUrl = ""; epArtwork = ""; epDuration = 0.0; epPubDate = ""; epGuid = ""; epNumber = null; epSeason = null
                         return
                     }
                     if (el == "enclosure" && inItem && attrs != null) {
@@ -214,6 +221,7 @@ object PodcastRssParser {
                             "title" -> if (channelTitle.isEmpty()) channelTitle = value
                             "itunes:author", "author" -> if (channelAuthor.isEmpty()) channelAuthor = value
                             "itunes:summary", "description" -> if (channelSummary.isEmpty()) channelSummary = value
+                            "itunes:type" -> if (value.equals("serial", ignoreCase = true)) channelSerial = true
                             "url" -> if (channelArtwork.isEmpty() && value.startsWith("http")) channelArtwork = value
                         }
                     } else {
@@ -223,12 +231,15 @@ object PodcastRssParser {
                                 if (epSummary.isEmpty() || el == "itunes:summary") epSummary = value
                             "pubdate" -> if (epPubDate.isEmpty()) epPubDate = value
                             "itunes:duration" -> if (epDuration == 0.0) epDuration = parseDuration(value)
+                            "itunes:episode" -> if (epNumber == null) epNumber = value.toIntOrNull()?.takeIf { it > 0 }
+                            "itunes:season" -> if (epSeason == null) epSeason = value.toIntOrNull()?.takeIf { it > 0 }
                             "guid" -> if (epGuid.isEmpty()) epGuid = value
                             "item" -> {
                                 inItem = false
                                 if (epAudioUrl.isNotEmpty() && epTitle.isNotEmpty() && episodes.size < maxEpisodes) {
                                     val rawId = if (epGuid.isEmpty()) "$showId|$epAudioUrl" else "$showId|$epGuid"
                                     val stable = Track.stableId(rawId, showId)
+                                    val (ts, dateTxt) = parsePubDate(epPubDate)
                                     episodes += PodcastEpisode(
                                         id = "pod_$stable",
                                         showId = showId,
@@ -237,7 +248,10 @@ object PodcastRssParser {
                                         audioUrl = epAudioUrl,
                                         artworkUrl = epArtwork,
                                         duration = epDuration,
-                                        pubDateText = formatPubDate(epPubDate),
+                                        pubDateText = dateTxt,
+                                        pubTimestamp = ts,
+                                        episodeNumber = epNumber,
+                                        seasonNumber = epSeason,
                                     )
                                 }
                             }
@@ -248,7 +262,7 @@ object PodcastRssParser {
             })
         }
 
-        return ParsedFeed(channelTitle, channelAuthor, cleanHtml(channelSummary), channelArtwork, episodes)
+        return ParsedFeed(channelTitle, channelAuthor, cleanHtml(channelSummary), channelArtwork, episodes, channelSerial)
     }
 
     fun parseDuration(raw: String): Double {
@@ -277,8 +291,8 @@ object PodcastRssParser {
         return s
     }
 
-    fun formatPubDate(raw: String): String {
-        if (raw.isBlank()) return ""
+    fun parsePubDate(raw: String): Pair<Long, String> {
+        if (raw.isBlank()) return 0L to ""
         val patterns = listOf(
             "EEE, dd MMM yyyy HH:mm:ss Z",
             "EEE, d MMM yyyy HH:mm:ss Z",
@@ -288,10 +302,58 @@ object PodcastRssParser {
         for (p in patterns) {
             runCatching {
                 val parsed: Date = SimpleDateFormat(p, Locale.US).parse(raw) ?: return@runCatching
-                return SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(parsed)
+                return parsed.time to SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(parsed)
             }
         }
-        return raw.take(16)
+        return 0L to raw.take(16)
+    }
+
+    fun formatPubDate(raw: String): String = parsePubDate(raw).second
+
+    private val reChapter1 = Regex("""(?:cap[ií]tulo|cap\.?|epis[oó]dio|episode|ep\.?|part[e]?)\s*#?\s*(\d{1,4})\b""", RegexOption.IGNORE_CASE)
+    private val reChapter2 = Regex("""^\s*#?\s*(\d{1,4})\s*[.\-:)\]]""")
+
+    fun extractChapterNumber(title: String): Int? {
+        reChapter1.find(title)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { return it }
+        reChapter2.find(title)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { return it }
+        return null
+    }
+
+    /** Ordena episódios do mais antigo para o mais novo (Cap 1 → Cap 2 → Cap 3) para avançar sempre ao próximo capítulo. */
+    fun chronologicalEpisodes(list: List<PodcastEpisode>, serialFeed: Boolean = false): List<PodcastEpisode> {
+        if (list.size <= 1) return list
+        data class Entry(val idx: Int, val ep: PodcastEpisode, val titleNum: Int?)
+        val indexed = list.mapIndexed { i, ep -> Entry(i, ep, extractChapterNumber(ep.title)) }
+        val withEpNum = indexed.count { it.ep.episodeNumber != null }
+        if (withEpNum >= (indexed.size + 1) / 2) {
+            return indexed.sortedWith(
+                compareBy<Entry>(
+                    { it.ep.seasonNumber ?: 0 },
+                    { it.ep.episodeNumber ?: it.titleNum ?: Int.MAX_VALUE },
+                    { it.ep.pubTimestamp },
+                    { -it.idx },
+                ),
+            ).map { it.ep }
+        }
+        val distinctTs = indexed.map { it.ep.pubTimestamp }.filter { it > 0L }.toSet()
+        if (distinctTs.size >= 2) {
+            return indexed.sortedWith(
+                Comparator { a, b ->
+                    if (a.ep.pubTimestamp > 0L && b.ep.pubTimestamp > 0L && a.ep.pubTimestamp != b.ep.pubTimestamp) {
+                        return@Comparator a.ep.pubTimestamp.compareTo(b.ep.pubTimestamp)
+                    }
+                    if (a.titleNum != null && b.titleNum != null && a.titleNum != b.titleNum) {
+                        return@Comparator a.titleNum.compareTo(b.titleNum)
+                    }
+                    b.idx.compareTo(a.idx)
+                },
+            ).map { it.ep }
+        }
+        val withTitleNum = indexed.count { it.titleNum != null }
+        if (withTitleNum >= 2) {
+            return indexed.sortedWith(compareBy<Entry>({ it.titleNum ?: Int.MAX_VALUE }, { -it.idx })).map { it.ep }
+        }
+        return if (serialFeed) list else list.reversed()
     }
 }
 
@@ -906,8 +968,12 @@ fun PodcastDetailScreen(initialShow: PodcastShow, bottomInset: Dp) {
 
     var show by remember(initialShow.id) { mutableStateOf(initialShow) }
     var episodes by remember(initialShow.id) { mutableStateOf<List<PodcastEpisode>>(emptyList()) }
+    var oldestFirst by remember(initialShow.id) { mutableStateOf(false) }
     var loading by remember(initialShow.id) { mutableStateOf(true) }
     var failed by remember(initialShow.id) { mutableStateOf(false) }
+
+    val chronoEpisodes = remember(episodes) { PodcastRssParser.chronologicalEpisodes(episodes) }
+    val displayedEpisodes = remember(chronoEpisodes, oldestFirst) { if (oldestFirst) chronoEpisodes else chronoEpisodes.reversed() }
 
     LaunchedEffect(initialShow.id) {
         loading = true
@@ -929,7 +995,8 @@ fun PodcastDetailScreen(initialShow: PodcastShow, bottomInset: Dp) {
             AudioPlayer.togglePlayPause()
             return
         }
-        val queue = episodes.map { it.asTrack(show) }
+        // Fila SEMPRE em ordem cronológica (Cap 1 → Cap 2 → Cap 3): terminar o Cap 2 sempre avança para o Cap 3!
+        val queue = chronoEpisodes.map { it.asTrack(show) }
         AudioPlayer.play(tr, queue, show.title)
         if (!AppModel.showCarMode) AppModel.showPlayer = true
     }
@@ -970,13 +1037,13 @@ fun PodcastDetailScreen(initialShow: PodcastShow, bottomInset: Dp) {
                                 .height(48.dp)
                                 .clip(CircleShape)
                                 .background(Theme.prismDiagonal)
-                                .pressable(0.97f) { episodes.firstOrNull()?.let { playEpisode(it) } },
+                                .pressable(0.97f) { displayedEpisodes.firstOrNull()?.let { playEpisode(it) } },
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(sf("play.fill"), null, tint = Theme.onPrism, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(7.dp))
-                            Text(L("Ouvir último"), style = Theme.font(15f, FontWeight.Bold, Theme.onPrism))
+                            Text(if (oldestFirst) L("Ouvir 1º episódio") else L("Ouvir último"), style = Theme.font(15f, FontWeight.Bold, Theme.onPrism))
                         }
 
                         val following = PodcastStore.isFollowing(show.id)
@@ -1009,7 +1076,27 @@ fun PodcastDetailScreen(initialShow: PodcastShow, bottomInset: Dp) {
                 }
             }
 
-            item { SectionHeader(L("Episódios")) }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(end = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.weight(1f)) { SectionHeader(L("Episódios")) }
+                    if (episodes.size > 1) {
+                        Row(
+                            Modifier
+                                .glass(CircleShape)
+                                .pressable(0.95f) { Haptics.selection(); oldestFirst = !oldestFirst }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(sf("arrow.up.arrow.down"), null, tint = Theme.accent, modifier = Modifier.size(13.dp))
+                            Text(if (oldestFirst) L("Do 1º episódio") else L("Mais novos"), style = Theme.font(12f, FontWeight.SemiBold, Theme.accent))
+                        }
+                    }
+                }
+            }
 
             if (loading) {
                 item {
@@ -1022,7 +1109,7 @@ fun PodcastDetailScreen(initialShow: PodcastShow, bottomInset: Dp) {
             } else if (failed || episodes.isEmpty()) {
                 item { EmptyState("wifi.exclamationmark", L("Feed indisponível"), L("Não foi possível carregar os episódios deste podcast agora.")) }
             } else {
-                itemsIndexed(episodes, key = { _, ep -> ep.id }) { idx, ep ->
+                itemsIndexed(displayedEpisodes, key = { _, ep -> ep.id }) { idx, ep ->
                     val active = AudioPlayer.currentTrack?.id == ep.id
                     val prog = PodcastStore.progressById[ep.id]
                     val isDownloaded = LibraryStore.isDownloaded(ep.id)
@@ -1098,7 +1185,7 @@ fun PodcastDetailScreen(initialShow: PodcastShow, bottomInset: Dp) {
                                 Text(L("Faltam {0}", formatPodDuration(rem)), style = Theme.font(11f, FontWeight.Medium, Theme.accent))
                             }
                         }
-                        if (idx < episodes.lastIndex) {
+                        if (idx < displayedEpisodes.lastIndex) {
                             HorizontalDivider(Modifier.padding(top = 6.dp), color = Theme.hairline)
                         }
                     }

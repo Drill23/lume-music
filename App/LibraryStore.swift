@@ -518,6 +518,83 @@ final class LibraryStore: ObservableObject {
     return pl
   }
 
+  /// Mescla playlists, curtidas e faixas recebidas de volta pelo Lume Link (sincronia bidirecional Celular ↔ Windows).
+  func mergeFromLumeLink(
+    favorites: [Track],
+    playlistTracks: [Track],
+    incomingPlaylists: [MusicPlaylist],
+    followedArtists extraArtists: [String] = [],
+    savedAlbums extraAlbums: [AlbumShowcase] = []
+  ) {
+    var changed = false
+    for t in playlistTracks { register(t) }
+    for t in favorites { register(t) }
+
+    if !favorites.isEmpty {
+      var seen = Set(favoriteIds)
+      var appended: [String] = []
+      for t in favorites where seen.insert(t.id).inserted {
+        appended.append(t.id)
+      }
+      if !appended.isEmpty {
+        favoriteIds.append(contentsOf: appended)
+        changed = true
+      }
+    }
+
+    if !incomingPlaylists.isEmpty {
+      var updated = playlists
+      for inc in incomingPlaylists {
+        let validIds = inc.trackIds.filter { !$0.isEmpty }
+        if let idx = updated.firstIndex(where: { $0.id == inc.id }) {
+          var seen = Set(updated[idx].trackIds)
+          var extraIds: [String] = []
+          for tid in validIds where seen.insert(tid).inserted {
+            extraIds.append(tid)
+          }
+          if !extraIds.isEmpty {
+            updated[idx].trackIds.append(contentsOf: extraIds)
+            changed = true
+          }
+        } else {
+          let cover = inc.artworkURL.isEmpty
+            ? (validIds.compactMap { tracksById[$0]?.artworkURL }.first(where: { !$0.isEmpty }) ?? "")
+            : inc.artworkURL
+          updated.append(MusicPlaylist(
+            id: inc.id,
+            name: inc.name.isEmpty ? "Playlist" : inc.name,
+            subtitle: inc.subtitle,
+            artworkURL: cover,
+            trackIds: validIds,
+            sourceBadge: inc.sourceBadge.isEmpty ? "Lume" : inc.sourceBadge,
+            createdAt: inc.createdAt,
+            updatedAt: inc.updatedAt
+          ))
+          changed = true
+        }
+      }
+      if changed { playlists = updated }
+    }
+
+    if !extraArtists.isEmpty {
+      var seen = Set(followedArtists.map { $0.lowercased() })
+      for a in extraArtists where !a.isEmpty && seen.insert(a.lowercased()).inserted {
+        followedArtists.append(a)
+        changed = true
+      }
+    }
+
+    if !extraAlbums.isEmpty {
+      var seen = Set(savedAlbums.map(\.id))
+      for alb in extraAlbums where seen.insert(alb.id).inserted {
+        savedAlbums.append(alb)
+        changed = true
+      }
+    }
+
+    if changed { save() }
+  }
+
   func addTrack(_ track: Track, toPlaylist playlistId: String) {
     register(track)
     guard let idx = playlists.firstIndex(where: { $0.id == playlistId }) else { return }

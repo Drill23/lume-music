@@ -141,7 +141,7 @@ object LibraryStore {
         }
     }
 
-    /** Importa conta e biblioteca recebidas via Lume Link (QR Code). */
+    /** Importa conta e biblioteca recebidas via Lume Link (QR Code) ou retorno bidirecional do Windows. */
     fun importFromLumeLink(
         favorites: List<Track>,
         recents: List<Track>,
@@ -150,7 +150,9 @@ object LibraryStore {
         savedAlbums: List<AlbumShowcase>,
         playCounts: Map<String, Int>,
         totalSeconds: Double,
+        playlistTracks: List<Track> = emptyList(),
     ) {
+        registerAll(playlistTracks)
         registerAll(favorites)
         registerAll(recents)
         if (favorites.isNotEmpty()) {
@@ -162,9 +164,20 @@ object LibraryStore {
             recentIds = mergedRec
         }
         if (playlists.isNotEmpty()) {
-            val byId = this.playlists.associateBy { it.id }.toMutableMap()
-            for (pl in playlists) byId[pl.id] = pl
-            this.playlists = byId.values.toList()
+            val existingById = this.playlists.associateBy { it.id }
+            val merged = LinkedHashMap<String, MusicPlaylist>()
+            for (pl in playlists) {
+                val prev = existingById[pl.id]
+                val unionIds = if (prev != null) (pl.trackIds + prev.trackIds).distinct() else pl.trackIds.distinct()
+                val cover = pl.artworkURL.ifEmpty {
+                    unionIds.firstNotNullOfOrNull { tracksById[it]?.artworkURL?.takeIf { u -> u.isNotEmpty() } } ?: prev?.artworkURL.orEmpty()
+                }
+                merged[pl.id] = pl.copy(trackIds = unionIds, artworkURL = cover)
+            }
+            for (local in this.playlists) {
+                if (local.id !in merged) merged[local.id] = local
+            }
+            this.playlists = merged.values.toList()
         }
         if (followedArtists.isNotEmpty()) {
             this.followedArtists = (followedArtists + this.followedArtists).distinct()

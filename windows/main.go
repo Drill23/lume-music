@@ -112,9 +112,14 @@ type Track struct {
 }
 
 type UserPlaylist struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	TrackIDs []string `json:"trackIds"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Subtitle    string   `json:"subtitle,omitempty"`
+	ArtworkURL  string   `json:"artworkURL,omitempty"`
+	TrackIDs    []string `json:"trackIds"`
+	SourceBadge string   `json:"sourceBadge,omitempty"`
+	CreatedAt   float64  `json:"createdAt,omitempty"`
+	UpdatedAt   float64  `json:"updatedAt,omitempty"`
 }
 
 type AlbumShowcase struct {
@@ -172,6 +177,7 @@ type LumeLinkPayload struct {
 	Access                AccessTransfer   `json:"access"`
 	Favorites             []Track          `json:"favorites"`
 	RecentTracks          []Track          `json:"recentTracks"`
+	PlaylistTracks        []Track          `json:"playlistTracks,omitempty"`
 	Playlists             []UserPlaylist   `json:"playlists"`
 	FollowedArtists       []string         `json:"followedArtists"`
 	SavedAlbums           []AlbumShowcase  `json:"savedAlbums"`
@@ -232,19 +238,34 @@ type ResolvedStream struct {
 
 var defaultClients = []StreamClient{
 	{
-		ID: "android_vr", ClientName: "ANDROID_VR", ClientVersion: "1.65.10",
-		DeviceMake: "Oculus", DeviceModel: "Quest 3", OSName: "Android", OSVersion: "12L", AndroidSdkVersion: 32,
-		UserAgent: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+		ID: "android_20_08", ClientName: "ANDROID", ClientVersion: "20.08.41",
+		OSName: "Android", OSVersion: "13", AndroidSdkVersion: 33,
+		UserAgent: "com.google.android.youtube/20.08.41 (Linux; U; Android 13; en_US) gzip",
 	},
 	{
-		ID: "ios", ClientName: "IOS", ClientVersion: "21.26.4",
-		DeviceMake: "Apple", DeviceModel: "iPhone16,2", OSName: "iPhone", OSVersion: "18.3.2.22D82",
-		UserAgent: "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+		ID: "android_20_05", ClientName: "ANDROID", ClientVersion: "20.05.46",
+		OSName: "Android", OSVersion: "14", AndroidSdkVersion: 34,
+		UserAgent: "com.google.android.youtube/20.05.46 (Linux; U; Android 14; en_US) gzip",
+	},
+	{
+		ID: "android_v2", ClientName: "ANDROID", ClientVersion: "20.10.38",
+		OSName: "Android", OSVersion: "14", AndroidSdkVersion: 34,
+		UserAgent: "com.google.android.youtube/20.10.38 (Linux; U; Android 14; en_US) gzip",
+	},
+	{
+		ID: "android_20_03", ClientName: "ANDROID", ClientVersion: "20.03.35",
+		OSName: "Android", OSVersion: "14", AndroidSdkVersion: 34,
+		UserAgent: "com.google.android.youtube/20.03.35 (Linux; U; Android 14; en_US) gzip",
 	},
 	{
 		ID: "android", ClientName: "ANDROID", ClientVersion: "21.26.364",
 		OSName: "Android", OSVersion: "11", AndroidSdkVersion: 30,
 		UserAgent: "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+	},
+	{
+		ID: "ios", ClientName: "IOS", ClientVersion: "21.02.3",
+		DeviceMake: "Apple", DeviceModel: "iPhone16,2", OSName: "iPhone", OSVersion: "18.3.2.22D82",
+		UserAgent: "com.google.ios.youtube/21.02.3 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
 	},
 }
 
@@ -379,16 +400,47 @@ func (a *App) broadcastSSE(event, data string) {
 	}
 }
 
-func detectLANIP() string {
+func isPrivateLANIPv4(ip string) bool {
+	if strings.HasPrefix(ip, "192.168.") || strings.HasPrefix(ip, "10.") {
+		return true
+	}
+	if strings.HasPrefix(ip, "172.") {
+		parts := strings.Split(ip, ".")
+		if len(parts) >= 2 {
+			if n, err := strconv.Atoi(parts[1]); err == nil && n >= 16 && n <= 31 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isVirtualAdapter(name string) bool {
+	n := strings.ToLower(name)
+	for _, bad := range []string{"vethernet", "wsl", "docker", "hyper-v", "vmware", "virtualbox", "vbox", "tailscale", "zerotier", "wireguard", "wg", "tun", "tap", "hamachi", "radmin", "bluetooth", "loopback"} {
+		if strings.Contains(n, bad) {
+			return true
+		}
+	}
+	return false
+}
+
+func detectLANIPs() []string {
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		return "127.0.0.1"
+		return []string{"127.0.0.1"}
 	}
-	fallback := "127.0.0.1"
+	type cand struct {
+		prio int
+		ip   string
+	}
+	var cands []cand
+	seen := map[string]bool{}
 	for _, ni := range ifaces {
 		if ni.Flags&net.FlagUp == 0 || ni.Flags&net.FlagLoopback != 0 {
 			continue
 		}
+		virt := isVirtualAdapter(ni.Name)
 		addrs, err := ni.Addrs()
 		if err != nil {
 			continue
@@ -401,7 +453,7 @@ func detectLANIP() string {
 			case *net.IPAddr:
 				ip = v.IP
 			}
-			if ip == nil || ip.IsLoopback() {
+			if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
 				continue
 			}
 			v4 := ip.To4()
@@ -409,13 +461,49 @@ func detectLANIP() string {
 				continue
 			}
 			s := v4.String()
-			if strings.HasPrefix(s, "192.168.") || strings.HasPrefix(s, "10.") || strings.HasPrefix(s, "172.") {
-				return s
+			if seen[s] {
+				continue
 			}
-			fallback = s
+			seen[s] = true
+			prio := 0
+			if virt {
+				prio += 10
+			}
+			if !isPrivateLANIPv4(s) {
+				prio += 5
+			}
+			if strings.Contains(strings.ToLower(ni.Name), "wi-fi") || strings.Contains(strings.ToLower(ni.Name), "wifi") || strings.Contains(strings.ToLower(ni.Name), "wlan") {
+				prio -= 1
+			}
+			cands = append(cands, cand{prio: prio, ip: s})
 		}
 	}
-	return fallback
+	sort.SliceStable(cands, func(i, j int) bool { return cands[i].prio < cands[j].prio })
+	out := make([]string, 0, len(cands))
+	for _, c := range cands {
+		out = append(out, c.ip)
+	}
+	if len(out) == 0 {
+		return []string{"127.0.0.1"}
+	}
+	return out
+}
+
+func detectLANIP() string {
+	return detectLANIPs()[0]
+}
+
+func isKnownBrokenStreamClient(c StreamClient) bool {
+	if c.ClientName == "ANDROID_MUSIC" && c.ClientVersion == "8.10.52" {
+		return true
+	}
+	if c.ClientName == "IOS" && c.ClientVersion == "21.26.4" {
+		return true
+	}
+	if c.ClientName == "ANDROID_VR" && (c.ClientVersion == "1.65.10" || c.ClientVersion == "1.61.48") {
+		return true
+	}
+	return false
 }
 
 func (a *App) refreshRemoteStreamConfig() {
@@ -432,9 +520,23 @@ func (a *App) refreshRemoteStreamConfig() {
 		resp.Body.Close()
 		var cfg StreamConfig
 		if resp.StatusCode == 200 && json.Unmarshal(body, &cfg) == nil && len(cfg.Clients) > 0 {
-			a.mu.Lock()
-			a.clients = cfg.Clients
-			a.mu.Unlock()
+			seen := map[string]bool{}
+			merged := make([]StreamClient, 0, len(cfg.Clients)+len(defaultClients))
+			for _, c := range append(cfg.Clients, defaultClients...) {
+				if isKnownBrokenStreamClient(c) {
+					continue
+				}
+				k := c.ClientName + "|" + c.ClientVersion
+				if !seen[k] {
+					seen[k] = true
+					merged = append(merged, c)
+				}
+			}
+			if len(merged) > 0 {
+				a.mu.Lock()
+				a.clients = merged
+				a.mu.Unlock()
+			}
 			return
 		}
 	}
@@ -1018,8 +1120,26 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		w.WriteHeader(204)
 	})
 
+	buildQRURL := func(host string, extraHosts []string, port int, tok, dev string) string {
+		escName := strings.ReplaceAll(url.QueryEscape(dev), "+", "%20")
+		qr := fmt.Sprintf("lumelink://pair?host=%s&port=%d&token=%s&name=%s&platform=windows",
+			host, port, tok, escName)
+		if len(extraHosts) > 0 {
+			if len(extraHosts) > 3 {
+				extraHosts = extraHosts[:3]
+			}
+			qr += "&hosts=" + strings.Join(extraHosts, ",")
+		}
+		return qr
+	}
+
 	mux.HandleFunc("/api/pair-info", func(w http.ResponseWriter, r *http.Request) {
-		freshIP := detectLANIP()
+		ips := detectLANIPs()
+		freshIP := ips[0]
+		var extras []string
+		if len(ips) > 1 {
+			extras = ips[1:]
+		}
 		a.mu.Lock()
 		if freshIP != "" && freshIP != "127.0.0.1" {
 			a.pairHost = freshIP
@@ -1027,8 +1147,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		host, port, tok, dev := a.pairHost, a.pairPort, a.pairToken, a.deviceName
 		paired, uname := a.state.Paired, a.state.UserName
 		a.mu.Unlock()
-		qr := fmt.Sprintf("lumelink://pair?host=%s&port=%d&token=%s&name=%s&platform=windows",
-			host, port, tok, url.QueryEscape(dev))
+		qr := buildQRURL(host, extras, port, tok, dev)
 		writeJSON(w, map[string]any{
 			"qrUrl":      qr,
 			"host":       host,
@@ -1041,13 +1160,17 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 	})
 
 	mux.HandleFunc("/api/pair-qr.png", func(w http.ResponseWriter, r *http.Request) {
-		freshIP := detectLANIP()
+		ips := detectLANIPs()
+		freshIP := ips[0]
+		var extras []string
+		if len(ips) > 1 {
+			extras = ips[1:]
+		}
 		a.mu.Lock()
 		if freshIP != "" && freshIP != "127.0.0.1" {
 			a.pairHost = freshIP
 		}
-		qr := fmt.Sprintf("lumelink://pair?host=%s&port=%d&token=%s&name=%s&platform=windows",
-			a.pairHost, a.pairPort, a.pairToken, url.QueryEscape(a.deviceName))
+		qr := buildQRURL(a.pairHost, extras, a.pairPort, a.pairToken, a.deviceName)
 		a.mu.Unlock()
 		pngBytes, err := qrcode.Encode(qr, qrcode.Medium, 280)
 		if err != nil {
@@ -1531,7 +1654,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		// 2) Rádio ao vivo ou Podcast direto (URL HTTP/HTTPS)
 		if strings.HasPrefix(vid, "radio:") || strings.HasPrefix(vid, "podcast:") {
 			direct := strings.TrimPrefix(strings.TrimPrefix(vid, "radio:"), "podcast:")
-			a.proxyMediaURL(w, r, direct, map[string]string{"User-Agent": "LumeMusic/7.0.2 (Windows)"})
+			a.proxyMediaURL(w, r, direct, map[string]string{"User-Agent": "LumeMusic/7.0.5 (Windows)"})
 			return
 		}
 
@@ -1663,7 +1786,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			u += "&tag=" + url.QueryEscape(tag)
 		}
 		req, _ := http.NewRequest("GET", u, nil)
-		req.Header.Set("User-Agent", "LumeMusic/7.0.2 (Windows)")
+		req.Header.Set("User-Agent", "LumeMusic/7.0.5 (Windows)")
 		resp, err := a.httpClient.Do(req)
 		if err != nil {
 			writeJSON(w, []any{})
@@ -1701,7 +1824,61 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 	})
 }
 
-func (a *App) fetchPodcastEpisodes(feedURL string) []Track {
+type PodcastEpisodeTrack struct {
+	Track
+	PubTimestamp  int64 `json:"pubTimestamp,omitempty"`
+	EpisodeNumber int   `json:"episodeNumber,omitempty"`
+	SeasonNumber  int   `json:"seasonNumber,omitempty"`
+	FeedIndex     int   `json:"feedIndex"`
+	SerialFeed    bool  `json:"serialFeed,omitempty"`
+}
+
+func parseRSSPubDate(raw string) (int64, string) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0, ""
+	}
+	layouts := []string{
+		time.RFC1123Z,
+		time.RFC1123,
+		"Mon, 2 Jan 2006 15:04:05 -0700",
+		"Mon, 2 Jan 2006 15:04:05 MST",
+		"2 Jan 2006 15:04:05 -0700",
+		"2 Jan 2006 15:04:05 MST",
+		time.RFC3339,
+	}
+	for _, layout := range layouts {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t.Unix(), t.Format("02/01/2006")
+		}
+	}
+	return 0, ""
+}
+
+func parseRSSDuration(raw string) float64 {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0
+	}
+	if v, err := strconv.ParseFloat(s, 64); err == nil && v > 0 {
+		return v
+	}
+	parts := strings.Split(s, ":")
+	if len(parts) == 3 {
+		h, _ := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
+		m, _ := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
+		sec, _ := strconv.ParseFloat(strings.TrimSpace(parts[2]), 64)
+		return h*3600 + m*60 + sec
+	}
+	if len(parts) == 2 {
+		m, _ := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
+		sec, _ := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
+		return m*60 + sec
+	}
+	return 0
+}
+
+func (a *App) fetchPodcastEpisodes(feedURL string) []PodcastEpisodeTrack {
 	resp, err := a.httpClient.Get(feedURL)
 	if err != nil {
 		return nil
@@ -1710,32 +1887,50 @@ func (a *App) fetchPodcastEpisodes(feedURL string) []Track {
 	var rss struct {
 		Channel struct {
 			Title string `xml:"title"`
+			Type  string `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd type"`
 			Image struct {
 				URL string `xml:"url"`
 			} `xml:"image"`
 			Items []struct {
 				Title     string `xml:"title"`
+				PubDate   string `xml:"pubDate"`
+				Duration  string `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd duration"`
+				Episode   string `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd episode"`
+				Season    string `xml:"http://www.itunes.com/dtds/podcast-1.0.dtd season"`
 				Enclosure struct {
 					URL string `xml:"url,attr"`
 				} `xml:"enclosure"`
 			} `xml:"item"`
 		} `xml:"channel"`
 	}
-	if xml.NewDecoder(io.LimitReader(resp.Body, 2*1024*1024)).Decode(&rss) != nil {
+	if xml.NewDecoder(io.LimitReader(resp.Body, 4*1024*1024)).Decode(&rss) != nil {
 		return nil
 	}
-	out := []Track{}
-	for i, it := range rss.Channel.Items {
-		if i >= 25 || it.Enclosure.URL == "" {
+	isSerial := strings.EqualFold(strings.TrimSpace(rss.Channel.Type), "serial")
+	out := []PodcastEpisodeTrack{}
+	for _, it := range rss.Channel.Items {
+		if len(out) >= 150 || strings.TrimSpace(it.Enclosure.URL) == "" {
 			continue
 		}
-		out = append(out, Track{
-			ID:            stableTrackID(it.Title, rss.Channel.Title),
-			Title:         strings.TrimSpace(it.Title),
-			Artist:        strings.TrimSpace(rss.Channel.Title),
-			ArtworkURL:    rss.Channel.Image.URL,
-			VideoID:       "podcast:" + it.Enclosure.URL,
-			SourceService: "Podcast",
+		ts, pubLabel := parseRSSPubDate(it.PubDate)
+		epNum, _ := strconv.Atoi(strings.TrimSpace(it.Episode))
+		seasonNum, _ := strconv.Atoi(strings.TrimSpace(it.Season))
+		out = append(out, PodcastEpisodeTrack{
+			Track: Track{
+				ID:            stableTrackID(it.Title, rss.Channel.Title),
+				Title:         strings.TrimSpace(it.Title),
+				Artist:        strings.TrimSpace(rss.Channel.Title),
+				Album:         pubLabel,
+				Duration:      parseRSSDuration(it.Duration),
+				ArtworkURL:    rss.Channel.Image.URL,
+				VideoID:       "podcast:" + strings.TrimSpace(it.Enclosure.URL),
+				SourceService: "Podcast",
+			},
+			PubTimestamp:  ts,
+			EpisodeNumber: epNum,
+			SeasonNumber:  seasonNum,
+			FeedIndex:     len(out),
+			SerialFeed:    isSerial,
 		})
 	}
 	return out
@@ -1820,12 +2015,18 @@ func (a *App) startLumeLinkReceiver() {
 			return
 		}
 		var p LumeLinkPayload
-		if err := json.NewDecoder(io.LimitReader(r.Body, 8*1024*1024)).Decode(&p); err != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024*1024)).Decode(&p); err != nil {
 			http.Error(w, "Payload inválido: "+err.Error(), 400)
 			return
 		}
 
 		a.mu.Lock()
+		if a.state.TracksByID == nil {
+			a.state.TracksByID = map[string]Track{}
+		}
+		if a.state.PlayCounts == nil {
+			a.state.PlayCounts = map[string]int{}
+		}
 		a.state.Paired = true
 		if p.SourceDevice != "" {
 			a.state.SourceDevice = p.SourceDevice
@@ -1834,22 +2035,78 @@ func (a *App) startLumeLinkReceiver() {
 			a.state.UserName = p.UserName
 		}
 		a.state.Access = p.Access
-		for _, t := range p.Favorites {
+		registerTrack := func(t Track) {
+			if t.ID == "" {
+				return
+			}
+			if prev, ok := a.state.TracksByID[t.ID]; ok {
+				if t.ArtworkURL == "" {
+					t.ArtworkURL = prev.ArtworkURL
+				}
+				if t.VideoID == "" {
+					t.VideoID = prev.VideoID
+				}
+				if t.Duration <= 0 {
+					t.Duration = prev.Duration
+				}
+				if t.Album == "" {
+					t.Album = prev.Album
+				}
+			}
 			a.state.TracksByID[t.ID] = t
+		}
+		// Registra 100% das faixas de playlists, favoritos, recentes, fila e álbuns salvos.
+		for _, t := range p.PlaylistTracks {
+			registerTrack(t)
+		}
+		for _, t := range p.Favorites {
+			registerTrack(t)
 		}
 		for _, t := range p.RecentTracks {
-			a.state.TracksByID[t.ID] = t
+			registerTrack(t)
 		}
 		for _, t := range p.Playback.Queue {
-			a.state.TracksByID[t.ID] = t
+			registerTrack(t)
+		}
+		for _, alb := range p.SavedAlbums {
+			for _, t := range alb.Tracks {
+				registerTrack(t)
+			}
 		}
 		if p.Playback.CurrentTrack != nil {
-			a.state.TracksByID[p.Playback.CurrentTrack.ID] = *p.Playback.CurrentTrack
+			registerTrack(*p.Playback.CurrentTrack)
 		}
 		a.state.FavoriteIDs = mergeIDs(extractIDs(p.Favorites), a.state.FavoriteIDs)
 		a.state.RecentIDs = mergeIDs(extractIDs(p.RecentTracks), a.state.RecentIDs)
 		if len(p.Playlists) > 0 {
-			a.state.Playlists = p.Playlists
+			existingByID := map[string]UserPlaylist{}
+			for _, ex := range a.state.Playlists {
+				existingByID[ex.ID] = ex
+			}
+			seenPl := map[string]bool{}
+			mergedPlaylists := make([]UserPlaylist, 0, len(p.Playlists)+len(a.state.Playlists))
+			for _, inc := range p.Playlists {
+				if inc.ID == "" {
+					continue
+				}
+				seenPl[inc.ID] = true
+				if prev, ok := existingByID[inc.ID]; ok {
+					inc.TrackIDs = mergeIDs(inc.TrackIDs, prev.TrackIDs)
+					if inc.ArtworkURL == "" {
+						inc.ArtworkURL = prev.ArtworkURL
+					}
+				} else {
+					inc.TrackIDs = mergeIDs(inc.TrackIDs, nil)
+				}
+				mergedPlaylists = append(mergedPlaylists, inc)
+			}
+			// Preserva também playlists criadas apenas no Windows para sincronizar de volta ao celular!
+			for _, ex := range a.state.Playlists {
+				if ex.ID != "" && !seenPl[ex.ID] {
+					mergedPlaylists = append(mergedPlaylists, ex)
+				}
+			}
+			a.state.Playlists = mergedPlaylists
 		}
 		if len(p.FollowedArtists) > 0 {
 			a.state.FollowedArtists = mergeIDs(p.FollowedArtists, a.state.FollowedArtists)
@@ -1875,11 +2132,39 @@ func (a *App) startLumeLinkReceiver() {
 		}
 		a.state.Playback = p.Playback
 		a.saveStateLocked()
+
+		// Monta retorno bidirecional (syncBack) com playlists/curtidas mescladas do Windows para o celular.
+		syncFavs := make([]Track, 0, len(a.state.FavoriteIDs))
+		coveredSync := map[string]bool{}
+		for _, id := range a.state.FavoriteIDs {
+			if tr, ok := a.state.TracksByID[id]; ok {
+				syncFavs = append(syncFavs, tr)
+				coveredSync[id] = true
+			}
+		}
+		syncPlTracks := make([]Track, 0)
+		for _, pl := range a.state.Playlists {
+			for _, tid := range pl.TrackIDs {
+				if !coveredSync[tid] {
+					if tr, ok := a.state.TracksByID[tid]; ok {
+						syncPlTracks = append(syncPlTracks, tr)
+						coveredSync[tid] = true
+					}
+				}
+			}
+		}
+		syncBack := map[string]any{
+			"favorites":       syncFavs,
+			"playlistTracks":  syncPlTracks,
+			"playlists":       a.state.Playlists,
+			"followedArtists": a.state.FollowedArtists,
+			"savedAlbums":     a.state.SavedAlbums,
+		}
 		stJSON, _ := json.Marshal(a.state)
 		a.mu.Unlock()
 
 		a.broadcastSSE("paired", string(stJSON))
-		writeJSON(w, map[string]any{"ok": true, "device": a.deviceName})
+		writeJSON(w, map[string]any{"ok": true, "device": a.deviceName, "syncBack": syncBack})
 	})
 
 	go func() {
@@ -1955,7 +2240,7 @@ func main() {
 	}()
 
 	appURL := fmt.Sprintf("http://127.0.0.1:%d/", port)
-	log.Printf("Lume Music 7.0.2 rodando em %s (LAN QR: %s:%d)", appURL, app.pairHost, app.pairPort)
+	log.Printf("Lume Music 7.0.5 rodando em %s (LAN QR: %s:%d)", appURL, app.pairHost, app.pairPort)
 
 	if *noLaunch || os.Getenv("LUME_NO_BROWSER") == "1" {
 		select {}

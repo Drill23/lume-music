@@ -188,6 +188,7 @@ data class LumeLinkPayload(
     val access: LumeLinkAccessTransfer = LumeLinkAccessTransfer(),
     val favorites: List<Track> = emptyList(),
     val recentTracks: List<Track> = emptyList(),
+    val playlistTracks: List<Track> = emptyList(),
     val playlists: List<LumeLinkPlaylistTransfer> = emptyList(),
     val followedArtists: List<String> = emptyList(),
     val savedAlbums: List<AlbumShowcase> = emptyList(),
@@ -346,10 +347,26 @@ object LumeLink {
 
     fun buildPayload(): LumeLinkPayload {
         val favTracks = LibraryStore.favoriteIds.mapNotNull { LibraryStore.tracksById[it] }
-        val recTracks = LibraryStore.recentIds.take(80).mapNotNull { LibraryStore.tracksById[it] }
+        val recTracks = LibraryStore.recentIds.take(120).mapNotNull { LibraryStore.tracksById[it] }
         val q = AudioPlayer.queue.take(60)
         val idx = AudioPlayer.currentIndex.coerceIn(0, (q.size - 1).coerceAtLeast(0))
         val svc = Access.service
+
+        // Inclui 100% das faixas referenciadas por playlists e playCounts (deduplicadas contra favoritos/recentes)
+        // para que playlists importadas (ex.: 100+ faixas do Spotify) cheguem completas no Windows e na TV.
+        val covered = HashSet<String>(favTracks.size + recTracks.size)
+        favTracks.forEach { covered.add(it.id) }
+        recTracks.forEach { covered.add(it.id) }
+        val extraTracks = ArrayList<Track>()
+        for (pl in LibraryStore.playlists) {
+            for (tid in pl.trackIds) {
+                if (covered.add(tid)) LibraryStore.tracksById[tid]?.let { extraTracks.add(it) }
+            }
+        }
+        for (tid in LibraryStore.playCounts.keys) {
+            if (covered.add(tid)) LibraryStore.tracksById[tid]?.let { extraTracks.add(it) }
+        }
+
         return LumeLinkPayload(
             sentAt = System.currentTimeMillis() / 1000.0,
             sourceDevice = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
@@ -365,6 +382,7 @@ object LumeLink {
             ),
             favorites = favTracks,
             recentTracks = recTracks,
+            playlistTracks = extraTracks,
             playlists = LibraryStore.playlists.map { LumeLinkPlaylistTransfer.from(it) },
             followedArtists = LibraryStore.followedArtists,
             savedAlbums = LibraryStore.savedAlbums,
@@ -405,6 +423,21 @@ object LumeLink {
             .build()
     }
 
+    @Serializable
+    private data class PairSyncBackBody(
+        val favorites: List<Track> = emptyList(),
+        val playlistTracks: List<Track> = emptyList(),
+        val playlists: List<LumeLinkPlaylistTransfer> = emptyList(),
+        val followedArtists: List<String> = emptyList(),
+        val savedAlbums: List<AlbumShowcase> = emptyList(),
+    )
+
+    @Serializable
+    private data class PairResponseEnvelope(
+        val ok: Boolean = false,
+        val syncBack: PairSyncBackBody? = null,
+    )
+
     suspend fun sendToTarget(target: LumeLinkTarget): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val payloadJson = json.encodeToString(LumeLinkPayload.serializer(), buildPayload())
@@ -422,10 +455,27 @@ object LumeLink {
                         .build()
                     try {
                         linkClient.newCall(req).execute().use { resp ->
+                            val respBody = resp.body?.string().orEmpty()
                             if (resp.isSuccessful) {
+                                // Sincronia bidirecional: importa de volta playlists/curtidas criadas no Windows/TV.
+                                val back = runCatching { json.decodeFromString(PairResponseEnvelope.serializer(), respBody).syncBack }.getOrNull()
+                                if (back != null) {
+                                    withContext(Dispatchers.Main) {
+                                        LibraryStore.importFromLumeLink(
+                                            favorites = back.favorites,
+                                            recents = emptyList(),
+                                            playlists = back.playlists.map { it.toMusicPlaylist() },
+                                            followedArtists = back.followedArtists,
+                                            savedAlbums = back.savedAlbums,
+                                            playCounts = emptyMap(),
+                                            totalSeconds = 0.0,
+                                            playlistTracks = back.playlistTracks,
+                                        )
+                                    }
+                                }
                                 return@runCatching L("Conta e reprodução enviadas para {0}!", target.deviceName)
                             }
-                            val msg = resp.body?.string()?.trim().orEmpty()
+                            val msg = respBody.trim()
                             error(msg.ifBlank { L("Falha ao conectar ({0}). Verifique se ambos estão no mesmo Wi-Fi.", resp.code) })
                         }
                     } catch (e: IllegalStateException) {
@@ -600,10 +650,10 @@ object LumeLink {
 
                         val isChunked = headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true
                         val bodyBytes: ByteArray = if (isChunked) {
-                            readChunkedBody(input, 12_000_000)
+                            readChunkedBody(input, 32_000_000)
                         } else {
                             val contentLen = headers["content-length"]?.toIntOrNull() ?: 0
-                            if (contentLen <= 0 || contentLen > 12_000_000) {
+                            if (contentLen <= 0 || contentLen > 32_000_000) {
                                 writeHttp(out, "400 Bad Request", "Dados de pareamento inválidos (tamanho $contentLen).", "text/plain; charset=utf-8")
                                 return@launch
                             }
@@ -675,6 +725,7 @@ object LumeLink {
             savedAlbums = p.savedAlbums,
             playCounts = p.playCounts,
             totalSeconds = p.totalListeningSeconds,
+            playlistTracks = p.playlistTracks,
         )
         LumeDNAEngine.importFingerprints(p.playedFingerprints)
 

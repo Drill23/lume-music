@@ -125,6 +125,8 @@ struct LumeLinkPayload: Codable {
   var access: AccessTransfer
   var favorites: [Track]
   var recentTracks: [Track]
+  /// Todas as faixas referenciadas pelas playlists e histórico de plays (sem isso, playlists importadas chegavam zeradas no Windows/TV!).
+  var playlistTracks: [Track] = []
   var playlists: [PlaylistTransfer]
   var followedArtists: [String]
   var savedAlbums: [AlbumShowcase]
@@ -152,9 +154,28 @@ final class LumeLinkSender: ObservableObject {
     let access = AccessService.shared
 
     let favTracks = store.favoriteIds.compactMap { store.tracksById[$0] }
-    let recTracks = store.recentIds.prefix(80).compactMap { store.tracksById[$0] }
+    let recTracks = store.recentIds.prefix(120).compactMap { store.tracksById[$0] }
     let queueSlice = Array(player.queue.prefix(60))
     let clampedIndex = min(max(0, player.currentIndex), max(0, queueSlice.count - 1))
+
+    // Coleta 100% das faixas referenciadas em todas as playlists e playCounts (deduplicadas contra favoritos/recentes)
+    // para que nenhuma playlist (ex.: 100+ músicas importadas do Spotify) chegue zerada ou incompleta no Windows/TV!
+    var coveredIds = Set<String>()
+    for t in favTracks { coveredIds.insert(t.id) }
+    for t in recTracks { coveredIds.insert(t.id) }
+    var extraTracks: [Track] = []
+    for pl in store.playlists {
+      for tid in pl.trackIds {
+        if coveredIds.insert(tid).inserted, let tr = store.tracksById[tid] {
+          extraTracks.append(tr)
+        }
+      }
+    }
+    for tid in store.playCounts.keys {
+      if coveredIds.insert(tid).inserted, let tr = store.tracksById[tid] {
+        extraTracks.append(tr)
+      }
+    }
 
     return LumeLinkPayload(
       sentAt: Date().timeIntervalSince1970,
@@ -171,6 +192,7 @@ final class LumeLinkSender: ObservableObject {
       ),
       favorites: favTracks,
       recentTracks: recTracks,
+      playlistTracks: extraTracks,
       playlists: store.playlists.map { LumeLinkPayload.PlaylistTransfer(from: $0) },
       followedArtists: store.followedArtists,
       savedAlbums: store.savedAlbums,
@@ -253,6 +275,7 @@ final class LumeLinkSender: ObservableObject {
               throw URLError(.badServerResponse)
             }
             if (200..<300).contains(http.statusCode) {
+              applySyncBackIfPresent(respData)
               Haptics.success()
               statusMessage = L("Conta e reprodução enviadas para {0}!", target.deviceName)
               return true
@@ -280,6 +303,57 @@ final class LumeLinkSender: ObservableObject {
       errorMessage = L("Erro ao preparar dados da conta: {0}", error.localizedDescription)
       return false
     }
+  }
+
+  /// Sincronia bidirecional: se o Windows/TV devolveu `syncBack` no 200 OK, importa no iPhone playlists e curtidas criadas lá.
+  private struct PairSyncBackResponse: Decodable {
+    struct SyncBack: Decodable {
+      var favorites: [Track]?
+      var playlistTracks: [Track]?
+      var playlists: [IncomingPlaylist]?
+      var followedArtists: [String]?
+      var savedAlbums: [AlbumShowcase]?
+    }
+    struct IncomingPlaylist: Decodable {
+      var id: String
+      var name: String
+      var subtitle: String?
+      var artworkURL: String?
+      var trackIds: [String]?
+      var sourceBadge: String?
+      var createdAt: Double?
+      var updatedAt: Double?
+    }
+    var syncBack: SyncBack?
+  }
+
+  private func applySyncBackIfPresent(_ data: Data) {
+    guard !data.isEmpty,
+          let resp = try? JSONDecoder().decode(PairSyncBackResponse.self, from: data),
+          let back = resp.syncBack else { return }
+    let converted: [MusicPlaylist] = (back.playlists ?? []).map { p in
+      func toDate(_ v: Double?) -> Date {
+        guard let v, v.isFinite, v > 0 else { return Date() }
+        return Date(timeIntervalSince1970: v > 10_000_000_000 ? v / 1000.0 : v)
+      }
+      return MusicPlaylist(
+        id: p.id.isEmpty ? UUID().uuidString : p.id,
+        name: p.name.isEmpty ? "Playlist" : p.name,
+        subtitle: p.subtitle ?? "",
+        artworkURL: p.artworkURL ?? "",
+        trackIds: p.trackIds ?? [],
+        sourceBadge: p.sourceBadge ?? "Lume",
+        createdAt: toDate(p.createdAt),
+        updatedAt: p.updatedAt.map(toDate)
+      )
+    }
+    LibraryStore.shared.mergeFromLumeLink(
+      favorites: back.favorites ?? [],
+      playlistTracks: back.playlistTracks ?? [],
+      incomingPlaylists: converted,
+      followedArtists: back.followedArtists ?? [],
+      savedAlbums: back.savedAlbums ?? []
+    )
   }
 }
 

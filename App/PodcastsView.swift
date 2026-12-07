@@ -43,6 +43,9 @@ struct PodcastEpisode: Identifiable, Codable, Hashable {
   let artworkURL: String
   let duration: Double
   let pubDateText: String
+  var pubTimestamp: Double = 0
+  var episodeNumber: Int? = nil
+  var seasonNumber: Int? = nil
 
   func asTrack(show: PodcastShow) -> Track {
     Track(
@@ -87,6 +90,7 @@ final class PodcastRSSParser: NSObject, XMLParserDelegate {
   private var channelAuthor = ""
   private var channelSummary = ""
   private var channelArtwork = ""
+  private var channelSerial = false
 
   private var epTitle = ""
   private var epSummary = ""
@@ -95,12 +99,14 @@ final class PodcastRSSParser: NSObject, XMLParserDelegate {
   private var epDuration: Double = 0
   private var epPubDate = ""
   private var epGuid = ""
+  private var epNumber: Int? = nil
+  private var epSeason: Int? = nil
 
   private var episodes: [PodcastEpisode] = []
   private let showId: String
   private let maxEpisodes: Int
 
-  init(showId: String, maxEpisodes: Int = 60) {
+  init(showId: String, maxEpisodes: Int = 150) {
     self.showId = showId
     self.maxEpisodes = maxEpisodes
   }
@@ -111,9 +117,10 @@ final class PodcastRSSParser: NSObject, XMLParserDelegate {
     let summary: String
     let artworkURL: String
     let episodes: [PodcastEpisode]
+    let isSerial: Bool
   }
 
-  static func parse(data: Data, showId: String, maxEpisodes: Int = 60) -> ParsedFeed {
+  static func parse(data: Data, showId: String, maxEpisodes: Int = 150) -> ParsedFeed {
     let delegate = PodcastRSSParser(showId: showId, maxEpisodes: maxEpisodes)
     let parser = XMLParser(data: data)
     parser.delegate = delegate
@@ -123,7 +130,8 @@ final class PodcastRSSParser: NSObject, XMLParserDelegate {
       author: delegate.channelAuthor,
       summary: Self.cleanHTML(delegate.channelSummary),
       artworkURL: delegate.channelArtwork,
-      episodes: delegate.episodes
+      episodes: delegate.episodes,
+      isSerial: delegate.channelSerial
     )
   }
 
@@ -134,7 +142,7 @@ final class PodcastRSSParser: NSObject, XMLParserDelegate {
 
     if el == "item" {
       inItem = true
-      epTitle = ""; epSummary = ""; epAudioURL = ""; epArtwork = ""; epDuration = 0; epPubDate = ""; epGuid = ""
+      epTitle = ""; epSummary = ""; epAudioURL = ""; epArtwork = ""; epDuration = 0; epPubDate = ""; epGuid = ""; epNumber = nil; epSeason = nil
       return
     }
 
@@ -166,6 +174,7 @@ final class PodcastRSSParser: NSObject, XMLParserDelegate {
       case "title": if channelTitle.isEmpty { channelTitle = val }
       case "itunes:author", "author": if channelAuthor.isEmpty { channelAuthor = val }
       case "itunes:summary", "description": if channelSummary.isEmpty { channelSummary = val }
+      case "itunes:type": if val.lowercased() == "serial" { channelSerial = true }
       case "url": if channelArtwork.isEmpty && val.hasPrefix("http") { channelArtwork = val }
       default: break
       }
@@ -176,12 +185,15 @@ final class PodcastRSSParser: NSObject, XMLParserDelegate {
         if epSummary.isEmpty || el == "itunes:summary" { epSummary = val }
       case "pubdate": if epPubDate.isEmpty { epPubDate = val }
       case "itunes:duration": if epDuration == 0 { epDuration = Self.parseDuration(val) }
+      case "itunes:episode": if epNumber == nil, let n = Int(val), n > 0 { epNumber = n }
+      case "itunes:season": if epSeason == nil, let n = Int(val), n > 0 { epSeason = n }
       case "guid": if epGuid.isEmpty { epGuid = val }
       case "item":
         inItem = false
         if !epAudioURL.isEmpty, !epTitle.isEmpty, episodes.count < maxEpisodes {
           let rawId = epGuid.isEmpty ? "\(showId)|\(epAudioURL)" : "\(showId)|\(epGuid)"
           let stable = Track.stableId(title: rawId, artist: showId)
+          let parsedDate = Self.parsePubDate(epPubDate)
           episodes.append(PodcastEpisode(
             id: "pod_\(stable)",
             showId: showId,
@@ -190,7 +202,10 @@ final class PodcastRSSParser: NSObject, XMLParserDelegate {
             audioURL: epAudioURL,
             artworkURL: epArtwork,
             duration: epDuration,
-            pubDateText: Self.formatPubDate(epPubDate)
+            pubDateText: parsedDate.text,
+            pubTimestamp: parsedDate.timestamp,
+            episodeNumber: epNumber,
+            seasonNumber: epSeason
           ))
         }
       default: break
@@ -245,14 +260,70 @@ final class PodcastRSSParser: NSObject, XMLParserDelegate {
     return df
   }()
 
-  static func formatPubDate(_ raw: String) -> String {
-    guard !raw.isEmpty else { return "" }
+  static func parsePubDate(_ raw: String) -> (timestamp: Double, text: String) {
+    guard !raw.isEmpty else { return (0, "") }
     for df in rfc2822Formats {
       if let d = df.date(from: raw) {
-        return displayDate.string(from: d)
+        return (d.timeIntervalSince1970, displayDate.string(from: d))
       }
     }
-    return String(raw.prefix(16))
+    return (0, String(raw.prefix(16)))
+  }
+
+  static func formatPubDate(_ raw: String) -> String {
+    parsePubDate(raw).text
+  }
+
+  private static let chapterRegex1 = try? NSRegularExpression(pattern: #"(?:cap[ií]tulo|cap\.?|epis[oó]dio|episode|ep\.?|part[e]?)\s*#?\s*(\d{1,4})\b"#, options: [.caseInsensitive])
+  private static let chapterRegex2 = try? NSRegularExpression(pattern: #"^\s*#?\s*(\d{1,4})\s*[\.\-:)\]]"#)
+
+  static func extractChapterNumber(from title: String) -> Int? {
+    let range = NSRange(title.startIndex..., in: title)
+    for rx in [chapterRegex1, chapterRegex2].compactMap({ $0 }) {
+      if let m = rx.firstMatch(in: title, range: range), let r = Range(m.range(at: 1), in: title), let n = Int(title[r]) {
+        return n
+      }
+    }
+    return nil
+  }
+
+  /// Ordena episódios do mais antigo para o mais novo (Cap 1 → Cap 2 → Cap 3) para a fila avançar sempre para o próximo capítulo.
+  static func chronologicalEpisodes(_ list: [PodcastEpisode], serialFeed: Bool = false) -> [PodcastEpisode] {
+    guard list.count > 1 else { return list }
+    let indexed = list.enumerated().map { (idx, ep) in
+      (idx: idx, ep: ep, titleNum: extractChapterNumber(from: ep.title))
+    }
+    let withEpNum = indexed.filter { $0.ep.episodeNumber != nil }.count
+    if withEpNum >= (indexed.count + 1) / 2 {
+      return indexed.sorted { a, b in
+        let sa = a.ep.seasonNumber ?? 0, sb = b.ep.seasonNumber ?? 0
+        if sa != sb { return sa < sb }
+        let ea = a.ep.episodeNumber ?? a.titleNum ?? Int.max
+        let eb = b.ep.episodeNumber ?? b.titleNum ?? Int.max
+        if ea != eb { return ea < eb }
+        if a.ep.pubTimestamp != b.ep.pubTimestamp { return a.ep.pubTimestamp < b.ep.pubTimestamp }
+        return a.idx > b.idx
+      }.map(\.ep)
+    }
+    let distinctTs = Set(indexed.map(\.ep.pubTimestamp).filter { $0 > 0 })
+    if distinctTs.count >= 2 {
+      return indexed.sorted { a, b in
+        if a.ep.pubTimestamp > 0 && b.ep.pubTimestamp > 0 && a.ep.pubTimestamp != b.ep.pubTimestamp {
+          return a.ep.pubTimestamp < b.ep.pubTimestamp
+        }
+        if let na = a.titleNum, let nb = b.titleNum, na != nb { return na < nb }
+        return a.idx > b.idx
+      }.map(\.ep)
+    }
+    let withTitleNum = indexed.filter { $0.titleNum != nil }.count
+    if withTitleNum >= 2 {
+      return indexed.sorted { a, b in
+        let na = a.titleNum ?? Int.max, nb = b.titleNum ?? Int.max
+        if na != nb { return na < nb }
+        return a.idx > b.idx
+      }.map(\.ep)
+    }
+    return serialFeed ? list : Array(list.reversed())
   }
 }
 
@@ -933,8 +1004,18 @@ struct PodcastDetailView: View {
 
   @State private var show: PodcastShow
   @State private var episodes: [PodcastEpisode] = []
+  @State private var oldestFirst = false
   @State private var loading = true
   @State private var failed = false
+
+  private var chronologicalQueueEpisodes: [PodcastEpisode] {
+    PodcastRSSParser.chronologicalEpisodes(episodes)
+  }
+
+  private var displayedEpisodes: [PodcastEpisode] {
+    let chrono = chronologicalQueueEpisodes
+    return oldestFirst ? chrono : Array(chrono.reversed())
+  }
 
   init(show: PodcastShow) {
     self.initialShow = show
@@ -973,13 +1054,13 @@ struct PodcastDetailView: View {
           // Ações: Ouvir último + Seguir
           HStack(spacing: 12) {
             Button {
-              if let first = episodes.first {
-                playEpisode(first)
+              if let target = oldestFirst ? displayedEpisodes.first : displayedEpisodes.first {
+                playEpisode(target)
               }
             } label: {
               HStack(spacing: 8) {
                 Image(systemName: "play.fill")
-                Text(L("Ouvir último"))
+                Text(oldestFirst ? L("Ouvir 1º episódio") : L("Ouvir último"))
                   .font(Theme.font(15, .bold))
               }
               .foregroundStyle(Theme.onPrism)
@@ -1025,9 +1106,30 @@ struct PodcastDetailView: View {
 
         // Lista de episódios
         VStack(alignment: .leading, spacing: 12) {
-          SectionHeader(title: L("Episódios"))
-            .padding(.horizontal, 20)
-            .padding(.top, 22)
+          HStack(alignment: .center) {
+            SectionHeader(title: L("Episódios"))
+            Spacer(minLength: 8)
+            if episodes.count > 1 {
+              Button {
+                Haptics.selection()
+                oldestFirst.toggle()
+              } label: {
+                HStack(spacing: 4) {
+                  Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 11, weight: .semibold))
+                  Text(oldestFirst ? L("Do 1º episódio") : L("Mais novos"))
+                    .font(Theme.font(12, .semibold))
+                }
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .glassCapsule(interactive: true)
+              }
+              .buttonStyle(.plain)
+            }
+          }
+          .padding(.horizontal, 20)
+          .padding(.top, 22)
 
           if loading {
             HStack(spacing: 10) {
@@ -1042,10 +1144,11 @@ struct PodcastDetailView: View {
             EmptyStateView(icon: "antenna.radiowaves.left.and.right.slash", title: L("Feed indisponível"), message: L("Não foi possível carregar os episódios deste podcast agora."))
               .padding(.top, 16)
           } else {
+            let shown = displayedEpisodes
             LazyVStack(spacing: 0) {
-              ForEach(Array(episodes.enumerated()), id: \.element.id) { idx, ep in
+              ForEach(Array(shown.enumerated()), id: \.element.id) { idx, ep in
                 episodeRow(ep)
-                if idx < episodes.count - 1 {
+                if idx < shown.count - 1 {
                   Divider().overlay(Theme.hairline).padding(.horizontal, 20)
                 }
               }
@@ -1189,7 +1292,8 @@ struct PodcastDetailView: View {
       player.togglePlayPause()
       return
     }
-    let queue = episodes.map { $0.asTrack(show: show) }
+    // Fila SEMPRE em ordem cronológica (Cap 1 → Cap 2 → Cap 3): terminar o Cap 2 sempre avança para o Cap 3!
+    let queue = chronologicalQueueEpisodes.map { $0.asTrack(show: show) }
     player.play(tr, in: queue, context: show.title)
     if !app.showCarMode {
       app.showPlayer = true

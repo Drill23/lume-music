@@ -640,7 +640,7 @@ final class AudioPlayer: ObservableObject {
         currentIndex = 0
       }
       startCurrentTrack()
-    } else if autoplayRadio, let cur = currentTrack {
+    } else if autoplayRadio, let cur = currentTrack, cur.sourceService != "Podcast", cur.sourceService != "Radio" {
       let gen = playGen
       Task {
         await appendRadio(for: cur, expectedGen: gen)
@@ -1266,6 +1266,9 @@ final class AudioPlayer: ObservableObject {
 
   /// Fim da faixa — usado pelo fim natural e pelo "pular silêncio" (mesmo caminho: sleep timer, repetir uma, fila/rádio).
   private func handleTrackEnded(skipped: Bool) {
+    if let tr = currentTrack, tr.sourceService == "Podcast" {
+      PodcastStore.shared.markPlayed(tr.id, played: true)
+    }
     if sleepTimerOption == .endOfTrack {
       sleepTimerOption = .off
       sleepRemainingSeconds = 0
@@ -1964,6 +1967,9 @@ extension AudioPlayer {
   /// "Fim da faixa" antes da hora (posição < duração − 8 s, duração > 30 s): NÃO avança. Resolve o stream de novo e continua
   /// da posição (no máximo 2 tentativas por faixa); se falhar, pausa e mostra o erro. true = tratado aqui.
   fileprivate func handleEarlyEnd(item: AVPlayerItem, track: Track, gen: Int) -> Bool {
+    // Podcasts (MP3 VBR / inserção dinâmica de anúncios) frequentemente têm duração estimada diferente da real:
+    // nunca tratar o fim natural de um episódio como erro de stream do YouTube.
+    guard track.sourceService != "Podcast", track.sourceService != "Radio" else { return false }
     guard !LibraryStore.shared.isDownloaded(track) else { return false }
     let pos = livePosition()
     var d = item.duration.seconds

@@ -262,7 +262,7 @@ function addToQueue(t) {
 let radioBusy = false;
 async function extendRadio(silent) {
   const seed = S.cur || S.queue[S.queue.length - 1];
-  if (!seed || radioBusy || isLive(seed)) return false;
+  if (!seed || radioBusy || isLive(seed) || seed.sourceService === 'Podcast') return false;
   radioBusy = true;
   try {
     const art = mainArtist(seed.artist);
@@ -321,7 +321,7 @@ setInterval(() => {
     S.acc.totalListeningSeconds = (S.acc.totalListeningSeconds || 0) + 0.25;
     if (!S.counted && S.listened >= 30) { S.counted = true; recordPlay(S.cur); }
   }
-  if (!d || isLive(S.cur)) return;
+  if (!d || isLive(S.cur) || S.cur.sourceService === 'Podcast') return;
   const dur = isFinite(d.duration) ? d.duration : 0, cur = d.currentTime || 0;
   const raw = S.acc.preferences.crossfadeSeconds, xf = raw < 0 ? 4.5 : raw;
   if (xf > 0 && S.playing && !S.xfading && S.repeat !== 'one' && dur > xf + 6 && S.idx + 1 < S.queue.length) {
@@ -440,7 +440,8 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('.act-fav')) { e.stopPropagation(); toggleFav(t, e.target.closest('.act-fav')); return; }
   if (e.target.closest('.act-more')) { e.stopPropagation(); trackMenu(t, e, L); return; }
   if (S.cur && S.cur.id === t.id && activeDeck().getAttribute('src')) { togglePlay(); return; }
-  if (L.o.single) playOne(t, L.ctx); else playList(L.tracks, i, L.ctx);
+  if (L.o.playQueue) { const qi = L.o.playQueue.findIndex(x => x.id === t.id); playList(L.o.playQueue, qi >= 0 ? qi : 0, L.ctx); }
+  else if (L.o.single) playOne(t, L.ctx); else playList(L.tracks, i, L.ctx);
 });
 document.addEventListener('contextmenu', (e) => {
   const listEl = e.target.closest('[data-list]');
@@ -593,7 +594,7 @@ VIEWS.home = async (el, p, c) => {
   const quick = [];
   quick.push({ title: 'Músicas curtidas', sub: `${favs.length} músicas`, icon: 'heartf', go: ['library', { tab: 'favs' }] });
   quick.push({ title: forYouLabel(), sub: 'Inéditas na sua conta', icon: 'spark', go: ['foryou'] });
-  a.playlists.slice(0, 4).forEach(pl => { const ts = tracksOf(pl.trackIds); quick.push({ title: pl.name, sub: `${ts.length} músicas`, img: ts[0] && ts[0].artworkURL, go: ['playlist', { id: pl.id }] }); });
+  a.playlists.slice(0, 4).forEach(pl => { const ts = tracksOf(pl.trackIds); quick.push({ title: pl.name, sub: `${ts.length} músicas`, img: (ts[0] && ts[0].artworkURL) || pl.artworkURL, go: ['playlist', { id: pl.id }] }); });
   recents.slice(0, Math.max(0, 6 - quick.length)).forEach(t => quick.push({ title: t.title, sub: t.artist, img: t.artworkURL || PH, track: t }));
 
   el.innerHTML = `
@@ -829,7 +830,7 @@ VIEWS.library = async (el, p) => {
   const body = $('#libBody');
   if (tab === 'playlists') {
     const favs = tracksOf(a.favoriteIds);
-    const items = [{ id: '__favs', title: 'Músicas curtidas', artist: `${favs.length} músicas`, artworkURL: '' }].concat(a.playlists.map(pl => { const ts = tracksOf(pl.trackIds); return { id: pl.id, title: pl.name, artist: `${ts.length} músicas`, artworkURL: ts[0] ? ts[0].artworkURL : '' }; }));
+    const items = [{ id: '__favs', title: 'Músicas curtidas', artist: `${favs.length} músicas`, artworkURL: '' }].concat(a.playlists.map(pl => { const ts = tracksOf(pl.trackIds); return { id: pl.id, title: pl.name, artist: `${ts.length} músicas`, artworkURL: (ts[0] && ts[0].artworkURL) || pl.artworkURL || '' }; }));
     const key = 'L' + (++listSeq);
     LISTS[key] = { tracks: items, ctx: '', o: { onClick: (t) => t.id === '__favs' ? go('library', { tab: 'favs' }, true) : go('playlist', { id: t.id }) } };
     body.innerHTML = `<div class="grid" data-list="${key}">${items.map((t, i) => `<button class="card" data-i="${i}"><div class="card-art">${t.id === '__favs' ? `<div style="width:100%;height:100%;display:grid;place-items:center;background:var(--prism);color:var(--on-prism)"><svg class="ic" style="width:56px;height:56px"><use href="#i-heartf"/></svg></div>` : t.artworkURL ? `<img loading="lazy" src="${esc(hiRes(t.artworkURL))}" alt="">` : `<div style="width:100%;height:100%;display:grid;place-items:center;background:var(--prism-soft);color:var(--text-2)"><svg class="ic" style="width:44px;height:44px"><use href="#i-library"/></svg></div>`}</div><div class="card-title">${esc(t.title)}</div><div class="card-sub">${esc(t.artist)}</div></button>`).join('')}</div>`;
@@ -860,7 +861,7 @@ VIEWS.playlist = async (el, p) => {
   const pl = S.acc.playlists.find(x => x.id === p.id);
   if (!pl) { el.innerHTML = '<div class="empty"><strong>Playlist não encontrada</strong>Ela pode ter sido apagada.</div>'; return; }
   const ts = tracksOf(pl.trackIds);
-  el.innerHTML = collHeader({ kicker: 'Playlist', title: pl.name, meta: `${ts.length} músicas${totalMin(ts)}`, mosaic: ts.map(t => t.artworkURL).filter(Boolean), art: ts[0] && ts[0].artworkURL, icon: 'library', actions: playBtns() + `<button class="icon-btn round lg" id="plMore" title="Mais opções">${ic('more')}</button>` })
+  el.innerHTML = collHeader({ kicker: 'Playlist', title: pl.name, meta: `${ts.length} músicas${totalMin(ts)}`, mosaic: ts.map(t => t.artworkURL).filter(Boolean), art: (ts[0] && ts[0].artworkURL) || pl.artworkURL, icon: 'library', actions: playBtns() + `<button class="icon-btn round lg" id="plMore" title="Mais opções">${ic('more')}</button>` })
     + trackList(ts, pl.name, { playlistId: pl.id, empty: 'Use o menu ⋯ de qualquer música e escolha “Adicionar à playlist”.', emptyTitle: 'Playlist vazia' });
   bindPlayBtns(ts, pl.name);
   $('#plMore').onclick = (e) => openMenu([
@@ -943,13 +944,67 @@ VIEWS.podcasts = async (el, p, c) => {
   $('#podGrid').innerHTML = items.length ? `<div class="grid" data-list="${key}">${items.map((t, i) => `<button class="card" data-i="${i}"><div class="card-art"><img loading="lazy" src="${esc(t.artworkURL)}" alt=""></div><div class="card-title">${esc(t.title)}</div><div class="card-sub">${esc(t.artist)}</div></button>`).join('')}</div>` : '<div class="empty"><strong>Nada encontrado</strong>Tente outra palavra.</div>';
 };
 
+function extractPodcastChapterNum(title) {
+  if (!title) return null;
+  const m = title.match(/(?:cap[ií]tulo|cap\.?|epis[oó]dio|episode|ep\.?|part[e]?)\s*#?\s*(\d{1,4})\b/i)
+    || title.match(/^\s*#?\s*(\d{1,4})\s*[\.\-:)\]]/);
+  return m ? parseInt(m[1], 10) : null;
+}
+
+// Ordena episódios do mais antigo para o mais novo (Cap 1 -> Cap 2 -> Cap 3) para a fila de reprodução avançar sempre para o próximo capítulo!
+function chronologicalPodcastEpisodes(list) {
+  if (!list || list.length <= 1) return (list || []).slice();
+  const indexed = list.map((ep, idx) => ({
+    ep, idx,
+    epNum: ep.episodeNumber > 0 ? ep.episodeNumber : null,
+    season: ep.seasonNumber > 0 ? ep.seasonNumber : 0,
+    ts: ep.pubTimestamp > 0 ? ep.pubTimestamp : 0,
+    titleNum: extractPodcastChapterNum(ep.title),
+  }));
+  const withEpNum = indexed.filter(x => x.epNum !== null).length;
+  if (withEpNum >= Math.ceil(indexed.length / 2)) {
+    return indexed.sort((a, b) => {
+      if (a.season !== b.season) return a.season - b.season;
+      const an = a.epNum ?? a.titleNum ?? 999999, bn = b.epNum ?? b.titleNum ?? 999999;
+      if (an !== bn) return an - bn;
+      if (a.ts !== b.ts) return a.ts - b.ts;
+      return b.idx - a.idx;
+    }).map(x => x.ep);
+  }
+  const distinctTs = new Set(indexed.filter(x => x.ts > 0).map(x => x.ts));
+  if (distinctTs.size >= 2) {
+    return indexed.sort((a, b) => {
+      if (a.ts && b.ts && a.ts !== b.ts) return a.ts - b.ts;
+      if (a.titleNum !== null && b.titleNum !== null && a.titleNum !== b.titleNum) return a.titleNum - b.titleNum;
+      return b.idx - a.idx;
+    }).map(x => x.ep);
+  }
+  const withTitleNum = indexed.filter(x => x.titleNum !== null).length;
+  if (withTitleNum >= 2) {
+    return indexed.sort((a, b) => {
+      const an = a.titleNum ?? 999999, bn = b.titleNum ?? 999999;
+      if (an !== bn) return an - bn;
+      return b.idx - a.idx;
+    }).map(x => x.ep);
+  }
+  return list[0].serialFeed ? list.slice() : list.slice().reverse();
+}
+
 VIEWS.podcast = async (el, p, c) => {
-  el.innerHTML = collHeader({ kicker: 'Podcast', title: p.title || 'Podcast', meta: p.artist || '', art: p.art, bgImg: p.art, actions: `<button class="play-btn prism" id="collPlay">${ic('play')}</button>` }) + `<div id="epList">${skelRows(8)}</div>`;
+  el.innerHTML = collHeader({ kicker: 'Podcast', title: p.title || 'Podcast', meta: p.artist || '', art: p.art, bgImg: p.art, actions: `<button class="play-btn prism" id="collPlay">${ic('play')}</button><button class="btn btn-ghost btn-sm" id="podSortBtn">Do 1º episódio</button>` }) + `<div id="epList">${skelRows(8)}</div>`;
   const eps = await getJSON('/api/podcasts?feed=' + encodeURIComponent(p.feed), []);
   if (!c.alive()) return;
   const list = (eps || []).map(t => Object.assign({ artworkURL: p.art, sourceService: 'Podcast' }, t, { artworkURL: t.artworkURL || p.art }));
-  $('#epList').innerHTML = trackList(list, p.title, { albumHead: 'Publicado', albumCol: t => t.album || '', empty: 'O feed desse podcast não respondeu agora.', emptyTitle: 'Sem episódios' });
-  $('#collPlay').onclick = () => list.length && playList(list, 0, p.title);
+  const chrono = chronologicalPodcastEpisodes(list);
+  let oldestFirst = false;
+  const drawList = () => {
+    const shown = oldestFirst ? chrono : chrono.slice().reverse();
+    $('#podSortBtn').textContent = oldestFirst ? 'Mais novos primeiro' : 'Do 1º episódio';
+    $('#epList').innerHTML = trackList(shown, p.title, { playQueue: chrono, albumHead: 'Publicado', albumCol: t => t.album || '', empty: 'O feed desse podcast não respondeu agora.', emptyTitle: 'Sem episódios' });
+  };
+  drawList();
+  $('#podSortBtn').onclick = () => { oldestFirst = !oldestFirst; drawList(); };
+  $('#collPlay').onclick = () => { if (chrono.length) { const startIdx = oldestFirst ? 0 : chrono.length - 1; playList(chrono, startIdx, p.title); } };
 };
 
 VIEWS.offline = async (el) => {
@@ -1054,7 +1109,7 @@ function paintChrome() {
 function renderSidePlaylists() {
   const box = $('#sidePlaylists'), pls = S.acc.playlists;
   if (!pls.length) { box.innerHTML = '<div class="side-empty">Crie uma playlist com o + ou pelo menu de qualquer música.</div>'; return; }
-  box.innerHTML = pls.map(p => { const t = tracksOf(p.trackIds); return `<button class="pl-link${route().v === 'playlist' && route().p.id === p.id ? ' on' : ''}" data-pl="${esc(p.id)}" title="${esc(p.name)}"><span class="pl-mini">${t[0] && t[0].artworkURL ? `<img src="${esc(t[0].artworkURL)}" alt="">` : ic('library')}</span><span class="pl-link-text"><span class="pl-link-name" style="display:block">${esc(p.name)}</span><span class="pl-link-sub" style="display:block">Playlist · ${t.length}</span></span></button>`; }).join('');
+  box.innerHTML = pls.map(p => { const t = tracksOf(p.trackIds); const cover = (t[0] && t[0].artworkURL) || p.artworkURL; return `<button class="pl-link${route().v === 'playlist' && route().p.id === p.id ? ' on' : ''}" data-pl="${esc(p.id)}" title="${esc(p.name)}"><span class="pl-mini">${cover ? `<img src="${esc(cover)}" alt="">` : ic('library')}</span><span class="pl-link-text"><span class="pl-link-name" style="display:block">${esc(p.name)}</span><span class="pl-link-sub" style="display:block">Playlist · ${t.length}</span></span></button>`; }).join('');
   $$('.pl-link', box).forEach(b => b.onclick = () => go('playlist', { id: b.dataset.pl }));
 }
 function applyTheme() {
