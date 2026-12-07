@@ -1,20 +1,27 @@
 {
-  "versionName": "7.0.4",
-  "build": 52,
+  "versionName": "7.0.5",
+  "build": 53,
   "mandatory": false,
-  "notes": "Lume Music 7.0.4 — desempenho e reprodução. Carregamento das abas revisado, validação de streams antes do cache e orientação para importar curtidas por arquivo.",
+  "notes": "Lume Music 7.0.5 — fluidez real nas telas e abas, player corrigido ao recolher, reprodução online/offline estável, sincronização 100% completa de playlists entre Celular, Windows e TV e podcasts avançando os capítulos na ordem correta.",
   "android": {
-    "build": 52,
-    "versionName": "7.0.4",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v7.0.4/Lume-Music-Android.apk",
-    "notes": "Lume Music 7.0.4 — desempenho e reprodução. Carregamento das abas revisado, validação de streams antes do cache e orientação para importar curtidas por arquivo. Ajuste no endereço de pareamento anunciado pela TV.",
+    "build": 53,
+    "versionName": "7.0.5",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v7.0.5/Lume-Music-Android.apk",
+    "notes": "Lume Music 7.0.5 — rolagem e abas mais fluidas, player sem faixa ao recolher, reprodução online e offline estável, Lume Link com TV e Windows sincronizando 100% das playlists, importação de curtidas do Amazon Music e podcasts avançando capítulos na ordem correta.",
     "mandatory": false
   },
   "ios": {
-    "build": 52,
-    "versionName": "7.0.4",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v7.0.4/Lume-Music-iPhone.ipa",
-    "notes": "Lume Music 7.0.4 — desempenho e reprodução. Carregamento das abas revisado, validação de streams antes do cache e orientação para importar curtidas por arquivo. Ajustes no fechamento do player e na recuperação de downloads MP3.",
+    "build": 53,
+    "versionName": "7.0.5",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v7.0.5/Lume-Music-iPhone.ipa",
+    "notes": "Lume Music 7.0.5 — rolagem e troca de abas fluidas no iOS, player recolhendo liso sem faixa nem corte nos botões, reprodução online/offline corrigida, Lume Link com TV e Windows sincronizando 100% das playlists, curtidas do Amazon Music e podcasts avançando os capítulos na ordem correta.",
+    "mandatory": false
+  },
+  "windows": {
+    "build": 53,
+    "versionName": "7.0.5",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v7.0.5/Lume-Music-Windows-Instalador.exe",
+    "notes": "Lume Music 7.0.5 — sincronização 100% completa e bidirecional das playlists pelo QR Code (Celular ↔ Windows), reprodução online mais estável e podcasts avançando os capítulos na ordem correta.",
     "mandatory": false
   }
 }
