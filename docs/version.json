@@ -1,20 +1,20 @@
 {
-  "versionName": "7.0.2",
-  "build": 50,
+  "versionName": "7.0.4",
+  "build": 52,
   "mandatory": false,
-  "notes": "Lume Music 7.0.2 — correção importante no Pix e na câmera QR ✨\n\n• Pagamento Pix corrigido com e-mail do comprador (aprovação mais rápida no Mercado Pago e recibo do código)\n• Ativação automática de compras Pix e Stripe ao abrir ou voltar para o app (destrava pedidos antigos aguardando ativação)\n• Proteção contra Pix duplicado + código vitalício visível e copiável em Ajustes › Seu acesso\n• Câmera preta no leitor QR (Conectar TV ou Windows) corrigida no Android e iPhone\n\nInstale por cima, sem desinstalar: suas playlists, curtidas e acesso continuam.\nDownloads: https://lume-music-enq.pages.dev",
+  "notes": "Lume Music 7.0.4 — desempenho e reprodução. Carregamento das abas revisado, validação de streams antes do cache e orientação para importar curtidas por arquivo.",
   "android": {
-    "build": 50,
-    "versionName": "7.0.2",
-    "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
-    "notes": "Lume Music 7.0.2 — correção importante no Pix e na câmera QR ✨\n\n• Pagamento Pix corrigido com e-mail do comprador (aprovação mais rápida no Mercado Pago e recibo do código)\n• Ativação automática de compras Pix e Stripe ao abrir ou voltar para o app (destrava pedidos antigos aguardando ativação)\n• Proteção contra Pix duplicado + código vitalício visível e copiável em Ajustes › Seu acesso\n• Câmera preta no leitor QR (Conectar TV ou Windows) corrigida no Android e iPhone\n\nInstale por cima, sem desinstalar: suas playlists, curtidas e acesso continuam.\nDownloads: https://lume-music-enq.pages.dev",
+    "build": 52,
+    "versionName": "7.0.4",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v7.0.4/Lume-Music-Android.apk",
+    "notes": "Lume Music 7.0.4 — desempenho e reprodução. Carregamento das abas revisado, validação de streams antes do cache e orientação para importar curtidas por arquivo. Ajuste no endereço de pareamento anunciado pela TV.",
     "mandatory": false
   },
   "ios": {
-    "build": 51,
-    "versionName": "7.0.3",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v7.0.3/Lume-Music-iPhone.ipa",
-    "notes": "Lume Music 7.0.3 (iPhone) — rolagem 120 Hz ProMotion ultrafluida ✨\n\n• Otimização completa de Liquid Glass (iOS 26) e ProMotion 120 Hz para iPhone 17 Pro e iPhones Pro\n• Fim dos engasgos na rolagem com música tocando (mini-player 100% GPU + sombras leves + capas pré-decodificadas fora da main thread)\n• Listas longas de álbuns, playlists e Início agora carregam sob demanda (LazyVStack)\n\nInstale por cima, sem desinstalar: suas playlists, curtidas e acesso continuam.\nDownloads: https://lume-music-enq.pages.dev",
+    "build": 52,
+    "versionName": "7.0.4",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v7.0.4/Lume-Music-iPhone.ipa",
+    "notes": "Lume Music 7.0.4 — desempenho e reprodução. Carregamento das abas revisado, validação de streams antes do cache e orientação para importar curtidas por arquivo. Ajustes no fechamento do player e na recuperação de downloads MP3.",
     "mandatory": false
   }
 }
