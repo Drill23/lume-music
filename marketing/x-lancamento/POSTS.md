@@ -4,29 +4,25 @@ Banners (1600×900, formato 16:9 do X): `lume-banner-pt.png` e `lume-banner-en.p
 
 ## 🇧🇷 Português (com lume-banner-pt.png)
 
-Seu player de música não tem toca-discos.
+Seu player de música, agora em Liquid Glass. ✨
 
-O Lume tem. 🎶
+Visual moderno, fluido e transparente em cada toque. Sem anúncios, no iPhone, Android, Windows e Fire Stick.
 
-Vinil girando, fita K7 e ondas que dançam com a música. Sem anúncios, no iPhone, Android, Windows e Fire Stick.
-
-Instala e me conta qual palco você escolheu 👇
+Instala e me conta o que achou 👇
 https://lume-music-enq.pages.dev/
 
-#LumeMusic #Música #App
+#LumeMusic #LiquidGlass #Música
 
 ## 🇺🇸 English (with lume-banner-en.png)
 
-Your music player has no turntable.
+Your music player, now in Liquid Glass. ✨
 
-Lume does. 🎶
+A modern, fluid, translucent look in every tap. No ads, on iPhone, Android, Windows and Fire Stick.
 
-Spinning vinyl, cassette tape and waves that dance to your music. No ads, on iPhone, Android, Windows and Fire Stick.
-
-Install it and tell me which stage you picked 👇
+Install it and tell me what you think 👇
 https://lume-music-enq.pages.dev/
 
-#LumeMusic #Music #App
+#LumeMusic #LiquidGlass #Music
 
 ## Destino (link)
 
