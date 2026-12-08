@@ -1,0 +1,40 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+:root{--ink:#F5F5F7;--grad:linear-gradient(92deg,#FF9466 0%,#FF5C9A 34%,#A77BFF 68%,#62B6FF 100%)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1600px;height:900px;overflow:hidden;background:#07070A}
+body{font-family:"Inter","Inter Display",-apple-system,sans-serif;color:var(--ink);position:relative;-webkit-font-smoothing:antialiased}
+.glow{position:absolute;inset:0;background:
+ radial-gradient(700px 600px at 8% 90%,rgba(255,92,154,.34),transparent 70%),
+ radial-gradient(800px 700px at 82% 40%,rgba(167,123,255,.36),transparent 70%),
+ radial-gradient(600px 500px at 98% 100%,rgba(98,182,255,.28),transparent 70%)}
+.brand{position:absolute;left:84px;top:64px;display:flex;align-items:center;gap:16px;font-size:26px;font-weight:600;letter-spacing:-.01em}
+.brand img{width:52px;height:52px;border-radius:13px;box-shadow:0 0 0 1px rgba(255,255,255,.14)}
+.copy{position:absolute;left:84px;top:178px;width:800px}
+.eyebrow{font-size:20px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;background:var(--grad);-webkit-background-clip:text;color:transparent;display:inline-block}
+h1{white-space:nowrap;margin-top:22px;font-size:70px;line-height:1.02;font-weight:800;letter-spacing:-.04em}
+h1 .g{background:var(--grad);-webkit-background-clip:text;color:transparent}
+.sub{margin-top:28px;font-size:29px;line-height:1.4;color:rgba(245,245,247,.72);max-width:640px;letter-spacing:-.01em}
+.cta{position:absolute;left:84px;bottom:68px;display:flex;align-items:center;gap:22px}
+.btn{height:68px;padding:0 34px;border-radius:34px;background:var(--grad);color:#14101c;font-size:27px;font-weight:700;display:flex;align-items:center;letter-spacing:-.01em}
+.url{font-size:25px;font-weight:600;color:rgba(245,245,247,.85)}
+.plat{position:absolute;left:84px;bottom:160px;font-size:20px;font-weight:600;color:rgba(245,245,247,.5);letter-spacing:.04em}
+.phone{position:absolute;width:330px;aspect-ratio:720/1565;border-radius:54px;padding:9px;background:#050506;
+ box-shadow:0 0 0 2px #3d3d43,0 0 0 4px #18181b,0 0 0 5px rgba(255,255,255,.16),0 40px 90px rgba(0,0,0,.65)}
+.phone img{width:100%;height:100%;display:block;border-radius:46px;object-fit:cover}
+.p1{left:1060px;top:70px;transform:rotate(-5deg);z-index:2}
+.p2{left:1300px;top:150px;transform:rotate(4deg);z-index:1;width:300px}
+.p0{left:850px;top:190px;transform:rotate(-10deg);z-index:1;width:290px;opacity:.95}
+</style></head><body>
+<div class="glow"></div>
+<div class="brand"><img src="mark.png">Lume Music</div>
+<div class="copy">
+ <div class="eyebrow">__EYEBROW__</div>
+ <h1>__H1__</h1>
+ <p class="sub">__SUB__</p>
+</div>
+<div class="plat">__PLAT__</div>
+<div class="cta"><div class="btn">__BTN__</div><div class="url">lume-music-enq.pages.dev</div></div>
+<div class="phone p0"><img src="k7.webp"></div>
+<div class="phone p2"><img src="ondas.webp"></div>
+<div class="phone p1"><img src="vinil.webp"></div>
+</body></html>
