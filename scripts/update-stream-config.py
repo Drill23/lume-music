@@ -38,17 +38,10 @@ PROBE_VIDEO_IDS = [
     "FM-PYZU1G78",  # Faixa oficial YouTube Music (Pop 2)
 ]
 
+# 09/12/2026: IOS_PRODUCER FORA do config remoto. Ele só entrega áudio puro itag 140 (MP4 fragmentado) e o
+# AVPlayer do iPhone lê esse arquivo com a DURAÇÃO EM DOBRO (a música acaba e fica o mesmo tempo em silêncio).
+# Os iPhones até a 7.0.6 não têm a proteção; o Windows já traz o ios_producer embutido no próprio app.
 BASELINE_CLIENTS = [
-    {
-        "id": "ios_producer",
-        "clientName": "IOS_PRODUCER",
-        "clientVersion": "0.147.945",
-        "deviceMake": "Apple",
-        "deviceModel": "iPhone16,2",
-        "osName": "iPhone",
-        "osVersion": "18.3.2.22D82",
-        "userAgent": "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-    },
     {
         "id": "android",
         "clientName": "ANDROID",
@@ -109,7 +102,7 @@ def fetch_ytdlp_versions() -> dict[str, dict]:
         return {}
     found: dict[str, dict] = {}
     # Procura blocos de clientName conhecidos no INNERTUBE_CLIENTS do yt-dlp
-    for cname in ("IOS_PRODUCER", "ANDROID", "ANDROID_VR", "IOS", "ANDROID_MUSIC"):
+    for cname in ("ANDROID", "ANDROID_VR", "IOS", "ANDROID_MUSIC"):
         pattern = re.compile(
             rf"'clientName':\s*'{cname}'.*?'clientVersion':\s*'([^']+)'",
             re.DOTALL,
