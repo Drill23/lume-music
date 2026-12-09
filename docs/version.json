@@ -11,10 +11,10 @@
     "mandatory": false
   },
   "ios": {
-    "build": 53,
-    "versionName": "7.0.5",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v7.0.5/Lume-Music-iPhone.ipa",
-    "notes": "Lume Music 7.0.5 — rolagem e troca de abas fluidas no iOS, player recolhendo liso sem faixa nem corte nos botões, reprodução online/offline corrigida, Lume Link com TV e Windows sincronizando 100% das playlists, curtidas do Amazon Music e podcasts avançando os capítulos na ordem correta.",
+    "build": 55,
+    "versionName": "7.0.7",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v7.0.7/Lume-Music-iPhone.ipa",
+    "notes": "Lume Music 7.0.7 — corrige a música que tocava até o fim e depois ficava o mesmo tempo em silêncio (duração em dobro no iPhone). Agora cada música termina na hora certa e passa sozinha para a próxima, inclusive as baixadas.",
     "mandatory": false
   },
   "windows": {
