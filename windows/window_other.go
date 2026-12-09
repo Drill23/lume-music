@@ -18,3 +18,14 @@ func openFallbackBrowser(appURL, profileDir string) {
 		_ = exec.Command("open", appURL).Start()
 	}
 }
+
+func openExternalURL(rawURL string) error {
+	if runtime.GOOS == "darwin" {
+		return exec.Command("open", rawURL).Start()
+	}
+	return nil
+}
+
+func launchInstallerFile(filePath string) error {
+	return openExternalURL(filePath)
+}

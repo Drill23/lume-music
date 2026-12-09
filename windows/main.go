@@ -40,6 +40,13 @@ var webFS embed.FS
 //go:embed assets/cacert.pem
 var embeddedCACerts []byte
 
+const (
+	appVersion            = "7.0.6"
+	appBuild              = 54
+	panelAPIBase          = "https://lume-music-painel.adriano-s-almeida.chatgpt.site"
+	streamConfigBuiltDate = "2026-12-09T00:00:00Z"
+)
+
 var (
 	tlsOnce sync.Once
 	tlsCfg  *tls.Config
@@ -224,7 +231,8 @@ type StreamClient struct {
 }
 
 type StreamConfig struct {
-	Clients []StreamClient `json:"clients"`
+	UpdatedAt string         `json:"updatedAt,omitempty"`
+	Clients   []StreamClient `json:"clients"`
 }
 
 type ResolvedStream struct {
@@ -233,14 +241,16 @@ type ResolvedStream struct {
 	Bitrate   int               `json:"bitrate"`
 	MimeType  string            `json:"mimeType"`
 	AudioOnly bool              `json:"audioOnly"`
+	ClientID  string            `json:"-"`
+	Itag      int               `json:"itag,omitempty"`
 	ExpiresAt time.Time         `json:"-"`
 }
 
 var defaultClients = []StreamClient{
 	{
-		ID: "android_20_08", ClientName: "ANDROID", ClientVersion: "20.08.41",
-		OSName: "Android", OSVersion: "13", AndroidSdkVersion: 33,
-		UserAgent: "com.google.android.youtube/20.08.41 (Linux; U; Android 13; en_US) gzip",
+		ID: "ios_producer", ClientName: "IOS_PRODUCER", ClientVersion: "0.147.945",
+		DeviceMake: "Apple", DeviceModel: "iPhone16,2", OSName: "iPhone", OSVersion: "18.3.2.22D82",
+		UserAgent: "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
 	},
 	{
 		ID: "android_20_05", ClientName: "ANDROID", ClientVersion: "20.05.46",
@@ -248,14 +258,19 @@ var defaultClients = []StreamClient{
 		UserAgent: "com.google.android.youtube/20.05.46 (Linux; U; Android 14; en_US) gzip",
 	},
 	{
+		ID: "android_20_03", ClientName: "ANDROID", ClientVersion: "20.03.35",
+		OSName: "Android", OSVersion: "14", AndroidSdkVersion: 34,
+		UserAgent: "com.google.android.youtube/20.03.35 (Linux; U; Android 14; en_US) gzip",
+	},
+	{
 		ID: "android_v2", ClientName: "ANDROID", ClientVersion: "20.10.38",
 		OSName: "Android", OSVersion: "14", AndroidSdkVersion: 34,
 		UserAgent: "com.google.android.youtube/20.10.38 (Linux; U; Android 14; en_US) gzip",
 	},
 	{
-		ID: "android_20_03", ClientName: "ANDROID", ClientVersion: "20.03.35",
-		OSName: "Android", OSVersion: "14", AndroidSdkVersion: 34,
-		UserAgent: "com.google.android.youtube/20.03.35 (Linux; U; Android 14; en_US) gzip",
+		ID: "android_20_08", ClientName: "ANDROID", ClientVersion: "20.08.41",
+		OSName: "Android", OSVersion: "13", AndroidSdkVersion: 33,
+		UserAgent: "com.google.android.youtube/20.08.41 (Linux; U; Android 13; en_US) gzip",
 	},
 	{
 		ID: "android", ClientName: "ANDROID", ClientVersion: "21.26.364",
@@ -272,20 +287,25 @@ var defaultClients = []StreamClient{
 // ---------- App State & Global Services ----------
 
 type App struct {
-	mu           sync.RWMutex
-	dataDir      string
-	offlineDir   string
-	state        AccountState
-	clients      []StreamClient
-	streamCache  map[string]ResolvedStream
-	videoIDCache map[string]string
-	pairToken    string
-	pairHost     string
-	pairPort     int
-	deviceName   string
-	sseClients   map[chan string]struct{}
-	httpClient   *http.Client
-	lastHit      atomic.Int64
+	mu                     sync.RWMutex
+	dataDir                string
+	offlineDir             string
+	state                  AccountState
+	clients                []StreamClient
+	preferredClient        string
+	demotedUntil           map[string]time.Time
+	lastForceConfigRefresh time.Time
+	streamCache            map[string]ResolvedStream
+	videoIDCache           map[string]string
+	pairToken              string
+	pairHost               string
+	pairPort               int
+	deviceName             string
+	sseClients             map[chan string]struct{}
+	httpClient             *http.Client
+	probeClient            *http.Client
+	streamClient           *http.Client
+	lastHit                atomic.Int64
 }
 
 func newApp() *App {
@@ -305,6 +325,7 @@ func newApp() *App {
 		dataDir:      dir,
 		offlineDir:   offDir,
 		clients:      append([]StreamClient(nil), defaultClients...),
+		demotedUntil: make(map[string]time.Time),
 		streamCache:  make(map[string]ResolvedStream),
 		videoIDCache: make(map[string]string),
 		pairToken:    strings.ToUpper(hex.EncodeToString(tokBytes)),
@@ -312,10 +333,12 @@ func newApp() *App {
 		deviceName:   host,
 		sseClients:   make(map[chan string]struct{}),
 		httpClient:   newHTTPClient(18 * time.Second),
+		probeClient:  newHTTPClient(6 * time.Second),
+		streamClient: newHTTPClient(0),
 	}
 	a.state = defaultAccountState()
 	a.loadState()
-	go a.refreshRemoteStreamConfig()
+	go a.refreshRemoteStreamConfig(false)
 	return a
 }
 
@@ -506,10 +529,20 @@ func isKnownBrokenStreamClient(c StreamClient) bool {
 	return false
 }
 
-func (a *App) refreshRemoteStreamConfig() {
+func (a *App) refreshRemoteStreamConfig(force bool) bool {
+	if force {
+		a.mu.Lock()
+		if time.Since(a.lastForceConfigRefresh) < 2*time.Minute {
+			a.mu.Unlock()
+			return false
+		}
+		a.lastForceConfigRefresh = time.Now()
+		a.mu.Unlock()
+	}
 	urls := []string{
 		"https://raw.githubusercontent.com/Drill23/lume-music/main/docs/stream-config.json",
 		"https://lume-music-enq.pages.dev/stream-config.json",
+		"https://drill23.github.io/lume-music/stream-config.json",
 	}
 	for _, u := range urls {
 		resp, err := a.httpClient.Get(u)
@@ -521,9 +554,17 @@ func (a *App) refreshRemoteStreamConfig() {
 		var cfg StreamConfig
 		if resp.StatusCode == 200 && json.Unmarshal(body, &cfg) == nil && len(cfg.Clients) > 0 {
 			seen := map[string]bool{}
-			merged := make([]StreamClient, 0, len(cfg.Clients)+len(defaultClients))
-			for _, c := range append(cfg.Clients, defaultClients...) {
-				if isKnownBrokenStreamClient(c) {
+			// Se o config remoto for mais novo que a data desta build, prioriza a ordem do robô;
+			// caso contrário mantém nossos clientes recém-validados (ios_producer primeiro) na frente.
+			var source []StreamClient
+			if cfg.UpdatedAt > streamConfigBuiltDate {
+				source = append(append([]StreamClient(nil), cfg.Clients...), defaultClients...)
+			} else {
+				source = append(append([]StreamClient(nil), defaultClients...), cfg.Clients...)
+			}
+			merged := make([]StreamClient, 0, len(source))
+			for _, c := range source {
+				if isKnownBrokenStreamClient(c) || c.ClientName == "" || c.ClientVersion == "" || c.UserAgent == "" {
 					continue
 				}
 				k := c.ClientName + "|" + c.ClientVersion
@@ -536,10 +577,12 @@ func (a *App) refreshRemoteStreamConfig() {
 				a.mu.Lock()
 				a.clients = merged
 				a.mu.Unlock()
+				return true
 			}
-			return
+			return false
 		}
 	}
+	return false
 }
 
 // ---------- Normalization & Lume DNA Engine (Modão vs Universitário + Inéditas) ----------
@@ -918,125 +961,281 @@ func (a *App) resolveVideoID(title, artist string) string {
 	return ""
 }
 
-func (a *App) resolveStream(videoID string) (*ResolvedStream, error) {
+func (a *App) orderedClients() []StreamClient {
 	a.mu.RLock()
-	if hit, ok := a.streamCache[videoID]; ok && time.Now().Before(hit.ExpiresAt) {
-		a.mu.RUnlock()
-		return &hit, nil
+	base := append([]StreamClient(nil), a.clients...)
+	winner := a.preferredClient
+	now := time.Now()
+	active := make([]StreamClient, 0, len(base))
+	demoted := make([]StreamClient, 0)
+	for _, c := range base {
+		if until, ok := a.demotedUntil[c.ID]; ok && until.After(now) {
+			demoted = append(demoted, c)
+		} else {
+			active = append(active, c)
+		}
 	}
-	clients := append([]StreamClient(nil), a.clients...)
 	a.mu.RUnlock()
 
-	for _, c := range clients {
-		clientMap := map[string]any{
-			"clientName":    c.ClientName,
-			"clientVersion": c.ClientVersion,
-			"hl":            "pt",
-			"gl":            "BR",
-		}
-		if c.DeviceMake != "" {
-			clientMap["deviceMake"] = c.DeviceMake
-		}
-		if c.DeviceModel != "" {
-			clientMap["deviceModel"] = c.DeviceModel
-		}
-		if c.OSName != "" {
-			clientMap["osName"] = c.OSName
-		}
-		if c.OSVersion != "" {
-			clientMap["osVersion"] = c.OSVersion
-		}
-		if c.AndroidSdkVersion > 0 {
-			clientMap["androidSdkVersion"] = c.AndroidSdkVersion
-		}
-
-		bodyMap := map[string]any{
-			"videoId":        videoID,
-			"contentCheckOk": true,
-			"racyCheckOk":    true,
-			"context":        map[string]any{"client": clientMap},
-		}
-		raw, _ := json.Marshal(bodyMap)
-		req, _ := http.NewRequest("POST", "https://www.youtube.com/youtubei/v1/player?prettyPrint=false", bytes.NewReader(raw))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("User-Agent", c.UserAgent)
-		resp, err := a.httpClient.Do(req)
-		if err != nil {
-			continue
-		}
-		respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
-		resp.Body.Close()
-		if resp.StatusCode != 200 {
-			continue
-		}
-		var doc struct {
-			StreamingData struct {
-				AdaptiveFormats []struct {
-					Itag     int    `json:"itag"`
-					URL      string `json:"url"`
-					MimeType string `json:"mimeType"`
-					Bitrate  int    `json:"bitrate"`
-				} `json:"adaptiveFormats"`
-				Formats []struct {
-					Itag     int    `json:"itag"`
-					URL      string `json:"url"`
-					MimeType string `json:"mimeType"`
-					Bitrate  int    `json:"bitrate"`
-				} `json:"formats"`
-			} `json:"streamingData"`
-		}
-		if json.Unmarshal(respBytes, &doc) != nil {
-			continue
-		}
-		var best *ResolvedStream
-		// Prefere itag 140 (M4A/AAC) ou melhor audio/mp4 ou audio/webm
-		for _, f := range doc.StreamingData.AdaptiveFormats {
-			if f.URL == "" || !strings.HasPrefix(f.MimeType, "audio/") {
-				continue
+	list := append(active, demoted...)
+	if winner != "" {
+		for i, c := range list {
+			if c.ID == winner {
+				if i > 0 {
+					list = append([]StreamClient{c}, append(list[:i], list[i+1:]...)...)
+				}
+				break
 			}
-			isM4A := strings.Contains(f.MimeType, "mp4")
-			if best == nil || (isM4A && !strings.Contains(best.MimeType, "mp4")) || (isM4A == strings.Contains(best.MimeType, "mp4") && f.Bitrate > best.Bitrate) {
-				best = &ResolvedStream{
+		}
+	}
+	return list
+}
+
+func (a *App) recordWinnerClient(id string) {
+	a.mu.Lock()
+	delete(a.demotedUntil, id)
+	a.preferredClient = id
+	a.mu.Unlock()
+}
+
+func (a *App) reportStreamFailed(videoID, clientID string) {
+	a.mu.Lock()
+	if prev, ok := a.streamCache[videoID]; ok {
+		if clientID == "" {
+			clientID = prev.ClientID
+		}
+		delete(a.streamCache, videoID)
+	}
+	if clientID != "" {
+		a.demotedUntil[clientID] = time.Now().Add(2 * time.Minute)
+		if a.preferredClient == clientID {
+			a.preferredClient = ""
+		}
+	}
+	a.mu.Unlock()
+}
+
+// probeStreamURL valida que o stream abre com Range: bytes=0- (sem 403 imediato)
+// e, para formatos adaptativos, também além de 1 MB (evita bloqueio 403 sem PO token).
+func (a *App) probeStreamURL(rawURL, userAgent string, isProgressive bool) bool {
+	req0, err := http.NewRequest("GET", rawURL, nil)
+	if err != nil {
+		return false
+	}
+	req0.Header.Set("User-Agent", userAgent)
+	req0.Header.Set("Range", "bytes=0-")
+	resp0, err := a.probeClient.Do(req0)
+	if err != nil {
+		return false
+	}
+	st0 := resp0.StatusCode
+	if st0 == 200 || st0 == 206 {
+		var buf [1]byte
+		_, _ = io.ReadFull(resp0.Body, buf[:])
+	}
+	resp0.Body.Close()
+	if st0 != 200 && st0 != 206 {
+		return false
+	}
+	if isProgressive {
+		return true
+	}
+
+	// Para formatos adaptativos (itag 140/251), valida também além de 1 MB (416 = faixa curta < 1 MB).
+	req1, err := http.NewRequest("GET", rawURL, nil)
+	if err != nil {
+		return false
+	}
+	req1.Header.Set("User-Agent", userAgent)
+	req1.Header.Set("Range", "bytes=1100000-1101023")
+	resp1, err := a.probeClient.Do(req1)
+	if err != nil {
+		return false
+	}
+	st1 := resp1.StatusCode
+	resp1.Body.Close()
+	return st1 == 200 || st1 == 206 || st1 == 416
+}
+
+func (a *App) tryClientStream(videoID string, c StreamClient) *ResolvedStream {
+	clientMap := map[string]any{
+		"clientName":    c.ClientName,
+		"clientVersion": c.ClientVersion,
+		"hl":            "pt",
+		"gl":            "BR",
+	}
+	if c.DeviceMake != "" {
+		clientMap["deviceMake"] = c.DeviceMake
+	}
+	if c.DeviceModel != "" {
+		clientMap["deviceModel"] = c.DeviceModel
+	}
+	if c.OSName != "" {
+		clientMap["osName"] = c.OSName
+	}
+	if c.OSVersion != "" {
+		clientMap["osVersion"] = c.OSVersion
+	}
+	if c.AndroidSdkVersion > 0 {
+		clientMap["androidSdkVersion"] = c.AndroidSdkVersion
+	}
+
+	bodyMap := map[string]any{
+		"videoId":        videoID,
+		"contentCheckOk": true,
+		"racyCheckOk":    true,
+		"context":        map[string]any{"client": clientMap},
+	}
+	raw, _ := json.Marshal(bodyMap)
+	req, _ := http.NewRequest("POST", "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false", bytes.NewReader(raw))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", c.UserAgent)
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		return nil
+	}
+	respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil
+	}
+
+	var doc struct {
+		StreamingData struct {
+			AdaptiveFormats []struct {
+				Itag     int    `json:"itag"`
+				URL      string `json:"url"`
+				MimeType string `json:"mimeType"`
+				Bitrate  int    `json:"bitrate"`
+			} `json:"adaptiveFormats"`
+			Formats []struct {
+				Itag     int    `json:"itag"`
+				URL      string `json:"url"`
+				MimeType string `json:"mimeType"`
+				Bitrate  int    `json:"bitrate"`
+			} `json:"formats"`
+		} `json:"streamingData"`
+	}
+	if json.Unmarshal(respBytes, &doc) != nil {
+		return nil
+	}
+
+	var bestM4A, bestWebM, bestProg *ResolvedStream
+	for _, f := range doc.StreamingData.AdaptiveFormats {
+		if f.URL == "" || !strings.HasPrefix(f.MimeType, "audio/") {
+			continue
+		}
+		mimeBase := strings.Split(f.MimeType, ";")[0]
+		if strings.Contains(mimeBase, "mp4") {
+			if bestM4A == nil || (f.Itag == 140 && bestM4A.Itag != 140) || (bestM4A.Itag != 140 && f.Bitrate > bestM4A.Bitrate) {
+				bestM4A = &ResolvedStream{
 					URL:       f.URL,
 					Headers:   map[string]string{"User-Agent": c.UserAgent},
 					Bitrate:   f.Bitrate,
-					MimeType:  strings.Split(f.MimeType, ";")[0],
+					MimeType:  mimeBase,
 					AudioOnly: true,
-					ExpiresAt: time.Now().Add(45 * time.Minute),
+					ClientID:  c.ID,
+					Itag:      f.Itag,
+					ExpiresAt: time.Now().Add(40 * time.Minute),
 				}
 			}
-		}
-		if best == nil {
-			for _, f := range doc.StreamingData.Formats {
-				if f.URL != "" {
-					best = &ResolvedStream{
-						URL:       f.URL,
-						Headers:   map[string]string{"User-Agent": c.UserAgent},
-						Bitrate:   f.Bitrate,
-						MimeType:  "audio/mp4",
-						AudioOnly: false,
-						ExpiresAt: time.Now().Add(45 * time.Minute),
-					}
-					break
-				}
-			}
-		}
-		if best != nil {
-			// Sonda rápida de 1 byte para garantir que não dá 403
-			probe, _ := http.NewRequest("GET", best.URL, nil)
-			probe.Header.Set("User-Agent", c.UserAgent)
-			probe.Header.Set("Range", "bytes=0-1024")
-			if pr, err := a.httpClient.Do(probe); err == nil {
-				pr.Body.Close()
-				if pr.StatusCode == 200 || pr.StatusCode == 206 {
-					a.mu.Lock()
-					a.streamCache[videoID] = *best
-					a.mu.Unlock()
-					return best, nil
+		} else if strings.Contains(mimeBase, "webm") {
+			if bestWebM == nil || (f.Itag == 251 && bestWebM.Itag != 251) || (bestWebM.Itag != 251 && f.Bitrate > bestWebM.Bitrate) {
+				bestWebM = &ResolvedStream{
+					URL:       f.URL,
+					Headers:   map[string]string{"User-Agent": c.UserAgent},
+					Bitrate:   f.Bitrate,
+					MimeType:  mimeBase,
+					AudioOnly: true,
+					ClientID:  c.ID,
+					Itag:      f.Itag,
+					ExpiresAt: time.Now().Add(40 * time.Minute),
 				}
 			}
 		}
 	}
+
+	for _, f := range doc.StreamingData.Formats {
+		if f.URL == "" {
+			continue
+		}
+		mimeBase := strings.Split(f.MimeType, ";")[0]
+		if mimeBase == "" {
+			mimeBase = "video/mp4"
+		}
+		if bestProg == nil || (f.Itag == 18 && bestProg.Itag != 18) || (bestProg.Itag != 18 && strings.Contains(mimeBase, "mp4") && !strings.Contains(bestProg.MimeType, "mp4")) {
+			bestProg = &ResolvedStream{
+				URL:       f.URL,
+				Headers:   map[string]string{"User-Agent": c.UserAgent},
+				Bitrate:   f.Bitrate,
+				MimeType:  mimeBase,
+				AudioOnly: false,
+				ClientID:  c.ID,
+				Itag:      f.Itag,
+				ExpiresAt: time.Now().Add(40 * time.Minute),
+			}
+		}
+	}
+
+	// Ordem dos candidatos: no IOS_PRODUCER o itag 140 (áudio puro AAC) funciona 100% sem PO token;
+	// nos clientes ANDROID/IOS prioriza progressivo itag 18 (imune a 403) e depois tenta 140 e WebM 251.
+	var candidates []*ResolvedStream
+	if c.ClientName == "IOS_PRODUCER" {
+		candidates = []*ResolvedStream{bestM4A, bestProg, bestWebM}
+	} else {
+		candidates = []*ResolvedStream{bestProg, bestM4A, bestWebM}
+	}
+
+	for _, cand := range candidates {
+		if cand == nil {
+			continue
+		}
+		isProg := !cand.AudioOnly
+		if a.probeStreamURL(cand.URL, c.UserAgent, isProg) {
+			return cand
+		}
+	}
+	return nil
+}
+
+func (a *App) resolveStream(videoID string, forceFresh bool) (*ResolvedStream, error) {
+	if !forceFresh {
+		a.mu.RLock()
+		if hit, ok := a.streamCache[videoID]; ok && time.Now().Before(hit.ExpiresAt) {
+			a.mu.RUnlock()
+			return &hit, nil
+		}
+		a.mu.RUnlock()
+	}
+
+	tried := map[string]bool{}
+	for _, c := range a.orderedClients() {
+		tried[c.ClientName+"|"+c.ClientVersion] = true
+		if rs := a.tryClientStream(videoID, c); rs != nil {
+			a.recordWinnerClient(c.ID)
+			a.mu.Lock()
+			a.streamCache[videoID] = *rs
+			a.mu.Unlock()
+			return rs, nil
+		}
+	}
+
+	// Auto-cura imediata: se todos falharam, baixa o stream-config.json mais novo e tenta clientes novos.
+	if a.refreshRemoteStreamConfig(true) {
+		for _, c := range a.orderedClients() {
+			if tried[c.ClientName+"|"+c.ClientVersion] {
+				continue
+			}
+			if rs := a.tryClientStream(videoID, c); rs != nil {
+				a.recordWinnerClient(c.ID)
+				a.mu.Lock()
+				a.streamCache[videoID] = *rs
+				a.mu.Unlock()
+				return rs, nil
+			}
+		}
+	}
+
 	return nil, fmt.Errorf("não foi possível resolver o stream de áudio")
 }
 
@@ -1635,17 +1834,18 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		writeJSON(w, out)
 	})
 
-	// Proxy de Áudio com suporte completo a Range + fallback offline local!
+	// Proxy de Áudio com suporte completo a Range + auto-cura em 403 + fallback offline local!
 	mux.HandleFunc("/api/stream", func(w http.ResponseWriter, r *http.Request) {
 		trackID := r.URL.Query().Get("id")
 		vid := r.URL.Query().Get("videoId")
 		title := r.URL.Query().Get("title")
 		artist := r.URL.Query().Get("artist")
+		forceRetry := r.URL.Query().Get("retry") == "1"
 
 		// 1) Se estiver baixada offline no PC, serve direto do disco (0ms!)
-		if trackID != "" {
+		if trackID != "" && !forceRetry {
 			localPath := a.offlineFile(trackID)
-			if _, err := os.Stat(localPath); err == nil {
+			if st, err := os.Stat(localPath); err == nil && st.Size() > 4096 {
 				http.ServeFile(w, r, localPath)
 				return
 			}
@@ -1654,7 +1854,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		// 2) Rádio ao vivo ou Podcast direto (URL HTTP/HTTPS)
 		if strings.HasPrefix(vid, "radio:") || strings.HasPrefix(vid, "podcast:") {
 			direct := strings.TrimPrefix(strings.TrimPrefix(vid, "radio:"), "podcast:")
-			a.proxyMediaURL(w, r, direct, map[string]string{"User-Agent": "LumeMusic/7.0.5 (Windows)"})
+			a.proxyMediaURL(w, r, direct, map[string]string{"User-Agent": "LumeMusic/" + appVersion + " (Windows)"})
 			return
 		}
 
@@ -1666,12 +1866,121 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			http.Error(w, "videoId não encontrado", 404)
 			return
 		}
-		rs, err := a.resolveStream(vid)
+		if forceRetry {
+			a.reportStreamFailed(vid, "")
+		}
+		rs, err := a.resolveStream(vid, forceRetry)
 		if err != nil {
 			http.Error(w, err.Error(), 502)
 			return
 		}
-		a.proxyMediaURL(w, r, rs.URL, rs.Headers)
+		a.proxyResolvedStream(w, r, vid, rs)
+	})
+
+	// Verificação de atualização: consulta SOMENTE o painel (nunca GitHub/version.json direto).
+	mux.HandleFunc("/api/app/update", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "GET required", 405)
+			return
+		}
+		u := fmt.Sprintf("%s/api/app/update?platform=windows&build=%d&app=%s",
+			panelAPIBase, appBuild, url.QueryEscape(appVersion))
+		req, err := http.NewRequestWithContext(r.Context(), "GET", u, nil)
+		if err != nil {
+			writeJSON(w, map[string]any{"ok": false, "available": false, "offline": true, "currentVersion": appVersion, "currentBuild": appBuild})
+			return
+		}
+		req.Header.Set("User-Agent", "LumeMusic/"+appVersion+" (Windows)")
+		client := newHTTPClient(10 * time.Second)
+		resp, err := client.Do(req)
+		if err != nil {
+			writeJSON(w, map[string]any{"ok": false, "available": false, "offline": true, "currentVersion": appVersion, "currentBuild": appBuild})
+			return
+		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 128*1024))
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			// Se o painel ainda não tiver a plataforma windows cadastrada (400), responde sem incomodar o usuário.
+			writeJSON(w, map[string]any{"ok": true, "available": false, "currentVersion": appVersion, "currentBuild": appBuild})
+			return
+		}
+		var doc struct {
+			OK          bool   `json:"ok"`
+			Available   bool   `json:"available"`
+			Build       int    `json:"build"`
+			VersionName string `json:"versionName"`
+			URL         string `json:"url"`
+			Notes       string `json:"notes"`
+			Mandatory   bool   `json:"mandatory"`
+			PublishedAt int64  `json:"publishedAt"`
+		}
+		if json.Unmarshal(body, &doc) != nil || !doc.OK {
+			writeJSON(w, map[string]any{"ok": false, "available": false, "offline": true, "currentVersion": appVersion, "currentBuild": appBuild})
+			return
+		}
+		isNewer := doc.Available && strings.HasPrefix(doc.URL, "https://") &&
+			((doc.Build > 0 && doc.Build > appBuild) || compareSemver(doc.VersionName, appVersion) > 0)
+		if !isNewer {
+			writeJSON(w, map[string]any{"ok": true, "available": false, "currentVersion": appVersion, "currentBuild": appBuild})
+			return
+		}
+		verName := strings.TrimSpace(doc.VersionName)
+		if verName == "" {
+			verName = strconv.Itoa(doc.Build)
+		}
+		writeJSON(w, map[string]any{
+			"ok":             true,
+			"available":      true,
+			"currentVersion": appVersion,
+			"currentBuild":   appBuild,
+			"build":          doc.Build,
+			"versionName":    verName,
+			"url":            doc.URL,
+			"notes":          strings.TrimSpace(doc.Notes),
+			"mandatory":      doc.Mandatory,
+			"publishedAt":    doc.PublishedAt,
+		})
+	})
+
+	// Baixa e executa o instalador oficial (ou abre o link HTTPS no navegador como plano B).
+	mux.HandleFunc("/api/app/update/install", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", 405)
+			return
+		}
+		var body struct {
+			URL         string `json:"url"`
+			OpenBrowser bool   `json:"openBrowser"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&body); err != nil {
+			http.Error(w, "Payload inválido", 400)
+			return
+		}
+		rawURL := strings.TrimSpace(body.URL)
+		parsed, err := url.Parse(rawURL)
+		if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
+			http.Error(w, "URL de atualização inválida", 400)
+			return
+		}
+		if body.OpenBrowser || !strings.HasSuffix(strings.ToLower(parsed.Path), ".exe") {
+			if err := openExternalURL(rawURL); err != nil {
+				http.Error(w, err.Error(), 500)
+				return
+			}
+			writeJSON(w, map[string]any{"ok": true, "openedBrowser": true})
+			return
+		}
+		dest := filepath.Join(os.TempDir(), "Lume-Music-Atualizacao.exe")
+		if err := runFetchDep(rawURL, dest); err != nil {
+			http.Error(w, "Falha ao baixar atualização: "+err.Error(), 502)
+			return
+		}
+		if err := launchInstallerFile(dest); err != nil {
+			_ = openExternalURL(rawURL)
+			writeJSON(w, map[string]any{"ok": true, "openedBrowser": true})
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "launched": true})
 	})
 
 	// Download offline para disco no Windows (%LOCALAPPDATA%\LumeMusic\offline\)
@@ -1693,19 +2002,34 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			http.Error(w, "Áudio não encontrado", 404)
 			return
 		}
-		rs, err := a.resolveStream(vid)
+		rs, err := a.resolveStream(vid, false)
 		if err != nil {
 			http.Error(w, err.Error(), 502)
 			return
 		}
-		req, _ := http.NewRequest("GET", rs.URL, nil)
-		for k, v := range rs.Headers {
-			req.Header.Set(k, v)
+		var resp *http.Response
+		for attempt := 0; attempt < 2; attempt++ {
+			req, _ := http.NewRequest("GET", rs.URL, nil)
+			for k, v := range rs.Headers {
+				req.Header.Set(k, v)
+			}
+			req.Header.Set("Range", "bytes=0-")
+			resp, err = newHTTPClient(120 * time.Second).Do(req)
+			if err == nil && (resp.StatusCode == 200 || resp.StatusCode == 206) {
+				break
+			}
+			if resp != nil {
+				resp.Body.Close()
+			}
+			a.reportStreamFailed(vid, rs.ClientID)
+			rs, err = a.resolveStream(vid, true)
+			if err != nil {
+				http.Error(w, err.Error(), 502)
+				return
+			}
 		}
-		req.Header.Set("Range", "bytes=0-")
-		resp, err := newHTTPClient(90 * time.Second).Do(req)
-		if err != nil {
-			http.Error(w, err.Error(), 502)
+		if err != nil || resp == nil || (resp.StatusCode != 200 && resp.StatusCode != 206) {
+			http.Error(w, "Não foi possível baixar este áudio agora", 502)
 			return
 		}
 		defer resp.Body.Close()
@@ -1715,11 +2039,11 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			http.Error(w, err.Error(), 500)
 			return
 		}
-		_, err = io.Copy(f, resp.Body)
+		written, err := io.Copy(f, resp.Body)
 		f.Close()
-		if err != nil {
+		if err != nil || written < 4096 {
 			_ = os.Remove(dst)
-			http.Error(w, err.Error(), 500)
+			http.Error(w, "Download incompleto", 502)
 			return
 		}
 		a.mu.Lock()
@@ -1786,7 +2110,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			u += "&tag=" + url.QueryEscape(tag)
 		}
 		req, _ := http.NewRequest("GET", u, nil)
-		req.Header.Set("User-Agent", "LumeMusic/7.0.5 (Windows)")
+		req.Header.Set("User-Agent", "LumeMusic/"+appVersion+" (Windows)")
 		resp, err := a.httpClient.Do(req)
 		if err != nil {
 			writeJSON(w, []any{})
@@ -1941,8 +2265,118 @@ func (a *App) offlineFile(trackID string) string {
 	return filepath.Join(a.offlineDir, safe+".m4a")
 }
 
+func compareSemver(a, b string) int {
+	parse := func(v string) []int {
+		v = strings.TrimSpace(v)
+		v = strings.TrimPrefix(strings.TrimPrefix(v, "v"), "V")
+		if i := strings.IndexAny(v, "-+"); i >= 0 {
+			v = v[:i]
+		}
+		parts := strings.Split(v, ".")
+		out := make([]int, len(parts))
+		for i, p := range parts {
+			digits := regexp.MustCompile(`[^0-9]`).ReplaceAllString(p, "")
+			out[i], _ = strconv.Atoi(digits)
+		}
+		return out
+	}
+	pa, pb := parse(a), parse(b)
+	n := len(pa)
+	if len(pb) > n {
+		n = len(pb)
+	}
+	for i := 0; i < n; i++ {
+		da, db := 0, 0
+		if i < len(pa) {
+			da = pa[i]
+		}
+		if i < len(pb) {
+			db = pb[i]
+		}
+		if da != db {
+			if da < db {
+				return -1
+			}
+			return 1
+		}
+	}
+	return 0
+}
+
+func (a *App) proxyResolvedStream(w http.ResponseWriter, r *http.Request, videoID string, rs *ResolvedStream) {
+	cur := rs
+	method := http.MethodGet
+	if r.Method == http.MethodHead {
+		method = http.MethodHead
+	}
+	for attempt := 0; attempt < 3; attempt++ {
+		req, err := http.NewRequestWithContext(r.Context(), method, cur.URL, nil)
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		for k, v := range cur.Headers {
+			req.Header.Set(k, v)
+		}
+		if rng := r.Header.Get("Range"); rng != "" {
+			req.Header.Set("Range", rng)
+		}
+		resp, err := a.streamClient.Do(req)
+		if err != nil {
+			if r.Context().Err() != nil {
+				return
+			}
+			if attempt < 2 {
+				a.reportStreamFailed(videoID, cur.ClientID)
+				if nextRS, rerr := a.resolveStream(videoID, true); rerr == nil {
+					cur = nextRS
+					continue
+				}
+			}
+			http.Error(w, err.Error(), 502)
+			return
+		}
+		if resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 404 || resp.StatusCode == 410 {
+			resp.Body.Close()
+			if attempt < 2 {
+				a.reportStreamFailed(videoID, cur.ClientID)
+				if nextRS, rerr := a.resolveStream(videoID, true); rerr == nil {
+					cur = nextRS
+					continue
+				}
+			}
+			http.Error(w, fmt.Sprintf("stream bloqueado (%d)", resp.StatusCode), 502)
+			return
+		}
+		defer resp.Body.Close()
+
+		for _, h := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"} {
+			if val := resp.Header.Get(h); val != "" {
+				w.Header().Set(h, val)
+			}
+		}
+		if w.Header().Get("Content-Type") == "" && cur.MimeType != "" {
+			w.Header().Set("Content-Type", cur.MimeType)
+		}
+		if w.Header().Get("Accept-Ranges") == "" {
+			w.Header().Set("Accept-Ranges", "bytes")
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.WriteHeader(resp.StatusCode)
+		if method != http.MethodHead {
+			_, _ = io.Copy(w, resp.Body)
+		}
+		return
+	}
+}
+
 func (a *App) proxyMediaURL(w http.ResponseWriter, r *http.Request, target string, headers map[string]string) {
-	req, err := http.NewRequestWithContext(r.Context(), "GET", target, nil)
+	method := http.MethodGet
+	if r.Method == http.MethodHead {
+		method = http.MethodHead
+	}
+	req, err := http.NewRequestWithContext(r.Context(), method, target, nil)
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
@@ -1952,11 +2386,8 @@ func (a *App) proxyMediaURL(w http.ResponseWriter, r *http.Request, target strin
 	}
 	if rng := r.Header.Get("Range"); rng != "" {
 		req.Header.Set("Range", rng)
-	} else {
-		req.Header.Set("Range", "bytes=0-")
 	}
-	streamClient := newHTTPClient(0)
-	resp, err := streamClient.Do(req)
+	resp, err := a.streamClient.Do(req)
 	if err != nil {
 		http.Error(w, err.Error(), 502)
 		return
@@ -1970,7 +2401,9 @@ func (a *App) proxyMediaURL(w http.ResponseWriter, r *http.Request, target strin
 	}
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, resp.Body)
+	if method != http.MethodHead {
+		_, _ = io.Copy(w, resp.Body)
+	}
 }
 
 // ---------- Lume Link LAN Pairing Receiver (:49821) ----------
@@ -2240,7 +2673,7 @@ func main() {
 	}()
 
 	appURL := fmt.Sprintf("http://127.0.0.1:%d/", port)
-	log.Printf("Lume Music 7.0.5 rodando em %s (LAN QR: %s:%d)", appURL, app.pairHost, app.pairPort)
+	log.Printf("Lume Music %s (build %d) rodando em %s (LAN QR: %s:%d)", appVersion, appBuild, appURL, app.pairHost, app.pairPort)
 
 	if *noLaunch || os.Getenv("LUME_NO_BROWSER") == "1" {
 		select {}

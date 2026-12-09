@@ -378,3 +378,12 @@ func openFallbackBrowser(appURL, profileDir string) {
 	}
 	_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", appURL).Start()
 }
+
+func openExternalURL(rawURL string) error {
+	return exec.Command("rundll32", "url.dll,FileProtocolHandler", rawURL).Start()
+}
+
+func launchInstallerFile(filePath string) error {
+	_ = os.Remove(filePath + ":Zone.Identifier")
+	return exec.Command(filePath).Start()
+}

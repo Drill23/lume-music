@@ -40,6 +40,16 @@ PROBE_VIDEO_IDS = [
 
 BASELINE_CLIENTS = [
     {
+        "id": "ios_producer",
+        "clientName": "IOS_PRODUCER",
+        "clientVersion": "0.147.945",
+        "deviceMake": "Apple",
+        "deviceModel": "iPhone16,2",
+        "osName": "iPhone",
+        "osVersion": "18.3.2.22D82",
+        "userAgent": "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+    },
+    {
         "id": "android",
         "clientName": "ANDROID",
         "clientVersion": "20.10.38",
@@ -99,7 +109,7 @@ def fetch_ytdlp_versions() -> dict[str, dict]:
         return {}
     found: dict[str, dict] = {}
     # Procura blocos de clientName conhecidos no INNERTUBE_CLIENTS do yt-dlp
-    for cname in ("ANDROID", "ANDROID_VR", "IOS", "ANDROID_MUSIC"):
+    for cname in ("IOS_PRODUCER", "ANDROID", "ANDROID_VR", "IOS", "ANDROID_MUSIC"):
         pattern = re.compile(
             rf"'clientName':\s*'{cname}'.*?'clientVersion':\s*'([^']+)'",
             re.DOTALL,

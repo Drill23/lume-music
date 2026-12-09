@@ -306,6 +306,22 @@
   </div>
 </div>
 
+<!-- Atualização do app (controlada pelo painel) -->
+<div class="modal hidden" id="updateModal" role="dialog" aria-label="Nova atualização disponível">
+  <div class="modal-card upd-card">
+    <div class="upd-badge"><svg class="ic"><use href="#i-download"/></svg></div>
+    <div class="modal-title" id="updTitle">Nova versão disponível</div>
+    <div class="modal-sub" id="updSub">Uma nova atualização do Lume Music para Windows está pronta.</div>
+    <div class="upd-notes hidden" id="updNotes"></div>
+    <div class="upd-status hidden" id="updStatus"></div>
+    <div class="dlg-actions upd-actions">
+      <button class="btn btn-ghost hidden" id="updBrowser">Abrir no navegador</button>
+      <button class="btn btn-ghost" id="updLater">Depois</button>
+      <button class="btn btn-prism" id="updNow"><svg class="ic"><use href="#i-download"/></svg>Atualizar agora</button>
+    </div>
+  </div>
+</div>
+
 <!-- Menu de contexto -->
 <div class="ctx hidden" id="ctx" role="menu"></div>
 <div class="toasts" id="toasts"></div>

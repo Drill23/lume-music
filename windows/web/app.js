@@ -1,7 +1,8 @@
-// Lume Music · Computador 7.0.2 — interface "Prisma" (Claude), motor HyperCore (Gemini)
+// Lume Music · Computador 7.0.6 — interface "Prisma" (Claude), motor HyperCore (Gemini)
 'use strict';
 
-const APP_VERSION = '7.0.2';
+const APP_VERSION = '7.0.6';
+const APP_BUILD = 54;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -174,18 +175,24 @@ function setVolume(v) {
   else { $('#deckA').volume = S.vol; $('#deckB').volume = S.vol; }
   paintVolume();
 }
-function streamURL(t) {
+function streamURL(t, retry = false) {
   const p = new URLSearchParams();
   if (t.id) p.set('id', t.id);
   if (t.videoId) p.set('videoId', t.videoId);
   if (t.title) p.set('title', t.title);
   if (t.artist) p.set('artist', t.artist);
+  if (retry) { p.set('retry', '1'); p.set('_', String(Date.now())); }
   return '/api/stream?' + p.toString();
 }
 
+let errorSkipTimer = null;
 async function playCurrent(seekTo = 0, autoplay = true) {
   const t = S.queue[S.idx];
   if (!t) return;
+  if (errorSkipTimer) { clearTimeout(errorSkipTimer); errorSkipTimer = null; }
+  S.playGen = (S.playGen || 0) + 1;
+  const gen = S.playGen;
+  S.retryCount = 0;
   initAudio();
   if (AC.state === 'suspended') AC.resume().catch(() => {});
   S.cur = t; S.xfading = false; S.prewarmId = null; S.listened = 0; S.counted = false;
@@ -195,12 +202,22 @@ async function playCurrent(seekTo = 0, autoplay = true) {
   standbyGain().gain.cancelScheduledValues(AC.currentTime); standbyGain().gain.setValueAtTime(0, AC.currentTime);
   a.src = streamURL(t);
   a.playbackRate = S.rpm45 ? 1.15 : 1;
-  if (seekTo > 1) a.addEventListener('loadedmetadata', () => { if (isFinite(a.duration) && seekTo < a.duration - 2) a.currentTime = seekTo; }, { once: true });
+  if (seekTo > 1) a.addEventListener('loadedmetadata', () => { if (gen === S.playGen && isFinite(a.duration) && seekTo < a.duration - 2) a.currentTime = seekTo; }, { once: true });
   S.acc.tracksById[t.id] = t;
-  if (autoplay) {
-    try { await a.play(); S.playing = true; } catch (_) { S.playing = false; toast('Clique em tocar para começar', 'play'); }
-  } else { S.playing = false; try { a.load(); } catch (_) {} }
   onTrackChanged();
+  if (autoplay) {
+    try {
+      await a.play();
+      if (gen === S.playGen) { S.playing = true; paintPlayState(); }
+    } catch (err) {
+      if (gen !== S.playGen) return;
+      S.playing = false;
+      paintPlayState();
+      // Só exibe "Clique em tocar para começar" quando o navegador bloqueia autoplay (NotAllowedError);
+      // falhas de carregamento/rede são tratadas pelo listener de erro com retry automático.
+      if (err && err.name === 'NotAllowedError') toast('Clique em tocar para começar', 'play');
+    }
+  } else { S.playing = false; try { a.load(); } catch (_) {} }
   persist();
 }
 function playList(list, i = 0, ctx = '', seekTo = 0) {
@@ -1075,7 +1092,7 @@ VIEWS.settings = async (el) => {
     </div>
     <div class="set-card wide">
       <div class="set-card-title"><span class="set-icon" style="background:var(--prism)">${ic('spark')}</span>Sobre</div>
-      <div class="field-row"><div><div class="fr-title">Lume Music para computador</div><div class="fr-sub">Versão ${APP_VERSION} · Windows 7, 8, 10 e 11 · Desenvolvido por A.A · Demerzel Studio</div></div><div class="fr-ctrl"><span class="plan-badge">${esc(planLabel(a))}</span></div></div>
+      <div class="field-row"><div><div class="fr-title">Lume Music para computador</div><div class="fr-sub">Versão ${APP_VERSION} (build ${APP_BUILD}) · Windows 7, 8, 10 e 11 · Desenvolvido por A.A · Demerzel Studio</div></div><div class="fr-ctrl" style="display:flex;align-items:center;gap:10px"><button class="btn btn-ghost btn-sm" id="setCheckUpdate">${ic('download')}Verificar atualizações</button><span class="plan-badge">${esc(planLabel(a))}</span></div></div>
     </div>
   </div>`;
   $('#setName').onchange = (e) => { a.userName = e.target.value.trim(); paintChrome(); persist(); toast('Nome salvo', 'check'); };
@@ -1094,7 +1111,71 @@ VIEWS.settings = async (el) => {
   $$('#setTheme button').forEach(b => b.onclick = () => { pr.theme = b.dataset.v; applyTheme(); $$('#setTheme button').forEach(x => x.classList.toggle('on', x === b)); persist(); });
   $('#setAmb').onclick = (e) => { const on = !LS.get('ambient', true); LS.set('ambient', on); e.currentTarget.classList.toggle('on', on); setAmbient(S.cur && S.cur.artworkURL); };
   $('#setLite').onclick = (e) => { const on = !document.body.classList.contains('lite'); document.body.classList.toggle('lite', on); LS.set('lite', on); e.currentTarget.classList.toggle('on', on); };
+  $('#setCheckUpdate').onclick = async () => {
+    const btn = $('#setCheckUpdate');
+    btn.disabled = true;
+    try { await checkAppUpdate(true); } finally { btn.disabled = false; }
+  };
 };
+
+// ---------------------------------------------------------------- Atualizações (controladas pelo painel)
+let activeUpdateOffer = null;
+function updateDeferKey(info) {
+  return 'update.postponed.' + (info.build > 0 ? info.build : ('v.' + info.versionName));
+}
+function showUpdateModal(info) {
+  activeUpdateOffer = info;
+  $('#updTitle').textContent = `Nova versão ${info.versionName} disponível`;
+  $('#updSub').textContent = 'Suas curtidas, playlists e músicas baixadas continuam intactas após atualizar.';
+  const notes = $('#updNotes');
+  if (info.notes) { notes.textContent = info.notes; notes.classList.remove('hidden'); }
+  else { notes.textContent = ''; notes.classList.add('hidden'); }
+  const st = $('#updStatus'); st.textContent = ''; st.classList.add('hidden');
+  $('#updBrowser').classList.add('hidden');
+  $('#updLater').classList.toggle('hidden', !!info.mandatory);
+  const nowBtn = $('#updNow'); nowBtn.disabled = false; nowBtn.innerHTML = `${ic('download')}Atualizar agora`;
+  $('#updateModal').classList.remove('hidden');
+}
+async function checkAppUpdate(manual = false) {
+  const res = await getJSON('/api/app/update' + (manual ? '?manual=1' : ''), null);
+  if (!res || res.offline || !res.ok) {
+    if (manual) toast('Sem conexão com o painel agora.', 'close');
+    return;
+  }
+  if (!res.available) {
+    if (manual) toast(`Você já está na versão mais recente (${APP_VERSION}).`, 'check');
+    return;
+  }
+  const deferUntil = LS.get(updateDeferKey(res), 0);
+  if (!manual && !res.mandatory && Date.now() < deferUntil) return;
+  showUpdateModal(res);
+}
+async function runAppUpdateInstall(openBrowser = false) {
+  if (!activeUpdateOffer || !activeUpdateOffer.url) return;
+  const nowBtn = $('#updNow'), st = $('#updStatus'), brBtn = $('#updBrowser');
+  nowBtn.disabled = true;
+  st.textContent = openBrowser ? 'Abrindo download no navegador…' : 'Baixando o instalador oficial… aguarde um instante.';
+  st.classList.remove('hidden');
+  try {
+    const r = await fetch('/api/app/update/install', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: activeUpdateOffer.url, openBrowser }),
+    });
+    if (!r.ok) throw new Error(await r.text());
+    const data = await r.json();
+    if (data.launched) {
+      st.textContent = 'Instalador aberto! Siga na tela do instalador para concluir a atualização.';
+      toast('Instalador da atualização iniciado', 'download');
+    } else {
+      st.textContent = 'Download aberto no seu navegador.';
+      if (!activeUpdateOffer.mandatory) $('#updateModal').classList.add('hidden');
+    }
+  } catch (_) {
+    st.textContent = 'Não foi possível baixar automaticamente. Você pode baixar pelo navegador.';
+    brBtn.classList.remove('hidden');
+    nowBtn.disabled = false;
+  }
+}
 
 // ---------------------------------------------------------------- Chrome (barra lateral, player)
 function paintChrome() {
@@ -1701,10 +1782,39 @@ async function boot() {
   ['#deckA', '#deckB'].forEach(sel => {
     const el = $(sel);
     el.addEventListener('ended', () => { if (el !== activeDeck() || S.xfading) return; if (S.repeat === 'one') { el.currentTime = 0; el.play(); return; } next(false); });
-    el.addEventListener('error', () => { if (el !== activeDeck() || !el.getAttribute('src')) return; toast('Não deu para tocar essa. Pulando…', 'next'); setTimeout(() => next(false), 900); });
-    el.addEventListener('playing', () => { if (el === activeDeck()) { S.playing = true; paintPlayState(); } });
+    el.addEventListener('error', () => {
+      if (el !== activeDeck() || !el.getAttribute('src') || !S.cur) return;
+      const gen = S.playGen;
+      // Auto-cura: tenta uma vez com novo cliente de stream (bypass do cache) antes de pular!
+      if ((S.retryCount || 0) < 1 && !isLive(S.cur) && S.cur.sourceService !== 'Podcast') {
+        S.retryCount = (S.retryCount || 0) + 1;
+        el.src = streamURL(S.cur, true);
+        el.play().catch(() => {});
+        return;
+      }
+      S.consecutiveErrors = (S.consecutiveErrors || 0) + 1;
+      if (S.consecutiveErrors >= 3) {
+        S.playing = false; paintPlayState();
+        toast('Não foi possível tocar agora. Verifique sua internet e tente novamente.', 'close');
+        return;
+      }
+      toast('Não deu para tocar essa. Pulando…', 'next');
+      if (errorSkipTimer) clearTimeout(errorSkipTimer);
+      errorSkipTimer = setTimeout(() => { errorSkipTimer = null; if (gen === S.playGen) next(false); }, 900);
+    });
+    el.addEventListener('playing', () => { if (el === activeDeck()) { S.playing = true; S.consecutiveErrors = 0; paintPlayState(); } });
     el.addEventListener('pause', () => { if (el === activeDeck() && !S.xfading) { S.playing = false; paintPlayState(); } });
   });
+  $('#updNow').onclick = () => runAppUpdateInstall(false);
+  $('#updBrowser').onclick = () => runAppUpdateInstall(true);
+  $('#updLater').onclick = () => {
+    if (activeUpdateOffer && !activeUpdateOffer.mandatory) {
+      LS.set(updateDeferKey(activeUpdateOffer), Date.now() + 24 * 3600 * 1000);
+    }
+    $('#updateModal').classList.add('hidden');
+  };
+  setTimeout(() => checkAppUpdate(false), 2500);
+  setInterval(() => checkAppUpdate(false), 6 * 3600 * 1000);
   setInterval(() => fetch('/api/heartbeat').catch(() => {}), 4000);
 
   // Restaura a sessão (pausada, como no celular)
