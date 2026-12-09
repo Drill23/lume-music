@@ -18,10 +18,10 @@
     "mandatory": false
   },
   "windows": {
-    "build": 53,
-    "versionName": "7.0.5",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v7.0.5/Lume-Music-Windows-Instalador.exe",
-    "notes": "Lume Music 7.0.5 — sincronização 100% completa e bidirecional das playlists pelo QR Code (Celular ↔ Windows), reprodução online mais estável e podcasts avançando os capítulos na ordem correta.",
+    "build": 54,
+    "versionName": "7.0.6",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v7.0.6/Lume-Music-Windows-Instalador.exe",
+    "notes": "Lume Music 7.0.6 (Windows) — correção definitiva do erro de reprodução (403 / pulando músicas), áudio puro mais rápido, compatibilidade real do Windows 7 ao Windows 11 (32 e 64 bits) e verificador de atualizações controlado pelo painel.",
     "mandatory": false
   }
 }

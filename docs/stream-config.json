@@ -1,16 +1,17 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-07T21:00:00Z",
+  "updatedAt": "2026-12-09T19:30:00Z",
   "ttlMinutes": 360,
   "clients": [
     {
-      "id": "android_20_08",
-      "clientName": "ANDROID",
-      "clientVersion": "20.08.41",
-      "osName": "Android",
-      "osVersion": "13",
-      "androidSdkVersion": 33,
-      "userAgent": "com.google.android.youtube/20.08.41 (Linux; U; Android 13; en_US) gzip"
+      "id": "ios_producer",
+      "clientName": "IOS_PRODUCER",
+      "clientVersion": "0.147.945",
+      "deviceMake": "Apple",
+      "deviceModel": "iPhone16,2",
+      "osName": "iPhone",
+      "osVersion": "18.3.2.22D82",
+      "userAgent": "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
     },
     {
       "id": "android_20_05",
@@ -22,6 +23,15 @@
       "userAgent": "com.google.android.youtube/20.05.46 (Linux; U; Android 14; en_US) gzip"
     },
     {
+      "id": "android_20_03",
+      "clientName": "ANDROID",
+      "clientVersion": "20.03.35",
+      "osName": "Android",
+      "osVersion": "14",
+      "androidSdkVersion": 34,
+      "userAgent": "com.google.android.youtube/20.03.35 (Linux; U; Android 14; en_US) gzip"
+    },
+    {
       "id": "android_v2",
       "clientName": "ANDROID",
       "clientVersion": "20.10.38",
@@ -31,13 +41,13 @@
       "userAgent": "com.google.android.youtube/20.10.38 (Linux; U; Android 14; en_US) gzip"
     },
     {
-      "id": "android_20_03",
+      "id": "android_20_08",
       "clientName": "ANDROID",
-      "clientVersion": "20.03.35",
+      "clientVersion": "20.08.41",
       "osName": "Android",
-      "osVersion": "14",
-      "androidSdkVersion": 34,
-      "userAgent": "com.google.android.youtube/20.03.35 (Linux; U; Android 14; en_US) gzip"
+      "osVersion": "13",
+      "androidSdkVersion": 33,
+      "userAgent": "com.google.android.youtube/20.08.41 (Linux; U; Android 13; en_US) gzip"
     },
     {
       "id": "android",
