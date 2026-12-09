@@ -86,6 +86,8 @@ final class AudioPlayer: ObservableObject {
   private var standbyLoudnessDb: Double?
   private var standbyPrepTask: Task<Void, Never>?
   private var crossfadeDurationActive: Double = 0
+  /// 7.0.7: duração REAL da faixa atual (YouTube) quando o AVPlayer informa uma maior (MP4 fragmentado = dobro).
+  private var currentRealDuration: Double?
   private var timeObserver: Any?
   private var endObserver: NSObjectProtocol?
   private var failObserver: NSObjectProtocol?
@@ -180,7 +182,7 @@ final class AudioPlayer: ObservableObject {
         if let p = self.player {
           let sec = p.currentTime().seconds
           if sec.isFinite && sec >= 0 { self.currentTime = sec }
-          if let d = p.currentItem?.duration.seconds, d.isFinite, d > 1 { self.duration = d }
+          if let d = self.effectiveDuration(p.currentItem) { self.duration = d }
         }
       }
     })
@@ -1110,6 +1112,9 @@ final class AudioPlayer: ObservableObject {
     configureAudioSession()
     let gen = playGen
 
+    let isMusic = track.sourceService != "Podcast" && track.sourceService != "Radio"
+    let knownDuration = isMusic ? StreamDurationStore.shared.seconds(for: track.videoId) : nil
+    currentRealDuration = knownDuration
     let item = AVPlayerItem(asset: asset)
     item.preferredForwardBufferDuration = 12
     item.audioTimePitchAlgorithm = abs(varispeed - 1) < 0.001 ? .timeDomain : .varispeed
@@ -1148,8 +1153,9 @@ final class AudioPlayer: ObservableObject {
       if it.status == .readyToPlay {
         // O stream progressivo (MP4 itag 18) traz vídeo 360p: desligamos a faixa de vídeo na MainActor
         // para o iPhone não decodificar imagem que ninguém vê (menos CPU/GPU, menos calor e bateria).
-        Task { @MainActor in
+        Task { @MainActor [weak self] in
           for t in it.tracks where t.assetTrack?.mediaType == .video && t.isEnabled { t.isEnabled = false }
+          if isMusic { self?.applyRealDurationGuard(item: it, track: track, known: knownDuration, gen: gen) }
         }
       }
       if it.status == .failed {
@@ -1264,6 +1270,41 @@ final class AudioPlayer: ObservableObject {
     updateNowPlaying()
   }
 
+  /// Duração que vale para a tela, a tela de bloqueio, o crossfade e o fim da faixa: respeita o fim real
+  /// (`forwardPlaybackEndTime`) quando o AVPlayer informa uma duração maior que a da música.
+  private func effectiveDuration(_ item: AVPlayerItem?) -> Double? {
+    guard let item else { return nil }
+    let end = item.forwardPlaybackEndTime
+    if end.isNumeric, end.seconds.isFinite, end.seconds > 1 { return end.seconds }
+    let d = item.duration.seconds
+    guard d.isFinite, d > 1 else { return nil }
+    if item === player?.currentItem, let real = currentRealDuration, real > 5, d > real + 3 { return real }
+    return d
+  }
+
+  /// 7.0.7 — "música toca e depois fica o mesmo tempo em silêncio": o áudio puro do YouTube (itag 140, MP4
+  /// fragmentado) é lido pelo AVFoundation com a duração em DOBRO. O som termina na hora certa, mas o item só
+  /// "acaba" no dobro. Aqui o item passa a terminar na duração real (o fim natural dispara normalmente: próxima
+  /// faixa, repetir, timer). Sem duração do YouTube (download antigo), só corrige quando é claramente o dobro.
+  private func applyRealDurationGuard(item: AVPlayerItem, track: Track, known: Double?, gen: Int) {
+    guard playGen == gen, player?.currentItem === item else { return }
+    let d = item.duration.seconds
+    guard d.isFinite, d > 10 else { return }
+    var real: Double?
+    if let k = known, k > 5, d > k + 3 {
+      real = k
+    } else if known == nil, track.duration > 20 {
+      let ratio = d / track.duration
+      if ratio > 1.85 && ratio < 2.15 { real = d / 2 }
+    }
+    guard let real else { return }
+    currentRealDuration = real
+    item.forwardPlaybackEndTime = CMTime(seconds: real, preferredTimescale: 600)
+    print("[AudioPlayer] duração corrigida: AVPlayer \(Int(d)) s → real \(Int(real)) s")
+    duration = real
+    updateNowPlaying()
+  }
+
   /// Fim da faixa — usado pelo fim natural e pelo "pular silêncio" (mesmo caminho: sleep timer, repetir uma, fila/rádio).
   private func handleTrackEnded(skipped: Bool) {
     if let tr = currentTrack, tr.sourceService == "Podcast" {
@@ -1327,7 +1368,7 @@ final class AudioPlayer: ObservableObject {
     var now = clock.currentTime
     var dur = clock.duration
     if sec.isFinite && sec >= 0 { now = sec }
-    if let d = pl.currentItem?.duration.seconds, d.isFinite && d > 1 { dur = d }
+    if let d = effectiveDuration(pl.currentItem) { dur = d }
     if !inBackground {
       if clock.currentTime != now { clock.currentTime = now }
       if clock.duration != dur { clock.duration = dur }
@@ -1972,7 +2013,7 @@ extension AudioPlayer {
     guard track.sourceService != "Podcast", track.sourceService != "Radio" else { return false }
     guard !LibraryStore.shared.isDownloaded(track) else { return false }
     let pos = livePosition()
-    var d = item.duration.seconds
+    var d = effectiveDuration(item) ?? 0
     if !(d.isFinite && d > 30) { d = track.duration }
     guard d > 30, pos.isFinite, pos < d - 8 else { return false }
     let tries = earlyEndRetries[track.id, default: 0]

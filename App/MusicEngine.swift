@@ -1,5 +1,35 @@
 import Foundation
 
+/// 7.0.7 — duração real (segundos) de cada faixa do YouTube, por videoId, gravada quando o stream é resolvido.
+/// Guardada no aparelho (como o LoudnessStore) para valer também nas músicas baixadas, sem internet.
+final class StreamDurationStore: @unchecked Sendable {
+  static let shared = StreamDurationStore()
+  private let lock = NSLock()
+  private let key = "lume.stream.realDuration.v1"
+  private var map: [String: Double]
+
+  private init() {
+    map = (UserDefaults.standard.dictionary(forKey: key) as? [String: Double]) ?? [:]
+  }
+
+  func record(seconds: Double, videoId: String) {
+    guard seconds.isFinite, seconds > 5, videoId.count == 11 else { return }
+    lock.lock()
+    if let old = map[videoId], abs(old - seconds) < 0.01 { lock.unlock(); return }
+    map[videoId] = seconds
+    if map.count > 4000 { for k in map.keys.prefix(800) where k != videoId { map.removeValue(forKey: k) } }
+    let snapshot = map
+    lock.unlock()
+    UserDefaults.standard.set(snapshot, forKey: key)
+  }
+
+  func seconds(for videoId: String?) -> Double? {
+    guard let videoId, videoId.count == 11 else { return nil }
+    lock.lock(); defer { lock.unlock() }
+    return map[videoId]
+  }
+}
+
 /// Core music discovery, search, live charts, stream resolution, autoplay radio,
 /// and official Apple Music animated artwork (.m3u8) fetcher.
 actor MusicEngine {
@@ -587,6 +617,15 @@ actor MusicEngine {
         ?? (audioConfig?["perceptualLoudnessDb"] as? NSNumber)?.doubleValue
       LoudnessStore.shared.record(db: loudness, key: videoId)
 
+      // 7.0.7: duração REAL da faixa segundo o YouTube. O áudio puro (itag 140) vem em MP4 fragmentado e o AVPlayer
+      // lê esse arquivo com a duração em DOBRO (a música acaba e o player fica o mesmo tempo em silêncio).
+      // O AudioPlayer usa este valor para encerrar a faixa na hora certa.
+      let lengthSec = Double(((json["videoDetails"] as? [String: Any])?["lengthSeconds"] as? String) ?? "") ?? 0
+      func approxSeconds(_ f: [String: Any]?) -> Double {
+        guard let f, let ms = Double((f["approxDurationMs"] as? String) ?? "") else { return 0 }
+        return ms / 1000
+      }
+
       // 0. Áudio puro AAC (itag 140; reserva 139 HE-AAC) — arquivo m4a progressivo: o tap de FFT funciona.
       let combined = (sd["formats"] as? [[String: Any]]) ?? []
       let adaptive = (sd["adaptiveFormats"] as? [[String: Any]]) ?? []
@@ -604,6 +643,7 @@ actor MusicEngine {
         // Áudio adaptativo (itag 140) sem PO token pode retornar 403 após ~1 MB: exige confirmação positiva.
         if await probeStream(url: streamURL, userAgent: userAgent) == .accessible {
           let br = max(96000, (fmt["bitrate"] as? Int) ?? 128000)
+          StreamDurationStore.shared.record(seconds: approxSeconds(fmt) > 1 ? approxSeconds(fmt) : lengthSec + 0.5, videoId: videoId)
           return ResolvedStream(url: streamURL, headers: ["User-Agent": userAgent], bitrate: br, expiresAt: Date().addingTimeInterval(40 * 60),
                                 audioOnly: true, fallbackURL: progressiveURL, loudnessDb: loudness)
         }
@@ -614,6 +654,7 @@ actor MusicEngine {
       if let fmt = preferredProgressive, let streamURL = progressiveURL,
          await probeStream(url: streamURL, userAgent: userAgent) != .blocked {
         let br = max(96000, (fmt["bitrate"] as? Int) ?? 128000)
+        StreamDurationStore.shared.record(seconds: approxSeconds(fmt) > 1 ? approxSeconds(fmt) : lengthSec + 0.5, videoId: videoId)
         return ResolvedStream(url: streamURL, headers: ["User-Agent": userAgent], bitrate: br, expiresAt: Date().addingTimeInterval(40 * 60), loudnessDb: loudness)
       }
 

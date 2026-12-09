@@ -545,10 +545,32 @@ extension DownloadManager {
       return nil
     }
 
-    // Se já veio só áudio (stream audioOnly), apenas move para .m4a sem reprocessar.
+    // Se já veio só áudio (stream audioOnly, itag 140): o arquivo do YouTube é MP4 FRAGMENTADO, que o AVPlayer
+    // lê com a duração em dobro (a música acaba e fica o mesmo tempo em silêncio). 7.0.7: regrava em m4a comum
+    // (passthrough, sem recodificar — testado: 3:33 continua 3:33). Se a regravação falhar, só move como antes.
     if videoTracks.isEmpty {
       try? fm.removeItem(at: mp4URL)
       try? fm.removeItem(at: m4aURL)
+      if let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) {
+        let tmpURL = dlURL.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".m4a")
+        export.outputURL = tmpURL
+        export.outputFileType = .m4a
+        export.shouldOptimizeForNetworkUse = false
+        await withTaskCancellationHandler {
+          await export.export()
+        } onCancel: {
+          export.cancelExport()
+        }
+        if !Task.isCancelled,
+           export.status == .completed,
+           let size = (try? fm.attributesOfItem(atPath: tmpURL.path)[.size] as? Int64) ?? nil,
+           size > 32768,
+           (try? fm.moveItem(at: tmpURL, to: m4aURL)) != nil {
+          try? fm.removeItem(at: dlURL)
+          return m4aURL
+        }
+        try? fm.removeItem(at: tmpURL)
+      }
       if (try? fm.moveItem(at: dlURL, to: m4aURL)) != nil {
         return m4aURL
       }
