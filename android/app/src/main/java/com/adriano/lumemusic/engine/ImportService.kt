@@ -19,7 +19,7 @@ class ImportException(message: String) : Exception(message)
 
 /**
  * Importador completo (paridade total com ImportService.swift do iOS):
- * - Músicas locais do aparelho (1 toque, até 1000 faixas)
+ * - Músicas locais do aparelho (por pasta)
  * - Spotify (playlists/álbuns/faixas públicos, links curtos spotify.link e URIs spotify:)
  * - Deezer (API pública com paginação até 2000 faixas, links curtos link.deezer.com / dzr.page.link)
  * - YouTube Music / YouTube (InnerTube)
@@ -72,33 +72,51 @@ object ImportService {
         }
     }
 
-    // 1. Músicas locais do aparelho (equivalente 1-toque ao "Apple Music do iPhone")
-    suspend fun importFromDevice(context: Context): List<ImportResult> = withContext(Dispatchers.IO) {
-        val tracks = mutableListOf<Track>()
-        val proj = arrayOf(MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.DURATION)
-        try {
-            context.contentResolver.query(
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, proj,
-                "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, "${MediaStore.Audio.Media.DATE_ADDED} DESC",
-            )?.use { c ->
-                while (c.moveToNext() && tracks.size < 1000) {
-                    val title = c.getString(0) ?: continue
-                    if (title.isBlank()) continue
-                    var artist = c.getString(1) ?: L("Artista")
-                    if (artist == "<unknown>") artist = L("Artista")
-                    tracks.add(newTrack(
-                        title = title, artist = artist, album = c.getString(2) ?: "",
-                        duration = c.getLong(3) / 1000.0, sourceService = "Aparelho",
-                    ))
-                }
+    // Mantém o identificador de mídia, sem incluir caminhos privados nas playlists.
+    fun deviceId(row: Long, title: String, artist: String, durationMs: Long) =
+        "device_" + row + "_" + Track.stableId(title, "$artist|$durationMs")
+
+    private fun scan(context: Context, row: Long? = null, titleFilter: String? = null): List<Pair<String, Track>> {
+        val modern = android.os.Build.VERSION.SDK_INT >= 29
+        val fields = arrayOf("title", "artist", "album", "duration", "_id",
+            if (modern) "relative_path" else "_data", "_display_name", "track")
+        val music = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val uri = if (row == null) music else android.content.ContentUris.withAppendedId(music, row)
+        val selection = if (titleFilter == null) "is_ringtone=0 AND is_alarm=0 AND is_notification=0" else "title=?"
+        val found = ArrayList<Pair<String, Track>>()
+        context.contentResolver.query(uri, fields, selection, titleFilter?.let { arrayOf(it) }, "track ASC, _display_name ASC")?.use { c ->
+            while (c.moveToNext()) {
+                val title = c.getString(0)?.takeIf { it.isNotBlank() } ?: c.getString(6)?.substringBeforeLast('.') ?: continue
+                val artist = c.getString(1)?.takeUnless { it == "<unknown>" } ?: ""
+                val ms = c.getLong(3)
+                val path = c.getString(5).orEmpty()
+                val folder = (if (modern) path else path.substringBeforeLast('/', "")).trimEnd('/').ifBlank { L("Músicas") }
+                val id = deviceId(c.getLong(4), title, artist, ms)
+                found.add(folder to newTrack(id = id, title = title, artist = artist,
+                    album = c.getString(2).orEmpty(), duration = ms / 1000.0, sourceService = "Aparelho"))
             }
-        } catch (_: SecurityException) {
-            throw ImportException(L("Permita o acesso às músicas do aparelho para importar."))
         }
-        if (tracks.isEmpty()) {
-            throw ImportException(L("Nenhuma música salva encontrada neste aparelho. Para trazer do Spotify, YouTube Music ou Deezer, escolha o serviço abaixo."))
-        }
-        listOf(ImportResult(N("Músicas do Aparelho"), N("Aparelho"), "", tracks))
+        return found
+    }
+
+    // Chamado apenas pelo carregador de mídia. A linha pode ter sido reutilizada após uma restauração.
+    fun localUri(context: Context, track: Track): android.net.Uri {
+        val row = track.id.removePrefix("device_").substringBefore('_').toLongOrNull()
+        val candidates = scan(context, row, if (row == null) track.title else null)
+        val selected = candidates.singleOrNull { (_, t) ->
+            if (row != null) t.id == track.id else t.title == track.title &&
+                (t.artist == track.artist || t.artist.isEmpty()) &&
+                (track.duration <= 0 || kotlin.math.abs(t.duration - track.duration) < 1.0)
+        }?.second ?: throw java.io.IOException("Arquivo local ausente ou ambíguo")
+        return android.content.ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            selected.id.split('_')[1].toLong())
+    }
+
+    suspend fun importFromDevice(context: Context): List<ImportResult> = withContext(Dispatchers.IO) {
+        val groups = scan(context).groupBy({ it.first }, { it.second })
+        if (groups.isEmpty()) throw ImportException(L("Nenhum áudio encontrado no aparelho."))
+        groups.map { (folder, tracks) -> ImportResult(folder, "Aparelho", "", tracks) }
+            .sortedBy { it.playlistName.substringAfterLast('/').lowercase() }
     }
 
     // 2. Um ou vários links de uma vez
@@ -240,6 +258,8 @@ object ImportService {
         }
         return norm to null
     }
+
+    fun isTable(text: String) = text.contains('\n') && looksLikeCSV(text)
 
     private fun looksLikeCSV(text: String): Boolean {
         val (body, explicit) = stripExcelSepPreamble(text)
@@ -409,24 +429,29 @@ object ImportService {
         val id: String
         if (idx >= 0 && idx + 1 < comps.size) { kind = comps[idx]; id = comps[idx + 1] } else { kind = "playlist"; id = comps.last() }
         val html = DiscNet.text("https://open.spotify.com/embed/$kind/$id", 12, mapOf("User-Agent" to MOBILE_UA))
-        val open = "<script id=\"__NEXT_DATA__\" type=\"application/json\">"
-        val s = html?.indexOf(open) ?: -1
-        val e = if (s >= 0) html!!.indexOf("</script>", s + open.length) else -1
-        if (html == null || s < 0 || e < 0) throw ImportException(L("Playlist privada ou indisponível no Spotify. Deixe-a pública para importar."))
-        val root = DiscNet.parse(html.substring(s + open.length, e)) ?: throw ImportException(L("Não foi possível extrair as faixas do Spotify."))
+        return parseSpotify(html.orEmpty(), kind)
+    }
+
+    internal fun parseSpotify(html: String, kind: String): ImportResult {
+        val tag = Regex("""<script\b[^>]*\bid\s*=\s*["']__NEXT_DATA__["'][^>]*>""", RegexOption.IGNORE_CASE).find(html)
+        val start = tag?.range?.last?.plus(1) ?: -1
+        val end = if (start >= 0) html.indexOf("</script>", start, ignoreCase = true) else -1
+        if (end < 0) throw ImportException(L("O Spotify não liberou a lista por link. Importe o arquivo CSV da playlist."))
+        val root = DiscNet.parse(html.substring(start, end)) ?: throw ImportException(L("Não foi possível extrair as faixas do Spotify."))
         val entity = root["props"]["pageProps"]["state"]["data"]["entity"].obj()
             ?: throw ImportException(L("Não foi possível extrair as faixas do Spotify."))
         val title = entity["name"].str() ?: entity["title"].str() ?: L("Playlist Spotify")
         val cover = entity["visualIdentity"]["image"].objs().firstOrNull()?.get("url").str()
             ?: entity["coverArt"]["sources"].objs().firstOrNull()?.get("url").str() ?: ""
         val tracks = mutableListOf<Track>()
-        val list = entity["trackList"].objs()
+        val list = entity["trackList"].objs().ifEmpty { entity["tracks"]["items"].objs().map { it["track"].obj() ?: it } }
         if (list.isNotEmpty()) {
             for (item in list) {
-                val t = item["title"].str()?.takeIf { it.isNotEmpty() } ?: continue
-                val artist = (item["subtitle"].str() ?: "").replace('\u00A0', ' ')
+                val t = (item["title"].str() ?: item["name"].str())?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                val artist = (item["subtitle"].str() ?: item["artists"].objs().mapNotNull { it["name"].str() }.joinToString(", ")).replace('\u00A0', ' ')
                 // Nunca carimba a capa da playlist do Spotify nas faixas: cada música recebe sua própria capa HD atualizada.
                 tracks.add(newTrack(
+                    id = item["uri"].str()?.substringAfter("spotify:track:", "")?.takeIf { it.matches(Regex("[A-Za-z0-9]{22}")) }?.let { "sp_$it" },
                     title = t, artist = artist, album = if (kind == "album") title else "",
                     duration = (item["duration"].dbl() ?: 0.0) / 1000.0, artworkURL = "", sourceService = "Spotify",
                 ))
@@ -438,28 +463,10 @@ object ImportService {
                 tracks.add(newTrack(title = t, artist = artist, artworkURL = "", sourceService = "Spotify"))
             }
         }
-        if (tracks.isEmpty()) throw ImportException(L("Nenhuma faixa encontrada nessa playlist do Spotify."))
+        if (tracks.isEmpty()) throw ImportException(L("O Spotify não enviou faixas. Importe a lista completa por arquivo CSV."))
 
-        // Atualiza as capas individuais das faixas (em paralelo, até 40 imediatas; o restante atualiza sob demanda pelo ArtworkStore).
-        val immediateCount = minOf(tracks.size, 40)
-        var offset = 0
-        while (offset < immediateCount) {
-            val end = minOf(immediateCount, offset + 6)
-            val resolved = kotlinx.coroutines.coroutineScope {
-                (offset until end).map { i ->
-                    val tr = tracks[i]
-                    async {
-                        val art = ArtworkResolver.albumCover(tr.title, com.adriano.lumemusic.data.LibraryStore.mainArtist(tr.artist), tr.album)
-                        i to art
-                    }
-                }.map { it.await() }
-            }
-            for ((idx, art) in resolved) {
-                if (!art.isNullOrEmpty()) tracks[idx] = tracks[idx].copy(artworkURL = art)
-            }
-            offset = end
-        }
-        val playlistCover = tracks.firstOrNull { it.artworkURL.isNotEmpty() }?.artworkURL ?: cover
+        // Capas individuais sob demanda, sem bloquear o salvamento da playlist.
+        val playlistCover = cover
         return ImportResult(title, "Spotify", playlistCover, tracks)
     }
 

@@ -66,6 +66,7 @@ final class DownloadManager: ObservableObject {
   }
 
   func download(_ track: Track) {
+    guard !track.deviceAudio else { return }
     if LibraryStore.shared.isDownloaded(track) || statesById[track.id]?.isActive == true { return }
     LibraryStore.shared.register(track)
     failedTracks.removeValue(forKey: track.id)
@@ -79,7 +80,7 @@ final class DownloadManager: ObservableObject {
   }
 
   func downloadBatch(_ tracks: [Track]) {
-    let pending = tracks.filter { !LibraryStore.shared.isDownloaded($0) && statesById[$0.id]?.isActive != true }
+    let pending = tracks.filter { !$0.deviceAudio && !LibraryStore.shared.isDownloaded($0) && statesById[$0.id]?.isActive != true }
     for t in pending {
       LibraryStore.shared.register(t)
       failedTracks.removeValue(forKey: t.id)

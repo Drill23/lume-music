@@ -73,15 +73,15 @@ enum ImportServiceKind: String, CaseIterable, Identifiable {
   var howTo: [String] {
     switch self {
     case .spotify:
-      return [L("Abra o Spotify e entre na playlist (ela precisa estar pública)."), L("Toque em ••• › Compartilhar › Copiar link."), L("Volte aqui e toque em “Colar link e importar”.")]
+      return [L("Abra o Spotify e entre na playlist (ela precisa estar pública)."), L("Toque em ••• › Compartilhar › Copiar link."), L("Se o link mostrar só parte da playlist, use o arquivo CSV completo.")]
     case .youtubeMusic:
-      return [L("Abra o YouTube Music e entre na playlist (pública ou não listada)."), L("Toque em Compartilhar › Copiar link."), L("Volte aqui e toque em “Colar link e importar”.")]
+      return [L("Abra o YouTube Music e entre na playlist (pública ou não listada)."), L("Toque em Compartilhar › Copiar link."), L("Se o link mostrar só parte da playlist, use o arquivo CSV completo.")]
     case .deezer:
       return [L("Abra o Deezer e entre na playlist."), L("Toque em ••• › Compartilhar › Copiar link."), L("Volte aqui e toque em “Colar link e importar”. Funciona com playlists e álbuns.")]
     case .amazonMusic:
       return [
         L("A Amazon não gera link para “Músicas Curtidas”. Para trazer suas curtidas, toque em “Exportar Curtidas da Amazon (CSV)” abaixo (site gratuito TuneMyMusic › Arquivo CSV)."),
-        L("Depois toque em “Escolher arquivo CSV / TXT” aqui mesmo — ou cole sua lista de músicas em texto (uma por linha)."),
+        L("Depois toque em “Importar curtidas do arquivo” aqui mesmo — ou cole sua lista de músicas em texto (uma por linha)."),
         L("Para uma playlist pública da Amazon, copie o link dela e cole abaixo.")
       ]
     case .tidal:
@@ -139,6 +139,14 @@ final class ImportCoordinator: ObservableObject {
     }
   }
 
+  func runFolder(_ url: URL) {
+    start(service: L("Pastas do iPhone")) { [weak self] _ in
+      let groups = try await ImportService.shared.folders(at: url)
+      try Task.checkCancellation()
+      return await self?.commit(groups, service: L("Arquivos")) ?? ImportSummary(service: "Arquivos", items: [])
+    }
+  }
+
   func runApple() {
     start(service: "Apple Music") { [weak self] progress in
       let packs = try await ImportService.shared.importFromLocalAppleMusic(progress: progress)
@@ -187,6 +195,7 @@ final class ImportCoordinator: ObservableObject {
         // Mantém o progresso visível por um instante para a animação fechar bonita.
         if case .running(let s, let p) = self.phase { self.phase = .running(service: s, progress: ImportProgress(phase: p.phase, done: max(p.total, p.done), total: max(p.total, p.done))) }
         try? await Task.sleep(for: .milliseconds(450))
+        guard !Task.isCancelled else { return }
         self.importedTracks += summary.totalTracks
         self.importedPlaylists += summary.items.count
         SoundFX.shared.play(.success)
@@ -202,10 +211,10 @@ final class ImportCoordinator: ObservableObject {
 
   private func commit(_ results: [ImportService.ImportResult], service: String, alsoFavorite: Bool = false) -> ImportSummary {
     var items: [ImportSummary.Item] = []
-    for r in results {
+    for r in results where !r.tracks.isEmpty && !Task.isCancelled {
       let pl = store.createPlaylist(name: r.playlistName, sourceBadge: r.sourceBadge, artworkURL: r.artworkURL, tracks: r.tracks)
       if alsoFavorite { store.addFavorites(r.tracks) }
-      items.append(.init(name: r.playlistName, count: r.tracks.count, artworkURL: pl.artworkURL))
+      items.append(.init(name: r.playlistName, count: pl.trackIds.count, artworkURL: pl.artworkURL))
     }
     return ImportSummary(service: service, items: items)
   }
@@ -221,6 +230,7 @@ struct ImportHubPanel: View {
 
   @State private var sheetService: ImportServiceKind?
   @State private var pickingFile = false
+  @State private var pickingFolder = false
   @State private var pendingFileAlsoFavorite = false
   @Namespace private var ns
 
@@ -246,7 +256,7 @@ struct ImportHubPanel: View {
         kind: kind,
         onSubmitInput: { text, alsoFav in
           sheetService = nil
-          if ImportService.firstLink(in: text) != nil || text.lowercased().hasPrefix("spotify:") {
+          if !ImportService.looksLikeCSV(text) && (ImportService.firstLink(in: text) != nil || text.lowercased().hasPrefix("spotify:")) {
             coordinator.runLink(text, alsoFavorite: alsoFav)
           } else {
             let listName = kind == .amazonMusic ? L("Curtidas Amazon Music") : L("Playlist {0}", kind.title)
@@ -288,6 +298,14 @@ struct ImportHubPanel: View {
 
   private var grid: some View {
     VStack(spacing: 10) {
+      GlassButton(title: L("Importar pastas do iPhone"), systemImage: "folder.fill", height: 52) {
+        pickingFolder = true
+      }
+      .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) { result in
+        if case .success(let folder) = result { coordinator.runFolder(folder) }
+      }
+      Text(L("Escolha uma pasta no app Arquivos. Cada pasta com áudio vira uma playlist local."))
+        .font(Theme.font(13)).foregroundStyle(Theme.secondary)
       // Apple Music em destaque: é o único 100% em 1 toque.
       Button { tap(.appleMusic) } label: { appleTile }
         .buttonStyle(PressableStyle(scale: 0.98))
@@ -490,7 +508,7 @@ struct ServiceLinkSheet: View {
     self._alsoFavorite = State(initialValue: kind == .amazonMusic)
   }
 
-  private var supportsLikedCsvFlow: Bool { kind == .amazonMusic || kind == .tidal }
+  private var supportsLikedCsvFlow: Bool { kind == .spotify || kind == .amazonMusic || kind == .tidal }
 
   var body: some View {
     ZStack {
@@ -544,7 +562,7 @@ struct ServiceLinkSheet: View {
                   openURL(exportURL)
                 }
               }
-              GlassButton(title: L("Escolher arquivo CSV / TXT"), systemImage: "doc.text.fill", height: 50) {
+              GlassButton(title: kind == .amazonMusic ? L("Importar curtidas do arquivo") : L("Importar lista completa por arquivo"), systemImage: "doc.text.fill", height: 50) {
                 onPickFile(alsoFavorite)
               }
             }

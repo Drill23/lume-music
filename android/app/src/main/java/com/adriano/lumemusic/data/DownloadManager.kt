@@ -87,6 +87,7 @@ object DownloadManager {
     fun downloadPlaylist(playlist: MusicPlaylist) = downloadBatch(LibraryStore.tracks(playlist))
 
     private fun enqueue(t: Track) {
+        if (t.deviceAudio) return
         LibraryStore.register(t)
         failed.remove(t.id)
         statesById[t.id] = DownloadState.Queued

@@ -681,6 +681,7 @@ struct UpgradeView: View {
   @ViewBuilder private var content: some View {
     VStack(spacing: 16) {
       methodSelector
+      if purchase.selectedMethod == "pix" { pixEmailField }
       if let o = purchase.order {
         VStack(spacing: 16) {
           if o.isStripe, let url = o.checkoutUrl.flatMap(URL.init(string:)) {
@@ -716,9 +717,6 @@ struct UpgradeView: View {
         .frame(maxWidth: .infinity, minHeight: 80)
       } else if let e = purchase.errorText {
         VStack(spacing: 14) {
-          if purchase.selectedMethod == "pix" {
-            pixEmailField
-          }
           errorLine(e)
           PrismButton(
             title: purchase.selectedMethod == "pix" ? L("Gerar Pix para pagar") : L("Tentar de novo"),
@@ -748,12 +746,11 @@ struct UpgradeView: View {
         }
       } else {
         VStack(spacing: 12) {
-          pixEmailField
           PrismButton(title: L("Gerar Pix para pagar"), systemImage: "qrcode", height: 54) {
             Haptics.light()
             Task { await purchase.create(method: "pix") }
           }
-          Text(L("Usamos seu e-mail para aprovar o Pix instantaneamente e enviar uma cópia do seu código vitalício."))
+          Text(L("O recibo e o código serão enviados a esse e-mail após a aprovação do Pix."))
             .font(Theme.font(13)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -763,7 +760,7 @@ struct UpgradeView: View {
 
   private var pixEmailField: some View {
     VStack(alignment: .leading, spacing: 6) {
-      Text(L("Seu e-mail"))
+      Text(L("E-mail para gerar o Pix"))
         .font(Theme.font(13, .semibold))
         .foregroundStyle(Theme.secondary)
         .padding(.leading, 4)

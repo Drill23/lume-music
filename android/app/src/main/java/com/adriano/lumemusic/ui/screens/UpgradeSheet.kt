@@ -379,6 +379,7 @@ fun UpgradeSheet() {
         fun openCheckout(url: String) {
             try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
         }
+        if (UpgradeModel.selectedMethod == "pix") PixEmailField()
         val url = order?.checkoutUrl
         when {
             UpgradeModel.loading && order == null -> { Spacer(Modifier.height(6.dp)); Busy(); Body(L("Preparando seu pagamento…")) }
@@ -393,7 +394,6 @@ fun UpgradeSheet() {
                 PixSection(order, hasCheckout = url != null)
             }
             UpgradeModel.loadError != null -> {
-                if (UpgradeModel.selectedMethod == "pix") PixEmailField()
                 ErrorText(UpgradeModel.loadError ?: L("Não foi possível preparar o pagamento agora."))
                 PrismButton(
                     if (UpgradeModel.selectedMethod == "pix") L("Gerar Pix para pagar") else L("Tentar de novo"),
@@ -417,9 +417,8 @@ fun UpgradeSheet() {
                 Body(L("Pagamento internacional seguro via Cartão ou Google Pay. Assim que confirmar, volte ao app e o vitalício libera na hora."), Theme.secondary, 13.5f)
             }
             else -> {
-                PixEmailField()
                 PrismButton(L("Gerar Pix para pagar"), "qrcode") { Haptics.light(); scope.launch { UpgradeModel.loadOrder("pix") } }
-                Body(L("Usamos seu e-mail para aprovar o Pix instantaneamente e enviar uma cópia do seu código vitalício."), Theme.secondary, 13.5f)
+                Body(L("O recibo e o código serão enviados a esse e-mail após a aprovação do Pix."), Theme.secondary, 13.5f)
             }
         }
     }
@@ -427,8 +426,9 @@ fun UpgradeSheet() {
 
 @Composable
 private fun PixEmailField() {
+    val closeKeyboard = rememberKeyboardCloser()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(L("Seu e-mail"), style = Theme.font(13f, FontWeight.SemiBold, Theme.secondary), modifier = Modifier.padding(start = 4.dp))
+        Text(L("E-mail para gerar o Pix"), style = Theme.font(13f, FontWeight.SemiBold, Theme.secondary), modifier = Modifier.padding(start = 4.dp))
         Row(
             Modifier
                 .fillMaxWidth()
@@ -443,15 +443,18 @@ private fun PixEmailField() {
             Icon(sf("envelope.fill"), null, tint = Theme.accent, modifier = Modifier.size(18.dp))
             androidx.compose.foundation.text.BasicTextField(
                 value = UpgradeModel.buyerEmail,
-                onValueChange = { UpgradeModel.buyerEmail = it },
+                onValueChange = { UpgradeModel.buyerEmail = it.trim() },
+                keyboardActions = KeyboardActions(onDone = { closeKeyboard() }),
                 singleLine = true,
                 textStyle = Theme.font(15f, FontWeight.Medium, Theme.text),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(Theme.accent),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).height(48.dp),
                 decorationBox = { inner ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
                     if (UpgradeModel.buyerEmail.isEmpty()) Text(L("seuemail@exemplo.com"), style = Theme.font(15f, color = Theme.tertiary), maxLines = 1)
                     inner()
+                    }
                 },
             )
         }

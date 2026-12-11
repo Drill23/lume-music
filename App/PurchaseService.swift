@@ -360,12 +360,12 @@ final class PurchaseService: ObservableObject {
     errorText = nil
     // Trava anti-duplicidade: antes de gerar um novo Pix, checa se o pedido anterior (ou qualquer outro) já foi pago!
     if await checkPaidOrderForDevice() { return }
-    order = nil
-    savePending(nil)
     if selectedMethod == "pix" && !Self.isValidEmail(buyerEmail) {
-      // Volta para a tela com o campo de e-mail para gerar o novo Pix com e-mail real
+      errorText = L("Informe seu e-mail antes de gerar outro código Pix.")
       return
     }
+    order = nil
+    savePending(nil)
     await create()
   }
 

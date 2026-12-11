@@ -24,6 +24,7 @@ object QueueLogic {
 
     /** Chave "título normalizado | artista principal normalizado": a mesma música com ids diferentes tem a mesma chave. */
     fun key(t: Track): String {
+        if (t.deviceAudio || t.id.startsWith("sp_")) return "id:${t.id}"
         val title = baseTitle(t.title)
         return if (title.isEmpty()) "id:${t.id}" else title + "|" + primaryArtistKey(t.artist)
     }

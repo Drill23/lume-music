@@ -115,6 +115,8 @@ object AudioPlayer {
     /** Geração de reprodução: sobe a cada faixa iniciada. Tarefas assíncronas antigas (rádio, avanço, fade) são descartadas se ela mudou. */
     private var playGeneration = 0
     private var crossfadeTriggered = false
+    private var bufferingSince = 0L
+    private var stalledOnce = false
     private var shouldFadeInNext = false
     private var crossfadeMixJob: Job? = null
     private var auxPrewarmedTrackId: String? = null
@@ -168,7 +170,10 @@ object AudioPlayer {
         }
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) { syncState(); if (state == Player.STATE_ENDED) onEnded() }
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { syncState() }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady && auxCrossfading) { cancelDualDeckCrossfade(); applyVolume(); crossfadeTriggered = false }
+                syncState()
+            }
             override fun onIsPlayingChanged(isPlaying: Boolean) { syncState() }
             override fun onPlayerError(error: PlaybackException) { handleError(error) }
             override fun onMetadata(metadata: Metadata) { handleRadioMetadata(metadata) }
@@ -218,7 +223,7 @@ object AudioPlayer {
         if (AudioPrefs.skipSilence) {
             if (silenceJob?.isActive != true) {
                 silenceEpoch = -1; silencePendingEpoch = -1
-                silenceJob = scope.launch { while (isActive) { delay(100); try { silenceTick() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {} } }
+                silenceJob = scope.launch { while (isActive) { delay(if (isPlaying) 100L else 1000L); try { silenceTick() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {} } }
             }
         } else { silenceJob?.cancel(); silenceJob = null }
     }
@@ -290,6 +295,8 @@ object AudioPlayer {
             saveSession()
         }
         val loading = p.playbackState == Player.STATE_BUFFERING && p.playWhenReady
+        if (!loading) bufferingSince = 0L
+        else if (bufferingSince == 0L) bufferingSince = SystemClock.elapsedRealtime()
         if (isLoading != loading && currentTrack != null) isLoading = loading
         if (p.isPlaying) startPolling() else if (!playing) stopPolling()
         else startPolling()
@@ -325,6 +332,20 @@ object AudioPlayer {
                 com.adriano.lumemusic.ui.screens.PodcastStore.recordProgress(tr.id, PlaybackClock.currentTime, PlaybackClock.duration)
             }
         }
+        val current = currentTrack
+        if (current != null && bufferingSince > 0 && p.playWhenReady && p.playbackState == Player.STATE_BUFFERING &&
+            SystemClock.elapsedRealtime() - bufferingSince > 15_000L && current.sourceService !in listOf("Podcast", "Radio") && !current.deviceAudio) {
+            bufferingSince = 0L
+            if (stalledOnce || playingLocalTrackId != null) {
+                p.stop()
+                failPlayback()
+            } else {
+                stalledOnce = true
+                current.videoId?.let { MusicEngine.reportStreamFailed(it) }
+                beginPlayback(current, p.currentPosition.coerceAtLeast(0))
+            }
+            return
+        }
         creditListening(p)
         if (sleepTimerOption == SleepTimerOption.END_OF_TRACK) {
             sleepRemainingSeconds = maxOf(0, (PlaybackClock.duration - PlaybackClock.currentTime).toInt())
@@ -333,7 +354,7 @@ object AudioPlayer {
         val smartXf = rawXf < 0.0
         val xf = if (smartXf) 4.5 else rawXf
         val dur = PlaybackClock.duration
-        if (xf > 0 && repeatMode != RepeatMode.ONE && sleepTimerOption != SleepTimerOption.END_OF_TRACK && dur > xf + 2 && isPlaying) {
+        if (xf > 0 && repeatMode != RepeatMode.ONE && sleepTimerOption != SleepTimerOption.END_OF_TRACK && dur > xf + 2 && p.isPlaying && current?.sourceService !in listOf("Radio", "Podcast")) {
             val rem = dur - PlaybackClock.currentTime
             val base = baseVolume()
             val canAdvance = (currentIndex + 1 < queue.size || repeatMode == RepeatMode.ALL || autoplayRadio)
@@ -393,8 +414,6 @@ object AudioPlayer {
     private fun startDualDeckCrossfade(mixDurSec: Double, base: Float) {
         val next = nextTrackForCrossfade()
         if (next == null || next.sourceService == "Radio" || next.sourceService == "Podcast") {
-            shouldFadeInNext = true
-            advance(QueueLogic.Origin.AUTO)
             return
         }
         crossfadeMixJob?.cancel()
@@ -410,21 +429,27 @@ object AudioPlayer {
                     aux.prepare()
                 }
                 aux.volume = 0.001f
+                aux.playbackParameters = player.playbackParameters
                 aux.playWhenReady = true
                 // Aguarda deck B ficar pronto (máx 2s) enquanto deck A continua tocando normalmente!
                 val waitStart = SystemClock.elapsedRealtime()
-                while (gen == playGeneration && aux.playbackState != Player.STATE_READY && SystemClock.elapsedRealtime() - waitStart < 2000L) {
+                while (gen == playGeneration && !aux.isPlaying && aux.playerError == null && SystemClock.elapsedRealtime() - waitStart < 2000L) {
                     delay(30)
                 }
                 if (gen != playGeneration) return@launch
 
-                val clamped = mixDurSec.coerceIn(1.2, 12.0)
-                val steps = maxOf(24, (clamped * 30.0).toInt())
+                if (!aux.isPlaying || !player.playWhenReady || nextTrackForCrossfade()?.id != next.id) {
+                    throw IllegalStateException("Próxima faixa indisponível")
+                }
+                val remaining = (player.duration - player.currentPosition) / 1000.0 / player.playbackParameters.speed
+                val clamped = minOf(remaining, mixDurSec).coerceIn(0.2, 12.0)
+                val steps = maxOf(6, (clamped * 30.0).toInt())
                 val stepMs = maxOf(16L, ((clamped * 1000.0) / steps).toLong())
                 val startVolA = player.volume.coerceIn(0.05f, base)
                 for (step in 1..steps) {
                     delay(stepMs)
                     if (gen != playGeneration) return@launch
+                    if (!aux.isPlaying || nextTrackForCrossfade()?.id != next.id || !player.playWhenReady) throw IllegalStateException("Transição interrompida")
                     val p = step.toDouble() / steps.toDouble()
                     val angle = p * (kotlin.math.PI / 2.0)
                     player.volume = (startVolA * kotlin.math.cos(angle)).toFloat().coerceAtLeast(0f)
@@ -433,20 +458,40 @@ object AudioPlayer {
                 if (gen != playGeneration) return@launch
                 val handoffPos = aux.currentPosition.coerceAtLeast(0L)
                 // Transfere a faixa B já em andamento para o deck principal na posição exata
-                auxCrossfading = false
-                auxPrewarmedTrackId = null
                 shouldFadeInNext = false
-                if (currentIndex + 1 < queue.size) currentIndex += 1 else if (repeatMode == RepeatMode.ALL) currentIndex = 0
+                if (currentIndex + 1 < queue.size) currentIndex++ else currentIndex = 0
                 startCurrentTrack(QueueLogic.Origin.AUTO, resumeMs = handoffPos)
-                delay(120)
+                val handoffGen = playGeneration
+                // O deck auxiliar cobre o preparo do principal, sem sobrepor os dois no volume máximo.
+                player.volume = 0f
+                val start = SystemClock.elapsedRealtime()
+                while (!player.isPlaying && playGeneration == handoffGen && player.playWhenReady &&
+                    SystemClock.elapsedRealtime() - start < 1500L) delay(20)
+                if (playGeneration != handoffGen) return@launch
+                // Compensa o tempo gasto para abrir a mídia enquanto o auxiliar continua tocando.
+                if (aux.isPlaying && aux.currentPosition - player.currentPosition > 100L && player.playWhenReady) {
+                    val target = aux.currentPosition + (180L * aux.playbackParameters.speed).toLong()
+                    player.seekTo(target)
+                    val syncStart = SystemClock.elapsedRealtime()
+                    while (playGeneration == handoffGen && player.playWhenReady && aux.isPlaying &&
+                        SystemClock.elapsedRealtime() - syncStart < 850L &&
+                        (!player.isPlaying || player.currentPosition > aux.currentPosition + 50)) delay(15)
+                }
+                if (playGeneration != handoffGen) return@launch
+                if (com.adriano.lumemusic.BuildConfig.DEBUG) Log.i("LumeAudio", "Transição: diferença de posição = ${aux.currentPosition - player.currentPosition} ms")
                 aux.pause()
                 aux.clearMediaItems()
-            } catch (_: Throwable) {
+                auxPrewarmedTrackId = null
                 auxCrossfading = false
-                if (gen == playGeneration) {
-                    shouldFadeInNext = true
-                    advance(QueueLogic.Origin.AUTO)
-                }
+                applyVolume()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                auxCrossfading = false
+                auxPrewarmedTrackId = null
+                PlayerHolder.auxPlayer?.let { it.pause(); it.clearMediaItems() }
+                applyVolume()
+                if (gen == playGeneration && player.playbackState == Player.STATE_ENDED && player.playWhenReady) advance(QueueLogic.Origin.AUTO)
             }
         }
     }
@@ -461,7 +506,7 @@ object AudioPlayer {
      * para a "próxima" sair instantânea. Sem rádio (desligada ou modo offline) cai no comportamento de lista.
      */
     fun playSingle(track: Track, fallbackList: List<Track>? = null, context: String? = null) {
-        if (!autoplayRadio || LibraryStore.offlineMode) { play(track, fallbackList, context); return }
+        if (track.deviceAudio || !autoplayRadio || LibraryStore.offlineMode) { play(track, fallbackList, context); return }
         LibraryStore.register(track)
         contextTitle = context ?: ("Parecidas com " + track.title)   // chave em português, traduzida na tela (contextLabel)
         radioAnchor = track
@@ -567,6 +612,7 @@ object AudioPlayer {
     }
 
     fun seek(seconds: Double) {
+        cancelDualDeckCrossfade(); crossfadeTriggered = false; applyVolume()
         val max = if (PlaybackClock.duration > 0) PlaybackClock.duration else seconds
         val c = seconds.coerceIn(0.0, max)
         PlaybackClock.currentTime = c
@@ -591,7 +637,7 @@ object AudioPlayer {
         }
         else if (autoplayRadio) {
             val cur = currentTrack
-            if (cur != null && cur.sourceService != "Podcast" && cur.sourceService != "Radio") {
+            if (cur != null && !cur.deviceAudio && cur.sourceService != "Podcast" && cur.sourceService != "Radio") {
                 // Um avanço pendente por vez (crossfade + fim natural da faixa não podem disparar dois), e só vale
                 // se nenhuma outra faixa foi iniciada enquanto a rádio buscava (senão pularia a música que o usuário escolheu).
                 if (advanceJob?.isActive == true) return
@@ -789,6 +835,7 @@ object AudioPlayer {
         val localFile = resolvedDlId?.let { LibraryStore.localAudioFile(it) }
         val local = localFile != null && localFile.exists() && localFile.length() > 4096L
         val uri = when {
+            track.deviceAudio -> StreamResolver.uriFor(track)
             liveRadioUrl != null -> android.net.Uri.parse(liveRadioUrl)
             local -> File(localFile!!.path).toUri()
             podcastUrl != null -> android.net.Uri.parse(podcastUrl)
@@ -870,6 +917,7 @@ object AudioPlayer {
         PlaybackClock.currentTime = resumeMs / 1000.0
         PlaybackClock.duration = track.duration
         errorToast = null
+        bufferingSince = 0L; stalledOnce = false
         lyrics = null
         showTranslation = LibraryStore.autoTranslateLyrics
         currentAnimatedArtURL = track.animatedArtworkURL
@@ -891,13 +939,15 @@ object AudioPlayer {
 
         // Checa modo offline ANTES de disparar rede de capa/letra.
         playingLocalTrackId = null
-        val resolvedDlId = if (track.sourceService != "Radio") LibraryStore.resolvedDownloadedId(track) else null
+        val resolvedDlId = if (!track.deviceAudio && track.sourceService != "Radio") LibraryStore.resolvedDownloadedId(track) else null
         val localFile = resolvedDlId?.let { LibraryStore.localAudioFile(it) }
         val hasLocalFile = localFile != null && localFile.exists() && localFile.length() > 4096L
         if (resolvedDlId != null && !hasLocalFile) {
             LibraryStore.removeDownload(resolvedDlId)
         }
-        if (hasLocalFile) {
+        if (track.deviceAudio) {
+            currentBitrateLabel = L("Arquivo do aparelho")
+        } else if (hasLocalFile) {
             playingLocalTrackId = resolvedDlId
             currentBitrateLabel = if (track.sourceService == "Podcast") L("Offline · Podcast") else L("Offline · AAC")
         } else {
@@ -938,7 +988,7 @@ object AudioPlayer {
         lyricsJob = scope.launch {
             isLoadingLyrics = true
             var fetched = LyricsService.fetchLyrics(track)
-            if (fetched == null && track.videoId == null) {
+            if (fetched == null && track.videoId == null && !track.deviceAudio) {
                 for (i in 0 until 16) {
                     if (currentTrack?.id != track.id) return@launch
                     val vid = currentTrack?.videoId
@@ -971,7 +1021,7 @@ object AudioPlayer {
         }
         saveSession()
         if (track.sourceService != "Radio" && track.sourceService != "Podcast") {
-            if (autoplayRadio && queue.size - currentIndex <= 3) {
+            if (!track.deviceAudio && autoplayRadio && queue.size - currentIndex <= 3) {
                 val gen = playGeneration
                 radioJobGen = gen
                 radioJob = scope.launch { appendRadio(track, gen) }
@@ -1064,6 +1114,12 @@ object AudioPlayer {
     private fun handleError(error: PlaybackException) {
         val track = currentTrack ?: return
         Log.w("LumeAudio", "Erro de reprodução (${error.errorCodeName}): ${StreamResolver.lastError ?: error.cause?.message ?: error.message}")
+        if (track.deviceAudio) {
+            player.playWhenReady = false
+            isLoading = false; isPlaying = false
+            errorToast = L("Arquivo local indisponível. Confira a permissão de áudio e abra a pasta novamente.")
+            return
+        }
         val tries = errorRetries[track.id] ?: 0
         // Auto-cura offline: se o arquivo local falhou no ExoPlayer, remove o download corrompido
         // e cai automaticamente para o stream online (quando não está em modo offline).
@@ -1103,6 +1159,7 @@ object AudioPlayer {
     }
 
     private fun onEnded() {
+        if (auxCrossfading) return
         if (sleepTimerOption == SleepTimerOption.END_OF_TRACK) {
             sleepTimerOption = SleepTimerOption.OFF; sleepRemainingSeconds = 0; isPlaying = false; return
         }
@@ -1209,7 +1266,8 @@ object AudioPlayer {
         if (nextIdx >= queue.size || LibraryStore.offlineMode) return
         val next = queue[nextIdx]
         prefetchJob = scope.launch(Dispatchers.IO) {
-            delay(1500)
+            delay(3500)
+            if (next.deviceAudio || next.sourceService in listOf("Radio", "Podcast")) return@launch
             ArtworkStore.ensure(next)
             if (!LibraryStore.isDownloaded(next)) {
                 MusicEngine.resolveVideoId(next)?.let { vid ->
@@ -1217,7 +1275,7 @@ object AudioPlayer {
                     MusicEngine.resolveStream(vid)?.loudnessDb?.let { LoudnessStore.put(next.id, it) }
                 }
             }
-            LyricsService.fetchLyrics(next)
+            // As letras são solicitadas quando a faixa começa.
         }
     }
 

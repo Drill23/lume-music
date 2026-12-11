@@ -507,9 +507,10 @@ final class LibraryStore: ObservableObject {
   @discardableResult
   func createPlaylist(name: String, subtitle: String = "", sourceBadge: String = "Lume", artworkURL: String = "", tracks: [Track] = []) -> MusicPlaylist {
     var ids: [String] = []
+    var seen = Set<String>()
     for t in tracks {
       register(t)
-      if !ids.contains(t.id) { ids.append(t.id) }
+      if seen.insert(t.id).inserted { ids.append(t.id) }
     }
     let cover = artworkURL.isEmpty ? (tracks.first(where: { !$0.artworkURL.isEmpty })?.artworkURL ?? "") : artworkURL
     let pl = MusicPlaylist(name: name, subtitle: subtitle, artworkURL: cover, trackIds: ids, sourceBadge: sourceBadge)

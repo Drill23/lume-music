@@ -41,8 +41,8 @@ var webFS embed.FS
 var embeddedCACerts []byte
 
 const (
-	appVersion            = "7.0.6"
-	appBuild              = 54
+	appVersion            = "7.1.0"
+	appBuild              = 56
 	panelAPIBase          = "https://lume-music-painel.adriano-s-almeida.chatgpt.site"
 	streamConfigBuiltDate = "2026-12-09T00:00:00Z"
 )
@@ -1031,7 +1031,9 @@ func (a *App) probeStreamURL(rawURL, userAgent string, isProgressive bool) bool 
 	st0 := resp0.StatusCode
 	if st0 == 200 || st0 == 206 {
 		var buf [1]byte
-		_, _ = io.ReadFull(resp0.Body, buf[:])
+		if _, err := io.ReadFull(resp0.Body, buf[:]); err != nil || !mediaResponse(resp0) {
+			st0 = 502
+		}
 	}
 	resp0.Body.Close()
 	if st0 != 200 && st0 != 206 {
@@ -1859,7 +1861,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		}
 
 		// 3) Resolve videoId se não veio preenchido
-		if vid == "" && title != "" {
+		if len(vid) != 11 && title != "" {
 			vid = a.resolveVideoID(title, artist)
 		}
 		if vid == "" {
@@ -2303,13 +2305,18 @@ func compareSemver(a, b string) int {
 	return 0
 }
 
+func mediaResponse(r *http.Response) bool {
+	typ := strings.ToLower(r.Header.Get("Content-Type"))
+	return (r.StatusCode == 200 || r.StatusCode == 206) && r.ContentLength != 0 && (typ == "" || strings.HasPrefix(typ, "audio/") || strings.HasPrefix(typ, "video/") || strings.HasPrefix(typ, "application/octet-stream") || strings.HasPrefix(typ, "application/mp4"))
+}
+
 func (a *App) proxyResolvedStream(w http.ResponseWriter, r *http.Request, videoID string, rs *ResolvedStream) {
 	cur := rs
 	method := http.MethodGet
 	if r.Method == http.MethodHead {
 		method = http.MethodHead
 	}
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := 0; attempt < 2; attempt++ {
 		req, err := http.NewRequestWithContext(r.Context(), method, cur.URL, nil)
 		if err != nil {
 			http.Error(w, err.Error(), 500)
@@ -2326,7 +2333,7 @@ func (a *App) proxyResolvedStream(w http.ResponseWriter, r *http.Request, videoI
 			if r.Context().Err() != nil {
 				return
 			}
-			if attempt < 2 {
+			if attempt < 1 && r.Context().Err() == nil {
 				a.reportStreamFailed(videoID, cur.ClientID)
 				if nextRS, rerr := a.resolveStream(videoID, true); rerr == nil {
 					cur = nextRS
@@ -2336,9 +2343,9 @@ func (a *App) proxyResolvedStream(w http.ResponseWriter, r *http.Request, videoI
 			http.Error(w, err.Error(), 502)
 			return
 		}
-		if resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 404 || resp.StatusCode == 410 {
+		if !mediaResponse(resp) && resp.StatusCode != 416 {
 			resp.Body.Close()
-			if attempt < 2 {
+			if attempt < 1 && r.Context().Err() == nil {
 				a.reportStreamFailed(videoID, cur.ClientID)
 				if nextRS, rerr := a.resolveStream(videoID, true); rerr == nil {
 					cur = nextRS
@@ -2355,7 +2362,7 @@ func (a *App) proxyResolvedStream(w http.ResponseWriter, r *http.Request, videoI
 				w.Header().Set(h, val)
 			}
 		}
-		if w.Header().Get("Content-Type") == "" && cur.MimeType != "" {
+		if (w.Header().Get("Content-Type") == "" || strings.HasPrefix(w.Header().Get("Content-Type"), "application/octet-stream")) && cur.MimeType != "" {
 			w.Header().Set("Content-Type", cur.MimeType)
 		}
 		if w.Header().Get("Accept-Ranges") == "" {

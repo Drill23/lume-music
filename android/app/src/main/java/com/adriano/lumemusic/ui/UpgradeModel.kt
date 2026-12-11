@@ -309,12 +309,13 @@ object UpgradeModel {
     suspend fun resetOrderAndCreate(): PurchaseOrder? {
         // Trava anti-duplicidade: checa se já existe pedido pago antes de criar um segundo Pix!
         if (checkPaidOrderForDevice(force = true)) return null
+        if (selectedMethod == "pix" && !PurchaseService.isValidEmail(buyerEmail)) {
+            loadError = L("Informe seu e-mail antes de gerar outro código Pix.")
+            return null
+        }
         order = null
         svc.clearPending()
         loadError = null
-        if (selectedMethod == "pix" && !PurchaseService.isValidEmail(buyerEmail)) {
-            return null
-        }
         return loadOrder(forceMethod = selectedMethod)
     }
 

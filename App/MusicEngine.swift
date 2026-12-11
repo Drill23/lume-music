@@ -331,6 +331,7 @@ actor MusicEngine {
   // MARK: - VideoId + Direct Playable Audio Stream Resolver (IOS Client)
 
   func resolveVideoId(for track: Track) async -> String? {
+    guard !track.deviceAudio else { return nil }
     if let vid = track.videoId, vid.count == 11 { return vid }
     if let cached = videoIdCache[track.id] { return cached }
     let hits = await searchSongs(query: track.searchQuery, limit: 5)
@@ -379,6 +380,11 @@ actor MusicEngine {
   }
 
   private static let defaultStreamClients: [StreamClientProfile] = [
+    StreamClientProfile(
+      id: "ios_producer", clientName: "IOS_PRODUCER", clientVersion: "0.147.945",
+      userAgent: "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+      deviceMake: "Apple", deviceModel: "iPhone16,2", osName: "iPhone", osVersion: "18.3.2.22D82"
+    ),
     StreamClientProfile(
       id: "android_20_08",
       clientName: "ANDROID",
@@ -511,7 +517,7 @@ actor MusicEngine {
     // garantindo fallback mesmo se o config remoto estiver desatualizado.
     var seen = Set<String>()
     var base: [StreamClientProfile] = []
-    for p in (streamClients + Self.defaultStreamClients) {
+    for p in (Array(Self.defaultStreamClients.prefix(1)) + streamClients + Self.defaultStreamClients) {
       if Self.isKnownBrokenClient(p) { continue }
       let key = "\(p.clientName)|\(p.clientVersion)"
       if seen.insert(key).inserted { base.append(p) }
@@ -560,6 +566,7 @@ actor MusicEngine {
 
     var triedKeys = Set<String>()
     for profile in orderedClients() {
+      if Task.isCancelled { return nil }
       let key = "\(profile.clientName)|\(profile.clientVersion)"
       triedKeys.insert(key)
       if let resolved = await requestPlayerStream(
@@ -577,6 +584,7 @@ actor MusicEngine {
     // Auto-cura imediata: se TODOS os clientes atuais falharam, baixa o stream-config.json mais novo do robô e tenta na hora!
     if await refreshRemoteStreamConfig(force: true) {
       for profile in orderedClients() {
+      if Task.isCancelled { return nil }
         let key = "\(profile.clientName)|\(profile.clientVersion)"
         if triedKeys.contains(key) { continue }
         if let resolved = await requestPlayerStream(
@@ -676,9 +684,14 @@ actor MusicEngine {
     // 416 significa faixa curta (< 1 MB) acessível; 403/401/404/410 significa bloqueado.
     req.setValue(range, forHTTPHeaderField: "Range")
     do {
-      let (_, resp) = try await session.bytes(for: req)
+      let (bytes, resp) = try await session.bytes(for: req)
       if let http = resp as? HTTPURLResponse {
-        if http.statusCode == 200 || http.statusCode == 206 || http.statusCode == 416 { return .accessible }
+        if http.statusCode == 416 { return .accessible }
+        if http.statusCode == 200 || http.statusCode == 206 {
+          if let mime = http.mimeType, mime == "text/html" || mime.contains("json") { return .blocked }
+          var cursor = bytes.makeAsyncIterator()
+          return try await cursor.next() == nil ? .blocked : .accessible
+        }
         if http.statusCode == 401 || http.statusCode == 403 || http.statusCode == 404 || http.statusCode == 410 { return .blocked }
       }
     } catch {}

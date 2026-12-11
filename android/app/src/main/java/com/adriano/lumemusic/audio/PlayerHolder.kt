@@ -100,10 +100,15 @@ object PlayerHolder {
             .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS).build()
         val http = OkHttpDataSource.Factory(streamClient).setUserAgent(InnerTube.ANDROID_UA)
         val base: DataSource.Factory = DefaultDataSource.Factory(app, http)
-        val resolving = ResolvingDataSource.Factory(base) { spec: DataSpec ->
+        val resolving = ResolvingDataSource.Factory(base) resolver@{ spec: DataSpec ->
             var out = spec
             if (spec.uri.scheme == StreamResolver.SCHEME) {
-                val id = Uri.decode(spec.uri.lastPathSegment ?: "")
+                val id = spec.uri.lastPathSegment.orEmpty()
+                val device = StreamResolver.tracks[id]?.takeIf { it.deviceAudio }
+                if (device != null) {
+                    try { return@resolver spec.withUri(com.adriano.lumemusic.engine.ImportService.localUri(app, device)) }
+                    catch (e: Exception) { throw IOException("Arquivo local indisponível", e) }
+                }
                 val target = StreamResolver.resolve(id)
                 out = spec.withUri(Uri.parse(target.url))
                 val extra = LinkedHashMap<String, String>(target.headers)

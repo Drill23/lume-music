@@ -52,16 +52,17 @@ actor ImportService {
 
     let collections = MPMediaQuery.playlists().collections ?? []
     let songItems = MPMediaQuery.songs().items ?? []
-    let grandTotal = collections.reduce(0) { $0 + min($1.count, 150) } + min(songItems.count, 200)
+    let grandTotal = collections.reduce(0) { $0 + $1.count } + songItems.count
     var processed = 0
     progress?(ImportProgress(phase: L("Lendo a biblioteca do Apple Music"), done: 0, total: grandTotal))
 
     var results: [ImportResult] = []
     for pl in collections {
       let name = (pl.value(forProperty: MPMediaPlaylistPropertyName) as? String) ?? L("Playlist Apple Music")
-      let tracks = pl.items.prefix(150).compactMap { item -> Track? in
+      let tracks = pl.items.compactMap { item -> Track? in
         guard let title = item.title, !title.isEmpty else { return nil }
         return Track(
+          id: item.assetURL != nil && !item.hasProtectedAsset && !item.isCloudItem ? "ipod_\(item.persistentID)" : nil,
           title: title,
           artist: item.artist ?? item.albumArtist ?? L("Artista"),
           album: item.albumTitle ?? "",
@@ -70,7 +71,7 @@ actor ImportService {
           sourceService: "Apple Music"
         )
       }
-      processed += min(pl.count, 150)
+      processed += pl.count
       progress?(ImportProgress(phase: name, done: processed, total: grandTotal))
       if !tracks.isEmpty {
         results.append(ImportResult(playlistName: name, sourceBadge: "Apple Music", artworkURL: "", tracks: tracks))
@@ -79,9 +80,10 @@ actor ImportService {
     }
 
     // Todas as músicas da biblioteca, como uma coleção unificada.
-    let songTracks = songItems.prefix(200).compactMap { item -> Track? in
+    let songTracks = songItems.compactMap { item -> Track? in
       guard let title = item.title, !title.isEmpty else { return nil }
       return Track(
+        id: item.assetURL != nil && !item.hasProtectedAsset && !item.isCloudItem ? "ipod_\(item.persistentID)" : nil,
         title: title,
         artist: item.artist ?? item.albumArtist ?? L("Artista"),
         album: item.albumTitle ?? "",
@@ -267,7 +269,7 @@ actor ImportService {
     return (s, nil)
   }
 
-  private nonisolated static func looksLikeCSV(_ text: String) -> Bool {
+  nonisolated static func looksLikeCSV(_ text: String) -> Bool {
     let (body, explicit) = stripExcelSepPreamble(text)
     if explicit != nil { return true }
     guard let first = body.split(whereSeparator: \.isNewline).first else { return false }
@@ -456,9 +458,9 @@ actor ImportService {
     req.timeoutInterval = 15
     let (data, _) = try await URLSession.shared.data(for: req)
     guard let html = String(data: data, encoding: .utf8),
-          let r1 = html.range(of: "<script id=\"__NEXT_DATA__\" type=\"application/json\">"),
+          let r1 = html.range(of: #"<script\b[^>]*\bid\s*=\s*["']__NEXT_DATA__["'][^>]*>"#, options: [.regularExpression, .caseInsensitive]),
           let r2 = html.range(of: "</script>", range: r1.upperBound..<html.endIndex) else {
-      throw fail(5, L("Playlist privada ou indisponível no Spotify. Deixe-a pública para importar."))
+      throw fail(5, L("O Spotify não liberou a lista por link. Importe o arquivo CSV da playlist."))
     }
     let jsonStr = String(html[r1.upperBound..<r2.lowerBound])
     guard let jdata = jsonStr.data(using: .utf8),
@@ -475,13 +477,19 @@ actor ImportService {
       ?? ((entity["coverArt"] as? [String: Any])?["sources"] as? [[String: Any]])?.first?["url"] as? String ?? ""
 
     var tracks: [Track] = []
-    if let list = entity["trackList"] as? [[String: Any]] {
+    let alternate = (entity["tracks"] as? [String: Any])?["items"] as? [[String: Any]] ?? []
+    var list = entity["trackList"] as? [[String: Any]] ?? []
+    if list.isEmpty { list = alternate.map { $0["track"] as? [String: Any] ?? $0 } }
+    if !list.isEmpty {
       for (n, item) in list.enumerated() {
-        guard let t = item["title"] as? String, !t.isEmpty else { continue }
-        let artist = ((item["subtitle"] as? String) ?? "").replacingOccurrences(of: "\u{00A0}", with: " ")
+        guard let t = (item["title"] ?? item["name"]) as? String, !t.isEmpty else { continue }
+        let artists = (item["artists"] as? [[String: Any]])?.compactMap { $0["name"] as? String }.joined(separator: ", ") ?? ""
+        let artist = ((item["subtitle"] as? String) ?? artists).replacingOccurrences(of: "\u{00A0}", with: " ")
         let ms = (item["duration"] as? Double) ?? 0
         // Nunca carimba a capa da playlist do Spotify nas faixas: cada música recebe sua própria capa HD atualizada.
-        tracks.append(Track(title: t, artist: artist, album: kind == "album" ? title : "", duration: ms / 1000.0, artworkURL: "", sourceService: "Spotify"))
+        let uri = item["uri"] as? String ?? ""
+        let id = uri.range(of: "^spotify:track:[A-Za-z0-9]{22}$", options: .regularExpression) != nil ? "sp_" + String(uri.suffix(22)) : nil
+        tracks.append(Track(id: id, title: t, artist: artist, album: kind == "album" ? title : "", duration: ms / 1000.0, artworkURL: "", sourceService: "Spotify"))
         if n % 20 == 0 { progress?(ImportProgress(phase: title, done: tracks.count, total: list.count)) }
       }
       progress?(ImportProgress(phase: title, done: tracks.count, total: list.count))
@@ -491,36 +499,10 @@ actor ImportService {
     }
 
     guard !tracks.isEmpty else {
-      throw fail(7, L("Nenhuma faixa encontrada nessa playlist do Spotify."))
+      throw fail(7, L("O Spotify não enviou faixas. Importe a lista completa por arquivo CSV."))
     }
 
-    // Atualiza as capas individuais das faixas (em paralelo, até 40 imediatas; o restante atualiza sob demanda pelo ArtworkStore).
-    let immediateCount = min(tracks.count, 40)
-    progress?(ImportProgress(phase: L("Atualizando capas das músicas"), done: 0, total: immediateCount))
-    var resolvedCovers: [Int: String] = [:]
-    let batchSize = 6
-    var offset = 0
-    while offset < immediateCount {
-      let end = min(immediateCount, offset + batchSize)
-      await withTaskGroup(of: (Int, String?).self) { group in
-        for i in offset..<end {
-          let tr = tracks[i]
-          group.addTask {
-            let art = await ArtworkResolver.shared.albumCover(title: tr.title, artist: LibraryStore.mainArtist(tr.artist), album: tr.album)
-            return (i, art)
-          }
-        }
-        for await (idx, art) in group {
-          if let art, !art.isEmpty { resolvedCovers[idx] = art }
-        }
-      }
-      offset = end
-      progress?(ImportProgress(phase: L("Atualizando capas das músicas"), done: offset, total: immediateCount))
-    }
-    for (idx, art) in resolvedCovers {
-      tracks[idx].artworkURL = art
-    }
-    let playlistCover = tracks.first(where: { !$0.artworkURL.isEmpty })?.artworkURL ?? cover
+    let playlistCover = cover
     return ImportResult(playlistName: title, sourceBadge: "Spotify", artworkURL: playlistCover, tracks: tracks)
   }
 

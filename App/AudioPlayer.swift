@@ -94,6 +94,7 @@ final class AudioPlayer: ObservableObject {
   private var statusObs: NSKeyValueObservation?
   private var sleepTimer: Timer?
   private var loadTask: Task<Void, Never>?
+  private var startupCheck: Task<Void, Never>?
   private var lyricsTask: Task<Void, Never>?
   private var artTask: Task<Void, Never>?
   private var prefetchTask: Task<Void, Never>?
@@ -237,6 +238,9 @@ final class AudioPlayer: ObservableObject {
   }
 
   private func cancelFadeOut() {
+    if fadeInTask != nil || fadingOutPlayer != nil {
+      player?.volume = LibraryStore.shared.soundProfile == .night ? 0.72 : 1
+    }
     fadeOutTask?.cancel()
     fadeOutTask = nil
     fadeInTask?.cancel()
@@ -274,12 +278,20 @@ final class AudioPlayer: ObservableObject {
     let store = LibraryStore.shared
     standbyPrepTask = Task { [weak self] in
       defer { self?.standbyPrepTask = nil }
+      if next.deviceAudio {
+        guard let asset = DeviceAudio.asset(for: next), (try? await asset.load(.isPlayable)) == true,
+              !Task.isCancelled, let self, self.nextTrackCandidate()?.id == targetId else { return }
+        self.standbyTrackId = targetId
+        self.standbyAsset = asset
+        self.standbyBitrateLabel = L("Arquivo do aparelho")
+        return
+      }
       if let resolvedId = store.resolvedDownloadedId(for: next) {
         let localURL = store.localAudioURL(for: resolvedId)
         let size = (try? FileManager.default.attributesOfItem(atPath: localURL.path)[.size] as? Int64) ?? 0
         if FileManager.default.fileExists(atPath: localURL.path), size > 4096 {
           let asset = AVURLAsset(url: localURL)
-          _ = try? await asset.load(.isPlayable)
+          guard (try? await asset.load(.isPlayable)) == true else { return }
           guard !Task.isCancelled, let self, self.nextTrackCandidate()?.id == targetId else { return }
           self.standbyTrackId = targetId
           self.standbyAsset = asset
@@ -296,7 +308,7 @@ final class AudioPlayer: ObservableObject {
       let asset = resolved.headers.isEmpty
         ? AVURLAsset(url: resolved.url)
         : AVURLAsset(url: resolved.url, options: ["AVURLAssetHTTPHeaderFieldsKey": resolved.headers])
-      _ = try? await asset.load(.isPlayable)
+      guard (try? await asset.load(.isPlayable)) == true else { return }
       guard !Task.isCancelled, let self, self.nextTrackCandidate()?.id == targetId else { return }
       self.standbyTrackId = targetId
       self.standbyAsset = asset
@@ -318,7 +330,7 @@ final class AudioPlayer: ObservableObject {
       // Aguarda até o deck B começar a entregar áudio (máx 1,6 s) enquanto o deck A continua tocando normalmente!
       let waitStart = CACurrentMediaTime()
       while !Task.isCancelled, let incoming, self?.player === incoming {
-        if incoming.timeControlStatus == .playing || incoming.currentItem?.status == .readyToPlay { break }
+        if incoming.timeControlStatus == .playing && incoming.currentTime().seconds > 0 { break }
         if CACurrentMediaTime() - waitStart > 1.6 { break }
         try? await Task.sleep(for: .milliseconds(30))
       }
@@ -327,8 +339,15 @@ final class AudioPlayer: ObservableObject {
         return
       }
 
-      let steps = max(24, Int((clampedDur * 30.0).rounded()))
-      let stepMs = max(16, Int(((clampedDur * 1000.0) / Double(steps)).rounded()))
+      guard incoming.timeControlStatus == .playing else {
+        incoming.volume = baseVol
+        self.cancelFadeOut()
+        return
+      }
+      let remaining = (outgoing?.currentItem?.duration.seconds ?? 0) - (outgoing?.currentTime().seconds ?? 0)
+      let duration = remaining.isFinite && outgoing != nil ? max(0.15, min(remaining, clampedDur)) : clampedDur
+      let steps = max(5, Int((duration * 30.0).rounded()))
+      let stepMs = max(16, Int(((duration * 1000.0) / Double(steps)).rounded()))
       for step in 1...steps {
         try? await Task.sleep(for: .milliseconds(stepMs))
         guard !Task.isCancelled, self.player === incoming else { return }
@@ -485,7 +504,7 @@ final class AudioPlayer: ObservableObject {
   /// com ELA é pedida na hora (em paralelo ao início do áudio), assim "próxima" já tem o que tocar.
   /// Sem internet (modo offline) não há rádio: cai no comportamento de lista com `fallbackList`.
   func playSingle(_ track: Track, fallbackList: [Track]? = nil, context: String? = nil) {
-    if LibraryStore.shared.offlineMode {
+    if track.deviceAudio || LibraryStore.shared.offlineMode {
       play(track, in: fallbackList, context: context)
       return
     }
@@ -499,7 +518,7 @@ final class AudioPlayer: ObservableObject {
     radioAnchor = track
     explicitStart = true
     startCurrentTrack()
-    if autoplayRadio {
+    if autoplayRadio && !track.deviceAudio {
       let gen = playGen
       Task { await appendRadio(for: track, expectedGen: gen) }
     }
@@ -552,8 +571,19 @@ final class AudioPlayer: ObservableObject {
 
   func togglePlayPause() {
     if isLoading {
+      playGen &+= 1
+      loadTask?.cancel()
+      resumeTask?.cancel()
+      startupCheck?.cancel()
       cancelFadeOut()
       shouldFadeInNext = false
+      pendingResumePosition = livePosition()
+      cleanupPlayerObservers()
+      player = nil
+      isLoading = false
+      isPlaying = false
+      markPaused()
+      updateNowPlaying()
       return
     }
     guard let player else {
@@ -582,7 +612,7 @@ final class AudioPlayer: ObservableObject {
       let long = pausedAt.map { Date().timeIntervalSince($0) > 300 } ?? false
       let failed = player.currentItem?.status == .failed
       if let tr = currentTrack {
-        if failed && LibraryStore.shared.isDownloaded(tr) {
+        if (failed || long) && (tr.deviceAudio || LibraryStore.shared.isDownloaded(tr)) {
           startCurrentTrack(resumeAt: livePosition())
           return
         }
@@ -599,6 +629,8 @@ final class AudioPlayer: ObservableObject {
   }
 
   func seek(to seconds: Double) {
+    cancelFadeOut()
+    crossfadeTriggered = false
     guard let player else {
       // Sessão restaurada: só guarda a posição inicial.
       if pendingResumePosition != nil {
@@ -642,7 +674,7 @@ final class AudioPlayer: ObservableObject {
         currentIndex = 0
       }
       startCurrentTrack()
-    } else if autoplayRadio, let cur = currentTrack, cur.sourceService != "Podcast", cur.sourceService != "Radio" {
+    } else if autoplayRadio, let cur = currentTrack, !cur.deviceAudio, cur.sourceService != "Podcast", cur.sourceService != "Radio" {
       let gen = playGen
       Task {
         await appendRadio(for: cur, expectedGen: gen)
@@ -920,7 +952,7 @@ final class AudioPlayer: ObservableObject {
       self.isLoadingLyrics = true
       var fetched = await LyricsService.shared.fetchLyrics(for: track)
       // Second chance: YouTube Music lyrics need the videoId, which resolves in parallel.
-      if fetched == nil, track.videoId == nil {
+      if fetched == nil, track.videoId == nil, !track.deviceAudio {
         for _ in 0..<16 {
           guard !Task.isCancelled, self.currentTrack?.id == track.id else { return }
           if let vid = self.currentTrack?.videoId {
@@ -943,17 +975,19 @@ final class AudioPlayer: ObservableObject {
     }
 
     // 3. Resolve playable audio (standby pre-warmed deck -> offline local .m4a -> live radio -> live AAC stream)
+    self.playingLocalTrackId = nil
     if standbyTrackId == track.id, let warmAsset = standbyAsset, resumeAt == 0 {
       let warmFallback = standbyFallbackURL
       let warmBitrate = standbyBitrateLabel ?? "AAC"
       let warmLoudness = standbyLoudnessDb
       clearStandby()
+      if warmAsset.url.isFileURL && !track.deviceAudio { playingLocalTrackId = LibraryStore.shared.resolvedDownloadedId(for: track) }
       self.currentBitrateLabel = warmBitrate
       self.pendingFallbackURL = warmFallback
       self.currentLoudnessDb = warmLoudness
       self.beginAVPlayback(asset: warmAsset, track: track, resumeAt: 0)
       let store = LibraryStore.shared
-      if !store.offlineMode && track.sourceService != "Podcast" {
+      if !track.deviceAudio && !store.offlineMode && track.sourceService != "Podcast" {
         if self.autoplayRadio && self.queue.count - self.currentIndex - 1 <= 3 {
           Task { await self.appendRadio(for: track, expectedGen: gen) }
         }
@@ -968,6 +1002,16 @@ final class AudioPlayer: ObservableObject {
       @MainActor func stale() -> Bool { if Task.isCancelled { return true }; return gen != self.playGen }
       if stale() { return }
       self.playingLocalTrackId = nil
+      if track.deviceAudio {
+        guard let asset = DeviceAudio.asset(for: track) else {
+          self.failPlayback()
+          self.errorToast = L("Arquivo indisponível. Selecione novamente a pasta ou a música na biblioteca.")
+          return
+        }
+        self.currentBitrateLabel = L("Arquivo do aparelho")
+        self.beginAVPlayback(asset: asset, track: track, resumeAt: resumeAt)
+        return
+      }
       if let resolvedId = store.resolvedDownloadedId(for: track) {
         let localURL = store.localAudioURL(for: resolvedId)
         let size = (try? FileManager.default.attributesOfItem(atPath: localURL.path)[.size] as? Int64) ?? 0
@@ -980,7 +1024,7 @@ final class AudioPlayer: ObservableObject {
             ? PodcastStore.shared.savedPosition(for: track.id)
             : resumeAt
           self.beginAVPlayback(asset: asset, track: track, resumeAt: effectiveResume)
-          if !store.offlineMode && track.sourceService != "Podcast" {
+          if !track.deviceAudio && !store.offlineMode && track.sourceService != "Podcast" {
             if self.autoplayRadio && self.queue.count - self.currentIndex - 1 <= 3 {
               Task { await self.appendRadio(for: track, expectedGen: gen) }
             }
@@ -1090,9 +1134,10 @@ final class AudioPlayer: ObservableObject {
     let nextIdx = currentIndex + 1
     guard nextIdx < queue.count, !LibraryStore.shared.offlineMode else { return }
     let nextTrack = queue[nextIdx]
+    guard !nextTrack.deviceAudio, !["Radio","Podcast"].contains(nextTrack.sourceService) else { return }
     prefetchTask = Task {
-      try? await Task.sleep(for: .milliseconds(1500))
-      guard !Task.isCancelled else { return }
+      try? await Task.sleep(for: .milliseconds(3500))
+      guard !Task.isCancelled, self.isPlaying, !self.isLoading else { return }
       await ArtworkStore.shared.ensure(nextTrack)
       let art = await MainActor.run { ArtworkStore.shared.url(for: nextTrack) }
       if !art.isEmpty { _ = await ImagePipeline.shared.image(art, maxPixel: 700) }
@@ -1102,7 +1147,7 @@ final class AudioPlayer: ObservableObject {
           _ = await MusicEngine.shared.resolveStream(videoId: vid)
         }
       }
-      _ = await LyricsService.shared.fetchLyrics(for: nextTrack)
+      // Letras apenas da faixa ativa.
     }
   }
 
@@ -1235,7 +1280,7 @@ final class AudioPlayer: ObservableObject {
           self.retriedTrackIds.insert(track.id)
           let ok = await self.reconnectStream(track: track, at: self.livePosition(), gen: gen)
           if !ok, self.playGen == gen { self.failPlayback() }
-        }
+        } else { self.failPlayback() }
       }
     }
 
@@ -1265,6 +1310,21 @@ final class AudioPlayer: ObservableObject {
     pausedAt = nil
     currentTrackDidStart = true
     p.playImmediately(atRate: playbackRate)
+    startupCheck?.cancel()
+    if isMusic && !track.deviceAudio && !asset.url.isFileURL {
+      startupCheck = Task { @MainActor [weak self, weak p] in
+        try? await Task.sleep(for: .seconds(15))
+        guard !Task.isCancelled, let self, let p, self.playGen == gen, self.player === p,
+              p.timeControlStatus == .waitingToPlayAtSpecifiedRate,
+              !(p.currentTime().seconds > (resumeAt ?? 0) + 0.2) else { return }
+        p.pause()
+        if self.retriedTrackIds.insert(track.id).inserted {
+          let ok = await self.reconnectStream(track: track, at: resumeAt ?? 0, gen: gen)
+          if ok || self.playGen != gen || Task.isCancelled { return }
+        }
+        self.failPlayback()
+      }
+    }
     isPlaying = true
     isLoading = false
     updateNowPlaying()
@@ -1408,23 +1468,24 @@ final class AudioPlayer: ObservableObject {
     let rawXf = LibraryStore.shared.crossfadeSeconds
     let smartXf = rawXf < 0
     let xf = smartXf ? 4.5 : rawXf
-    if xf > 0, repeatMode != .one, sleepTimerOption != .endOfTrack, dur > xf + 2, isPlaying {
+    if xf > 0, pl.timeControlStatus == .playing, currentTrack?.sourceService != "Podcast", currentTrack?.sourceService != "Radio", repeatMode != .one, sleepTimerOption != .endOfTrack, dur > xf + 2, isPlaying {
       let rem = dur - now
       let baseVol: Float = LibraryStore.shared.soundProfile == .night ? 0.72 : 1.0
-      let canAdvance = (currentIndex + 1 < queue.count || repeatMode == .all || autoplayRadio)
+      let canAdvance = nextTrackCandidate() != nil
       // Lume Seamless Mix: pré-aquece a próxima faixa ~12 s antes de abrir a janela de crossfade.
       if rem <= xf + 12, !crossfadeTriggered, canAdvance {
         prepareStandbyNextIfNeeded()
       }
       // Crossfade Inteligente: se detectar silêncio/fade-out natural nos últimos 16 s, antecipa a sobreposição.
-      if smartXf, rem <= 16, rem > xf, !crossfadeTriggered, canAdvance,
+      let prepared = standbyAsset != nil && standbyTrackId == nextTrackCandidate()?.id
+      if prepared, smartXf, rem <= 16, rem > xf, !crossfadeTriggered, canAdvance,
          let s = AudioSpectrum.shared.silenceSnapshot(), s.age < 0.8, s.run >= 0.75, s.levelDb < -42 {
         crossfadeTriggered = true
         shouldFadeInNext = true
         crossfadeDurationActive = min(4.5, max(1.8, rem))
         clock.currentTime = now
         nextTrack(fromCrossfade: true)
-      } else if rem <= xf && rem > 0.25 && !crossfadeTriggered && canAdvance {
+      } else if prepared && rem <= xf && rem > 0.25 && !crossfadeTriggered && canAdvance {
         // Dispara o deck B IMEDIATAMENTE no início da janela `xf` (ex: 3s, 6s ou 9s restantes) para mistura real sobreposta!
         crossfadeTriggered = true
         shouldFadeInNext = true
@@ -1615,6 +1676,7 @@ final class AudioPlayer: ObservableObject {
   }
 
   private func cleanupPlayerObservers() {
+    startupCheck?.cancel()
     detachItemObservers()
     radioMetadataTask?.cancel()
     radioMetadataTask = nil
@@ -1812,7 +1874,7 @@ private final class RadioTimedMetadataProxy: NSObject, AVPlayerItemMetadataOutpu
 
 extension AudioPlayer {
   /// Chave de repetição: título normalizado | artista principal normalizado.
-  nonisolated static func dedupeKey(_ t: Track) -> String { SmartRadio.key(for: t) }
+  nonisolated static func dedupeKey(_ t: Track) -> String { t.deviceAudio || t.id.hasPrefix("sp_") ? t.id : SmartRadio.key(for: t) }
 
   /// Sem repetidas (por id E por título|artista). `chosen` nunca é descartada (e vence as que têm a mesma chave).
   nonisolated static func dedupe(_ list: [Track], keeping chosen: Track? = nil) -> [Track] {

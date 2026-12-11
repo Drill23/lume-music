@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -187,6 +188,7 @@ object MusicEngine {
     // ---------------- VideoId + stream ----------------
 
     suspend fun resolveVideoId(track: Track): String? {
+        if (track.deviceAudio) return null
         track.videoId?.takeIf { it.length == 11 }?.let { return it }
         videoIdCache[track.id]?.let { return it }
         val hits = searchSongs(track.searchQuery, 5)
@@ -224,6 +226,11 @@ object MusicEngine {
     }
 
     private val defaultStreamClients: List<StreamClientProfile> = listOf(
+    StreamClientProfile(
+      id = "ios_producer", clientName = "IOS_PRODUCER", clientVersion = "0.147.945",
+      userAgent = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+      deviceMake = "Apple", deviceModel = "iPhone16,2", osName = "iPhone", osVersion = "18.3.2.22D82"
+    ),
         StreamClientProfile(
             id = "android_20_08",
             clientName = "ANDROID",
@@ -378,7 +385,7 @@ object MusicEngine {
         ensureStreamConfigLoaded()
         val seen = HashSet<String>()
         val merged = ArrayList<StreamClientProfile>()
-        for (p in streamClients + defaultStreamClients) {
+        for (p in listOf(defaultStreamClients.first()) + streamClients + defaultStreamClients) {
             if (isKnownBrokenClient(p)) continue
             if (seen.add("${p.clientName}|${p.clientVersion}")) merged.add(p)
         }
@@ -424,6 +431,7 @@ object MusicEngine {
 
         val tried = HashSet<String>()
         for (profile in orderedClients()) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             tried.add("${profile.clientName}|${profile.clientVersion}")
             requestPlayerStream(videoId, profile.clientPayload(), profile.userAgent)?.let {
                 streamClientByVideoId[videoId] = profile.id
@@ -436,6 +444,7 @@ object MusicEngine {
         // Auto-cura imediata: se todos os clientes em cache falharam, baixa o stream-config.json mais recente do robô e tenta na hora!
         if (refreshRemoteStreamConfig(force = true)) {
             for (profile in orderedClients()) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val k = "${profile.clientName}|${profile.clientVersion}"
                 if (k in tried) continue
                 requestPlayerStream(videoId, profile.clientPayload(), profile.userAgent)?.let {
@@ -499,7 +508,8 @@ object MusicEngine {
                 .build()
             probeClient.newCall(req).execute().use { resp ->
                 when (resp.code) {
-                    200, 206, 416 -> ProbeResult.ACCESSIBLE
+                    200, 206 -> if (resp.header("Content-Type").orEmpty().let { it.startsWith("text/") || it.contains("json") } || resp.body?.source()?.request(1L) != true) ProbeResult.BLOCKED else ProbeResult.ACCESSIBLE
+                    416 -> ProbeResult.ACCESSIBLE
                     401, 403, 404, 410 -> ProbeResult.BLOCKED
                     else -> ProbeResult.NETWORK_ERROR
                 }
@@ -518,9 +528,9 @@ object MusicEngine {
         ) ?: return null
         val picked = pickProgressive(json) ?: return null
         val probe = probeStream(picked.first, userAgent)
-        // Progressivo (itag 18): só rejeita em bloqueio explícito (403/404), nunca em timeout de rede móvel lenta.
+        // Não guarda no cache uma tentativa sem confirmação de mídia.
         // Adaptativo (itag 140): exige confirmação positiva além de 1 MB para evitar 403 sem PO token.
-        val ok = if (picked.third == 18) probe != ProbeResult.BLOCKED else probe == ProbeResult.ACCESSIBLE
+        val ok = probe == ProbeResult.ACCESSIBLE
         if (!ok) return null
         return ResolvedStream(picked.first, mapOf("User-Agent" to userAgent), picked.second,
             System.currentTimeMillis() + 40 * 60_000L, picked.third, parseLoudnessDb(json))

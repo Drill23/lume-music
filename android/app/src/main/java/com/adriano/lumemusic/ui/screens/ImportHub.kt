@@ -3,6 +3,9 @@ package com.adriano.lumemusic.ui.screens
 import com.adriano.lumemusic.i18n.L
 import com.adriano.lumemusic.i18n.N
 import android.Manifest
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import com.adriano.lumemusic.ui.TrackRow
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -103,7 +106,7 @@ enum class ImportServiceKind(
     val howTo: List<String>,
 ) {
     DEVICE(
-        N("Músicas do celular"), N("1 toque · biblioteca deste Android"), "music.note",
+        N("Músicas do celular"), N("Pastas deste Android"), "music.note",
         0xFF5A74, 0xFA2D48, null, emptyList(),
     ),
     SPOTIFY(
@@ -147,7 +150,7 @@ enum class ImportServiceKind(
         0x4FE3F0, 0x1AA7D6, "https://music.amazon.com.br",
         listOf(
             N("A Amazon não gera link para “Músicas Curtidas”. Para trazer suas curtidas, toque em “Exportar Curtidas da Amazon (CSV)” abaixo (site gratuito TuneMyMusic › Arquivo CSV)."),
-            N("Depois toque em “Escolher arquivo CSV / TXT” aqui mesmo — ou cole sua lista de músicas em texto (uma por linha)."),
+            N("Depois toque em “Importar curtidas do arquivo” aqui mesmo — ou cole sua lista de músicas em texto (uma por linha)."),
             N("Para uma playlist pública da Amazon, copie o link dela e cole abaixo."),
         ),
     ),
@@ -197,10 +200,11 @@ class ImportCoordinator {
         try {
             val packs = work { msg -> if (phase is ImportPhase.Running) phase = ImportPhase.Running(service, msg) }
             kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.let { if (!it.isActive) return }
-            val saved = packs.map { r ->
+            if (packs.none { it.tracks.isNotEmpty() }) throw ImportException(L("O serviço não enviou músicas. Selecione o arquivo CSV da playlist."))
+            val saved = packs.filter { it.tracks.isNotEmpty() }.map { r ->
                 val pl = LibraryStore.createPlaylist(r.playlistName, sourceBadge = r.sourceBadge, artworkURL = r.artworkURL, tracks = r.tracks)
                 if (alsoFavorite) LibraryStore.addFavorites(r.tracks)
-                SummaryItem(r.playlistName, r.tracks.size, pl.artworkURL)
+                SummaryItem(r.playlistName, pl.trackIds.size, pl.artworkURL)
             }
             val total = saved.sumOf { it.count }
             importedTracks += total
@@ -224,6 +228,7 @@ class ImportCoordinator {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ImportHubPanel(
     coordinator: ImportCoordinator,
@@ -234,9 +239,23 @@ fun ImportHubPanel(
     var sheetKind by remember { mutableStateOf<ImportServiceKind?>(null) }
     var pendingFileAlsoFavorite by remember { mutableStateOf(false) }
 
+    var folders by remember { mutableStateOf<List<ImportService.ImportResult>?>(null) }
+    var selectedFolder by remember { mutableStateOf<ImportService.ImportResult?>(null) }
     val devicePerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) {
-            scope.launch { coordinator.run(L("Aparelho")) { ImportService.importFromDevice(ctx) } }
+            scope.launch {
+                coordinator.phase = ImportPhase.Running(L("Aparelho"), L("Lendo pastas…"))
+                try {
+                    val result = ImportService.importFromDevice(ctx)
+                    if (coordinator.phase is ImportPhase.Running) {
+                        folders = result
+                        coordinator.phase = ImportPhase.Idle
+                    }
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    coordinator.phase = ImportPhase.Failed((e as? ImportException)?.message ?: L("Confira a permissão de áudio do celular."))
+                }
+            }
         } else {
             coordinator.phase = ImportPhase.Failed(L("Permita o acesso às músicas do aparelho para importar com 1 toque."))
         }
@@ -254,7 +273,7 @@ fun ImportHubPanel(
                     val rawBytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
                     displayName to decodeImportedBytes(rawBytes)
                 }
-                listOf(ImportService.importFromFile(text, name))
+                withContext(Dispatchers.Default) { listOf(ImportService.importFromFile(text, name)) }
             }
         }
     }
@@ -286,13 +305,46 @@ fun ImportHubPanel(
         }
     }
 
+    folders?.let { all ->
+        val folder = selectedFolder
+        val closeFolders = { selectedFolder = null; folders = null }
+        ModalBottomSheet(onDismissRequest = { closeFolders() }, containerColor = Theme.canvasRaised) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(folder?.playlistName?.substringAfterLast('/') ?: L("Pastas do celular"), style = Theme.font(21f, FontWeight.Bold, Theme.text))
+                if (folder != null) {
+                    GlassButton(L("Voltar às pastas"), "chevron.left") { selectedFolder = null }
+                    PrismButton(L("Salvar pasta como playlist"), "plus") {
+                        closeFolders()
+                        scope.launch { coordinator.run("Aparelho") { listOf(folder.copy(playlistName = folder.playlistName.substringAfterLast('/'))) } }
+                    }
+                }
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 450.dp)) {
+                    if (folder == null) {
+                        items(all, key = { it.playlistName }) { f ->
+                            Column(Modifier.fillMaxWidth().pressable(0.98f) { selectedFolder = f }.padding(vertical = 12.dp)) {
+                                Text(f.playlistName.substringAfterLast('/'), style = Theme.font(17f, FontWeight.SemiBold, Theme.text))
+                                Text("${f.tracks.size} • ${f.playlistName}", style = Theme.font(13f, color = Theme.secondary))
+                            }
+                        }
+                    } else items(folder.tracks, key = { it.id }) { t ->
+                        TrackRow(t, queue = folder.tracks, onPlay = { com.adriano.lumemusic.audio.AudioPlayer.play(t, folder.tracks, folder.playlistName.substringAfterLast('/')) })
+                    }
+                }
+                if (folder == null) GlassButton(L("Importar todas as pastas"), "plus") {
+                    closeFolders()
+                    scope.launch { coordinator.run("Aparelho") { all.map { it.copy(playlistName = it.playlistName.substringAfterLast('/')) } } }
+                }
+            }
+        }
+    }
+
     sheetKind?.let { kind ->
         ServiceLinkSheet(
             kind = kind,
             onDismiss = { sheetKind = null },
             onSubmit = { raw, alsoFav ->
                 sheetKind = null
-                val hasLink = ImportService.firstLink(raw) != null || raw.trim().lowercase().startsWith("spotify:")
+                val hasLink = !ImportService.isTable(raw) && (ImportService.firstLink(raw) != null || raw.trim().lowercase().startsWith("spotify:"))
                 val svc = if (hasLink) (ImportService.serviceNameForLink(raw) ?: kind.title) else kind.title
                 scope.launch {
                     coordinator.run(svc, alsoFavorite = alsoFav) { onProgress ->
@@ -300,7 +352,7 @@ fun ImportHubPanel(
                             ImportService.importMultipleURLs(raw, onProgress)
                         } else {
                             val listName = if (kind == ImportServiceKind.AMAZON_MUSIC) L("Curtidas Amazon Music") else L("Playlist {0}", kind.title)
-                            val res = ImportService.importFromText(raw, listName)
+                            val res = withContext(Dispatchers.Default) { ImportService.importFromText(raw, listName) }
                             if (res.tracks.isEmpty()) throw ImportException(L("Cole um link válido ou pelo menos uma música (Artista - Música)."))
                             listOf(res)
                         }
@@ -328,8 +380,8 @@ private fun ServiceGrid(onTap: (ImportServiceKind) -> Unit) {
         ) {
             ServiceIcon(ImportServiceKind.DEVICE, 48.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(L("Importar músicas do celular"), style = Theme.font(17f, FontWeight.SemiBold, Theme.text))
-                Text(L("Traz todas as músicas salvas neste Android com 1 toque"), style = Theme.font(13f, color = Theme.secondary))
+                Text(L("Pastas do celular"), style = Theme.font(17f, FontWeight.SemiBold, Theme.text))
+                Text(L("Ouça arquivos locais ou salve uma pasta como playlist"), style = Theme.font(13f, color = Theme.secondary))
             }
             Icon(sf("chevron.right"), null, tint = Theme.tertiary, modifier = Modifier.size(16.dp))
         }
@@ -434,7 +486,7 @@ private fun ServiceLinkSheet(
     val closeKeyboard = rememberKeyboardCloser()
     var manual by remember { mutableStateOf("") }
     var clipLink by remember { mutableStateOf<String?>(null) }
-    val supportsLikedCsvFlow = kind == ImportServiceKind.AMAZON_MUSIC || kind == ImportServiceKind.TIDAL
+    val supportsLikedCsvFlow = kind == ImportServiceKind.SPOTIFY || kind == ImportServiceKind.AMAZON_MUSIC || kind == ImportServiceKind.TIDAL
     var alsoFavorite by remember(kind) { mutableStateOf(kind == ImportServiceKind.AMAZON_MUSIC) }
 
     fun checkClipboard() {
@@ -499,7 +551,7 @@ private fun ServiceLinkSheet(
                         }
                     }
                 }
-                GlassButton(L("Escolher arquivo CSV / TXT"), "doc.on.doc", height = 50.dp) {
+                GlassButton(if (kind == ImportServiceKind.AMAZON_MUSIC) L("Importar curtidas do arquivo") else L("Importar lista completa por arquivo"), "doc.on.doc", height = 50.dp) {
                     onPickFile(alsoFavorite)
                 }
             }

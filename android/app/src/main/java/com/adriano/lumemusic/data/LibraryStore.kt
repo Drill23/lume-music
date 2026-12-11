@@ -448,8 +448,8 @@ object LibraryStore {
         if (tracks.isEmpty()) return
         val existing = favoriteIds.toHashSet()
         val toPrepend = ArrayList<String>()
+        registerAll(tracks)
         for (t in tracks) {
-            register(t)
             if (existing.add(t.id)) toPrepend.add(t.id)
         }
         if (toPrepend.isEmpty()) return

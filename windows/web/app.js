@@ -1,8 +1,8 @@
-// Lume Music · Computador 7.0.6 — interface "Prisma" (Claude), motor HyperCore (Gemini)
+// Lume Music · Computador 7.1.0 — interface "Prisma" (Claude), motor HyperCore (Gemini)
 'use strict';
 
-const APP_VERSION = '7.0.6';
-const APP_BUILD = 54;
+const APP_VERSION = '7.1.0';
+const APP_BUILD = 56;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -185,14 +185,57 @@ function streamURL(t, retry = false) {
   return '/api/stream?' + p.toString();
 }
 
-let errorSkipTimer = null;
-async function playCurrent(seekTo = 0, autoplay = true) {
+// Uma geração por abertura. Recarrega a mesma faixa uma vez e nunca consome a fila em caso de erro.
+let loadTimer, mixTimer;
+function endMix() {
+  clearTimeout(mixTimer);
+  if (!S.xfading) return;
+  S.xfading = false;
+  standbyDeck().pause();
+  for (const [node, v] of [[activeGain(), 1], [standbyGain(), 0]]) {
+    node.gain.cancelScheduledValues(0);
+    node.gain.setValueAtTime(v, AC.currentTime);
+  }
+}
+function watchStart(el, gen) {
+  clearTimeout(loadTimer);
+  const at = el.currentTime;
+  loadTimer = setTimeout(() => {
+    if (gen === S.playGen && el === activeDeck() && !el.paused && (el.currentTime <= at + 0.05 || el.readyState < 2)) recover(el, gen);
+  }, 15000);
+}
+function recover(el, gen, blocked = false) {
+  if (!S.cur || el !== activeDeck() || gen !== S.playGen || !S.wantPlay) return;
+  clearTimeout(loadTimer);
+  endMix();
+  const pos = el.currentTime || S.resumeAt || 0;
+  if (!blocked && !S.retryCount && !isLive(S.cur) && S.cur.sourceService !== 'Podcast') {
+    return playCurrent(pos, true, true);
+  }
+  S.playGen++;
+  S.wantPlay = S.playing = false;
+  S.resumeAt = pos;
+  el.pause(); el.removeAttribute('src'); el.load();
+  paintPlayState();
+  toast(blocked ? 'Toque em ▶ para autorizar o áudio.' : 'Áudio indisponível. Toque em ▶ para tentar de novo.', 'play');
+}
+async function startDeck(el, gen) {
+  S.wantPlay = true;
+  watchStart(el, gen);
+  try {
+    await el.play();
+    if (gen === S.playGen && S.wantPlay && el === activeDeck()) { S.playing = true; paintPlayState(); }
+  } catch (err) {
+    if (err.name !== 'AbortError') recover(el, gen, err.name === 'NotAllowedError');
+  }
+}
+async function playCurrent(seekTo = 0, autoplay = true, retry = false) {
   const t = S.queue[S.idx];
   if (!t) return;
-  if (errorSkipTimer) { clearTimeout(errorSkipTimer); errorSkipTimer = null; }
+  clearTimeout(loadTimer); endMix(); S.wantPlay = autoplay; S.resumeAt = seekTo; S.mixFailed = false;
   S.playGen = (S.playGen || 0) + 1;
   const gen = S.playGen;
-  S.retryCount = 0;
+  S.retryCount = retry ? 1 : 0;
   initAudio();
   if (AC.state === 'suspended') AC.resume().catch(() => {});
   S.cur = t; S.xfading = false; S.prewarmId = null; S.listened = 0; S.counted = false;
@@ -200,24 +243,13 @@ async function playCurrent(seekTo = 0, autoplay = true) {
   b.pause(); b.removeAttribute('src'); try { b.load(); } catch (_) {}
   activeGain().gain.cancelScheduledValues(AC.currentTime); activeGain().gain.setValueAtTime(1, AC.currentTime);
   standbyGain().gain.cancelScheduledValues(AC.currentTime); standbyGain().gain.setValueAtTime(0, AC.currentTime);
-  a.src = streamURL(t);
+  a.src = streamURL(t, retry);
   a.playbackRate = S.rpm45 ? 1.15 : 1;
   if (seekTo > 1) a.addEventListener('loadedmetadata', () => { if (gen === S.playGen && isFinite(a.duration) && seekTo < a.duration - 2) a.currentTime = seekTo; }, { once: true });
   S.acc.tracksById[t.id] = t;
   onTrackChanged();
-  if (autoplay) {
-    try {
-      await a.play();
-      if (gen === S.playGen) { S.playing = true; paintPlayState(); }
-    } catch (err) {
-      if (gen !== S.playGen) return;
-      S.playing = false;
-      paintPlayState();
-      // Só exibe "Clique em tocar para começar" quando o navegador bloqueia autoplay (NotAllowedError);
-      // falhas de carregamento/rede são tratadas pelo listener de erro com retry automático.
-      if (err && err.name === 'NotAllowedError') toast('Clique em tocar para começar', 'play');
-    }
-  } else { S.playing = false; try { a.load(); } catch (_) {} }
+  if (autoplay) await startDeck(a, gen);
+  else { S.playing = false; a.load(); }
   persist();
 }
 function playList(list, i = 0, ctx = '', seekTo = 0) {
@@ -232,14 +264,15 @@ function togglePlay() {
   initAudio();
   const d = activeDeck();
   if (!d.getAttribute('src')) { const at = S.resumeAt || 0; S.resumeAt = 0; playCurrent(at); return; }
-  if (d.paused) { AC.resume(); d.play().catch(() => {}); S.playing = true; } else { d.pause(); S.playing = false; }
+  if (d.paused) { AC.resume().catch(() => {}); startDeck(d, S.playGen); }
+  else { clearTimeout(loadTimer); endMix(); S.wantPlay = false; d.pause(); S.playing = false; }
   paintPlayState(); persist();
 }
 async function next(manual = true) {
   if (!S.queue.length) return;
   if (S.idx + 1 < S.queue.length) { S.idx++; return playCurrent(); }
   if (S.repeat === 'all') { S.idx = 0; return playCurrent(); }
-  const added = await extendRadio(false);
+  const gen = S.playGen; const added = await extendRadio(false); if (gen !== S.playGen) return;
   if (added) { S.idx++; return playCurrent(); }
   if (manual) toast('Fim da fila', 'queue');
   S.playing = false; paintPlayState();
@@ -280,13 +313,14 @@ let radioBusy = false;
 async function extendRadio(silent) {
   const seed = S.cur || S.queue[S.queue.length - 1];
   if (!seed || radioBusy || isLive(seed) || seed.sourceService === 'Podcast') return false;
-  radioBusy = true;
+  radioBusy = true; const gen = S.playGen;
   try {
     const art = mainArtist(seed.artist);
     const [a, b] = await Promise.all([
       getJSON('/api/search?q=' + encodeURIComponent(art), []),
       getJSON('/api/search?q=' + encodeURIComponent(art + ' mix parecidas'), []),
     ]);
+    if (gen !== S.playGen) return false;
     const have = new Set(S.queue.map(fpOf));
     const pool = [];
     [].concat(a || [], b || []).forEach(t => { const f = fpOf(t); if (t && t.title && !have.has(f)) { have.add(f); pool.push(t); } });
@@ -310,6 +344,8 @@ function prewarm() {
 async function crossfade(dur) {
   const n = S.queue[S.idx + 1];
   if (!n) return;
+  if (S.mixFailed || isLive(n) || n.sourceService === 'Podcast' || standbyDeck().readyState < 3 || S.prewarmId !== n.id) return;
+  const gen = S.playGen;
   S.xfading = true;
   const out = activeDeck(), inn = standbyDeck(), og = activeGain(), ig = standbyGain();
   if (S.prewarmId !== n.id) inn.src = streamURL(n);
@@ -317,7 +353,15 @@ async function crossfade(dur) {
   const t0 = AC.currentTime;
   ig.gain.cancelScheduledValues(t0); og.gain.cancelScheduledValues(t0);
   ig.gain.setValueAtTime(0.0001, t0);
-  try { await inn.play(); } catch (_) { S.xfading = false; return next(); }
+  try { await inn.play(); } catch (_) {
+    if (gen === S.playGen && S.xfading) { S.mixFailed = true; endMix(); }
+    return;
+  }
+  if (gen !== S.playGen || !S.xfading) return;
+  if (!S.wantPlay || S.queue[S.idx+1] !== n || out.ended) { endMix(); return; }
+  dur = Math.max(0.1, Math.min(dur, (out.duration - out.currentTime) / out.playbackRate));
+  const mixGen = ++S.playGen;
+  S.retryCount = 0; S.resumeAt = 0; clearTimeout(loadTimer);
   const steps = 32, now = AC.currentTime;
   const curveOut = new Float32Array(steps), curveIn = new Float32Array(steps);
   for (let i = 0; i < steps; i++) { const p = i / (steps - 1); curveOut[i] = Math.cos(p * Math.PI / 2); curveIn[i] = Math.sin(p * Math.PI / 2); }
@@ -325,7 +369,7 @@ async function crossfade(dur) {
   S.deck = S.deck === 'A' ? 'B' : 'A';
   S.idx++; S.cur = n; S.listened = 0; S.counted = false; S.prewarmId = null;
   onTrackChanged();
-  setTimeout(() => { out.pause(); out.removeAttribute('src'); S.xfading = false; }, dur * 1000 + 120);
+  mixTimer = setTimeout(() => { if (S.playGen !== mixGen) return; endMix(); out.removeAttribute('src'); }, dur * 1000 + 120);
   persist();
 }
 
@@ -538,7 +582,7 @@ function toast(msg, icon = 'check') {
   el.className = 'toast';
   el.innerHTML = `<span class="toast-ic">${ic(icon)}</span><span>${esc(msg)}</span>`;
   box.appendChild(el);
-  while (box.children.length > 3) box.firstChild.remove();
+  while (box.children.length > 1) box.firstChild.remove();
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 260); }, 2600);
 }
 
@@ -1099,7 +1143,7 @@ VIEWS.settings = async (el) => {
   $('#setRepair').onclick = () => showGate(true);
   $('#setUnpair').onclick = async () => {
     if (!await dialog({ title: 'Desconectar este computador?', sub: 'A conta sai deste PC. As músicas baixadas continuam na pasta, e você volta lendo o QR com o celular.', ok: 'Desconectar', danger: true })) return;
-    try { activeDeck().pause(); } catch (_) {}
+    try { S.wantPlay = false; clearTimeout(loadTimer); endMix(); activeDeck().pause(); } catch (_) {}
     S.playing = false; a.paired = false; a.access = {}; persist(true); showGate(false);
   };
   $('#setEq').onclick = openEq;
@@ -1263,7 +1307,7 @@ function curDur() { const d = activeDeck(); return d && isFinite(d.duration) && 
 const seekBars = [['#seek', '#seekFill', '#seekKnob'], ['#sSeek', '#sSeekFill', '#sSeekKnob']].map(([b]) => makeBar($(b), {
   move: (f) => { seekPreview = f; },
   hover: (f) => { const tip = $('#seekTip'); if (tip && b === '#seek') { tip.textContent = fmt(f * curDur()); tip.style.left = (f * 100) + '%'; } },
-  end: (f) => { const d = activeDeck(), dur = curDur(); if (d && dur) { if (d.getAttribute('src')) d.currentTime = f * dur; else S.resumeAt = f * dur; } seekPreview = null; persist(); },
+  end: (f) => { const d = activeDeck(), dur = curDur(); if (d && dur) { if (d.getAttribute('src')) { endMix(); d.currentTime = f * dur; } else S.resumeAt = f * dur; } seekPreview = null; persist(); },
 }));
 makeBar($('#volBar'), { move: (f) => setVolume(f), end: (f) => setVolume(f) });
 
@@ -1563,12 +1607,14 @@ function stageFrame(ts) {
 }
 
 // ---------------------------------------------------------------- Laço de quadros (HyperCore Desktop: pausa quando minimizado + zero escrita DOM redundante)
-let lastSec = -1, lastLyr = 0, lastPct = '', lastBufPct = '', rafId = 0;
+let lastPaint = -200, lastSec = -1, lastLyr = 0, lastPct = '', lastBufPct = '', rafId = 0;
 function frame(ts) {
   rafId = 0;
   if (document.hidden) return;
   const stageOpen = !$('#stage').classList.contains('hidden');
   const d = activeDeck();
+  if (!stageOpen && ts - lastPaint < (S.playing ? 48 : 200)) { rafId = requestAnimationFrame(frame); return; }
+  lastPaint = ts;
   if (S.cur && d) {
     const idle = !d.getAttribute('src');
     const dur = curDur(), cur = seekPreview != null ? seekPreview * dur : (idle ? (S.resumeAt || 0) : (d.currentTime || 0));
@@ -1781,29 +1827,21 @@ async function boot() {
   $('#scroller').addEventListener('scroll', () => $('#topbar').classList.toggle('scrolled', $('#scroller').scrollTop > 8), { passive: true });
   ['#deckA', '#deckB'].forEach(sel => {
     const el = $(sel);
-    el.addEventListener('ended', () => { if (el !== activeDeck() || S.xfading) return; if (S.repeat === 'one') { el.currentTime = 0; el.play(); return; } next(false); });
-    el.addEventListener('error', () => {
-      if (el !== activeDeck() || !el.getAttribute('src') || !S.cur) return;
-      const gen = S.playGen;
-      // Auto-cura: tenta uma vez com novo cliente de stream (bypass do cache) antes de pular!
-      if ((S.retryCount || 0) < 1 && !isLive(S.cur) && S.cur.sourceService !== 'Podcast') {
-        S.retryCount = (S.retryCount || 0) + 1;
-        el.src = streamURL(S.cur, true);
-        el.play().catch(() => {});
-        return;
-      }
-      S.consecutiveErrors = (S.consecutiveErrors || 0) + 1;
-      if (S.consecutiveErrors >= 3) {
-        S.playing = false; paintPlayState();
-        toast('Não foi possível tocar agora. Verifique sua internet e tente novamente.', 'close');
-        return;
-      }
-      toast('Não deu para tocar essa. Pulando…', 'next');
-      if (errorSkipTimer) clearTimeout(errorSkipTimer);
-      errorSkipTimer = setTimeout(() => { errorSkipTimer = null; if (gen === S.playGen) next(false); }, 900);
+    el.addEventListener('ended', () => {
+      if (el !== activeDeck() || !el.ended || !S.wantPlay) return;
+      endMix();
+      if (!isLive(S.cur) && S.cur.sourceService !== 'Podcast' && el.currentTime < 0.25) return recover(el, S.playGen);
+      if (S.repeat === 'one') { el.currentTime = 0; startDeck(el, S.playGen); return; }
+      next(false);
     });
-    el.addEventListener('playing', () => { if (el === activeDeck()) { S.playing = true; S.consecutiveErrors = 0; paintPlayState(); } });
-    el.addEventListener('pause', () => { if (el === activeDeck() && !S.xfading) { S.playing = false; paintPlayState(); } });
+    el.addEventListener('error', () => {
+      if (el.error && el.getAttribute('src')) recover(el, S.playGen);
+    });
+    el.addEventListener('waiting', () => { if (el === activeDeck() && S.wantPlay) watchStart(el, S.playGen); });
+    el.addEventListener('playing', () => {
+      if (el === activeDeck() && S.wantPlay) { S.playing = true; paintPlayState(); }
+    });
+    el.addEventListener('pause', () => { if (el === activeDeck() && el.paused && !S.xfading) { S.playing = false; paintPlayState(); } });
   });
   $('#updNow').onclick = () => runAppUpdateInstall(false);
   $('#updBrowser').onclick = () => runAppUpdateInstall(true);

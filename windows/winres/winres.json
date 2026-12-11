@@ -9,7 +9,7 @@
       "0409": {
         "identity": {
           "name": "com.adriano.lumemusic.windows",
-          "version": "7.0.6.0"
+          "version": "7.1.0.0"
         },
         "description": "Lume Music — Player de Música (Windows 7 ao Windows 11)",
         "minimum-os": "win7",
@@ -33,20 +33,20 @@
     "#1": {
       "0000": {
         "fixed": {
-          "file_version": "7.0.6.0",
-          "product_version": "7.0.6.0"
+          "file_version": "7.1.0.0",
+          "product_version": "7.1.0.0"
         },
         "info": {
           "0416": {
-            "Comments": "Lume Music 7.0.6 — Lume HyperCore Engine, Lume Seamless Mix, Lume DNA e Lume Link",
+            "Comments": "Lume Music 7.1.0 — Lume HyperCore Engine, Lume Seamless Mix, Lume DNA e Lume Link",
             "CompanyName": "Demerzel Studio",
             "FileDescription": "Lume Music Desktop (Windows 7 ao 11 · 32 e 64 bits)",
-            "FileVersion": "7.0.6",
+            "FileVersion": "7.1.0",
             "InternalName": "LumeMusic",
             "LegalCopyright": "Copyright © Demerzel Studio",
             "OriginalFilename": "LumeMusic.exe",
             "ProductName": "Lume Music",
-            "ProductVersion": "7.0.6"
+            "ProductVersion": "7.1.0"
           }
         }
       }

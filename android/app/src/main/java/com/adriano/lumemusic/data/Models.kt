@@ -18,6 +18,7 @@ data class Track(
     val sourceService: String = "Lume",
     val isExplicit: Boolean = false,
 ) {
+    val deviceAudio: Boolean get() = id.startsWith("device_") || sourceService == "Aparelho"
     val searchQuery: String get() = if (artist.isEmpty()) title else "$title $artist"
 
     val formattedDuration: String
