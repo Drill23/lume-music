@@ -269,6 +269,7 @@
       switch (e && e.kind) {
         case 'soon': return 'Compra pelo site disponível em breve.';
         case 'rate_limited': return 'Muitas tentativas seguidas. Espere um pouco e tente de novo.';
+        case 'payer_email_required': return 'Informe um e-mail válido para receber seu código.';
         case 'purchase_disabled': return 'Não foi possível gerar o Pix agora. Tente novamente em instantes.';
         case 'manual_review': return 'Seu Pix anterior está em conferência. Se já pagou, aguarde ou fale com o suporte.';
         case 'network': return 'Não consegui falar com o servidor. Confira sua internet e tente de novo.';
@@ -391,9 +392,9 @@
     };
     d.addEventListener('visibilitychange', () => { if (!d.hidden && order && order.status !== 'paid' && !polling) check(); });
 
-    const createOrder = async () => {
+    const createOrder = async (email) => {
       const device = deviceId();
-      const r = await post('/api/purchase/create', { device, platform: 'web', app: 'site', method: 'pix' });
+      const r = await post('/api/purchase/create', { device, platform: 'web', app: 'site', method: 'pix', email });
       if (!r.pix?.automatic || !r.pix.copiaECola) throw new NetErr('purchase_disabled');
       order = {
         orderId: r.orderId, device, status: r.status || 'pending', poll: r.pollSeconds || 5,
@@ -408,15 +409,27 @@
     };
 
     vitBuy.addEventListener('click', async () => {
+      if (vitBuy.disabled) return;
+      if (order?.code) { showPaid(order.code); return; }
+      const input = $('vit-email');
+      const email = input.value.trim().toLowerCase();
+      if (!input.checkValidity() || !/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)*\.[^\s@.]{2,}$/.test(email)) {
+        say(msgBuy, 'Digite um e-mail válido para receber seu código.', true);
+        input.focus(); return;
+      }
       const label = vitBuy.textContent;
       vitBuy.disabled = true; vitBuy.textContent = 'Preparando…';
       say(msgBuy, '');
       try {
-        await createOrder();
+        if (order) {
+          await check();
+          if (order?.code || order?.status === 'review') return;
+        }
+        await createOrder(email);
         schedulePoll();
         pixBox.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
       } catch (e) { say(msgBuy, friendly(e), true); }
-      vitBuy.disabled = false; vitBuy.textContent = label;
+      finally { vitBuy.disabled = false; vitBuy.textContent = label; }
     });
 
     btnPaid.addEventListener('click', async () => {

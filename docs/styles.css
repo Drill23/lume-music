@@ -676,3 +676,8 @@ h3 .v7-new { margin: 0 0 0 4px; }
   .v7-dna__field { font-size: 13.5px; padding: 0 16px; }
   .v7-trouble-h { font-size: 21px; }
 }
+
+.vit__email { display:grid; gap:8px; width:min(100%,360px); text-align:left; font-weight:600; margin:24px auto 0; }
+.vit__email input { box-sizing:border-box; width:100%; min-width:0; padding:15px 18px; color:inherit; font:inherit; font-size:16px; border-radius:18px; background:rgba(140,140,160,.12); border:1px solid rgba(145,145,160,.45); }
+.vit__email input:focus { outline:2px solid #bc8ef4; outline-offset:3px; }
+.vit__email + .vit__buy { margin-top:16px; }

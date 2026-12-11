@@ -1,27 +1,34 @@
 {
-  "versionName": "7.0.5",
-  "build": 53,
+  "versionName": "7.1.0",
+  "build": 56,
   "mandatory": false,
-  "notes": "Lume Music 7.0.5 — fluidez real nas telas e abas, player corrigido ao recolher, reprodução online/offline estável, sincronização 100% completa de playlists entre Celular, Windows e TV e podcasts avançando os capítulos na ordem correta.",
+  "notes": "Lume Music 7.1.0 • Melhorias na reprodução, na recuperação de falhas de conexão e na transição gradual. Pastas locais, importação de playlists e e-mail do Pix no celular.",
   "android": {
-    "build": 53,
-    "versionName": "7.0.5",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v7.0.5/Lume-Music-Android.apk",
-    "notes": "Lume Music 7.0.5 — rolagem e abas mais fluidas, player sem faixa ao recolher, reprodução online e offline estável, Lume Link com TV e Windows sincronizando 100% das playlists, importação de curtidas do Amazon Music e podcasts avançando capítulos na ordem correta.",
+    "build": 56,
+    "versionName": "7.1.0",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v7.1.0/Lume-Music-Android.apk",
+    "notes": "Lume Music 7.1.0 • Melhorias na reprodução, na recuperação de falhas de conexão e na transição gradual. Pastas locais, importação de playlists e e-mail do Pix no celular.",
     "mandatory": false
   },
   "ios": {
-    "build": 55,
-    "versionName": "7.0.7",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v7.0.7/Lume-Music-iPhone.ipa",
-    "notes": "Lume Music 7.0.7 — corrige a música que tocava até o fim e depois ficava o mesmo tempo em silêncio (duração em dobro no iPhone). Agora cada música termina na hora certa e passa sozinha para a próxima, inclusive as baixadas.",
+    "build": 56,
+    "versionName": "7.1.0",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v7.1.0/Lume-Music-iPhone.ipa",
+    "notes": "Lume Music 7.1.0 • Melhorias na reprodução, na recuperação de falhas de conexão e na transição gradual. Pastas locais, importação de playlists e e-mail do Pix no celular.",
     "mandatory": false
   },
   "windows": {
-    "build": 54,
-    "versionName": "7.0.6",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v7.0.6/Lume-Music-Windows-Instalador.exe",
-    "notes": "Lume Music 7.0.6 (Windows) — correção definitiva do erro de reprodução (403 / pulando músicas), áudio puro mais rápido, compatibilidade real do Windows 7 ao Windows 11 (32 e 64 bits) e verificador de atualizações controlado pelo painel.",
+    "build": 56,
+    "versionName": "7.1.0",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v7.1.0/Lume-Music-Windows-Instalador.exe",
+    "notes": "Lume Music 7.1.0 • Melhorias na reprodução, na recuperação de falhas de conexão e na transição gradual.",
     "mandatory": false
+  },
+  "firestick": {
+    "versionName": "7.1.0",
+    "build": 56,
+    "mandatory": false,
+    "notes": "Lume Music 7.1.0 • Melhorias na reprodução, na recuperação de falhas de conexão e na transição gradual.",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v7.1.0/Lume-Music-FireStick.apk"
   }
 }
