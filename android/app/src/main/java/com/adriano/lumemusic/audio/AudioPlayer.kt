@@ -32,6 +32,7 @@ import com.adriano.lumemusic.data.Track
 import com.adriano.lumemusic.engine.LyricsService
 import com.adriano.lumemusic.engine.MusicEngine
 import com.adriano.lumemusic.engine.SmartRadio
+import com.adriano.lumemusic.data.MusicStyle
 import com.adriano.lumemusic.platform.Haptics
 import com.adriano.lumemusic.ui.AppModel
 import com.adriano.lumemusic.ui.theme.ArtworkColors
@@ -506,6 +507,7 @@ object AudioPlayer {
      * para a "próxima" sair instantânea. Sem rádio (desligada ou modo offline) cai no comportamento de lista.
      */
     fun playSingle(track: Track, fallbackList: List<Track>? = null, context: String? = null) {
+        if (MusicStyle.hidden(track)) { errorToast = L("Artista bloqueado"); return }
         if (track.deviceAudio || !autoplayRadio || LibraryStore.offlineMode) { play(track, fallbackList, context); return }
         LibraryStore.register(track)
         contextTitle = context ?: ("Parecidas com " + track.title)   // chave em português, traduzida na tela (contextLabel)
@@ -520,13 +522,14 @@ object AudioPlayer {
     }
 
     fun play(track: Track, list: List<Track>? = null, context: String? = null) {
+        if (MusicStyle.hidden(track)) { errorToast = L("Artista bloqueado"); return }
         if (!list.isNullOrEmpty()) radioAnchor = null   // lista em ordem: quando acabar, a âncora é a última faixa dela
         if (context != null) contextTitle = context else if (list == null || list.size == 1) contextTitle = ""
         LibraryStore.register(track)
         if (!list.isNullOrEmpty()) {
             LibraryStore.registerAll(list)
             // sem repetidas (por id e por título|artista); a faixa escolhida sempre fica
-            val clean = QueueLogic.dedupe(if (list.any { it.id == track.id }) list else listOf(track) + list, track)
+            val clean = QueueLogic.dedupe(if (list.any { it.id == track.id }) list else listOf(track) + list, track).filterNot(MusicStyle::hidden)
             originalQueue = clean
             if (shuffleState) {
                 queue = QueueLogic.shuffledFresh(clean, track)
@@ -543,6 +546,7 @@ object AudioPlayer {
     }
 
     fun playNextInQueue(track: Track) {
+        if (MusicStyle.hidden(track)) { errorToast = L("Artista bloqueado"); return }
         LibraryStore.register(track)
         if (queue.isEmpty()) { play(track); return }
         val cur = currentTrack?.id
@@ -557,10 +561,30 @@ object AudioPlayer {
     }
 
     fun addToQueue(track: Track) {
+        if (MusicStyle.hidden(track)) { errorToast = L("Artista bloqueado"); return }
         LibraryStore.register(track)
         if (queue.isEmpty()) { play(track); return }
         if (QueueLogic.freshOnly(queue, listOf(track)).isNotEmpty()) queue = queue + track
         Haptics.light()
+    }
+
+    fun refreshArtistBlock() {
+        cancelDualDeckCrossfade()
+        val old = currentIndex
+        val here = currentTrack
+        val before = queue.take(old.coerceAtLeast(0)).count { !MusicStyle.hidden(it) }
+        queue = queue.filterNot(MusicStyle::hidden)
+        originalQueue = originalQueue.filterNot(MusicStyle::hidden)
+        currentIndex = before.coerceAtMost(queue.lastIndex)
+        if (here != null && MusicStyle.hidden(here)) {
+            val resume = player.playWhenReady
+            playGeneration++
+            player.pause()
+            player.clearMediaItems()
+            currentTrack = null
+            if (resume && before in queue.indices) startCurrentTrack(QueueLogic.Origin.AUTO)
+            else { currentIndex = -1; syncState() }
+        }
     }
 
     fun togglePlayPause() {
@@ -706,6 +730,7 @@ object AudioPlayer {
     }
 
     fun startRadio(track: Track) {
+        if (MusicStyle.hidden(track)) { errorToast = L("Artista bloqueado"); return }
         autoplayRadio = true
         playSingle(track, listOf(track), "Rádio · " + LibraryStore.mainArtist(track.artist))   // guardado em português; traduzido na tela (contextLabel)
         AppModel.showToast(L("Rádio de {0} ligada", track.title))
@@ -841,7 +866,7 @@ object AudioPlayer {
             podcastUrl != null -> android.net.Uri.parse(podcastUrl)
             else -> StreamResolver.uriFor(track)
         }
-        return MediaItem.Builder().setMediaId(track.id).setUri(uri).setMediaMetadata(buildMetadata(track)).build()
+        return MediaItem.Builder().setMediaId(track.id).setUri(uri).setTag(if (!local && !track.deviceAudio && liveRadioUrl == null && podcastUrl == null) "online-song" else "other").setMediaMetadata(buildMetadata(track)).build()
     }
 
     /** Atualiza apenas metadados/capa mantendo a URI atual do ExoPlayer (nunca reinicia a música se ela acabou de ser baixada). */
@@ -893,6 +918,7 @@ object AudioPlayer {
     private fun startCurrentTrack(origin: QueueLogic.Origin = QueueLogic.Origin.EXPLICIT, fromBack: Boolean = false, resumeMs: Long = 0L) {
         if (currentIndex !in queue.indices) return
         val track = queue[currentIndex]
+        if (MusicStyle.hidden(track)) { refreshArtistBlock(); return }
         val previous = currentTrack
         if (!fromBack && previous != null && previous.id != track.id) history.push(previous)
         playedKeys.add(QueueLogic.key(track))
@@ -1224,8 +1250,8 @@ object AudioPlayer {
     private fun restoreLastSession() {
         val s = SessionStore.load(app) ?: return
         val track = s.track
-        if (track.title.isEmpty()) return
-        var q = QueueLogic.dedupe(s.queue.ifEmpty { listOf(track) }, track)
+        if (track.title.isEmpty() || MusicStyle.hidden(track)) return
+        var q = QueueLogic.dedupe(s.queue.ifEmpty { listOf(track) }, track).filterNot(MusicStyle::hidden)
         if (q.none { it.id == track.id }) q = listOf(track) + q
         val idx = q.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
         LibraryStore.register(track)
@@ -1235,7 +1261,7 @@ object AudioPlayer {
         contextTitle = s.context
         radioAnchor = s.anchor
         shuffleState = s.shuffle
-        originalQueue = if (s.shuffle) s.originalQueue else emptyList()
+        originalQueue = if (s.shuffle) s.originalQueue.filterNot(MusicStyle::hidden) else emptyList()
         val dur = track.duration
         var pos = s.positionSec.coerceAtLeast(0.0)
         if (dur > 0 && pos >= dur - 3.0) pos = 0.0
@@ -1326,11 +1352,12 @@ object AudioPlayer {
             com.adriano.lumemusic.ui.AppModel.feed?.topArtists?.forEach { chartKeys.add(QueueLogic.primaryArtistKey(it.name)) }
             com.adriano.lumemusic.ui.HomeStore.homeList?.songs?.forEach { chartKeys.add(QueueLogic.primaryArtistKey(it.artist)) }
             // âncora = a música escolhida (modo única) ou, numa lista que acabou, a última faixa dela
-            val anchor = radioAnchor ?: queue.lastOrNull()?.takeIf { it.id != track.id }
+            val anchor = radioAnchor ?: queue.lastOrNull() ?: track
+            radioAnchor = anchor
             val more = SmartRadio.nextBatch(track, anchor, recent, exclude, tail, { youtubeMix(track) }, chartKeys)
             // Se o usuário já trocou de música/fila enquanto a rádio buscava, as sugestões desta faixa não entram na fila nova.
             if (gen != playGeneration) return
-            val fresh = QueueLogic.freshOnly(queue, more)
+            val fresh = QueueLogic.freshOnly(queue, MusicStyle.follow(anchor, more))
             if (fresh.isNotEmpty()) { LibraryStore.registerAll(fresh); queue = queue + fresh }   // entram no fim, na ordem coerente (sem embaralhar)
         } finally { radioFetching = false; radioLoading = false }
     }

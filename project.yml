@@ -16,6 +16,7 @@ targets:
     deploymentTarget: '18.0'
     sources:
       - path: App
+      - path: windows/style/genres.json
       - path: Shared
       # Traduções (i18n/<código>.json + languages.json): pasta preservada no bundle (LumeMusic.app/i18n/…).
       - path: i18n
@@ -32,8 +33,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.adriano.lumemusic.ios
         # LUME_APP: o código compartilhado com o widget (Shared/) só toca o AudioPlayer no app.
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LUME_APP"
-        MARKETING_VERSION: "7.1.0"
-        CURRENT_PROJECT_VERSION: 56
+        MARKETING_VERSION: "7.2.0"
+        CURRENT_PROJECT_VERSION: 57
         TARGETED_DEVICE_FAMILY: '1,2'
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
@@ -79,8 +80,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.adriano.lumemusic.ios.LumeWidget
-        MARKETING_VERSION: "7.1.0"
-        CURRENT_PROJECT_VERSION: 56
+        MARKETING_VERSION: "7.2.0"
+        CURRENT_PROJECT_VERSION: 57
         TARGETED_DEVICE_FAMILY: '1,2'
         SKIP_INSTALL: YES
         INFOPLIST_FILE: LumeWidget/Info.plist

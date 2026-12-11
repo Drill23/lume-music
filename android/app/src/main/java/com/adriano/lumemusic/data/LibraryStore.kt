@@ -226,6 +226,7 @@ object LibraryStore {
     fun init(context: Context) {
         if (ready) return
         appContext = context.applicationContext
+        MusicStyle.init(appContext)
         load()
         reconcileOfflineFiles()
         runCatching {

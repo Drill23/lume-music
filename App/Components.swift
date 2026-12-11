@@ -115,6 +115,7 @@ struct TrackArtwork: View {
 }
 
 struct ArtistAvatar: View {
+  @ObservedObject private var covers = PersonalCovers.shared
   let name: String
   var size: CGFloat = 32
   @State private var photoURL: String?
@@ -129,7 +130,9 @@ struct ArtistAvatar: View {
 
   var body: some View {
     ZStack {
-      if let url = photoURL {
+      if let image = covers.image("artist:"+MusicStyle.key(name)) {
+        Image(uiImage:image).resizable().scaledToFill()
+      } else if let url = photoURL {
         ArtworkImage(url: url, cornerRadius: size / 2, maxPixel: max(120, size * 3), placeholderIcon: "person.fill")
       } else {
         Circle().fill(Theme.prismDiagonal.opacity(0.85))
@@ -324,6 +327,7 @@ struct AlbumTile: View {
 }
 
 struct ArtistBubble: View {
+  @ObservedObject private var covers = PersonalCovers.shared
   let name: String
   var pictureURL: String? = nil
   var deezerId: Int? = nil
@@ -337,7 +341,9 @@ struct ArtistBubble: View {
     } label: {
       VStack(spacing: 8) {
         Group {
-          if let pictureURL, !pictureURL.isEmpty {
+          if let image = covers.image("artist:"+MusicStyle.key(name)) {
+            Image(uiImage:image).resizable().scaledToFill()
+          } else if let pictureURL, !pictureURL.isEmpty {
             ArtworkImage(url: pictureURL, cornerRadius: size / 2, maxPixel: size * 3, placeholderIcon: "person.fill")
           } else {
             ArtistAvatar(name: name, size: size)

@@ -3,6 +3,9 @@
 package com.adriano.lumemusic.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import com.adriano.lumemusic.data.MusicStyle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -129,14 +132,18 @@ private fun TvTrackListPage(
     context: String,
     nav: TvNav,
     emptyText: String,
+    coverKey: String? = null,
+    artist: String? = null,
+    styleChange: (() -> Unit)? = null,
 ) {
     val focus = rememberInitialFocus(tracks.isNotEmpty())
     val cur = AudioPlayer.currentTrack?.id
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-        Column(Modifier.width(232.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.width(232.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val artShape = RoundedCornerShape(24.dp)
-            if (artUrl.isNotBlank()) {
-                ArtworkImage(artUrl, Modifier.size(150.dp), 24.dp, sizePx = 420)
+            val selectedArt = if (coverKey != null) cover(coverKey,artUrl) else artUrl
+            if (selectedArt.isNotBlank()) {
+                ArtworkImage(selectedArt, Modifier.size(150.dp), 24.dp, sizePx = 420)
             } else {
                 val a = tint?.first ?: Color(0xFF2A2634)
                 val b = tint?.second ?: Color(0xFF16141C)
@@ -150,6 +157,8 @@ private fun TvTrackListPage(
                 if (tracks.isNotEmpty()) nav.play(tracks.first(), tracks, context)
             }
             TvButton(L("Aleatório"), Modifier.fillMaxWidth(), icon = "shuffle") { nav.shuffle(tracks, context) }
+            if (styleChange != null) TvButton("Trocar estilo", Modifier.fillMaxWidth()) { styleChange() }
+            if (coverKey != null) Personalize(coverKey, artist, true, tracks.map { it.artworkURL })
         }
         Box(Modifier.weight(1f).fillMaxHeight()) {
             when {
@@ -169,7 +178,11 @@ private fun TvTrackListPage(
 internal fun TvGenrePage(g: MusicGenre, nav: TvNav) {
     val (tracks, loading) = rememberTracks(g.id) { ChartsService.cachedGenreSongs(g)?.takeIf { it.isNotEmpty() } ?: ChartsService.genreSongs(g) }
     val dark = Color(0xFF101014)
-    TvTrackListPage(L(g.title), L(g.subtitle), "", g.icon, lerp(hex(g.hexA), dark, 0.5f) to lerp(hex(g.hexB), dark, 0.7f), tracks, loading, L(g.title), nav, L("Sem músicas por aqui"))
+    var sub by remember(g.id) { mutableStateOf(com.adriano.lumemusic.data.SertanejoSubgenre.ALL) }
+    val isSert = g.id == "sertanejo"
+    val filtered = remember(tracks, sub) { tracks.filter { MusicStyle.allows(it,g.id,sub) } }
+    TvTrackListPage(L(g.title), if (isSert) sub.label() else L(g.subtitle), "", g.icon, lerp(hex(g.hexA), dark, 0.5f) to lerp(hex(g.hexB), dark, 0.7f), filtered, loading, L(g.title), nav, L("Sem músicas por aqui"),
+        styleChange = if (isSert) ({ val types = com.adriano.lumemusic.data.SertanejoSubgenre.entries; sub = types[(sub.ordinal+1)%types.size] }) else null)
 }
 
 @Composable
@@ -187,7 +200,7 @@ internal fun TvPlaylistPage(id: String, nav: TvNav) {
         pl?.name ?: L("Playlist"),
         L("{0} músicas", tracks.size),
         pl?.artworkURL?.ifBlank { tracks.firstOrNull()?.artworkURL ?: "" } ?: "",
-        "music.note.list", null, tracks, false, pl?.name ?: L("Playlist"), nav, L("Playlist vazia"),
+        "music.note.list", null, tracks, false, pl?.name ?: L("Playlist"), nav, L("Playlist vazia"), "playlist:"+id,
     )
 }
 
@@ -212,7 +225,7 @@ internal fun TvArtistPage(name: String, deezerId: Long?, nav: TvNav) {
     val d = detail
     TvTrackListPage(
         d?.artist?.name ?: name, L("Mais tocadas"), d?.artist?.pictureURL ?: "", "person.fill", null,
-        d?.topTracks?.distinctBy { it.id } ?: emptyList(), loading, d?.artist?.name ?: name, nav, L("Sem músicas deste artista"),
+        d?.topTracks?.distinctBy { it.id } ?: emptyList(), loading, d?.artist?.name ?: name, nav, L("Sem músicas deste artista"), artistKey(name), name,
     )
 }
 
@@ -266,7 +279,7 @@ internal fun TvLibraryPage(nav: TvNav) {
                 TvEmpty("music.note.list", L("Nenhuma playlist ainda"), L("Suas playlists aparecem aqui depois de conectar o celular."))
             }
             items(playlists, key = { it.id }) { pl ->
-                val art = pl.artworkURL.ifBlank { LibraryStore.tracks(pl).firstOrNull()?.artworkURL ?: "" }
+                val art = cover("playlist:"+pl.id, pl.artworkURL).ifBlank { LibraryStore.tracks(pl).firstOrNull()?.artworkURL ?: "" }
                 TvPoster(art, pl.name, L("{0} músicas", pl.trackIds.size), m.gridCover, onClick = { nav.openDetail(TvDetail.Playlist(pl.id)) })
             }
         } else {

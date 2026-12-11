@@ -275,7 +275,7 @@ fun TrackArtwork(track: Track, modifier: Modifier = Modifier, cornerRadius: Dp =
 @Composable
 fun ArtistAvatar(name: String, size: Dp = 32.dp) {
     LaunchedEffect(name) { ArtworkStore.ensurePhoto(name) }
-    val url = ArtworkStore.photo(name)
+    val url = com.adriano.lumemusic.ui.screens.cover(com.adriano.lumemusic.ui.screens.artistKey(name),ArtworkStore.photo(name).orEmpty()).ifEmpty { null }
     if (url != null) ArtworkImage(url, Modifier.size(size), shape = CircleShape, icon = "person.fill")
     else Box(Modifier.size(size).clip(CircleShape).background(Theme.prismDiagonal), contentAlignment = Alignment.Center) {
         Text(name.trim().take(1).uppercase(), style = Theme.rounded(size.value * 0.42f, FontWeight.Bold, Theme.onPrism))
@@ -359,7 +359,8 @@ fun AlbumTile(album: AlbumShowcase, width: Dp = 150.dp, subtitle: String? = null
 fun ArtistBubble(artist: ArtistInfo, size: Dp = 96.dp, onClick: () -> Unit) {
     Column(Modifier.width(size + 8.dp).pressable(0.95f) { Haptics.light(); onClick() }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Box(Modifier.size(size).shadow(6.dp, CircleShape, ambientColor = Theme.shadow, spotColor = Theme.shadow).border(0.6.dp, Theme.hairline, CircleShape)) {
-            if (artist.pictureURL.isNotEmpty()) ArtworkImage(artist.pictureURL, Modifier.fillMaxSize(), shape = CircleShape, icon = "person.fill")
+            val portrait = com.adriano.lumemusic.ui.screens.cover(com.adriano.lumemusic.ui.screens.artistKey(artist.name),artist.pictureURL)
+            if (portrait.isNotEmpty()) ArtworkImage(portrait, Modifier.fillMaxSize(), shape = CircleShape, icon = "person.fill")
             else ArtistAvatar(artist.name, size)
         }
         Text(artist.name, style = Theme.font(13f, FontWeight.Medium, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)

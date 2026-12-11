@@ -384,6 +384,5 @@ func openExternalURL(rawURL string) error {
 }
 
 func launchInstallerFile(filePath string) error {
-	_ = os.Remove(filePath + ":Zone.Identifier")
 	return exec.Command(filePath).Start()
 }

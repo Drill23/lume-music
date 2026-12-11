@@ -277,6 +277,7 @@ struct AlbumView: View {
 // MARK: - Artista
 
 struct ArtistView: View {
+  @ObservedObject private var covers = PersonalCovers.shared
   let name: String
   let deezerId: Int?
   @ObservedObject private var app = AppModel.shared
@@ -307,6 +308,7 @@ struct ArtistView: View {
       VStack(alignment: .leading, spacing: 28) {
         if let d = detail {
           loadedHeader(d)
+          CoverActions(id:"artist:"+MusicStyle.key(name), artist:name)
           actions(d)
           sections(d)
         } else if loading {
@@ -338,7 +340,9 @@ struct ArtistView: View {
 
   private func photo(_ url: String) -> some View {
     ZStack {
-      if url.isEmpty {
+      if let image = covers.image("artist:"+MusicStyle.key(name)) {
+        Image(uiImage:image).resizable().scaledToFill()
+      } else if url.isEmpty {
         Theme.prismDiagonal.opacity(0.6)
         Image(systemName: "person.fill")
           .font(.system(size: 80, weight: .semibold))
@@ -684,6 +688,7 @@ struct PlaylistView: View {
             .shadow(color: .black.opacity(0.28), radius: 22, y: 12)
             .padding(.top, 8)
             .padding(.bottom, 14)
+          CoverActions(id:"playlist:"+pl.id)
           Text(L(pl.name))
             .font(Theme.font(24, .bold))
             .foregroundStyle(Theme.text)

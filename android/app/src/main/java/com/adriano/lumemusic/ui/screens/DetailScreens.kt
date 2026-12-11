@@ -166,7 +166,7 @@ fun ArtistScreen(name: String, deezerId: Long?, bottomInset: Dp) {
             // Cabeçalho de artista full-bleed até o topo (por trás da barra de status e botão voltar de vidro, idêntico ao iPhone)
             item {
                 Box(Modifier.fillMaxWidth().height(360.dp)) {
-                    val pic = d?.artist?.pictureURL ?: ""
+                    val pic = cover(artistKey(name), d?.artist?.pictureURL ?: "")
                     if (pic.isNotEmpty()) ArtworkImage(pic, Modifier.fillMaxSize(), cornerRadius = 0.dp, icon = "person.fill")
                     else Box(Modifier.fillMaxSize().background(Theme.prismDiagonal), contentAlignment = Alignment.Center) {
                         Icon(sf("person.fill"), null, tint = Color.White.copy(0.8f), modifier = Modifier.size(84.dp))
@@ -183,6 +183,7 @@ fun ArtistScreen(name: String, deezerId: Long?, bottomInset: Dp) {
                     }
                 }
             }
+            item { Personalize(artistKey(name), name) }
             if (d == null && loading) item { Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { repeat(6) { Skeleton(Modifier.fillMaxWidth().height(56.dp)) } } }
             else if (d == null && failed) item {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {

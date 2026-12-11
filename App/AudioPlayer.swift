@@ -469,6 +469,7 @@ final class AudioPlayer: ObservableObject {
   }
 
   func play(_ track: Track, in list: [Track]? = nil, context: String? = nil) {
+    if MusicStyle.hidden(track) { errorToast = L("Artista bloqueado"); return }
     cancelFadeOut()
     shouldFadeInNext = false
     if let context { contextTitle = context } else if list == nil || list?.count == 1 { contextTitle = "" }
@@ -477,7 +478,7 @@ final class AudioPlayer: ObservableObject {
     if let list, !list.isEmpty {
       for t in list { store.register(t) }
       // Sem repetidas na fila (por id e por título|artista); a faixa escolhida sempre fica.
-      let clean = Self.dedupe(list, keeping: track)
+      let clean = Self.dedupe(list, keeping: track).filter { !MusicStyle.hidden($0) }
       originalQueue = clean
       if shuffleEnabled && clean.count > 1 {
         // Aleatório ligado: a faixa escolhida primeiro, o resto embaralhado (a ordem original fica guardada).
@@ -504,6 +505,7 @@ final class AudioPlayer: ObservableObject {
   /// com ELA é pedida na hora (em paralelo ao início do áudio), assim "próxima" já tem o que tocar.
   /// Sem internet (modo offline) não há rádio: cai no comportamento de lista com `fallbackList`.
   func playSingle(_ track: Track, fallbackList: [Track]? = nil, context: String? = nil) {
+    if MusicStyle.hidden(track) { errorToast = L("Artista bloqueado"); return }
     if track.deviceAudio || LibraryStore.shared.offlineMode {
       play(track, in: fallbackList, context: context)
       return
@@ -532,6 +534,7 @@ final class AudioPlayer: ObservableObject {
   }
 
   func playNextInQueue(_ track: Track) {
+    if MusicStyle.hidden(track) { errorToast = L("Artista bloqueado"); return }
     LibraryStore.shared.register(track)
     if queue.isEmpty {
       play(track)
@@ -557,6 +560,7 @@ final class AudioPlayer: ObservableObject {
   }
 
   func addToQueue(_ track: Track) {
+    if MusicStyle.hidden(track) { errorToast = L("Artista bloqueado"); return }
     LibraryStore.shared.register(track)
     if queue.isEmpty {
       play(track)
@@ -567,6 +571,29 @@ final class AudioPlayer: ObservableObject {
       if !originalQueue.contains(where: { $0.id == track.id }) { originalQueue.append(track) }
     }
     Haptics.light()
+  }
+
+  func refreshArtistBlock() {
+    clearStandby()
+    let index = queue.prefix(max(0,currentIndex)).filter { !MusicStyle.hidden($0) }.count
+    queue.removeAll(where: MusicStyle.hidden)
+    originalQueue.removeAll(where: MusicStyle.hidden)
+    currentIndex = max(0,min(index,queue.count - 1))
+    if let track = currentTrack, MusicStyle.hidden(track) {
+      let resume = isPlaying || isLoading
+      playGen &+= 1
+      loadTask?.cancel()
+      startupCheck?.cancel()
+      resumeTask?.cancel()
+      cancelFadeOut()
+      player?.pause()
+      cleanupPlayerObservers()
+      player = nil
+      isPlaying = false
+      isLoading = false
+      currentTrack = nil
+      if resume && index < queue.count { startCurrentTrack() } else { updateNowPlaying() }
+    }
   }
 
   func togglePlayPause() {
@@ -744,6 +771,7 @@ final class AudioPlayer: ObservableObject {
 
   /// Endless radio seeded by a track (YouTube Music "radio" mix).
   func startRadio(from track: Track) {
+    if MusicStyle.hidden(track) { errorToast = L("Artista bloqueado"); return }
     autoplayRadio = true
     playSingle(track, context: "Rádio · \(LibraryStore.mainArtist(track.artist))")
     AppModel.shared.showToast(L("Rádio de {0} ligada", track.title))
@@ -868,6 +896,7 @@ final class AudioPlayer: ObservableObject {
   private func startCurrentTrack(resumeAt: Double = 0) {
     guard currentIndex >= 0 && currentIndex < queue.count else { return }
     let track = queue[currentIndex]
+    if MusicStyle.hidden(track) { refreshArtistBlock(); return }
     // Histórico do "voltar": a faixa que estava tocando entra na pilha (a menos que esta troca seja o próprio "voltar").
     let fromBack = cameFromBack
     cameFromBack = false
@@ -1161,7 +1190,11 @@ final class AudioPlayer: ObservableObject {
     let knownDuration = isMusic ? StreamDurationStore.shared.seconds(for: track.videoId) : nil
     currentRealDuration = knownDuration
     let item = AVPlayerItem(asset: asset)
-    item.preferredForwardBufferDuration = 12
+    // AVFoundation keeps the remaining progressive song in its transient buffer.
+    // No duplicate URL request or entry in the download library.
+    if isMusic && !track.deviceAudio && !asset.url.isFileURL {
+      item.preferredForwardBufferDuration = min(3600, max(600, max(knownDuration ?? 0, track.duration) + 30))
+    } else { item.preferredForwardBufferDuration = 12 }
     item.audioTimePitchAlgorithm = abs(varispeed - 1) < 0.001 ? .timeDomain : .varispeed
     if track.sourceService == "Radio" {
       let proxy = RadioTimedMetadataProxy(stationName: track.title) { [weak self] liveTitle in
@@ -1771,7 +1804,7 @@ final class AudioPlayer: ObservableObject {
     var ids = Set(queue.map(\.id))
     var keys = Set(queue.map { SmartRadio.key(for: $0) })
     var fresh: [Track] = []
-    for t in more {
+    for t in MusicStyle.follow(radioAnchor ?? track, more) {
       let k = SmartRadio.key(for: t)
       guard ids.insert(t.id).inserted, k.isEmpty || keys.insert(k).inserted else { continue }
       fresh.append(t)
@@ -1988,7 +2021,8 @@ extension AudioPlayer {
   /// Abertura do app: volta a faixa/fila/posição da última sessão, PAUSADA (nada toca sozinho).
   fileprivate func restoreLastSession() {
     guard currentTrack == nil, let s = LastSessionStore.load(), !s.queue.isEmpty else { return }
-    var q = s.queue
+    guard !MusicStyle.hidden(s.track) else { return }
+    var q = s.queue.filter { !MusicStyle.hidden($0) }
     var idx = s.index
     if !(q.indices.contains(idx) && q[idx].id == s.track.id) {
       if let i = q.firstIndex(where: { $0.id == s.track.id }) { idx = i } else { q.insert(s.track, at: 0); idx = 0 }
@@ -1998,7 +2032,7 @@ extension AudioPlayer {
     suppressShuffleHook = false
     repeatMode = s.repeatMode ?? .off
     queue = q
-    originalQueue = s.shuffle ? s.originalQueue : []
+    originalQueue = s.shuffle ? s.originalQueue.filter { !MusicStyle.hidden($0) } : []
     currentIndex = idx
     contextTitle = s.context
     let track = q[idx]

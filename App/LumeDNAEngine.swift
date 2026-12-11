@@ -219,31 +219,20 @@ final class LumeDNAEngine: ObservableObject {
     "maiara & maraisa", "maiara e maraisa", "matheus & kauan", "matheus e kauan",
     "ana castela", "luan santana", "hugo & guilherme", "murilo huff", "simone mendes",
     "simone & simaria", "israel & rodolffo", "gustavo mioto", "guilherme & benuto",
-    "lauana prado", "clayton & romario", "ze felipe", "mari fernandez", "nattan",
+    "lauana prado", "clayton & romario", "ze felipe",
     "luan pereira", "diego & victor hugo", "felipe araujo", "fernando & sorocaba",
     "marcos & belutti", "joao bosco & vinicius", "munhoz & mariano", "pedro paulo & alex",
-    "yasmin santos", "matheus fernandes", "rai saia rodada", "dilsinho", "henrique & diego",
+    "yasmin santos", "dilsinho", "henrique & diego",
     "luiza & maurilio", "zeneto", "leo & raphael", "fred & fabricio", "rayane & rafaela",
-    "joao gomes", "manu bahtidao", "countrybeat", "traia veia", "matogrosso", "gustavo tubarao"
+    "countrybeat", "traia veia", "matogrosso", "gustavo tubarao"
   ]
 
   nonisolated static func classifySertanejo(_ track: Track) -> SertanejoSubgenre {
-    let art = normalizeText(track.artist)
-    let title = normalizeText(track.title)
-    let album = normalizeText(track.album)
-    let combined = "\(art) \(title) \(album)"
-
-    let isModaoArtist = modaoArtists.contains { art.contains($0) }
-    let isModaoKw = modaoKeywords.contains { combined.contains($0) }
-    let isUnivArtist = universitarioArtists.contains { art.contains($0) }
-
-    if isModaoArtist && !isUnivArtist { return .modao }
-    if isUnivArtist && !isModaoKw { return .universitario }
-    if isModaoKw { return .modao }
-    if combined.contains("universitario") || combined.contains("agronejo") || combined.contains("sofrencia") || combined.contains("balada") {
-      return .universitario
+    switch MusicStyle.genre(track) {
+    case "sertanejo_modao": return .modao
+    case "sertanejo_univ": return .universitario
+    default: return .all
     }
-    return .universitario
   }
 
   // MARK: - Queries profundas por gênero (para fugir do Top 30 repetitivo)
@@ -768,87 +757,14 @@ final class LumeDNAEngine: ObservableObject {
 
   // MARK: - Lume GenreLock (Trava rigorosa de estilo — impede vazamento entre gêneros!)
 
-  /// Detecta qual gênero conhecido uma faixa pertence com base em artista, título e álbum.
-  /// Retorna `nil` quando a faixa é desconhecida/neutra (não conflita com nenhum outro gênero).
   nonisolated static func detectKnownGenre(for track: Track) -> String? {
-    let art = normalizeText(track.artist)
-    let title = normalizeText(track.title)
-    let album = normalizeText(track.album)
-    let combined = "\(art) \(title) \(album)"
-
-    if modaoArtists.contains(where: { art.contains($0) }) || universitarioArtists.contains(where: { art.contains($0) }) {
-      return "sertanejo"
-    }
-    if combined.contains("sertanejo") || combined.contains("modao") || combined.contains("moda de viola") || combined.contains("agronejo") {
-      return "sertanejo"
-    }
-    // 1) Checa artista primeiro (alta precisão!)
-    for hint in genreArtistHints {
-      if hint.keywords.contains(where: { kw in
-        if kw.hasSuffix(" ") { return art.hasPrefix(kw) || art.contains(" \(kw)") }
-        return art.contains(kw)
-      }) {
-        return hint.genreId
-      }
-    }
-    // 2) Checa palavras inequívocas de gênero no título/álbum
-    let titleMarkers: [(String, [String])] = [
-      ("country", ["country", "nashville", "honky tonk", "cowboy"]),
-      ("funk_br", ["baile funk", "funk mandela", "automotivo", "proibidao", "mtgs"]),
-      ("eletronica", ["remix", "edm", "deep house", "tech house", "techno", "trance", "dubstep", "phonk", "brazilian bass"]),
-      ("reggae", ["reggae", "dub roots"]),
-      ("pagode", ["pagode", "roda de samba"]),
-      ("forro", ["forro", "piseiro", "pisadinha", "vaquejada"]),
-      ("gospel", ["louvor", "adoracao", "worship", "gospel", "aleluia"]),
-      ("kpop", ["k-pop", "kpop"]),
-      ("latina", ["reggaeton", "bachata", "cumbia"]),
-      ("classica", ["symphony", "sinfonia", "concerto", "sonata", "nocturne", "op."]),
-      ("metal", ["heavy metal", "thrash metal", "death metal"]),
-    ]
-    for (gid, markers) in titleMarkers {
-      if markers.contains(where: { combined.contains($0) }) { return gid }
-    }
-    return nil
+    guard let genre = MusicStyle.genre(track) else { return nil }
+    return genre.hasPrefix("sertanejo_") ? "sertanejo" : genre
   }
 
-  /// Verifica se `track` respeita rigorosamente a trava do gênero selecionado (`Lume GenreLock`).
-  /// Retorna `(allowed: Bool, exactMatch: Bool)`.
   nonisolated static func checkGenreLock(track: Track, targetGenreId: String, subgenre: SertanejoSubgenre) -> (allowed: Bool, exactMatch: Bool) {
-    // Gêneros customizados livres ("custom_...") usam relevância textual sem veto cruzado rígido
-    if targetGenreId.hasPrefix("custom_") { return (true, false) }
-
-    let normTarget = targetGenreId == "electronic" ? "eletronica" : (targetGenreId == "latin" ? "latina" : targetGenreId)
-    let detected = detectKnownGenre(for: track)
-
-    // Caso especial Sertanejo (separa Modão & Raiz vs Universitário com rigor absoluto!)
-    if normTarget == "sertanejo" {
-      if let d = detected, d != "sertanejo" { return (false, false) }
-      let art = normalizeText(track.artist)
-      let isModaoArt = modaoArtists.contains { art.contains($0) }
-      let isUnivArt = universitarioArtists.contains { art.contains($0) }
-      let cls = classifySertanejo(track)
-      if subgenre == .modao {
-        if isUnivArt { return (false, false) }
-        return (cls == .modao, isModaoArt)
-      }
-      if subgenre == .universitario {
-        if isModaoArt { return (false, false) }
-        return (cls == .universitario, isUnivArt)
-      }
-      return (true, isModaoArt || isUnivArt || detected == "sertanejo")
-    }
-
-    // Se identificamos claramente a faixa como pertencente a OUTRO gênero → VETO IMEDIATO!
-    if let d = detected, d != normTarget {
-      // Únicas afinidades irmãs permitidas: hiphop↔rnb apenas se o alvo for hiphop; NUNCA country/disco_funk/funk/sertanejo/eletronica em R&B!
-      return (false, false)
-    }
-
-    // Se a faixa bate diretamente no gênero alvo → aprovação máxima!
-    if detected == normTarget { return (true, true) }
-
-    // Para faixas de artistas ainda não listados, permite apenas se não houver nenhum conflito
-    return (true, false)
+    let ok = MusicStyle.allows(track, targetGenreId, subgenre)
+    return (ok, ok)
   }
 
   // MARK: - Filtragem, classificação e diversidade de artistas
@@ -911,8 +827,13 @@ final class LumeDNAEngine: ObservableObject {
       scored.append((DNADiscoveryItem(track: tr, genreId: genre.id, badge: badge, reason: reason), score))
     }
 
+    let mood = scored.max { $0.score < $1.score }.map { MusicStyle.energy($0.item.track) } ?? 0
     return scored
-      .sorted { $0.score > $1.score }
+      .sorted {
+        let a = abs(MusicStyle.energy($0.item.track) - mood)
+        let b = abs(MusicStyle.energy($1.item.track) - mood)
+        return a == b ? $0.score > $1.score : a < b
+      }
       .prefix(limit)
       .map(\.item)
   }

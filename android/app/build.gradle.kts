@@ -21,8 +21,8 @@ android {
         applicationId = "com.adriano.lumemusic"
         minSdk = 26
         targetSdk = 36
-        versionCode = 56
-        versionName = "7.1.0"
+        versionCode = 57
+        versionName = "7.2.0"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -95,6 +95,7 @@ val copyI18nAssets = tasks.register<Sync>("copyI18nAssets") {
     }
     into(layout.buildDirectory.dir("generated/i18nAssets/i18n"))
 }
+android.sourceSets.getByName("main").assets.srcDir("../../windows/style")
 android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/i18nAssets"))
 tasks.named("preBuild") { dependsOn(copyI18nAssets) }
 

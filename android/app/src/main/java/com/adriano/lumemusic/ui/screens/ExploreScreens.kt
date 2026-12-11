@@ -136,6 +136,7 @@ fun ExploreScreen(bottomInset: Dp) {
 
     LaunchedEffect(forYouTab, dnaFilterId, activeCustomStyle, dnaSeed) {
         if (!forYouTab) return@LaunchedEffect
+        dnaItems = emptyList()
         dnaLoading = true
         com.adriano.lumemusic.engine.guarded {
             dnaItems = if (activeCustomStyle.isNotBlank()) {
@@ -505,6 +506,7 @@ fun GenreHubScreen(genre: MusicGenre, bottomInset: Dp) {
         loading = false
     }
     LaunchedEffect(genre.id, sertanejoSub, dnaSeed) {
+        unheardItems = emptyList()
         loadingUnheard = true
         com.adriano.lumemusic.engine.guarded {
             unheardItems = com.adriano.lumemusic.data.LumeDNAEngine.discoverUnheard(
@@ -519,7 +521,9 @@ fun GenreHubScreen(genre: MusicGenre, bottomInset: Dp) {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     com.adriano.lumemusic.ui.RegisterScrollTop(listState)
     Box(Modifier.fillMaxSize()) {
-        val h = hub
+        val h = remember(hub, sertanejoSub) { hub?.let { b ->
+            b.copy(topSongs = b.topSongs.filter { com.adriano.lumemusic.data.MusicStyle.allows(it, genre.id, sertanejoSub) })
+        } }
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(26.dp)) {
             item {
                 Box(Modifier.fillMaxWidth().height(268.dp).clipToBounds().background(Brush.linearGradient(listOf(hex(genre.hexA), hex(genre.hexB))))) {

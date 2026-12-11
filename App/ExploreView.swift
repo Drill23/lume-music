@@ -108,6 +108,7 @@ struct ExploreView: View {
       dnaSeed += 1
       return
     }
+    dnaItems = []
     dnaLoading = true
     let res: [DNADiscoveryItem]
     if !activeCustomStyle.isEmpty {

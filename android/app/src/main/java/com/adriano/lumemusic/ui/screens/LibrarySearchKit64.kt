@@ -157,7 +157,7 @@ internal fun PlaylistCover(pl: MusicPlaylist, modifier: Modifier = Modifier, cor
     val tracks = LibraryStore.tracks(pl).take(4)
     Box(modifier.clip(shape).border(0.5.dp, Theme.hairline, shape)) {
         when {
-            pl.artworkURL.isNotEmpty() -> ArtworkImage(pl.artworkURL, Modifier.fillMaxSize(), 0.dp, icon = "music.note.list")
+            cover("playlist:"+pl.id,pl.artworkURL).isNotEmpty() -> ArtworkImage(cover("playlist:"+pl.id,pl.artworkURL), Modifier.fillMaxSize(), 0.dp, icon = "music.note.list")
             tracks.size >= 4 -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
                     TrackArtwork(tracks[0], Modifier.weight(1f).fillMaxSize(), 0.dp); TrackArtwork(tracks[1], Modifier.weight(1f).fillMaxSize(), 0.dp)

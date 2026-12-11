@@ -1,0 +1,140 @@
+import Foundation
+import SwiftUI
+import PhotosUI
+import CryptoKit
+
+enum MusicStyle {
+  private static let rules: [String: [String: [String]]] = {
+    guard let url = Bundle.main.url(forResource: "genres", withExtension: "json"),
+          let data = try? Data(contentsOf: url),
+          let table = try? JSONDecoder().decode([String: [String: [String]]].self, from: data)
+    else { return [:] }
+    return table
+  }()
+
+  static func key(_ raw: String) -> String {
+    raw.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier:"pt_BR"))
+      .lowercased().replacingOccurrences(of: "&", with: " e ")
+      .split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+  }
+  private static func matches(_ group: String, _ value: String) -> Set<String> {
+    let text = " " + key(value) + " "
+    return Set((rules[group] ?? [:]).compactMap { id, words in
+      words.contains(where: { text.contains(" " + $0 + " ") }) ? id : nil
+    })
+  }
+  static func genre(_ t: Track) -> String? {
+    var tags = matches("markers", t.title + " " + t.album)
+    if tags.contains("kpop") { tags.remove("pop") }
+    if tags.contains("sertanejo_modao") { tags.remove("sertanejo_univ") }
+    tags.formUnion(matches("artists", t.artist))
+    return tags.count > 1 ? "conflict" : tags.first
+  }
+  static func energy(_ t: Track) -> Int {
+    let tags = matches("energy", t.title + " " + t.album)
+    return tags.contains("soft") ? -1 : tags.contains("up") ? 1 : 0
+  }
+  static func allows(_ t: Track, _ id: String, _ sub: SertanejoSubgenre) -> Bool {
+    let style = genre(t)
+    if style == "conflict" || hidden(t) { return false }
+    switch id {
+    case "electronic": return style == "eletronica"
+    case "latin": return style == "latina"
+    case "sertanejo":
+      if sub == .all { return style?.hasPrefix("sertanejo_") == true }
+      return style == (sub == .modao ? "sertanejo_modao" : "sertanejo_univ")
+    default:
+      if id.hasPrefix("custom_") || id.hasPrefix("loc_") {
+        let label = id.replacingOccurrences(of: "custom_", with: "")
+        let hints = matches("markers", label)
+        if hints.count == 1 { return style == hints.first }
+        return style == nil || (id.hasPrefix("custom_") && key(t.artist+" "+t.title+" "+t.album).contains(key(label)))
+      }
+      return style == id
+    }
+  }
+  static func follow(_ seed: Track, _ candidates: [Track]) -> [Track] {
+    let style = genre(seed), mood = energy(seed)
+    let artist = key(LibraryStore.mainArtist(seed.artist))
+    return candidates.filter { t in
+      guard !hidden(t), style != "conflict", genre(t) == style, energy(t)*mood >= 0 else { return false }
+      return style != nil || (!artist.isEmpty && artist == key(LibraryStore.mainArtist(t.artist)))
+    }.sorted { abs(energy($0)-mood) < abs(energy($1)-mood) }
+  }
+  static var blocked: Set<String> {
+    get { Set(UserDefaults.standard.stringArray(forKey:"blockedArtists") ?? []) }
+    set { UserDefaults.standard.set(Array(newValue), forKey:"blockedArtists") }
+  }
+  static func hidden(_ t: Track) -> Bool {
+    if ["Radio","Podcast"].contains(t.sourceService) { return false }
+    let names = blocked
+    if names.isEmpty { return false }
+    let art = " " + key(t.artist) + " "
+    return names.contains { art.contains(" " + $0 + " ") }
+  }
+}
+
+// Local, downsampled photos stay out of account sync and offline audio.
+@MainActor final class PersonalCovers: ObservableObject {
+  static let shared = PersonalCovers()
+  @Published var revision = 0
+  private let cache = NSCache<NSString, UIImage>()
+  private func file(_ key: String) -> URL {
+    let name = SHA256.hash(data: Data(key.utf8)).map { String(format:"%02x",$0) }.joined()
+    return URL.applicationSupportDirectory.appending(path:"PersonalCovers").appending(path:name + ".jpg")
+  }
+  func image(_ key: String) -> UIImage? {
+    if let image = cache.object(forKey:key as NSString) { return image }
+    guard let image = UIImage(contentsOfFile:file(key).path) else { return nil }
+    cache.countLimit = 14
+    cache.setObject(image, forKey:key as NSString)
+    return image
+  }
+  func save(_ key: String, _ bytes: Data?) throws {
+    let url = file(key)
+    if let bytes {
+      try FileManager.default.createDirectory(at:url.deletingLastPathComponent(), withIntermediateDirectories:true)
+      try bytes.write(to:url,options:.atomic)
+    } else { try FileManager.default.removeItem(at:url) }
+    cache.removeObject(forKey:key as NSString)
+    revision += 1
+  }
+}
+struct CoverActions: View {
+  let id: String
+  var artist: String? = nil
+  @ObservedObject var covers = PersonalCovers.shared
+  @State private var photo: PhotosPickerItem?
+  @State private var error = false
+  var body: some View {
+    VStack {
+      HStack(spacing: 12) {
+        PhotosPicker(selection:$photo,matching:.images) { Label("Escolher capa",systemImage:"photo") }
+        if let artist {
+          let key = MusicStyle.key(artist)
+          let blocked = MusicStyle.blocked.contains(key)
+          Button(blocked ? "Desbloquear artista" : "Bloquear artista") {
+            if blocked { MusicStyle.blocked.remove(key) }
+            else { MusicStyle.blocked.insert(key); AudioPlayer.shared.refreshArtistBlock() }
+            covers.revision += 1
+          }.tint(blocked ? .secondary : .red)
+        }
+      }.buttonStyle(.bordered)
+      if covers.image(id) != nil {
+        Button("Restaurar capa original") { do { try covers.save(id,nil) } catch { self.error = true } }
+      }
+    }
+    .font(.subheadline).padding(.horizontal,16)
+    .alert("Não foi possível alterar a capa", isPresented:$error) { Button("OK",role:.cancel) {} }
+    .task(id: photo) {
+      guard let photo else { return }
+      defer { if self.photo == photo { self.photo = nil } }
+      guard let data = try? await photo.loadTransferable(type:Data.self),
+            let image = UIImage(data:data),
+            let thumb = await image.byPreparingThumbnail(ofSize:CGSize(width:900,height:900)),
+            let jpg = thumb.jpegData(compressionQuality:0.86) else { if !Task.isCancelled { error = true }; return }
+      guard !Task.isCancelled else { return }
+      do { try covers.save(id,jpg) } catch { self.error = true }
+    }
+  }
+}

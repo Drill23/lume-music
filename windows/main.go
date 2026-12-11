@@ -41,8 +41,8 @@ var webFS embed.FS
 var embeddedCACerts []byte
 
 const (
-	appVersion            = "7.1.0"
-	appBuild              = 56
+	appVersion            = "7.2.0"
+	appBuild              = 57
 	panelAPIBase          = "https://lume-music-painel.adriano-s-almeida.chatgpt.site"
 	streamConfigBuiltDate = "2026-12-09T00:00:00Z"
 )
@@ -287,6 +287,8 @@ var defaultClients = []StreamClient{
 // ---------- App State & Global Services ----------
 
 type App struct {
+	updates                updateStage
+	songs                  songBuffer
 	mu                     sync.RWMutex
 	dataDir                string
 	offlineDir             string
@@ -647,71 +649,6 @@ func stableTrackID(title, artist string) string {
 		h *= 1099511628211
 	}
 	return fmt.Sprintf("trk_%x", h)
-}
-
-var modaoArtists = []string{
-	"chitaozinho", "xororo", "zeze di camargo", "bruno e marrone", "bruno & marrone",
-	"milionario", "jose rico", "trio parada dura", "tiao carreiro", "pardinho",
-	"leandro e leonardo", "leandro & leonardo", "leonardo", "daniel", "sergio reis",
-	"almir sater", "eduardo costa", "gian e giovani", "gian & giovani",
-	"mato grosso", "mathias", "joao paulo", "amado batista", "roberta miranda",
-	"rionegro", "rio negro", "cezar e paulinho", "joao mineiro", "marciano",
-	"gino e geno", "guilherme e santiago", "rick e renner", "chrystian", "christian",
-	"teodoro e sampaio", "pena branca", "cesar menotti", "victor e leo", "paula fernandes",
-	"joao carreiro", "jads e jadson", "di paullo", "tonico e tinoco",
-}
-
-var modaoKeywords = []string{
-	"modao", "moda de viola", "raiz", "classico", "viola caipira", "boteco",
-	"evidencias", "boate azul", "fio de cabelo", "dormi na praca", "telefone mudo",
-	"majestade o sabia", "estrada da vida", "sinonimos", "chalana", "menino da porteira",
-}
-
-var universitarioArtists = []string{
-	"jorge e mateus", "jorge & mateus", "henrique e juliano", "henrique & juliano",
-	"gusttavo lima", "marilia mendonca", "ze neto", "maiara", "matheus e kauan",
-	"ana castela", "luan santana", "hugo e guilherme", "murilo huff", "simone mendes",
-	"simone e simaria", "israel e rodolffo", "gustavo mioto", "guilherme e benuto",
-	"lauana prado", "clayton e romario", "ze felipe", "mari fernandez", "nattan",
-	"luan pereira", "diego e victor hugo", "felipe araujo", "fernando e sorocaba",
-	"marcos e belutti", "joao bosco", "munhoz e mariano", "yasmin santos",
-	"matheus fernandes", "rai saia rodada", "fred e fabricio", "joao gomes", "manu bahtidao",
-}
-
-func classifySertanejo(t Track) string {
-	art := normalizeText(t.Artist)
-	comb := art + " " + normalizeText(t.Title) + " " + normalizeText(t.Album)
-	isModaoArt := false
-	for _, k := range modaoArtists {
-		if strings.Contains(art, k) {
-			isModaoArt = true
-			break
-		}
-	}
-	isModaoKw := false
-	for _, k := range modaoKeywords {
-		if strings.Contains(comb, k) {
-			isModaoKw = true
-			break
-		}
-	}
-	isUnivArt := false
-	for _, k := range universitarioArtists {
-		if strings.Contains(art, k) {
-			isUnivArt = true
-			break
-		}
-	}
-	if isModaoArt && !isUnivArt {
-		return "modao"
-	}
-	if isUnivArt && !isModaoKw {
-		return "universitario"
-	}
-	if isModaoKw {
-		return "modao"
-	}
-	return "universitario"
 }
 
 // ---------- Music Search & Anti-403 Stream Resolver ----------
@@ -1484,7 +1421,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		if gid == "sertanejo" && sub != "all" {
 			filtered := []Track{}
 			for _, t := range tracks {
-				if classifySertanejo(t) == sub {
+				if matchesGenre(t, map[string]string{"modao": "sertanejo_modao", "universitario": "sertanejo_univ"}[sub]) {
 					filtered = append(filtered, t)
 				}
 			}
@@ -1499,10 +1436,18 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 					seen[trackFingerprint(t.Title, t.Artist)] = true
 				}
 				for _, t := range extra {
-					if classifySertanejo(t) == sub && !seen[trackFingerprint(t.Title, t.Artist)] {
+					if matchesGenre(t, map[string]string{"modao": "sertanejo_modao", "universitario": "sertanejo_univ"}[sub]) && !seen[trackFingerprint(t.Title, t.Artist)] {
 						seen[trackFingerprint(t.Title, t.Artist)] = true
 						filtered = append(filtered, t)
 					}
+				}
+			}
+			tracks = filtered
+		} else {
+			filtered := []Track{}
+			for _, t := range tracks {
+				if matchesGenre(t, gid) {
+					filtered = append(filtered, t)
 				}
 			}
 			tracks = filtered
@@ -1623,57 +1568,6 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			"soundtrack":      {"hans zimmer john williams movie soundtrack", "joe hisaishi ramin djawadi epic score", "hiroyuki sawano yoko shimomura anime game ost"},
 		}
 
-		// Lume GenreLock (Windows): detecta gênero conhecido para impedir vazamentos entre estilos!
-		genreHints := []struct {
-			id  string
-			kws []string
-		}{
-			{"reggae", []string{"bob marley", "natiruts", "maneva", "planta e raiz", "armandinho", "ponto de equilibrio", "cidade negra", "chimarruts", "edson gomes", "tribo de jah", "maskavo", "soja", "sublime", "ub40", "damian marley", "stephen marley", "peter tosh", "steel pulse", "sticky fingers", "reggae"}},
-			{"funk_br", []string{"mc ", "anitta", "ludmilla", "hariel", "ryan sp", "livinho", "pedrinho", "poze", "cabelinho", "baile funk", "mandela"}},
-			{"pagode", []string{"menos e mais", "ferrugem", "pericles", "sorriso maroto", "turma do pagode", "exaltasamba", "belo", "thiaguinho", "dilsinho", "zeca pagodinho", "revelacao", "pixote", "pagode", "samba"}},
-			{"forro", []string{"joao gomes", "nattan", "mari fernandez", "wesley safadao", "xand aviao", "falamansa", "calcinha preta", "luiz gonzaga", "dominguinhos", "baroes da pisadinha", "forro", "piseiro"}},
-			{"gospel", []string{"gabriela rocha", "aline barros", "fernandinho", "morada", "isaias saad", "casa worship", "thalles roberto", "anderson freire", "gospel", "louvor", "worship"}},
-			{"mpb", []string{"djavan", "caetano veloso", "chico buarque", "gilberto gil", "elis regina", "marisa monte", "seu jorge", "tim maia", "milton nascimento", "tom jobim", "anavitoria", "mpb", "bossa nova"}},
-			{"rock", []string{"queen", "pink floyd", "led zeppelin", "nirvana", "foo fighters", "red hot chili", "linkin park", "legiao urbana", "charlie brown", "capital inicial", "engenheiros do hawaii", "paralamas", "titas", "cpm 22", "rock"}},
-			{"metal", []string{"metallica", "iron maiden", "slipknot", "system of a down", "megadeth", "black sabbath", "sepultura", "angra", "korn", "deftones", "heavy metal", "thrash metal"}},
-			{"hiphop", []string{"eminem", "drake", "kendrick lamar", "travis scott", "tupac", "2pac", "50 cent", "snoop dogg", "racionais", "emicida", "djonga", "criolo", "sabotage", "filipe ret", "l7nnon", "hip hop", "rap"}},
-			{"eletronica", []string{"alok", "vintage culture", "calvin harris", "david guetta", "martin garrix", "tiesto", "avicii", "skrillex", "daft punk", "kygo", "mochakk", "fred again", "edm", "deep house", "tech house", "techno", "trance", "phonk", "remix"}},
-			{"rnb", []string{"the weeknd", "sza", "frank ocean", "alicia keys", "usher", "chris brown", "beyonce", "daniel caesar", "h.e.r.", "summer walker", "giveon", "brent faiyaz", "bryson tiller", "khalid", "jhene aiko", "victoria monet", "miguel", "erykah badu", "mary j blige", "kehlani", "partynextdoor", "r&b", "rnb", "neo soul"}},
-			{"disco_funk", []string{"kool & the gang", "kool and the gang", "earth wind", "bee gees", "donna summer", "gloria gaynor", "rick james", "commodores", "disco"}},
-			{"pop", []string{"taylor swift", "dua lipa", "billie eilish", "ariana grande", "justin bieber", "ed sheeran", "harry styles", "olivia rodrigo", "sabrina carpenter", "lady gaga", "katy perry"}},
-			{"latina", []string{"bad bunny", "karol g", "j balvin", "maluma", "feid", "daddy yankee", "ozuna", "rauw alejandro", "shakira", "peso pluma", "reggaeton", "bachata"}},
-			{"kpop", []string{"bts", "blackpink", "stray kids", "twice", "newjeans", "seventeen", "aespa", "exo", "jung kook", "k-pop", "kpop"}},
-			{"indie", []string{"arctic monkeys", "tame impala", "lana del rey", "the neighbourhood", "cigarettes after sex", "mac demarco", "clairo", "mitski", "phoebe bridgers"}},
-			{"jazz", []string{"miles davis", "john coltrane", "frank sinatra", "ella fitzgerald", "louis armstrong", "chet baker", "nina simone", "norah jones", "jazz"}},
-			{"classica", []string{"beethoven", "mozart", "chopin", "bach", "vivaldi", "tchaikovsky", "debussy", "ludovico einaudi", "max richter", "symphony", "sinfonia", "concerto"}},
-			{"country", []string{"morgan wallen", "luke combs", "chris stapleton", "zach bryan", "shania twain", "johnny cash", "dolly parton", "carrie underwood", "alan jackson", "george strait", "country", "nashville", "cowboy"}},
-			{"soundtrack", []string{"hans zimmer", "john williams", "joe hisaishi", "ramin djawadi", "hiroyuki sawano", "soundtrack", "ost"}},
-		}
-		detectGenre := func(tr Track) string {
-			art := normalizeText(tr.Artist)
-			comb := normalizeText(tr.Artist + " " + tr.Title + " " + tr.Album)
-			if strings.Contains(comb, "sertanejo") || strings.Contains(comb, "modao") || strings.Contains(comb, "moda de viola") {
-				return "sertanejo"
-			}
-			for _, m := range []string{"chitaozinho", "xororo", "zeze di camargo", "bruno marrone", "milionario", "jose rico", "trio parada dura", "tiao carreiro", "leandro leonardo", "eduardo costa", "jorge mateus", "henrique juliano", "gusttavo lima", "marilia mendonca", "ze neto", "maiara maraisa", "matheus kauan", "ana castela", "hugo guilherme", "murilo huff", "lauana prado", "gustavo mioto", "luan santana"} {
-				if strings.Contains(art, m) {
-					return "sertanejo"
-				}
-			}
-			for _, h := range genreHints {
-				for _, kw := range h.kws {
-					if strings.HasSuffix(kw, " ") {
-						if strings.HasPrefix(art, kw) || strings.Contains(art, " "+kw) {
-							return h.id
-						}
-					} else if strings.Contains(art, kw) || strings.Contains(comb, kw) {
-						return h.id
-					}
-				}
-			}
-			return ""
-		}
-
 		badgeLabels := map[string]string{
 			"sertanejo_modao": "Modão & Raiz",
 			"sertanejo_univ":  "Sertanejo Universitário",
@@ -1766,48 +1660,22 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			exactGenre := false
 			if customStyle != "" {
 				badge = customStyle
-			} else if filter == "sertanejo_modao" {
-				if det := detectGenre(tr); det != "" && det != "sertanejo" {
+				tags := signals("markers", customStyle)
+				if musicGenre(tr) == "conflict" || len(tags) > 0 && !tags[musicGenre(tr)] {
 					continue
 				}
-				if classifySertanejo(tr) != "modao" {
-					continue
-				}
-				badge = "Modão & Raiz"
-				exactGenre = true
-			} else if filter == "sertanejo_univ" {
-				if det := detectGenre(tr); det != "" && det != "sertanejo" {
-					continue
-				}
-				if classifySertanejo(tr) != "universitario" {
-					continue
-				}
-				badge = "Sertanejo Universitário"
-				exactGenre = true
 			} else if filter != "all" {
-				normF := filter
-				if normF == "electronic" {
-					normF = "eletronica"
-				} else if normF == "latin" {
-					normF = "latina"
-				}
-				det := detectGenre(tr)
-				// TRAVA RIGOROSA DE ESTILO (Lume GenreLock): bloqueia vazamento de outros gêneros!
-				if det != "" && det != normF {
+				if !matchesGenre(tr, filter) {
 					continue
 				}
-				if det == normF {
-					exactGenre = true
-				}
-				if lbl, ok := badgeLabels[filter]; ok {
-					badge = lbl
-				} else {
+				exactGenre = true
+				badge = badgeLabels[filter]
+				if badge == "" {
 					badge = filter
 				}
-			} else if classifySertanejo(tr) == "modao" {
+			} else if musicGenre(tr) == "sertanejo_modao" {
 				badge = "Modão & Raiz"
 			}
-
 			ma := normalizeText(mainArtist(tr.Artist))
 			if artCount[ma] >= 2 {
 				continue
@@ -1829,11 +1697,29 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			ranked = append(ranked, scored{item: dnaItem{Track: tr, Badge: badge, Reason: reason}, score: sc})
 		}
 		sort.Slice(ranked, func(i, j int) bool { return ranked[i].score > ranked[j].score })
+		if len(ranked) > 1 && (filter != "all" || customStyle != "") {
+			mood := energy(ranked[0].item.Track)
+			sort.SliceStable(ranked, func(i, j int) bool {
+				return distance(energy(ranked[i].item.Track), mood) < distance(energy(ranked[j].item.Track), mood)
+			})
+		}
 		out := make([]dnaItem, 0, 24)
 		for i := 0; i < len(ranked) && i < 24; i++ {
 			out = append(out, ranked[i].item)
 		}
 		writeJSON(w, out)
+	})
+
+	mux.HandleFunc("/api/continuation", func(w http.ResponseWriter, r *http.Request) {
+		var data struct {
+			Seed Track
+			Pool []Track
+		}
+		if r.Method != "POST" || json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&data) != nil || len(data.Pool) > 300 {
+			http.Error(w, "Fila inválida", 400)
+			return
+		}
+		writeJSON(w, continuation(data.Seed, data.Pool))
 	})
 
 	// Proxy de Áudio com suporte completo a Range + auto-cura em 403 + fallback offline local!
@@ -1860,6 +1746,9 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			return
 		}
 
+		if !forceRetry && a.songs.serve(w, r, songKey(r)) {
+			return
+		}
 		// 3) Resolve videoId se não veio preenchido
 		if len(vid) != 11 && title != "" {
 			vid = a.resolveVideoID(title, artist)
@@ -1902,8 +1791,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 128*1024))
 		resp.Body.Close()
 		if resp.StatusCode != 200 {
-			// Se o painel ainda não tiver a plataforma windows cadastrada (400), responde sem incomodar o usuário.
-			writeJSON(w, map[string]any{"ok": true, "available": false, "currentVersion": appVersion, "currentBuild": appBuild})
+			writeJSON(w, map[string]any{"ok": false, "available": false, "offline": true})
 			return
 		}
 		var doc struct {
@@ -1920,8 +1808,13 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			writeJSON(w, map[string]any{"ok": false, "available": false, "offline": true, "currentVersion": appVersion, "currentBuild": appBuild})
 			return
 		}
-		isNewer := doc.Available && strings.HasPrefix(doc.URL, "https://") &&
-			((doc.Build > 0 && doc.Build > appBuild) || compareSemver(doc.VersionName, appVersion) > 0)
+		pinned := officialInstaller(doc.VersionName, doc.URL)
+		isNewer := doc.Available && pinned != "" && doc.Build > appBuild && compareSemver(doc.VersionName, appVersion) >= 0
+		if !isNewer {
+			pinned = ""
+		}
+		a.updates.offer(pinned)
+		doc.URL = pinned
 		if !isNewer {
 			writeJSON(w, map[string]any{"ok": true, "available": false, "currentVersion": appVersion, "currentBuild": appBuild})
 			return
@@ -1952,19 +1845,22 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		}
 		var body struct {
 			URL         string `json:"url"`
-			OpenBrowser bool   `json:"openBrowser"`
+			OpenBrowser bool
+			PrepareOnly bool
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&body); err != nil {
 			http.Error(w, "Payload inválido", 400)
 			return
 		}
 		rawURL := strings.TrimSpace(body.URL)
-		parsed, err := url.Parse(rawURL)
-		if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
-			http.Error(w, "URL de atualização inválida", 400)
+		a.updates.mu.Lock()
+		allowed := rawURL != "" && rawURL == a.updates.link
+		a.updates.mu.Unlock()
+		if !allowed || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+			http.Error(w, "Versão indisponível", 400)
 			return
 		}
-		if body.OpenBrowser || !strings.HasSuffix(strings.ToLower(parsed.Path), ".exe") {
+		if body.OpenBrowser {
 			if err := openExternalURL(rawURL); err != nil {
 				http.Error(w, err.Error(), 500)
 				return
@@ -1972,9 +1868,13 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			writeJSON(w, map[string]any{"ok": true, "openedBrowser": true})
 			return
 		}
-		dest := filepath.Join(os.TempDir(), "Lume-Music-Atualizacao.exe")
-		if err := runFetchDep(rawURL, dest); err != nil {
-			http.Error(w, "Falha ao baixar atualização: "+err.Error(), 502)
+		dest, err := a.updates.prepare(rawURL)
+		if err != nil {
+			http.Error(w, "Falha na verificação do instalador", 502)
+			return
+		}
+		if body.PrepareOnly {
+			writeJSON(w, map[string]any{"ok": true, "ready": true})
 			return
 		}
 		if err := launchInstallerFile(dest); err != nil {
@@ -2372,7 +2272,7 @@ func (a *App) proxyResolvedStream(w http.ResponseWriter, r *http.Request, videoI
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.WriteHeader(resp.StatusCode)
 		if method != http.MethodHead {
-			_, _ = io.Copy(w, resp.Body)
+			a.songs.stream(w, r, resp, songKey(r))
 		}
 		return
 	}

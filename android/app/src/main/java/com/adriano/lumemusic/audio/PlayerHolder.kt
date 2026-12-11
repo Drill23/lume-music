@@ -57,6 +57,20 @@ object StreamResolver {
 
 /** Dono do ExoPlayer único (processo todo) + processador de áudio (EQ/FFT). */
 object PlayerHolder {
+    // Let ExoPlayer fill its encoded sample queue while playing. No file, no second network request.
+    // Leave live radio, podcasts and local media on Media3's normal loading policy.
+    private class TrackBuffer(private val memoryLimit: Int) : androidx.media3.exoplayer.DefaultLoadControl() {
+        private val window = androidx.media3.common.Timeline.Window()
+        override fun shouldContinueLoading(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean {
+            if (!parameters.timeline.isEmpty &&
+                parameters.timeline.getWindow(0, window).mediaItem.localConfiguration?.tag == "online-song") {
+                if (parameters.bufferedDurationUs < 15_000_000L) return true
+                return allocator.totalBytesAllocated < memoryLimit
+            }
+            return super.shouldContinueLoading(parameters)
+        }
+    }
+
     lateinit var player: ExoPlayer; private set
     private lateinit var appCtx: Context
     private var resolvingFactory: DataSource.Factory? = null
@@ -131,6 +145,7 @@ object PlayerHolder {
 
         resolvingFactory = resolving
         player = ExoPlayer.Builder(app, renderers)
+            .setLoadControl(TrackBuffer((Runtime.getRuntime().maxMemory() / 8).coerceIn(8L shl 20, 32L shl 20).toInt()))
             .setMediaSourceFactory(DefaultMediaSourceFactory(resolving))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)

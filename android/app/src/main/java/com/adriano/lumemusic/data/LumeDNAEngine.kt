@@ -174,27 +174,17 @@ object LumeDNAEngine {
         "maiara & maraisa", "maiara e maraisa", "matheus & kauan", "matheus e kauan",
         "ana castela", "luan santana", "hugo & guilherme", "murilo huff", "simone mendes",
         "simone & simaria", "israel & rodolffo", "gustavo mioto", "guilherme & benuto",
-        "lauana prado", "clayton & romario", "ze felipe", "mari fernandez", "nattan",
+        "lauana prado", "clayton & romario", "ze felipe",
         "luan pereira", "diego & victor hugo", "felipe araujo", "fernando & sorocaba",
         "marcos & belutti", "joao bosco & vinicius", "munhoz & mariano", "yasmin santos",
-        "matheus fernandes", "rai saia rodada", "henrique & diego", "luiza & maurilio",
-        "fred & fabricio", "rayane & rafaela", "joao gomes", "manu bahtidao", "traia veia"
+        "henrique & diego", "luiza & maurilio",
+        "fred & fabricio", "rayane & rafaela", "traia veia"
     )
 
-    fun classifySertanejo(track: Track): SertanejoSubgenre {
-        val art = normalizeText(track.artist)
-        val title = normalizeText(track.title)
-        val album = normalizeText(track.album)
-        val combined = "$art $title $album"
-
-        val isModaoArt = modaoArtists.any { art.contains(it) }
-        val isModaoKw = modaoKeywords.any { combined.contains(it) }
-        val isUnivArt = universitarioArtists.any { art.contains(it) }
-
-        if (isModaoArt && !isUnivArt) return SertanejoSubgenre.MODAO
-        if (isUnivArt && !isModaoKw) return SertanejoSubgenre.UNIVERSITARIO
-        if (isModaoKw) return SertanejoSubgenre.MODAO
-        return SertanejoSubgenre.UNIVERSITARIO
+    fun classifySertanejo(track: Track): SertanejoSubgenre = when (MusicStyle.genre(track)) {
+        "sertanejo_modao" -> SertanejoSubgenre.MODAO
+        "sertanejo_univ" -> SertanejoSubgenre.UNIVERSITARIO
+        else -> SertanejoSubgenre.ALL
     }
 
     private fun deepQueries(genreId: String, sub: SertanejoSubgenre, offset: Int): List<String> {
@@ -617,69 +607,13 @@ object LumeDNAEngine {
 
     // ---------- Lume GenreLock (Trava rigorosa de estilo — impede vazamento entre gêneros!) ----------
 
-    fun detectKnownGenre(track: Track): String? {
-        val art = normalizeText(track.artist)
-        val title = normalizeText(track.title)
-        val album = normalizeText(track.album)
-        val combined = "$art $title $album"
-
-        if (modaoArtists.any { art.contains(it) } || universitarioArtists.any { art.contains(it) }) return "sertanejo"
-        if (combined.contains("sertanejo") || combined.contains("modao") || combined.contains("moda de viola") || combined.contains("agronejo")) return "sertanejo"
-
-        for ((gid, kws) in genreArtistHints) {
-            if (kws.any { kw -> if (kw.endsWith(" ")) art.startsWith(kw) || art.contains(" $kw") else art.contains(kw) }) {
-                return gid
-            }
-        }
-        val titleMarkers = listOf(
-            "country" to listOf("country", "nashville", "honky tonk", "cowboy"),
-            "funk_br" to listOf("baile funk", "funk mandela", "automotivo", "proibidao"),
-            "eletronica" to listOf("remix", "edm", "deep house", "tech house", "techno", "trance", "dubstep", "phonk", "brazilian bass"),
-            "reggae" to listOf("reggae", "dub roots"),
-            "pagode" to listOf("pagode", "roda de samba"),
-            "forro" to listOf("forro", "piseiro", "pisadinha", "vaquejada"),
-            "gospel" to listOf("louvor", "adoracao", "worship", "gospel", "aleluia"),
-            "kpop" to listOf("k-pop", "kpop"),
-            "latina" to listOf("reggaeton", "bachata", "cumbia"),
-            "classica" to listOf("symphony", "sinfonia", "concerto", "sonata", "nocturne"),
-            "metal" to listOf("heavy metal", "thrash metal", "death metal"),
-        )
-        for ((gid, markers) in titleMarkers) {
-            if (markers.any { combined.contains(it) }) return gid
-        }
-        return null
+    fun detectKnownGenre(track: Track): String? = MusicStyle.genre(track)?.let {
+        if (it.startsWith("sertanejo_")) "sertanejo" else it
     }
 
-    /** Retorna Pair(allowed, exactMatch). Bloqueia vazamento de outro gênero quando um estilo está travado. */
     fun checkGenreLock(track: Track, targetGenreId: String, subgenre: SertanejoSubgenre): Pair<Boolean, Boolean> {
-        if (targetGenreId.startsWith("custom_")) return true to false
-        val normTarget = when (targetGenreId) {
-            "electronic" -> "eletronica"
-            "latin" -> "latina"
-            else -> targetGenreId
-        }
-        val detected = detectKnownGenre(track)
-
-        if (normTarget == "sertanejo") {
-            if (detected != null && detected != "sertanejo") return false to false
-            val art = normalizeText(track.artist)
-            val isModaoArt = modaoArtists.any { art.contains(it) }
-            val isUnivArt = universitarioArtists.any { art.contains(it) }
-            val cls = classifySertanejo(track)
-            if (subgenre == SertanejoSubgenre.MODAO) {
-                if (isUnivArt) return false to false
-                return (cls == SertanejoSubgenre.MODAO) to isModaoArt
-            }
-            if (subgenre == SertanejoSubgenre.UNIVERSITARIO) {
-                if (isModaoArt) return false to false
-                return (cls == SertanejoSubgenre.UNIVERSITARIO) to isUnivArt
-            }
-            return true to (isModaoArt || isUnivArt || detected == "sertanejo")
-        }
-
-        if (detected != null && detected != normTarget) return false to false
-        if (detected == normTarget) return true to true
-        return true to false
+        val allowed = MusicStyle.allows(track, targetGenreId, subgenre)
+        return allowed to allowed
     }
 
     private fun rankAndFilter(
@@ -730,6 +664,8 @@ object LumeDNAEngine {
             scored += DNADiscoveryItem(tr, genre.id, badge, reason) to score
         }
 
-        return scored.sortedByDescending { it.second }.take(limit).map { it.first }
+        val ranked = scored.sortedByDescending { it.second }.map { it.first }
+        val mood = ranked.firstOrNull()?.let { MusicStyle.energy(it.track) } ?: 0
+        return ranked.sortedBy { abs(MusicStyle.energy(it.track) - mood) }.take(limit)
     }
 }

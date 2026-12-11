@@ -436,7 +436,8 @@ fun PlaylistScreen(id: String, bottomInset: Dp) {
             item {
                 Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val coverShape = RoundedCornerShape(24.dp)
-                    ArtworkImage(pl.artworkURL, Modifier.size(200.dp).shadow(18.dp, coverShape, ambientColor = Theme.shadow, spotColor = Theme.shadow).border(0.6.dp, Theme.hairline, coverShape), 24.dp, icon = "music.note.list")
+                    ArtworkImage(cover("playlist:"+pl.id, pl.artworkURL), Modifier.size(200.dp).shadow(18.dp, coverShape, ambientColor = Theme.shadow, spotColor = Theme.shadow).border(0.6.dp, Theme.hairline, coverShape), 24.dp, icon = "music.note.list")
+                    Personalize("playlist:"+pl.id)
                     Text(pl.name, style = Theme.font(24f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp))
                     Text(L("{0} músicas · {1}", tracks.size, if (pl.sourceBadge == "Lume") L("Lume") else L("Importada")), style = Theme.font(13.5f, color = Theme.secondary))
                 }

@@ -618,6 +618,7 @@ struct PlaylistCard: View {
 
 /// Capa de playlist: imagem própria ou mosaico 2×2 com as capas das primeiras faixas.
 struct PlaylistCover: View {
+  @ObservedObject private var covers = PersonalCovers.shared
   let playlist: MusicPlaylist
   var cornerRadius: CGFloat = 14
   private var store: LibraryStore { LibraryStore.shared }
@@ -633,7 +634,9 @@ struct PlaylistCover: View {
 
   @ViewBuilder
   private var content: some View {
-    if !playlist.artworkURL.isEmpty {
+    if let image = covers.image("playlist:"+playlist.id) {
+      Image(uiImage:image).resizable().scaledToFill()
+    } else if !playlist.artworkURL.isEmpty {
       ArtworkImage(url: playlist.artworkURL, cornerRadius: 0, maxPixel: 500)
     } else {
       let tracks = playlist.trackIds.prefix(12).compactMap { store.tracksById[$0] }

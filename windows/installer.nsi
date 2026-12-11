@@ -1,4 +1,4 @@
-; Lume Music 7.1.0 para Windows — Instalador Universal (Windows 7 sem SP1 até Windows 11/12 · 32 e 64 bits)
+; Lume Music 7.2.0 para Windows — Instalador Universal (Windows 7 sem SP1 até Windows 11/12 · 32 e 64 bits)
 Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
@@ -6,11 +6,11 @@ Unicode true
 !include "LogicLib.nsh"
 
 !ifndef VERSION
-  !define VERSION "7.1.0"
+  !define VERSION "7.2.0"
 !endif
 
 Name "Lume Music"
-OutFile "..\outputs\7.1.0\windows\Instalar-Lume-Music-${VERSION}.exe"
+OutFile "..\outputs\7.2.0\windows\Instalar-Lume-Music-${VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\LumeMusic"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -37,7 +37,7 @@ VIAddVersionKey "LegalCopyright" "Demerzel Studio"
 !insertmacro MUI_LANGUAGE "PortugueseBR"
 
 !macro KillOwnProcesses
-  nsExec::Exec `taskkill /F /T /IM LumeMusic.exe`
+  nsExec::Exec `taskkill /F /IM LumeMusic.exe`
 !macroend
 
 !macro CleanOldBinary DIRPATH FILE
@@ -46,11 +46,6 @@ VIAddVersionKey "LegalCopyright" "Demerzel Studio"
     IfFileExists "${DIRPATH}\${FILE}" 0 +3
       Rename "${DIRPATH}\${FILE}" "${DIRPATH}\${FILE}.old"
       Delete /REBOOTOK "${DIRPATH}\${FILE}.old"
-!macroend
-
-; Remove Mark-of-the-Web (Zone.Identifier) para evitar falsos bloqueios de SmartScreen/Defender após instalação
-!macro UnblockFile FILEPATH
-  System::Call 'Kernel32::DeleteFileW(w "${FILEPATH}:Zone.Identifier")'
 !macroend
 
 ; Baixa dependências oficiais usando o próprio LumeMusic.exe (TLS 1.2/1.3 + CAs embutidos até no Win7 sem SP1!)
@@ -163,24 +158,22 @@ Section "Lume Music" SecMain
   ${If} ${RunningX64}
     DetailPrint "Instalando Lume Music 64 bits..."
     ${If} ${AtLeastWin10}
-      File "/oname=LumeMusic.exe" "..\outputs\7.1.0\windows\LumeMusic-x64.exe"
+      File "/oname=LumeMusic.exe" "..\outputs\7.2.0\windows\LumeMusic-x64.exe"
     ${Else}
-      File "/oname=LumeMusic.exe" "..\outputs\7.1.0\windows\LumeMusic-legacy-x64.exe"
+      File "/oname=LumeMusic.exe" "..\outputs\7.2.0\windows\LumeMusic-legacy-x64.exe"
     ${EndIf}
     File "/oname=WebView2Loader.dll" "bin-x64\WebView2Loader.dll"
   ${Else}
     DetailPrint "Instalando Lume Music 32 bits (Windows 7/8/10 x86)..."
     ${If} ${AtLeastWin10}
-      File "/oname=LumeMusic.exe" "..\outputs\7.1.0\windows\LumeMusic-x86.exe"
+      File "/oname=LumeMusic.exe" "..\outputs\7.2.0\windows\LumeMusic-x86.exe"
     ${Else}
-      File "/oname=LumeMusic.exe" "..\outputs\7.1.0\windows\LumeMusic-legacy-x86.exe"
+      File "/oname=LumeMusic.exe" "..\outputs\7.2.0\windows\LumeMusic-legacy-x86.exe"
     ${EndIf}
     File "/oname=WebView2Loader.dll" "bin-x86\WebView2Loader.dll"
   ${EndIf}
   File "assets\lume-music.ico"
 
-  !insertmacro UnblockFile "$INSTDIR\LumeMusic.exe"
-  !insertmacro UnblockFile "$INSTDIR\WebView2Loader.dll"
 
   Sleep 300
   Call VerifyInstalledFiles

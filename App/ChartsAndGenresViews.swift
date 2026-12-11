@@ -426,6 +426,7 @@ struct GenreHubView: View {
       loading = false
     }
     .task(id: "\(genre.id)|\(sertanejoSub.rawValue)|\(dnaSeed)") {
+      unheardItems = []
       loadingUnheard = true
       let items = await LumeDNAEngine.shared.discoverUnheard(
         for: genre,
@@ -553,14 +554,7 @@ struct GenreHubView: View {
 
   @ViewBuilder
   private func content(_ b: GenreHubBundle) -> some View {
-    let filteredTopSongs: [Track] = {
-      if isSertanejo && sertanejoSub != .all {
-        let matched = b.topSongs.filter { LumeDNAEngine.classifySertanejo($0) == sertanejoSub }
-        if matched.count >= 5 { return matched }
-        return matched + unheardItems.map(\.track).filter { u in !matched.contains(where: { $0.id == u.id }) }
-      }
-      return b.topSongs
-    }()
+    let filteredTopSongs = b.topSongs.filter { MusicStyle.allows($0, genre.id, sertanejoSub) }
 
     if !filteredTopSongs.isEmpty {
       HStack(spacing: 10) {
@@ -588,14 +582,14 @@ struct GenreHubView: View {
       }
     }
 
-    if !b.topSongs.isEmpty {
+    if !filteredTopSongs.isEmpty {
       VStack(alignment: .leading, spacing: 8) {
-        SectionHeader(title: L("Mais tocadas em {0}", L(genre.title)), actionLabel: b.topSongs.count > 10 ? L("Ver tudo") : nil, action: b.topSongs.count > 10 ? {
-          AppModel.shared.push(.tracks(L("Top {0}", L(genre.title)), b.topSongs))
+        SectionHeader(title: L("Mais tocadas em {0}", L(genre.title)), actionLabel: filteredTopSongs.count > 10 ? L("Ver tudo") : nil, action: filteredTopSongs.count > 10 ? {
+          AppModel.shared.push(.tracks(L("Top {0}", L(genre.title)), filteredTopSongs))
         } : nil)
         VStack(spacing: 0) {
-          ForEach(Array(b.topSongs.prefix(12).uniqueById().enumerated()), id: \.element.id) { idx, tr in
-            RankedTrackRow(track: tr, rank: idx + 1, queue: b.topSongs, continuesList: true)
+          ForEach(Array(filteredTopSongs.prefix(12).uniqueById().enumerated()), id: \.element.id) { idx, tr in
+            RankedTrackRow(track: tr, rank: idx + 1, queue: filteredTopSongs, continuesList: true)
           }
         }
         .padding(.horizontal, 20)
