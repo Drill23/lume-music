@@ -453,7 +453,7 @@ actor MusicEngine {
   private var streamConfigFetchedAt: Date = .distantPast
   private var streamConfigTTL: TimeInterval = 6 * 3600
   private var lastForceRefreshAt: Date = .distantPast
-  private var preferredClientId: String? = UserDefaults.standard.string(forKey: "lume.stream.winner.v3")
+  private var preferredClientId: String?
   private var streamClientByVideoId: [String: String] = [:]
   private var demotedUntil: [String: Date] = [:]
 
@@ -465,6 +465,17 @@ actor MusicEngine {
   private func ensureStreamConfigLoaded() {
     guard !streamConfigLoaded else { return }
     streamConfigLoaded = true
+    let prefs = UserDefaults.standard
+    let key = "lume.stream.configBuild"
+    if prefs.string(forKey: key) != AccessConfig.buildNumber {
+      prefs.removeObject(forKey: "lume.stream.winner.v3")
+      try? FileManager.default.removeItem(at: streamConfigCacheURL)
+      if !FileManager.default.fileExists(atPath: streamConfigCacheURL.path) {
+        prefs.set(AccessConfig.buildNumber, forKey: key)
+      }
+      return
+    }
+    preferredClientId = prefs.string(forKey: "lume.stream.winner.v3")
     if let data = try? Data(contentsOf: streamConfigCacheURL),
        let cfg = try? JSONDecoder().decode(RemoteStreamConfig.self, from: data),
        !cfg.clients.isEmpty {

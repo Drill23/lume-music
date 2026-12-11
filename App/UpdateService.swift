@@ -23,6 +23,13 @@ final class UpdateService: ObservableObject {
   @Published private(set) var checking = false
 
   private var loop: Task<Void, Never>?
+  private var lastAttempt: TimeInterval = -60
+  private var busy = false
+  func checkWhenActive() async {
+    guard UIApplication.shared.applicationState == .active,
+          ProcessInfo.processInfo.systemUptime - lastAttempt >= 20 else { return }
+    _ = await check(manual: false)
+  }
   private let defaults = UserDefaults.standard
 
   /// Inicia a verificação (chamar uma vez ao abrir o app).
@@ -31,8 +38,8 @@ final class UpdateService: ObservableObject {
     loop = Task { [weak self] in
       try? await Task.sleep(for: .seconds(2))
       while !Task.isCancelled {
-        _ = await self?.check(manual: false)
-        try? await Task.sleep(for: .seconds(6 * 3600))
+        await self?.checkWhenActive()
+        try? await Task.sleep(for: .seconds(60))
       }
     }
   }
@@ -65,13 +72,15 @@ final class UpdateService: ObservableObject {
 
   @discardableResult
   func check(manual: Bool = false) async -> UpdateCheckOutcome {
-    if manual { checking = true }
-    defer { if manual { checking = false } }
+    guard !busy else { return .offline }
+    busy = true
+    checking = true
+    lastAttempt = ProcessInfo.processInfo.systemUptime
+    defer { busy = false; checking = false }
 
     let access = AccessService.shared
     await access.ensureConfig()
     guard access.panelAvailable else {
-      offer = nil
       return .offline
     }
 
@@ -79,19 +88,19 @@ final class UpdateService: ObservableObject {
       let (status, json) = try await access.send("GET", "/api/app/update",
                                                  query: ["platform": AccessConfig.platform, "build": AccessConfig.buildNumber, "app": AccessConfig.appVersion], timeout: 10)
       guard status == 200, (json["ok"] as? Bool) == true, json["available"] is Bool else {
-        offer = nil
         return .offline
       }
       guard var released = parsePanel(json), isNewer(released) else {
         offer = nil
         return .upToDate
       }
+      if !manual, let shown = offer, shown.build == released.build,
+         shown.url == released.url, shown.mandatory == released.mandatory { return .found(shown) }
       if !released.notes.isEmpty && LumeI18n.currentCode != "pt-BR" {
         released.notes = await LyricsService.shared.translatePlainText(released.notes)
       }
       return presentOrDefer(released, manual: manual)
     } catch {
-      offer = nil
       return .offline
     }
   }

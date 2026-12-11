@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lume Music</title>
 <link rel="icon" type="image/png" href="/favicon.png">
-<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/styles.css?build=58">
 </head>
 <body class="booting">
 
@@ -199,7 +199,7 @@
       </button>
       <div class="pl-meta">
         <div class="pl-title" id="plTitle">Nada tocando</div>
-        <div class="pl-artist" id="plArtist">Escolha uma música para começar</div>
+        <div id="playNotice" role="status" class="pl-artist" hidden></div><div class="pl-artist" id="plArtist">Escolha uma música para começar</div>
       </div>
       <button class="icon-btn heart" id="plFav" title="Curtir"><svg class="ic"><use href="#i-heart"/></svg></button>
     </div>
@@ -329,7 +329,7 @@
 <audio id="deckA" crossorigin="anonymous" preload="auto"></audio>
 <audio id="deckB" crossorigin="anonymous" preload="auto"></audio>
 
-<script src="/waves.js"></script>
-<script src="/app.js"></script>
+<script src="/waves.js?build=58"></script>
+<script src="/app.js?build=58"></script>
 </body>
 </html>

@@ -16,7 +16,7 @@ func TestOnlineSample(t *testing.T) {
 	}
 	t.Setenv("LOCALAPPDATA", t.TempDir())
 	a := newApp()
-	for _, q := range [][2]string{{"Into It", "Chase Atlantic"}, {"Friends", "Chase Atlantic"}, {"Andei Só", "Natiruts"}} {
+	for _, q := range [][2]string{{"Swim", "Chase Atlantic"}, {"Into It", "Chase Atlantic"}, {"Friends", "Chase Atlantic"}, {"Andei Só", "Natiruts"}} {
 		start := time.Now()
 		vid := a.resolveVideoID(q[0], q[1])
 		if vid == "" {

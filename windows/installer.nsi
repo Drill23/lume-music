@@ -1,4 +1,4 @@
-; Lume Music 7.2.0 para Windows — Instalador Universal (Windows 7 sem SP1 até Windows 11/12 · 32 e 64 bits)
+; Lume Music 7.2.1 para Windows — Instalador Universal (Windows 7 sem SP1 até Windows 11/12 · 32 e 64 bits)
 Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
@@ -6,11 +6,11 @@ Unicode true
 !include "LogicLib.nsh"
 
 !ifndef VERSION
-  !define VERSION "7.2.0"
+  !define VERSION "7.2.1"
 !endif
 
 Name "Lume Music"
-OutFile "..\outputs\7.2.0\windows\Instalar-Lume-Music-${VERSION}.exe"
+OutFile "..\outputs\7.2.1\windows\Instalar-Lume-Music-${VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\LumeMusic"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -158,17 +158,17 @@ Section "Lume Music" SecMain
   ${If} ${RunningX64}
     DetailPrint "Instalando Lume Music 64 bits..."
     ${If} ${AtLeastWin10}
-      File "/oname=LumeMusic.exe" "..\outputs\7.2.0\windows\LumeMusic-x64.exe"
+      File "/oname=LumeMusic.exe" "..\outputs\7.2.1\windows\LumeMusic-x64.exe"
     ${Else}
-      File "/oname=LumeMusic.exe" "..\outputs\7.2.0\windows\LumeMusic-legacy-x64.exe"
+      File "/oname=LumeMusic.exe" "..\outputs\7.2.1\windows\LumeMusic-legacy-x64.exe"
     ${EndIf}
     File "/oname=WebView2Loader.dll" "bin-x64\WebView2Loader.dll"
   ${Else}
     DetailPrint "Instalando Lume Music 32 bits (Windows 7/8/10 x86)..."
     ${If} ${AtLeastWin10}
-      File "/oname=LumeMusic.exe" "..\outputs\7.2.0\windows\LumeMusic-x86.exe"
+      File "/oname=LumeMusic.exe" "..\outputs\7.2.1\windows\LumeMusic-x86.exe"
     ${Else}
-      File "/oname=LumeMusic.exe" "..\outputs\7.2.0\windows\LumeMusic-legacy-x86.exe"
+      File "/oname=LumeMusic.exe" "..\outputs\7.2.1\windows\LumeMusic-legacy-x86.exe"
     ${EndIf}
     File "/oname=WebView2Loader.dll" "bin-x86\WebView2Loader.dll"
   ${EndIf}

@@ -230,6 +230,7 @@ private fun TvRootContent(onExitTvMode: (() -> Unit)?) {
             }
         }
         TvToastHost(Modifier.align(Alignment.BottomCenter))
+        TvUpdateDialog()
     }
 }
 

@@ -41,8 +41,8 @@ var webFS embed.FS
 var embeddedCACerts []byte
 
 const (
-	appVersion            = "7.2.0"
-	appBuild              = 57
+	appVersion            = "7.2.1"
+	appBuild              = 58
 	panelAPIBase          = "https://lume-music-painel.adriano-s-almeida.chatgpt.site"
 	streamConfigBuiltDate = "2026-12-09T00:00:00Z"
 )
@@ -879,6 +879,16 @@ func parseDurationText(s string) float64 {
 	return float64(total)
 }
 
+func matchingID(items []Track, title, artist, failed string) string {
+	clean := func(s string) string { return strings.Join(strings.Fields(strings.ToLower(s)), " ") }
+	for _, t := range items {
+		if len(t.VideoID) == 11 && t.VideoID != failed && clean(t.Title) == clean(title) && clean(mainArtist(t.Artist)) == clean(mainArtist(artist)) && clean(artist) != "" {
+			return t.VideoID
+		}
+	}
+	return ""
+}
+
 func (a *App) resolveVideoID(title, artist string) string {
 	key := trackFingerprint(title, artist)
 	a.mu.RLock()
@@ -996,7 +1006,7 @@ func (a *App) probeStreamURL(rawURL, userAgent string, isProgressive bool) bool 
 	return st1 == 200 || st1 == 206 || st1 == 416
 }
 
-func (a *App) tryClientStream(videoID string, c StreamClient) *ResolvedStream {
+func (a *App) tryClientStream(videoID string, c StreamClient, webm bool) *ResolvedStream {
 	clientMap := map[string]any{
 		"clientName":    c.ClientName,
 		"clientVersion": c.ClientVersion,
@@ -1116,15 +1126,11 @@ func (a *App) tryClientStream(videoID string, c StreamClient) *ResolvedStream {
 		}
 	}
 
-	// Ordem dos candidatos: no IOS_PRODUCER o itag 140 (áudio puro AAC) funciona 100% sem PO token;
-	// nos clientes ANDROID/IOS prioriza progressivo itag 18 (imune a 403) e depois tenta 140 e WebM 251.
-	var candidates []*ResolvedStream
-	if c.ClientName == "IOS_PRODUCER" {
-		candidates = []*ResolvedStream{bestM4A, bestProg, bestWebM}
-	} else {
-		candidates = []*ResolvedStream{bestProg, bestM4A, bestWebM}
+	// Prefer audio-only sources. A browser without AAC must not be given another MP4 on retry.
+	candidates := []*ResolvedStream{bestM4A, bestWebM, bestProg}
+	if webm {
+		candidates = []*ResolvedStream{bestWebM}
 	}
-
 	for _, cand := range candidates {
 		if cand == nil {
 			continue
@@ -1138,9 +1144,12 @@ func (a *App) tryClientStream(videoID string, c StreamClient) *ResolvedStream {
 }
 
 func (a *App) resolveStream(videoID string, forceFresh bool) (*ResolvedStream, error) {
+	return a.resolveFormat(videoID, forceFresh, false)
+}
+func (a *App) resolveFormat(videoID string, forceFresh, webm bool) (*ResolvedStream, error) {
 	if !forceFresh {
 		a.mu.RLock()
-		if hit, ok := a.streamCache[videoID]; ok && time.Now().Before(hit.ExpiresAt) {
+		if hit, ok := a.streamCache[videoID]; ok && time.Now().Before(hit.ExpiresAt) && (!webm || hit.MimeType == "audio/webm") {
 			a.mu.RUnlock()
 			return &hit, nil
 		}
@@ -1150,7 +1159,7 @@ func (a *App) resolveStream(videoID string, forceFresh bool) (*ResolvedStream, e
 	tried := map[string]bool{}
 	for _, c := range a.orderedClients() {
 		tried[c.ClientName+"|"+c.ClientVersion] = true
-		if rs := a.tryClientStream(videoID, c); rs != nil {
+		if rs := a.tryClientStream(videoID, c, webm); rs != nil {
 			a.recordWinnerClient(c.ID)
 			a.mu.Lock()
 			a.streamCache[videoID] = *rs
@@ -1165,7 +1174,7 @@ func (a *App) resolveStream(videoID string, forceFresh bool) (*ResolvedStream, e
 			if tried[c.ClientName+"|"+c.ClientVersion] {
 				continue
 			}
-			if rs := a.tryClientStream(videoID, c); rs != nil {
+			if rs := a.tryClientStream(videoID, c, webm); rs != nil {
 				a.recordWinnerClient(c.ID)
 				a.mu.Lock()
 				a.streamCache[videoID] = *rs
@@ -1251,7 +1260,12 @@ func writeJSON(w http.ResponseWriter, v any) {
 func (a *App) registerAppRoutes(mux *http.ServeMux) {
 	sub, _ := fs.Sub(webFS, "web")
 	fileSrv := http.FileServer(http.FS(sub))
-	mux.Handle("/", fileSrv)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// The fixed loopback port survives upgrades. Never reuse UI from an older executable.
+		w.Header().Set("Cache-Control", "no-store, max-age=0")
+		w.Header().Set("X-Lume-Build", fmt.Sprint(appBuild))
+		fileSrv.ServeHTTP(w, r)
+	})
 
 	mux.HandleFunc("/api/heartbeat", func(w http.ResponseWriter, r *http.Request) {
 		a.lastHit.Store(time.Now().UnixMilli())
@@ -1760,7 +1774,21 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		if forceRetry {
 			a.reportStreamFailed(vid, "")
 		}
-		rs, err := a.resolveStream(vid, forceRetry)
+		webm := r.URL.Query().Get("fmt") == "webm"
+		rs, err := a.resolveFormat(vid, forceRetry, webm)
+		if err != nil && forceRetry && r.Context().Err() == nil && normalizeText(title) != "" && normalizeText(artist) != "" {
+			// A paired playlist may have a dead media ID. Only retry the same title AND artist.
+			matches := a.searchYTMusic(title+" "+mainArtist(artist), 5)
+			if replacement := matchingID(matches, title, artist, vid); replacement != "" {
+				vid = replacement
+				rs, err = a.resolveFormat(vid, false, webm)
+				if err == nil {
+					a.mu.Lock()
+					a.videoIDCache[trackFingerprint(title, artist)] = vid
+					a.mu.Unlock()
+				}
+			}
+		}
 		if err != nil {
 			http.Error(w, err.Error(), 502)
 			return
@@ -1768,76 +1796,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		a.proxyResolvedStream(w, r, vid, rs)
 	})
 
-	// Verificação de atualização: consulta SOMENTE o painel (nunca GitHub/version.json direto).
-	mux.HandleFunc("/api/app/update", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			http.Error(w, "GET required", 405)
-			return
-		}
-		u := fmt.Sprintf("%s/api/app/update?platform=windows&build=%d&app=%s",
-			panelAPIBase, appBuild, url.QueryEscape(appVersion))
-		req, err := http.NewRequestWithContext(r.Context(), "GET", u, nil)
-		if err != nil {
-			writeJSON(w, map[string]any{"ok": false, "available": false, "offline": true, "currentVersion": appVersion, "currentBuild": appBuild})
-			return
-		}
-		req.Header.Set("User-Agent", "LumeMusic/"+appVersion+" (Windows)")
-		client := newHTTPClient(10 * time.Second)
-		resp, err := client.Do(req)
-		if err != nil {
-			writeJSON(w, map[string]any{"ok": false, "available": false, "offline": true, "currentVersion": appVersion, "currentBuild": appBuild})
-			return
-		}
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 128*1024))
-		resp.Body.Close()
-		if resp.StatusCode != 200 {
-			writeJSON(w, map[string]any{"ok": false, "available": false, "offline": true})
-			return
-		}
-		var doc struct {
-			OK          bool   `json:"ok"`
-			Available   bool   `json:"available"`
-			Build       int    `json:"build"`
-			VersionName string `json:"versionName"`
-			URL         string `json:"url"`
-			Notes       string `json:"notes"`
-			Mandatory   bool   `json:"mandatory"`
-			PublishedAt int64  `json:"publishedAt"`
-		}
-		if json.Unmarshal(body, &doc) != nil || !doc.OK {
-			writeJSON(w, map[string]any{"ok": false, "available": false, "offline": true, "currentVersion": appVersion, "currentBuild": appBuild})
-			return
-		}
-		pinned := officialInstaller(doc.VersionName, doc.URL)
-		isNewer := doc.Available && pinned != "" && doc.Build > appBuild && compareSemver(doc.VersionName, appVersion) >= 0
-		if !isNewer {
-			pinned = ""
-		}
-		a.updates.offer(pinned)
-		doc.URL = pinned
-		if !isNewer {
-			writeJSON(w, map[string]any{"ok": true, "available": false, "currentVersion": appVersion, "currentBuild": appBuild})
-			return
-		}
-		verName := strings.TrimSpace(doc.VersionName)
-		if verName == "" {
-			verName = strconv.Itoa(doc.Build)
-		}
-		writeJSON(w, map[string]any{
-			"ok":             true,
-			"available":      true,
-			"currentVersion": appVersion,
-			"currentBuild":   appBuild,
-			"build":          doc.Build,
-			"versionName":    verName,
-			"url":            doc.URL,
-			"notes":          strings.TrimSpace(doc.Notes),
-			"mandatory":      doc.Mandatory,
-			"publishedAt":    doc.PublishedAt,
-		})
-	})
-
-	// Baixa e executa o instalador oficial (ou abre o link HTTPS no navegador como plano B).
+	mux.HandleFunc("/api/app/update", a.checkUpdates)
 	mux.HandleFunc("/api/app/update/install", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST required", 405)
@@ -2235,7 +2194,7 @@ func (a *App) proxyResolvedStream(w http.ResponseWriter, r *http.Request, videoI
 			}
 			if attempt < 1 && r.Context().Err() == nil {
 				a.reportStreamFailed(videoID, cur.ClientID)
-				if nextRS, rerr := a.resolveStream(videoID, true); rerr == nil {
+				if nextRS, rerr := a.resolveFormat(videoID, true, r.URL.Query().Get("fmt") == "webm"); rerr == nil {
 					cur = nextRS
 					continue
 				}
@@ -2247,7 +2206,7 @@ func (a *App) proxyResolvedStream(w http.ResponseWriter, r *http.Request, videoI
 			resp.Body.Close()
 			if attempt < 1 && r.Context().Err() == nil {
 				a.reportStreamFailed(videoID, cur.ClientID)
-				if nextRS, rerr := a.resolveStream(videoID, true); rerr == nil {
+				if nextRS, rerr := a.resolveFormat(videoID, true, r.URL.Query().Get("fmt") == "webm"); rerr == nil {
 					cur = nextRS
 					continue
 				}
@@ -2579,7 +2538,7 @@ func main() {
 		_ = srv.Serve(ln)
 	}()
 
-	appURL := fmt.Sprintf("http://127.0.0.1:%d/", port)
+	appURL := fmt.Sprintf("http://127.0.0.1:%d/?build=%d", port, appBuild)
 	log.Printf("Lume Music %s (build %d) rodando em %s (LAN QR: %s:%d)", appVersion, appBuild, appURL, app.pairHost, app.pairPort)
 
 	if *noLaunch || os.Getenv("LUME_NO_BROWSER") == "1" {

@@ -404,6 +404,11 @@ internal fun TvSettingsPage(nav: TvNav) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item(key = "head") { TvPageHeader(L("Ajustes"), L("Conta, som e jeito de tocar")) }
 
+        item(key = "updates") {
+            SettingsCard(L("Atualizações"), "arrow.clockwise") {
+                TvUpdateButton(focus)
+            }
+        }
         item(key = "account") {
             SettingsCard(L("Conta e acesso"), "person.fill") {
                 Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -414,7 +419,7 @@ internal fun TvSettingsPage(nav: TvNav) {
                         TvText(user.ifEmpty { L("Lume Music TV") }, 22f, FontWeight.Bold, Color.White, Modifier.fillMaxWidth())
                         TvBadge(badge, prism)
                     }
-                    TvButton(L("Parear de novo (QR)"), icon = "qrcode", primary = true, focusRequester = focus, onClick = nav.pair)
+                    TvButton(L("Parear de novo (QR)"), icon = "qrcode", primary = true, onClick = nav.pair)
                 }
                 TvText(
                     if (paired && device != null) L("Celular pareado: {0}", device) else if (paired) L("Celular pareado") else L("Nenhum celular pareado ainda"),

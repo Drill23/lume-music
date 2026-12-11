@@ -44,6 +44,16 @@ object UpdateController {
     var error by mutableStateOf<String?>(null); private set
     var checking by mutableStateOf(false); private set
     private var downloaded: File? = null
+    private var tv = false
+    private var fire = false
+    private var manualOffer = false
+    private var polling = false
+    fun configure(context: Context) {
+        tv = com.adriano.lumemusic.link.LumeLink.isTvDevice(context)
+        fire = tv && ("armeabi-v7a" in Build.SUPPORTED_ABIS) &&
+            (context.packageManager.hasSystemFeature("amazon.hardware.fire_tv") ||
+              (Build.MANUFACTURER.equals("Amazon",true) && Build.MODEL.startsWith("AFT",true)))
+    }
 
     private fun svc(): UpdateService = service ?: UpdateService(
         com.adriano.lumemusic.access.OkHttpAccessHttp(), Purchase.prefs, { Access.service.effectiveApiBase() },
@@ -67,32 +77,51 @@ object UpdateController {
         return if (translated != info.notes) info.copy(notes = translated) else info
     }
 
-    /** Ao abrir e a cada 6 h (chamado pelo loop da MainActivity). */
+    /** A transient network failure must not dismiss an offer or interrupt an install. */
     suspend fun check(force: Boolean = false) {
-        if (phase == UpdatePhase.Downloading) return
+        if (phase != UpdatePhase.Idle || checking || polling || manualOffer) return
         val s = svc()
         if (!force && !s.shouldCheck()) return
-        val info = s.fetch(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
-        if (info == null || s.isPostponed(info)) {
-            clearOffer()
-            return
-        }
-        present(localizeNotes(info))
+        polling = true
+        try {
+            val result = s.fetchStatus(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
+            if (checking || manualOffer || phase != UpdatePhase.Idle) return
+            when (result) {
+                UpdateFetchResult.Error -> return
+                UpdateFetchResult.UpToDate -> clearOffer()
+                is UpdateFetchResult.Available -> {
+                    val info = if (tv) TvReleases.route(result.info,fire) ?: return else result.info
+                    if (s.isPostponed(info)) return
+                    val old = available
+                    if (old?.build == info.build && old.url == info.url && old.mandatory == info.mandatory) return
+                    val translated = localizeNotes(info)
+                    if (!checking && !manualOffer && phase == UpdatePhase.Idle && !s.isPostponed(info)) present(translated)
+                }
+            }
+        } finally { polling = false }
     }
 
     /** Botão "Verificar atualizações" em Ajustes: ignora intervalo e adiamento de 24 h. */
-    fun checkManual(onResult: (UpdateCheckOutcome) -> Unit) {
+    fun checkManual(context: Context? = null, onResult: (UpdateCheckOutcome) -> Unit) {
         if (checking || phase == UpdatePhase.Downloading) return
         checking = true
         scope.launch {
             try {
-                when (val res = svc().fetchStatus(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)) {
+                val panel = svc().fetchStatus(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
+                val res = if (tv && context != null) TvReleases.manual(
+                    com.adriano.lumemusic.access.OkHttpAccessHttp(), panel, fire, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME
+                ) else panel
+                when (res) {
                     is UpdateFetchResult.Available -> {
-                        present(localizeNotes(res.info))
+                        val info = localizeNotes(res.info)
+                        if (phase == UpdatePhase.Downloading) return@launch
+                        manualOffer = tv && context != null
+                        present(info)
+                        if (tv && context != null) start(context)
                         onResult(UpdateCheckOutcome.Found)
                     }
                     UpdateFetchResult.UpToDate -> { clearOffer(); onResult(UpdateCheckOutcome.UpToDate) }
-                    UpdateFetchResult.Error -> { clearOffer(); onResult(UpdateCheckOutcome.Offline) }
+                    UpdateFetchResult.Error -> { onResult(UpdateCheckOutcome.Offline) }
                 }
             } finally {
                 checking = false
@@ -121,6 +150,7 @@ object UpdateController {
     }
 
     private fun cancel() {
+        manualOffer = false
         job?.cancel(); job = null
         phase = UpdatePhase.Idle; progress = 0f; downloadedBytes = 0L; totalBytes = -1L; error = null; downloaded = null
     }
@@ -171,6 +201,8 @@ object UpdateController {
             if (!r.isSuccessful) throw java.io.IOException(L("O servidor da atualização respondeu {0}. Tente de novo mais tarde.", r.code))
             val body = r.body ?: throw java.io.IOException(L("Download vazio."))
             val total = body.contentLength()
+            val limit = 256L * 1024 * 1024
+            if (total > limit) throw java.io.IOException(L("Arquivo de atualização inválido."))
             withContext(Dispatchers.Main) { totalBytes = total; downloadedBytes = 0L; progress = 0f }
             var read = 0L
             var lastUi = 0L
@@ -180,6 +212,7 @@ object UpdateController {
                     while (true) {
                         ensureActive()
                         val n = input.read(buf); if (n < 0) break
+                        if (read + n > limit) throw java.io.IOException(L("Arquivo de atualização inválido."))
                         o.write(buf, 0, n); read += n
                         val nowMs = System.currentTimeMillis()
                         if (nowMs - lastUi >= 90L || (total > 0 && read >= total)) {
@@ -192,21 +225,34 @@ object UpdateController {
                 }
             }
         }
-        if (!samePackage(ctx, out)) { out.delete(); throw java.io.IOException(L("O arquivo baixado não é a Lume Music. Atualização cancelada.")) }
+        if (!samePackage(ctx, out, info)) { out.delete(); throw java.io.IOException(L("Não foi possível confirmar a versão ou a assinatura do Lume Music.")) }
         out
     }
 
-    /** Confere que o APK baixado é do mesmo package (o Android ainda confere a assinatura ao instalar). */
-    private fun samePackage(ctx: Context, apk: File): Boolean = try {
-        ctx.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)?.packageName == ctx.packageName
-    } catch (_: Exception) { false }
+    /** Reject downgrades, mislabeled assets and unrelated signers before opening Android's installer. */
+    @Suppress("DEPRECATION")
+    private fun samePackage(ctx: Context, apk: File, info: UpdateInfo): Boolean {
+        return try {
+            val flags = android.content.pm.PackageManager.GET_SIGNATURES
+            val installed = ctx.packageManager.getPackageInfo(ctx.packageName, flags)
+            val archive = ctx.packageManager.getPackageArchiveInfo(apk.absolutePath, flags) ?: return false
+            val signers = installed.signatures?.toSet().orEmpty()
+            archive.packageName == ctx.packageName && signers.isNotEmpty() &&
+                archive.signatures?.toSet() == signers && archive.versionCode > installed.versionCode &&
+                (info.build == 0 || archive.versionCode == info.build) && archive.versionName == info.versionName
+        } catch (_: Exception) { false }
+    }
 
     private fun install(ctx: Context, apk: File) {
         if (!canInstall(ctx)) {
             phase = UpdatePhase.NeedPermission
             try {
                 ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (_: Exception) { phase = UpdatePhase.Error; error = L("Libere \"Instalar apps desconhecidos\" para a Lume nas configurações.") }
+            } catch (_: Exception) {
+                if (tv && runCatching {
+                    ctx.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }.isSuccess) return
+                phase = UpdatePhase.Error; error = L("Libere \"Instalar apps desconhecidos\" para a Lume nas configurações.") }
             return
         }
         try {

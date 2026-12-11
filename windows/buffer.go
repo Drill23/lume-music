@@ -107,11 +107,15 @@ func (b *songBuffer) stream(w http.ResponseWriter, r *http.Request, resp *http.R
 }
 func songKey(r *http.Request) string {
 	q := r.URL.Query()
+	suffix := ""
+	if q.Get("fmt") == "webm" {
+		suffix = "|webm"
+	}
 	if vid := q.Get("videoId"); len(vid) == 11 {
-		return "video:" + vid
+		return "video:" + vid + suffix
 	}
 	if id := q.Get("id"); id != "" {
-		return "track:" + id + "|" + q.Get("artist") + "|" + q.Get("title")
+		return "track:" + id + "|" + q.Get("artist") + "|" + q.Get("title") + suffix
 	}
 	return ""
 }

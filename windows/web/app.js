@@ -1,8 +1,8 @@
-// Lume Music · Computador 7.2.0 — interface "Prisma" (Claude), motor HyperCore (Gemini)
+// Lume Music · Computador 7.2.1 — interface "Prisma" (Claude), motor HyperCore (Gemini)
 'use strict';
 
-const APP_VERSION = '7.2.0';
-const APP_BUILD = 57;
+const APP_VERSION = '7.2.1';
+const APP_BUILD = 58;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -239,7 +239,10 @@ function streamURL(t, retry = false) {
   if (t.videoId) p.set('videoId', t.videoId);
   if (t.title) p.set('title', t.title);
   if (t.artist) p.set('artist', t.artist);
-  if (retry) { p.set('retry', '1'); p.set('_', String(Date.now())); }
+  const audio=activeDeck();
+  const opus=audio.canPlayType('audio/webm; codecs="opus"');
+  if (opus && (!audio.canPlayType('audio/mp4; codecs="mp4a.40.2"') || (retry && S.tryOpus))) p.set('fmt','webm');
+  if (retry) { p.set('retry' , '1'); p.set('_', String(Date.now())); }
   return '/api/stream?' + p.toString();
 }
 
@@ -255,12 +258,18 @@ function endMix() {
     node.gain.setValueAtTime(v, AC.currentTime);
   }
 }
-function watchStart(el, gen) {
+function playbackNotice(msg='') {
+  const notice=$('#playNotice');
+  notice.textContent=msg; notice.title=msg; notice.hidden=!msg;
+  $('#plArtist').hidden=!!msg;
+}
+function watchStart(el,gen){
   clearTimeout(loadTimer);
-  const at = el.currentTime;
-  loadTimer = setTimeout(() => {
-    if (gen === S.playGen && el === activeDeck() && !el.paused && (el.currentTime <= at + 0.05 || el.readyState < 2)) recover(el, gen);
-  }, 15000);
+  const at=el.currentTime;
+  loadTimer=setTimeout(()=>{
+    if(gen!==S.playGen||el!==activeDeck()||!S.wantPlay||el.ended)return;
+    if(el.currentTime<=at+.05||el.readyState<2)recover(el,gen)
+  },12000);
 }
 function recover(el, gen, blocked = false) {
   if (!S.cur || el !== activeDeck() || gen !== S.playGen || !S.wantPlay) return;
@@ -268,23 +277,24 @@ function recover(el, gen, blocked = false) {
   endMix();
   const pos = el.currentTime || S.resumeAt || 0;
   if (!blocked && !S.retryCount && !isLive(S.cur) && S.cur.sourceService !== 'Podcast') {
-    return playCurrent(pos, true, true);
+    S.tryOpus=!!el.error && [3,4].includes(el.error.code);
+    return playCurrent(pos,true,true);
   }
   S.playGen++;
   S.wantPlay = S.playing = false;
   S.resumeAt = pos;
   el.pause(); el.removeAttribute('src'); el.load();
   paintPlayState();
-  toast(blocked ? 'Toque em ▶ para autorizar o áudio.' : 'Áudio indisponível. Toque em ▶ para tentar de novo.', 'play');
+  playbackNotice(blocked ? 'Clique em ▶ para liberar o áudio' : 'Sem áudio · ▶ para tentar de novo');
 }
 async function startDeck(el, gen) {
-  S.wantPlay = true;
+  S.wantPlay = true; S.waitingForProgress=false;
   watchStart(el, gen);
   try {
     await el.play();
     if (gen === S.playGen && S.wantPlay && el === activeDeck()) { S.playing = true; paintPlayState(); }
   } catch (err) {
-    if (err.name !== 'AbortError') recover(el, gen, err.name === 'NotAllowedError');
+    if (gen===S.playGen && S.wantPlay && el===activeDeck() && err.name!=='AbortError') recover(el, gen, err.name === 'NotAllowedError');
   }
 }
 async function playCurrent(seekTo = 0, autoplay = true, retry = false) {
@@ -294,6 +304,8 @@ async function playCurrent(seekTo = 0, autoplay = true, retry = false) {
   S.playGen = (S.playGen || 0) + 1;
   const gen = S.playGen;
   S.retryCount = retry ? 1 : 0;
+  if(!retry) S.tryOpus=false;
+  playbackNotice(retry?'Reconectando…':'');
   initAudio();
   if (AC.state === 'suspended') AC.resume().catch(() => {});
   S.cur = t; S.xfading = false; S.prewarmId = null; S.listened = 0; S.counted = false;
@@ -1209,7 +1221,7 @@ VIEWS.settings = async (el) => {
     </div>
     <div class="set-card wide">
       <div class="set-card-title"><span class="set-icon" style="background:var(--prism)">${ic('spark')}</span>Sobre</div>
-      <div class="field-row"><div><div class="fr-title">Lume Music para computador</div><div class="fr-sub">Versão ${APP_VERSION} (build ${APP_BUILD}) · Windows 7, 8, 10 e 11 · Desenvolvido por A.A · Demerzel Studio</div></div><div class="fr-ctrl" style="display:flex;align-items:center;gap:10px"><button class="btn btn-ghost btn-sm" id="setCheckUpdate">${ic('download')}Verificar atualizações</button><span class="plan-badge">${esc(planLabel(a))}</span></div></div>
+      <div class="field-row"><div><div class="fr-title">Lume Music para computador</div><div class="fr-sub">Versão ${APP_VERSION} (build ${APP_BUILD}) · Windows 7, 8, 10 e 11 · Desenvolvido por A.A · Demerzel Studio</div></div><div class="fr-ctrl" style="display:flex;align-items:center;gap:10px"><button class="btn btn-ghost btn-sm" id="setCheckUpdate">${ic('download')}Buscar e baixar atualização</button><span class="plan-badge">${esc(planLabel(a))}</span></div></div>
     </div>
   </div>`;
   $('#setName').onchange = (e) => { a.userName = e.target.value.trim(); paintChrome(); persist(); toast('Nome salvo', 'check'); };
@@ -1230,8 +1242,8 @@ VIEWS.settings = async (el) => {
   $('#setLite').onclick = (e) => { const on = !document.body.classList.contains('lite'); document.body.classList.toggle('lite', on); LS.set('lite', on); e.currentTarget.classList.toggle('on', on); };
   $('#setCheckUpdate').onclick = async () => {
     const btn = $('#setCheckUpdate');
-    btn.disabled = true;
-    try { await checkAppUpdate(true); } finally { btn.disabled = false; }
+    const saved=btn.innerHTML;btn.disabled=true;btn.textContent='Consultando site e GitHub…';
+    try { await checkAppUpdate(true); } finally { btn.disabled=false;btn.innerHTML=saved; }
   };
 };
 
@@ -1254,9 +1266,10 @@ function showUpdateModal(info) {
   $('#updateModal').classList.remove('hidden');
 }
 async function checkAppUpdate(manual = false) {
+  if(!manual && (!$('#updateModal').classList.contains('hidden')||document.hidden||$('#setCheckUpdate')?.disabled))return;
   const res = await getJSON('/api/app/update' + (manual ? '?manual=1' : ''), null);
   if (!res || res.offline || !res.ok) {
-    if (manual) toast('Sem conexão com o painel agora.', 'close');
+    if (manual) toast('Não foi possível verificar as atualizações.', 'close');
     return;
   }
   if (!res.available) {
@@ -1265,6 +1278,7 @@ async function checkAppUpdate(manual = false) {
   }
   const deferUntil = LS.get(updateDeferKey(res), 0);
   if (!manual && !res.mandatory && Date.now() < deferUntil) return;
+  if(!manual && !$('#updateModal').classList.contains('hidden'))return;
   showUpdateModal(res);
   const status = $('#updStatus');
   status.textContent='Baixando e verificando a atualização…'; status.classList.remove('hidden');
@@ -1911,17 +1925,21 @@ async function boot() {
     const el = $(sel);
     el.addEventListener('ended', () => {
       if (el !== activeDeck() || !el.ended || !S.wantPlay) return;
+      if (!isLive(S.cur) && S.cur.sourceService!=='Podcast' && el.currentTime<1 && (!Number.isFinite(el.duration)||el.duration>2)) return recover(el,S.playGen);
       endMix();
       if (!isLive(S.cur) && S.cur.sourceService !== 'Podcast' && el.currentTime < 0.25) return recover(el, S.playGen);
       if (S.repeat === 'one') { el.currentTime = 0; startDeck(el, S.playGen); return; }
       next(false);
     });
     el.addEventListener('error', () => {
-      if (el.error && el.getAttribute('src')) recover(el, S.playGen);
+      if (el.error && el.getAttribute('src') && el===activeDeck() && S.wantPlay) recover(el, S.playGen);
     });
-    el.addEventListener('waiting', () => { if (el === activeDeck() && S.wantPlay) watchStart(el, S.playGen); });
+    el.addEventListener('timeupdate', () => {
+      if (el===activeDeck() && !el.paused && el.currentTime>0 && el.readyState>=2) S.waitingForProgress=false;
+    });
+    el.addEventListener('waiting', () => { if (el === activeDeck() && S.wantPlay && !S.waitingForProgress) { S.waitingForProgress=true; watchStart(el, S.playGen); } });
     el.addEventListener('playing', () => {
-      if (el === activeDeck() && S.wantPlay) { S.playing = true; paintPlayState(); }
+      if (el === activeDeck() && S.wantPlay && !el.paused) { playbackNotice(); S.playing = true; paintPlayState(); }
     });
     el.addEventListener('pause', () => { if (el === activeDeck() && el.paused && !S.xfading) { S.playing = false; paintPlayState(); } });
   });
@@ -1936,10 +1954,10 @@ async function boot() {
   setTimeout(() => checkAppUpdate(false), 2500);
   let lastPoll = Date.now();
   const pollUpdates = () => {
-    if (document.hidden || Date.now()-lastPoll < 60000 || !$('#updateModal').classList.contains('hidden')) return;
+    if (document.hidden || Date.now()-lastPoll < 20000 || !$('#updateModal').classList.contains('hidden')) return;
     lastPoll=Date.now(); checkAppUpdate(false);
   };
-  setInterval(pollUpdates, 15 * 60 * 1000);
+  setInterval(pollUpdates, 60 * 1000);
   window.addEventListener('focus',pollUpdates);
   window.addEventListener('online',pollUpdates);
   document.addEventListener('visibilitychange',pollUpdates);

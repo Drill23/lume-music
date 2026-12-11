@@ -332,9 +332,12 @@ object MusicEngine {
         } catch (_: Throwable) { null }
     }
 
+    @Synchronized
     private fun ensureStreamConfigLoaded() {
         if (streamConfigLoaded) return
         streamConfigLoaded = true
+        // Only resolution hints are disposable. Never touch downloaded media or account state.
+        runCatching { PlaybackCache.refresh(DiscNet.cacheDir, com.adriano.lumemusic.BuildConfig.VERSION_CODE) }
         runCatching {
             if (streamWinnerFile.exists()) {
                 preferredClientId = streamWinnerFile.readText().trim().ifEmpty { null }

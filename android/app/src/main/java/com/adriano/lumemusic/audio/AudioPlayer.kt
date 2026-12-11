@@ -118,6 +118,7 @@ object AudioPlayer {
     private var crossfadeTriggered = false
     private var bufferingSince = 0L
     private var stalledOnce = false
+    private val startup = StartupWatch()
     private var shouldFadeInNext = false
     private var crossfadeMixJob: Job? = null
     private var auxPrewarmedTrackId: String? = null
@@ -175,6 +176,7 @@ object AudioPlayer {
                 if (!playWhenReady && auxCrossfading) { cancelDualDeckCrossfade(); applyVolume(); crossfadeTriggered = false }
                 syncState()
             }
+            override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) { syncState() }
             override fun onIsPlayingChanged(isPlaying: Boolean) { syncState() }
             override fun onPlayerError(error: PlaybackException) { handleError(error) }
             override fun onMetadata(metadata: Metadata) { handleRadioMetadata(metadata) }
@@ -296,6 +298,7 @@ object AudioPlayer {
             saveSession()
         }
         val loading = p.playbackState == Player.STATE_BUFFERING && p.playWhenReady
+        if (!playing) startup.reset()
         if (!loading) bufferingSince = 0L
         else if (bufferingSince == 0L) bufferingSince = SystemClock.elapsedRealtime()
         if (isLoading != loading && currentTrack != null) isLoading = loading
@@ -334,10 +337,18 @@ object AudioPlayer {
             }
         }
         val current = currentTrack
-        if (current != null && bufferingSince > 0 && p.playWhenReady && p.playbackState == Player.STATE_BUFFERING &&
-            SystemClock.elapsedRealtime() - bufferingSince > 15_000L && current.sourceService !in listOf("Podcast", "Radio") && !current.deviceAudio) {
+        val activeSong = current != null && p.playWhenReady &&
+            p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
+            p.currentMediaItem?.mediaId == current.id && !auxCrossfading &&
+            current.sourceService != "Podcast" && current.sourceService != "Radio" &&
+            !current.deviceAudio && playingLocalTrackId == null && !LibraryStore.offlineMode
+        val now = SystemClock.elapsedRealtime()
+        val stuckAtZero = startup.stalled(now, p.currentPosition, activeSong &&
+            (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_BUFFERING))
+        if (current != null && activeSong && (stuckAtZero ||
+            (bufferingSince > 0 && p.playbackState == Player.STATE_BUFFERING && now - bufferingSince > 15_000L))) {
             bufferingSince = 0L
-            if (stalledOnce || playingLocalTrackId != null) {
+            if (stalledOnce) {
                 p.stop()
                 failPlayback()
             } else {
@@ -943,7 +954,7 @@ object AudioPlayer {
         PlaybackClock.currentTime = resumeMs / 1000.0
         PlaybackClock.duration = track.duration
         errorToast = null
-        bufferingSince = 0L; stalledOnce = false
+        bufferingSince = 0L; stalledOnce = false; startup.reset()
         lyrics = null
         showTranslation = LibraryStore.autoTranslateLyrics
         currentAnimatedArtURL = track.animatedArtworkURL
@@ -1116,6 +1127,8 @@ object AudioPlayer {
     }
 
     private fun beginPlayback(track: Track, positionMs: Long) {
+        startup.reset()
+        bufferingSince = 0L
         player.setMediaItem(buildItem(track), positionMs)
         player.playbackParameters = PlaybackParameters(playbackRate, if (abs(varispeed - 1f) < 0.001f) 1f else varispeed)
         val base = baseVolume()

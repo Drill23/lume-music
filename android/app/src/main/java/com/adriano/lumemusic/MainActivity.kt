@@ -12,6 +12,8 @@ import com.adriano.lumemusic.ui.UpgradeModel
 import com.adriano.lumemusic.ui.theme.LumeTheme
 import com.adriano.lumemusic.update.UpdateController
 import kotlinx.coroutines.delay
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -20,15 +22,26 @@ class MainActivity : ComponentActivity() {
         com.adriano.lumemusic.audio.AudioRouteManager.start(applicationContext)
         // A permissão de notificações NÃO é pedida aqui: só depois do onboarding, quando a primeira música começar (RootScreen).
 
+        UpdateController.configure(this)
         setContent {
             LumeTheme {
-                // Código de Acesso + atualização do app: ao abrir e a cada 6 h (em segundo plano; nunca bloqueia a abertura).
+                // Atualização independente do backup e da verificação de licença.
+                LaunchedEffect(Unit) {
+                    lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                        UpdateController.resume(this@MainActivity)
+                        while (true) {
+                            try { UpdateController.check(force = true) }
+                            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (_: Exception) {}
+                            delay(60_000L)
+                        }
+                    }
+                }
                 LaunchedEffect(Unit) {
                     while (true) {
                         try { Access.service.check() } catch (_: Exception) {}
                         // Backup da biblioteca: restaura (mesclando) 1x/dia enquanto este aparelho ainda não foi restaurado.
                         try { com.adriano.lumemusic.data.LibraryBackup.onAppOpen() } catch (_: Exception) {}
-                        try { UpdateController.check(force = true) } catch (_: Exception) {}
                         delay(com.adriano.lumemusic.access.AccessConfig.CHECK_INTERVAL_MS)
                     }
                 }

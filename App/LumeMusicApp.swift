@@ -69,6 +69,7 @@ struct LumeMusicApp: App {
       .onChange(of: scenePhase) { _, phase in
         PerfGovernor.shared.syncScenePhase(phase)
         if phase == .active {
+          Task { await UpdateService.shared.checkWhenActive() }
           Task {
             await access.checkIfDue()
             if Onboarding.isDone { await access.ensureTrialIfNeeded() }
