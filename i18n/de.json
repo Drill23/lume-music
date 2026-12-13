@@ -1630,5 +1630,14 @@
   "Trocar estilo": "Stil wechseln",
   "Carregando…": "Wird geladen…",
   "Sem músicas por aqui": "Keine Titel verfügbar",
-  "Volte e escolha outra opção.": "Gehe zurück und wähle eine andere Option."
+  "Volte e escolha outra opção.": "Gehe zurück und wähle eine andere Option.",
+  "E-mail de recuperação": "Wiederherstellungs-E-Mail",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "Bestätige deine E-Mail, um deinen lebenslangen Code auch ohne PIN wiederherzustellen.",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "Gib deine bestätigte E-Mail ein, um deinen lebenslangen Code zu erhalten.",
+  "Digite os 6 números do e-mail em até 10 minutos.": "Gib die 6 Ziffern aus der E-Mail innerhalb von 10 Minuten ein.",
+  "Enviar por e-mail": "Per E-Mail senden",
+  "Reenviar": "Erneut senden",
+  "E-mail confirmado.": "E-Mail bestätigt.",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "Falls die Adresse registriert ist, senden wir den Code. Prüfe auch den Spamordner.",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "Schütze deinen Code mit einer PIN unter Einstellungen › Dein Zugang."
 }

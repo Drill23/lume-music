@@ -1630,5 +1630,14 @@
   "Trocar estilo": "เปลี่ยนสไตล์",
   "Carregando…": "กำลังโหลด…",
   "Sem músicas por aqui": "ไม่มีเพลง",
-  "Volte e escolha outra opção.": "กลับไปแล้วเลือกตัวเลือกอื่น"
+  "Volte e escolha outra opção.": "กลับไปแล้วเลือกตัวเลือกอื่น",
+  "E-mail de recuperação": "อีเมลกู้คืน",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "ยืนยันอีเมลเพื่อกู้รหัสตลอดชีพแม้ไม่มี PIN",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "กรอกอีเมลที่ยืนยันแล้วเพื่อรับรหัสตลอดชีพ",
+  "Digite os 6 números do e-mail em até 10 minutos.": "กรอกตัวเลข 6 หลักในอีเมลภายใน 10 นาที",
+  "Enviar por e-mail": "ส่งอีเมล",
+  "Reenviar": "ส่งอีกครั้ง",
+  "E-mail confirmado.": "ยืนยันอีเมลแล้ว",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "หากลงทะเบียนไว้ เราจะส่งรหัสให้ โปรดตรวจสอบสแปมด้วย",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "สร้าง PIN ในการตั้งค่า › การเข้าถึงของคุณเพื่อป้องกันรหัส"
 }

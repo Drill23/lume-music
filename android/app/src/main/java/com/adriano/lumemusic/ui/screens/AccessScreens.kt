@@ -5,14 +5,12 @@ import androidx.compose.foundation.layout.heightIn
 import com.adriano.lumemusic.ui.rememberImeVisible
 import com.adriano.lumemusic.ui.keyboardDismissing
 import com.adriano.lumemusic.ui.rememberKeyboardCloser
-import com.adriano.lumemusic.ui.KeyboardOkButton
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,14 +26,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -46,14 +41,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.adriano.lumemusic.access.AccessInfo
@@ -76,19 +65,19 @@ import kotlinx.coroutines.launch
 @Composable
 fun AccessCodeEntry(
     title: String, subtitle: String?, buttonTitle: String = L("Ativar"), prefill: String? = null,
-    extra: (@Composable () -> Unit)? = null, onActivated: (AccessInfo) -> Unit,
+    extra: (@Composable () -> Unit)? = null, autoFocus: Boolean = false, onActivated: (AccessInfo) -> Unit,
 ) {
     var raw by remember { mutableStateOf(prefill ?: "") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val focus = remember { FocusRequester() }
     val closeKeyboard = rememberKeyboardCloser()
     val code = AccessService.normalizeCode(raw).take(6)
 
     fun submit() {
         if (busy) return
         if (!AccessService.isValidCodeFormat(code)) { error = L("O código tem 6 letras e números."); return }
+        closeKeyboard()
         busy = true; error = null
         scope.launch {
             try {
@@ -109,33 +98,12 @@ fun AccessCodeEntry(
     Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
         Text(title, style = Theme.font(26f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center)
         if (subtitle != null) Text(subtitle, style = Theme.font(15f, color = Theme.secondary), textAlign = TextAlign.Center)
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Box(Modifier.fillMaxWidth().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { focus.requestFocus() }) {
-                BasicTextField(
-                    raw, { raw = AccessService.normalizeCode(it).filter { c -> c.isLetterOrDigit() }.take(6); error = null },
-                    modifier = Modifier.focusRequester(focus).size(1.dp), singleLine = true, cursorBrush = SolidColor(Color.Transparent),
-                    textStyle = Theme.font(1f, color = Color.Transparent),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { closeKeyboard(); submit() }),
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (i in 0 until 6) {
-                        val ch = code.getOrNull(i)?.toString() ?: ""
-                        val active = i == code.length.coerceAtMost(5)
-                        Box(
-                            Modifier.weight(1f).height(60.dp).glass(RoundedCornerShape(16.dp))
-                                .then(if (active) Modifier.border(1.5.dp, Theme.prismDiagonal, RoundedCornerShape(16.dp)) else Modifier),
-                            contentAlignment = Alignment.Center,
-                        ) { Text(ch, style = Theme.rounded(26f, FontWeight.Bold, Theme.text)) }
-                    }
-                }
-            }
-        }
-        // Botão OK sempre visível enquanto o teclado está aberto: envia se o código está completo, senão só fecha o teclado.
-        KeyboardOkButton { if (code.length == 6) submit() }
+        CodeBoxes(code, 6, { raw = it; error = null }, autoFocus = autoFocus,
+            onDone = { submit() }, boxHeight = 60.dp, enabled = !busy)
         error?.let { Text(it, style = Theme.font(14f, FontWeight.Medium, Theme.danger), textAlign = TextAlign.Center) }
         if (busy) CircularProgressIndicator(Modifier.size(26.dp), color = Theme.rose, strokeWidth = 2.5.dp)
         else PrismButton(buttonTitle) { submit() }
+        EmailRecoveryButton()
         extra?.invoke()
     }
 }
@@ -290,8 +258,9 @@ fun AccessStatusCard() {
                 }
             }
             Text(L("Guarde este código: com ele você recupera a Lume em outro celular ou se reinstalar"), style = Theme.font(13f, color = Theme.secondary))
+            EmailRecoveryButton(register = true)
             GlassButton(L("Transferir para outro aparelho"), "arrow.left.arrow.right") { UpgradeModel.showTransfer = true }
-            GlassButton(L("Trocar PIN"), "lock.fill") { UpgradeModel.pinMode = "change" }
+            GlassButton(L(if (Purchase.service.hasLocalPin()) "Trocar PIN" else "Criar PIN de recuperação"), "lock.fill") { UpgradeModel.pinMode = if (Purchase.service.hasLocalPin()) "change" else "create" }
             GlassButton(L("Restaurar compra"), "arrow.counterclockwise") { UpgradeModel.showRestore = true }
         } else {
             PrismButton(L("Fazer upgrade para o Vitalício · {0}", UpgradeModel.shortPrice), "sparkles") { UpgradeModel.openUpgrade() }

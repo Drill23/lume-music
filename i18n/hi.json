@@ -1630,5 +1630,14 @@
   "Trocar estilo": "शैली बदलें",
   "Carregando…": "लोड हो रहा है…",
   "Sem músicas por aqui": "कोई गाना उपलब्ध नहीं है",
-  "Volte e escolha outra opção.": "वापस जाएँ और दूसरा विकल्प चुनें।"
+  "Volte e escolha outra opção.": "वापस जाएँ और दूसरा विकल्प चुनें।",
+  "E-mail de recuperação": "रिकवरी ईमेल",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "बिना पिन के भी अपना आजीवन कोड पाने के लिए ईमेल सत्यापित करें।",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "आजीवन कोड पाने के लिए सत्यापित ईमेल डालें।",
+  "Digite os 6 números do e-mail em até 10 minutos.": "10 मिनट में ईमेल के 6 अंक दर्ज करें।",
+  "Enviar por e-mail": "ईमेल भेजें",
+  "Reenviar": "दोबारा भेजें",
+  "E-mail confirmado.": "ईमेल सत्यापित है।",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "ईमेल पंजीकृत है तो कोड भेजेंगे। स्पैम भी देखें।",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "सेटिंग्स › आपकी पहुँच में पिन बनाकर कोड सुरक्षित करें।"
 }

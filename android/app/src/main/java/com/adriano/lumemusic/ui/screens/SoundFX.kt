@@ -43,7 +43,10 @@ object SoundFX {
     @Synchronized fun begin() {
         if (started) return
         started = true
-        scope.launch { synchronized(this@SoundFX) { for (e in listOf(Effect.TAP, Effect.SELECT, Effect.WHOOSH)) if (e != Effect.SELECT) buffer(e.name) { build(e) } } }
+        scope.launch { synchronized(this@SoundFX) { if (started) {
+            buffer("sel0") { build(Effect.SELECT) }
+            for (e in listOf(Effect.TAP, Effect.DESELECT, Effect.WHOOSH)) buffer(e.name) { build(e) }
+        } } }
     }
 
     @Synchronized fun end() {
@@ -67,9 +70,10 @@ object SoundFX {
                     if (!started) begin()
                     when (effect) {
                         Effect.SELECT -> {
-                            val f = scale[scaleIndex % scale.size]
+                            val note = scaleIndex % scale.size
+                            val f = scale[note]
                             scaleIndex++
-                            buffer("sel${scaleIndex % scale.size}") { plink(f, 0.8, 0.26) }
+                            buffer("sel$note") { plink(f, 0.8, 0.26) }
                         }
                         else -> buffer(effect.name) { build(effect) }
                     }

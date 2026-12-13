@@ -1630,5 +1630,14 @@
   "Trocar estilo": "Stijl wijzigen",
   "Carregando…": "Laden…",
   "Sem músicas por aqui": "Geen nummers beschikbaar",
-  "Volte e escolha outra opção.": "Ga terug en kies een andere optie."
+  "Volte e escolha outra opção.": "Ga terug en kies een andere optie.",
+  "E-mail de recuperação": "Herstelmailadres",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "Bevestig je e-mailadres om je levenslange code ook zonder pincode te herstellen.",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "Vul je bevestigde e-mailadres in om je levenslange code te ontvangen.",
+  "Digite os 6 números do e-mail em até 10 minutos.": "Voer binnen 10 minuten de 6 cijfers uit de e-mail in.",
+  "Enviar por e-mail": "Mail sturen",
+  "Reenviar": "Opnieuw sturen",
+  "E-mail confirmado.": "E-mail bevestigd.",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "Als het adres bekend is, sturen we je code. Controleer ook je spam.",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "Maak een pincode aan via Instellingen › Je toegang om je code te beschermen."
 }

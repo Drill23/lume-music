@@ -1630,5 +1630,14 @@
   "Trocar estilo": "Tarzı değiştir",
   "Carregando…": "Yükleniyor…",
   "Sem músicas por aqui": "Şarkı bulunamadı",
-  "Volte e escolha outra opção.": "Geri dön ve başka bir seçenek seç."
+  "Volte e escolha outra opção.": "Geri dön ve başka bir seçenek seç.",
+  "E-mail de recuperação": "Kurtarma e-postası",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "Ömür boyu erişim kodunuzu PIN olmadan da kurtarmak için e-postanızı doğrulayın.",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "Ömür boyu erişim kodunuz için doğrulanmış adresinizi girin.",
+  "Digite os 6 números do e-mail em até 10 minutos.": "E-postadaki 6 rakamı 10 dakika içinde girin.",
+  "Enviar por e-mail": "E-postayla gönder",
+  "Reenviar": "Tekrar gönder",
+  "E-mail confirmado.": "E-posta doğrulandı.",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "Adres kayıtlıysa kodunuzu göndeririz. Spam klasörünü de kontrol edin.",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "Ayarlar › Erişiminiz bölümünde bir PIN oluşturarak kodunuzu koruyun."
 }

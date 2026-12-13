@@ -1630,5 +1630,14 @@
   "Trocar estilo": "Сменить стиль",
   "Carregando…": "Загрузка…",
   "Sem músicas por aqui": "Нет доступных треков",
-  "Volte e escolha outra opção.": "Вернитесь и выберите другой вариант."
+  "Volte e escolha outra opção.": "Вернитесь и выберите другой вариант.",
+  "E-mail de recuperação": "Почта для восстановления",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "Подтвердите почту для восстановления бессрочного кода даже без PIN.",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "Укажите подтверждённую почту для получения бессрочного кода.",
+  "Digite os 6 números do e-mail em até 10 minutos.": "Введите 6 цифр из письма в течение 10 минут.",
+  "Enviar por e-mail": "Отправить на почту",
+  "Reenviar": "Отправить ещё раз",
+  "E-mail confirmado.": "Почта подтверждена.",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "Если адрес зарегистрирован, мы отправим код. Проверьте также спам.",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "Создайте PIN в разделе Настройки › Ваш доступ, чтобы защитить код."
 }

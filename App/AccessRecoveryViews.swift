@@ -3,90 +3,6 @@ import UIKit
 
 // MARK: - Campo de PIN (6 caixas de vidro com UITextField nativo)
 
-/// UITextField nativo por cima das 6 caixas: abre o teclado numérico de forma confiável no iOS 18/26,
-/// sem conflito com AutoFill de senha e ocupando toda a área tocável das 6 caixas.
-private struct PinInputField: UIViewRepresentable {
-  @Binding var text: String
-  @Binding var isFocused: Bool
-  var disabled: Bool
-  var focusTrigger: Int
-
-  func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-  func makeUIView(context: Context) -> UITextField {
-    let tf = UITextField()
-    tf.keyboardType = .numberPad
-    tf.autocorrectionType = .no
-    tf.spellCheckingType = .no
-    tf.smartQuotesType = .no
-    tf.smartDashesType = .no
-    tf.smartInsertDeleteType = .no
-    tf.textColor = .clear
-    tf.tintColor = .clear
-    tf.backgroundColor = .clear
-    tf.borderStyle = .none
-    tf.delegate = context.coordinator
-    tf.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
-    tf.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    tf.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    return tf
-  }
-
-  func updateUIView(_ tf: UITextField, context: Context) {
-    context.coordinator.parent = self
-    tf.isEnabled = !disabled
-    if tf.text != text { tf.text = text }
-    if !disabled && context.coordinator.lastTrigger != focusTrigger {
-      let coordinator = context.coordinator
-      coordinator.lastTrigger = focusTrigger
-      coordinator.pendingFocus?.cancel()
-      let request = DispatchWorkItem { [weak tf] in
-        if let tf, tf.window != nil && !tf.isFirstResponder && tf.isEnabled {
-          tf.becomeFirstResponder()
-        }
-      }
-      coordinator.pendingFocus = request
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: request)
-    }
-  }
-
-  static func dismantleUIView(_ tf: UITextField, coordinator: Coordinator) {
-    coordinator.pendingFocus?.cancel()
-    tf.delegate = nil
-    tf.resignFirstResponder()
-  }
-
-  final class Coordinator: NSObject, UITextFieldDelegate {
-    var parent: PinInputField
-    var lastTrigger = -1
-    var pendingFocus: DispatchWorkItem?
-    init(_ parent: PinInputField) { self.parent = parent }
-
-    @objc func changed(_ tf: UITextField) {
-      let digits = String((tf.text ?? "").filter(\.isNumber).prefix(6))
-      if tf.text != digits { tf.text = digits }
-      if parent.text != digits { parent.text = digits }
-    }
-
-    func textField(_ tf: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {
-      if string.isEmpty { return true }
-      let digitsOnly = string.filter(\.isNumber)
-      if digitsOnly.isEmpty { return false }
-      let cur = tf.text ?? ""
-      guard let r = Range(range, in: cur) else { return false }
-      return cur.replacingCharacters(in: r, with: digitsOnly).count <= 6
-    }
-
-    func textFieldDidBeginEditing(_ tf: UITextField) {
-      DispatchQueue.main.async { self.parent.isFocused = true }
-    }
-
-    func textFieldDidEndEditing(_ tf: UITextField) {
-      DispatchQueue.main.async { self.parent.isFocused = false }
-    }
-  }
-}
-
 struct PinBoxes: View {
   @Binding var pin: String
   var shake: CGFloat = 0
@@ -96,13 +12,13 @@ struct PinBoxes: View {
   @State private var focusTrigger = 1
 
   var body: some View {
-    HStack(spacing: 10) {
+    HStack(spacing: 8) {
       ForEach(0..<6, id: \.self) { i in
         let filled = i < pin.count
         let current = focused && i == min(pin.count, 5)
         ZStack {
           RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.clear)
-            .frame(width: 44, height: 56)
+            .frame(maxWidth: 45).frame(height: 56)
             .glass(14, tint: failed ? Theme.danger.opacity(0.4) : (filled ? Theme.lavender.opacity(0.35) : nil))
           Circle().fill(Theme.text).frame(width: 12, height: 12)
             .scaleEffect(filled ? 1 : 0.2).opacity(filled ? 1 : 0)
@@ -111,22 +27,20 @@ struct PinBoxes: View {
         .overlay(
           RoundedRectangle(cornerRadius: 14, style: .continuous)
             .stroke(current ? AnyShapeStyle(Theme.prismDiagonal) : AnyShapeStyle(Color.clear), lineWidth: 2)
-            .frame(width: 44, height: 56)
+            .frame(maxWidth: 45).frame(height: 56)
         )
         .scaleEffect(current ? 1.05 : 1)
         .animation(.spring(response: 0.3, dampingFraction: 0.75), value: current)
       }
     }
-    .allowsHitTesting(false)
+    .frame(maxWidth: 310)
     .environment(\.layoutDirection, .leftToRight)
     .modifier(ShakeEffect(shakes: shake))
+    .accessibilityHidden(true)
     .overlay {
-      PinInputField(text: $pin, isFocused: $focused, disabled: disabled, focusTrigger: focusTrigger)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityLabel(L("PIN de 6 dígitos"))
+      AccessKeyboard(text: $pin, focused: $focused, pin: true, disabled: disabled, request: focusTrigger)
+        .frame(maxWidth: .infinity).frame(height: 56)
     }
-    .contentShape(Rectangle())
-    .onTapGesture { if !disabled { focusTrigger += 1 } }
     .onChange(of: disabled) { _, now in
       if !now { focusTrigger += 1 }
     }
@@ -274,10 +188,10 @@ struct PinSetupView: View {
       .padding(.vertical, 12)
     }
     .toolbar {
-      ToolbarItemGroup(placement: .keyboard) {
+      if showsQuestion { ToolbarItemGroup(placement: .keyboard) {
         Spacer()
         Button(L("OK")) { LumeKeyboard.dismiss() }
-      }
+      } }
     }
     .onAppear {
       guard !started else { return }
@@ -323,7 +237,7 @@ struct PinSetupView: View {
           .fixedSize(horizontal: false, vertical: true)
       }
       PinBoxes(pin: $pin, shake: shakes, failed: errorText != nil, disabled: stage == .saving)
-        .onChange(of: pin) { _, new in if new.count == 6 { Task { await advance() } } else if errorText != nil { errorText = nil } }
+        .onChange(of: pin) { _, new in if new.count == 6 { Task { await advance() } } else if !new.isEmpty && errorText != nil { errorText = nil } }
       Group {
         if let errorText {
           Label(L(errorText), systemImage: "exclamationmark.circle.fill")
@@ -805,6 +719,7 @@ struct RestorePurchaseSheet: View {
             Text(L("Digite o código vitalício (6 caracteres) ou o número do pedido (LM-XXXXXX). Serve para este mesmo aparelho. Para trazer a conta de outro celular, use “Já sou vitalício”."))
               .font(Theme.font(14.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
               .fixedSize(horizontal: false, vertical: true)
+            EmailRecoveryButton()
             TextField(L("Código ou LM-XXXXXX"), text: $input)
               .keyboardType(.asciiCapable).textInputAutocapitalization(.characters).autocorrectionDisabled()
               .font(.system(size: 20, weight: .bold, design: .monospaced)).multilineTextAlignment(.center)
@@ -893,7 +808,7 @@ struct RevealCodeSheet: View {
             .padding(.horizontal, 24).padding(.vertical, 36)
             .frame(maxWidth: 480).frame(maxWidth: .infinity)
         }
-        .lumeSheetScroll()
+        .scrollDismissesKeyboard(.interactively)
       }
     }
     .presentationDetents([.large])
@@ -924,7 +839,7 @@ struct RevealCodeSheet: View {
         .fixedSize(horizontal: false, vertical: true)
       PinBoxes(pin: $pin, shake: shakes, failed: errorText != nil)
         .onChange(of: pin) { _, new in
-          if new.count == 6 { Task { await verify() } } else if errorText != nil { errorText = nil }
+          if new.count == 6 { Task { await verify() } } else if !new.isEmpty && errorText != nil { errorText = nil }
         }
       Group {
         if let errorText {
@@ -1002,6 +917,7 @@ struct RevealCodeSheet: View {
       UINotificationFeedbackGenerator().notificationOccurred(.error)
       pin = ""; return
     }
+    LumeKeyboard.dismiss()
     stage = .loading
     do {
       let r = try await purchase.loadLifetimeCredentials()

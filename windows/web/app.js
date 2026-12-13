@@ -1,8 +1,8 @@
-// Lume Music · Computador 8.0.1 — interface "Prisma" (Claude), motor HyperCore (Gemini)
+// Lume Music · Computador 8.0.2 — interface "Prisma" (Claude), motor HyperCore (Gemini)
 'use strict';
 
-const APP_VERSION = '8.0.1';
-const APP_BUILD = 62;
+const APP_VERSION = '8.0.2';
+const APP_BUILD = 64;
 const tr = (...args) => LocaleUI.tr(...args);
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));

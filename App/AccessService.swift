@@ -935,7 +935,8 @@ struct AccessCodeView: View {
   @State private var shakes: CGFloat = 0
   @State private var shimmer: CGFloat = -1
   @State private var suppressAuto = false
-  @FocusState private var focused: Bool
+  @State private var focused = false
+  @State private var keyboardRequest = 0
 
   var body: some View {
     VStack(spacing: 22) {
@@ -953,20 +954,11 @@ struct AccessCodeView: View {
 
       boxes
         .modifier(ShakeEffect(shakes: shakes))
-        .onTapGesture { focused = true }
+        .accessibilityHidden(true)
         .overlay {
-          TextField("", text: $code)
-            .focused($focused)
-            .keyboardType(.asciiCapable)
-            .textInputAutocapitalization(.characters)
-            .autocorrectionDisabled()
-            .textContentType(.oneTimeCode)
-            .submitLabel(.go)
-            .onSubmit { Task { await submit() } }
-            .opacity(0.015)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .disabled(loading)
-            .accessibilityLabel(L("Código de acesso"))
+          AccessKeyboard(text: $code, focused: $focused, pin: false, disabled: loading, request: keyboardRequest) {
+            Task { await submit() }
+          }.frame(maxWidth: .infinity).frame(height: 58)
         }
         .onChange(of: code) { _, new in
           let n = AccessService.normalize(new)
@@ -992,7 +984,7 @@ struct AccessCodeView: View {
             .transition(.opacity)
         } else if focused {
           // Teclado aberto: botão visível para fechá-lo (o campo de código é invisível, sem barra própria).
-          Button { focused = false } label: {
+          Button { LumeKeyboard.dismiss() } label: {
             Label(L("Fechar teclado"), systemImage: "keyboard.chevron.compact.down")
               .font(Theme.font(14, .semibold))
               .foregroundStyle(Theme.secondary)
@@ -1038,18 +1030,19 @@ struct AccessCodeView: View {
         .disabled(loading || code.count < 6)
         .opacity(code.count < 6 ? 0.45 : 1)
       }
+      EmailRecoveryButton().disabled(loading)
     }
     .onAppear {
       if let initialMessage { errorText = initialMessage }
       if let prefill, code.isEmpty { suppressAuto = true; code = AccessService.normalize(prefill) }
       // Teste grátis vencido: não abre o teclado por cima do "Comprar vitalício" (relê o estado na hora).
-      if autoFocus { DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { if access.trialUsedMessage == nil { focused = true } } }
+      if autoFocus && access.trialUsedMessage == nil { keyboardRequest += 1 }
     }
-    .onChange(of: access.trialUsedMessage) { _, msg in if msg != nil { focused = false } }
+    .onChange(of: access.trialUsedMessage) { _, msg in if msg != nil { LumeKeyboard.dismiss() } }
   }
 
   private var boxes: some View {
-    HStack(spacing: 10) {
+    HStack(spacing: 8) {
       ForEach(0..<6, id: \.self) { i in
         let chars = Array(code)
         let ch: String = i < chars.count ? String(chars[i]) : ""
@@ -1057,7 +1050,7 @@ struct AccessCodeView: View {
         ZStack {
           RoundedRectangle(cornerRadius: 14, style: .continuous)
             .fill(Color.clear)
-            .frame(width: 46, height: 58)
+            .frame(maxWidth: 46).frame(height: 58)
             .glass(14, tint: errorText != nil ? Theme.danger.opacity(0.4) : (ch.isEmpty ? nil : Theme.lavender.opacity(0.35)))
           Text(ch)
             .font(.system(size: 28, weight: .bold, design: .rounded))
@@ -1073,10 +1066,10 @@ struct AccessCodeView: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
               .fill(LinearGradient(colors: [.clear, Theme.peach.opacity(0.55), Theme.rose.opacity(0.55), Theme.lavender.opacity(0.5), .clear],
                                    startPoint: .leading, endPoint: .trailing))
-              .frame(width: 46, height: 58)
+              .frame(maxWidth: 46).frame(height: 58)
               .mask(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                  .frame(width: 46, height: 58)
+                  .frame(maxWidth: 46).frame(height: 58)
               )
               .opacity(shimmerOpacity(i))
           }
@@ -1084,12 +1077,13 @@ struct AccessCodeView: View {
         .overlay(
           RoundedRectangle(cornerRadius: 14, style: .continuous)
             .stroke(isCurrent ? AnyShapeStyle(Theme.prismDiagonal) : AnyShapeStyle(Color.clear), lineWidth: 2)
-            .frame(width: 46, height: 58)
+            .frame(maxWidth: 46).frame(height: 58)
         )
         .scaleEffect(isCurrent ? 1.05 : 1)
         .animation(.spring(response: 0.3, dampingFraction: 0.75), value: isCurrent)
       }
     }
+    .frame(maxWidth: 316)
     .environment(\.layoutDirection, .leftToRight)
     .contentShape(Rectangle())
   }
@@ -1103,7 +1097,7 @@ struct AccessCodeView: View {
 
   private func submit() async {
     guard !loading, code.count == 6 else { return }
-    focused = false
+    LumeKeyboard.dismiss()
     loading = true
     shimmer = -1
     withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { shimmer = 1 }
@@ -1120,7 +1114,7 @@ struct AccessCodeView: View {
       UINotificationFeedbackGenerator().notificationOccurred(.error)
       withAnimation(.easeOut(duration: 0.5)) { shakes += 1 }
       withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { errorText = msg }
-      focused = true
+      keyboardRequest += 1
     }
   }
 }
@@ -1338,6 +1332,7 @@ struct AccessStatusCard: View {
                 withAnimation(.easeOut(duration: 0.2)) { revealed = true }
               }
             }
+            EmailRecoveryButton(register: true)
             GlassButton(title: L("Transferir para outro aparelho"), systemImage: "iphone.and.arrow.forward", height: 46) { sheet = .transfer }
             GlassButton(title: purchase.pinSet ? L("Trocar PIN") : L("Criar PIN de recuperação"), systemImage: "lock.shield.fill", height: 46) { sheet = .pin }
           } else {
@@ -1486,7 +1481,7 @@ struct ChangeCodeSheet: View {
         .frame(maxWidth: 480)
         .frame(maxWidth: .infinity)
       }
-      .lumeSheetScroll()
+      .scrollDismissesKeyboard(.interactively)
     }
     .presentationDetents([.large])
     .presentationDragIndicator(.visible)

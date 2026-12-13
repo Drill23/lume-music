@@ -32,6 +32,7 @@ import kotlinx.coroutines.withContext
 object OnboardingGenres {
     /** Chave ÚNICA (a mesma do iOS): o onboarding grava os ids ("sertanejo", "rock"...) e a Home lê exatamente isto. */
     const val KEY = "lume.onboarding.genres"
+    const val ORDER = "lume.onboarding.genres.order"
     /** Nome antigo (versões anteriores do onboarding Android); só leitura tolerante. */
     const val LEGACY_KEY = "genres"
     const val PREFS = "lume_prefs"
@@ -57,6 +58,10 @@ object OnboardingGenres {
      */
     fun selected(ctx: Context?): List<MusicGenre> {
         if (ctx == null) return emptyList()
+        // SharedPreferences não preserva a ordem de um StringSet. A Home prioriza os primeiros escolhidos.
+        val saved = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all
+        val order = saved[ORDER] as? String
+        if (order != null && order.split(',').filter { it.isNotEmpty() }.toSet() == saved[KEY]) return parse(listOf(order))
         val raw = ArrayList<Any?>()
         for (file in listOf(PREFS, "lume.onboarding", "lume_onboarding", ctx.packageName + "_preferences")) {
             val prefs = try { ctx.getSharedPreferences(file, Context.MODE_PRIVATE) } catch (_: Exception) { continue }
@@ -260,7 +265,9 @@ object HomeStore {
     fun onboardingGenresChanged() {
         scope.launch {
             val genres = preferredGenres()
-            genreMixes = withContext(Dispatchers.IO) { genres.mapNotNull { g -> ChartsService.cachedGenreSongs(g)?.let { mix(g, it) } } }
+            val cached = withContext(Dispatchers.IO) { genres.mapNotNull { g -> ChartsService.cachedGenreSongs(g)?.let { mix(g, it) } } }
+            if (genres.map { it.id } != preferredGenres().map { it.id }) return@launch
+            genreMixes = cached
             refreshGenreMixes()
         }
     }
@@ -269,7 +276,7 @@ object HomeStore {
         val genres = preferredGenres()
         if (genres.isEmpty()) return
         val out = genres.mapNotNull { g -> ChartsService.cachedGenreSongs(g)?.let { mix(g, it) } }
-        if (genreMixes.isEmpty() && out.isNotEmpty()) genreMixes = out
+        if (genreMixes.isEmpty() && out.isNotEmpty() && genres.map { it.id } == preferredGenres().map { it.id }) genreMixes = out
     }
 
     suspend fun refreshGenreMixes(force: Boolean = false) {
@@ -278,6 +285,6 @@ object HomeStore {
         val mixes = coroutineScope {
             genres.map { g -> async(Dispatchers.IO) { ChartsService.genreSongs(g, force).let { if (it.isEmpty()) null else mix(g, it) } } }.awaitAll()
         }.filterNotNull()
-        if (mixes.isNotEmpty()) genreMixes = mixes
+        if (mixes.isNotEmpty() && genres.map { it.id } == preferredGenres().map { it.id }) genreMixes = mixes
     }
 }

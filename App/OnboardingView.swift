@@ -28,7 +28,6 @@ enum Onboarding {
 
   /// Reabre o onboarding agora (botão em Ajustes). As escolhas anteriores são mantidas até a pessoa escolher de novo.
   @MainActor static func reset() {
-    UserDefaults.standard.set(false, forKey: doneKey)
     NotificationCenter.default.post(name: reopenNotification, object: nil)
   }
 
@@ -42,7 +41,7 @@ enum Onboarding {
 }
 
 enum OnboardingStep: String, CaseIterable {
-  case welcome, access, genres, artists, importLib, done
+  case welcome, access, genres, artists, appearance, importLib, done
 
   /// Índice de paleta do fundo.
   var palette: Double {
@@ -51,6 +50,7 @@ enum OnboardingStep: String, CaseIterable {
     case .access: return 1
     case .genres: return 2
     case .artists: return 3
+    case .appearance: return 3.5
     case .importLib: return 4
     case .done: return 5
     }
@@ -171,7 +171,7 @@ struct FlowLayout: Layout {
 
 // MARK: - Onboarding
 
-/// Primeira abertura interativa: boas-vindas → (código de acesso) → estilos → artistas → importar → pronto → carregando.
+/// Primeira abertura interativa: boas-vindas → (código de acesso) → estilos → artistas → aparência → importar → pronto → carregando.
 struct OnboardingView: View {
   /// Chamado quando a abertura termina e o app deve aparecer.
   let onFinish: () -> Void
@@ -181,11 +181,12 @@ struct OnboardingView: View {
   @StateObject private var importer = ImportCoordinator()
   @Namespace private var ns
 
-  @State private var steps: [OnboardingStep] = [.welcome, .genres, .artists, .importLib, .done]
+  @State private var steps: [OnboardingStep] = [.welcome, .genres, .artists, .appearance, .importLib, .done]
   @State private var index = 0
   @State private var forward = true
-  @State private var selectedGenres: [String] = []
-  @State private var selectedArtists: [String] = []
+  @State private var selectedGenres: [String] = Onboarding.genreIds
+  @State private var selectedArtists: [String] = Onboarding.artistNames
+  @State private var previousArtists = Set(Onboarding.artistNames)
   @State private var checkingConfig = false
   @State private var ripple = 0
   @State private var loading = false
@@ -233,7 +234,7 @@ struct OnboardingView: View {
       SoundFX.shared.holdOpen = true
       applyDebugState()
       // Teste grátis automático: começa já nas boas-vindas, sem travar a animação.
-      if trialTask == nil, access.info == nil, access.trialUsedMessage == nil {
+      if !Onboarding.isDone, trialTask == nil, access.info == nil, access.trialUsedMessage == nil {
         trialTask = Task { await access.startTrial() }
       }
     }
@@ -289,10 +290,9 @@ struct OnboardingView: View {
         go(1)
       }
     case .artists:
-      ArtistsStep(genres: chosenGenres, selected: $selectedArtists) {
-        UserDefaults.standard.set(selectedArtists, forKey: Onboarding.artistsKey)
-        go(1)
-      }
+      ArtistsStep(genres: chosenGenres, selected: $selectedArtists) { go(1) }
+    case .appearance:
+      AppearanceStep { go(1) }
     case .importLib:
       ImportStep(importer: importer, initialService: debugImportService) { go(1) }
     case .done:
@@ -368,7 +368,8 @@ struct OnboardingView: View {
   // MARK: Navegação
 
   private func go(_ delta: Int) {
-    let target = max(0, min(steps.count - 1, index + delta))
+    var target = max(0, min(steps.count - 1, index + delta))
+    if steps[target] == .artists && chosenGenres.isEmpty { target += delta.signum() }
     guard target != index else { return }
     forward = delta > 0
     SoundFX.shared.play(.whoosh)
@@ -379,15 +380,11 @@ struct OnboardingView: View {
   }
 
   private func skip() {
-    // Sem estilos escolhidos não há o que sugerir de artistas: vai direto para o fim.
-    if step == .genres && selectedGenres.isEmpty {
-      go(steps.count - 1 - index)
-    } else {
-      go(1)
-    }
+    go(1)
   }
 
   private func startFromWelcome() async {
+    if Onboarding.isDone { go(1); return }
     checkingConfig = true
     // Descobre se o portão de código está ligado (config remota, timeout de 6 s) e espera o teste grátis iniciado nas boas-vindas.
     await access.ensureConfig()
@@ -411,9 +408,10 @@ struct OnboardingView: View {
     UserDefaults.standard.set(selectedGenres, forKey: Onboarding.genresKey)
     UserDefaults.standard.set(selectedArtists, forKey: Onboarding.artistsKey)
     // Artistas escolhidos passam a ser seguidos (a Home usa "seguidos" para lançamentos).
-    for name in selectedArtists where !LibraryStore.shared.isFollowing(name) {
+    for name in selectedArtists where !previousArtists.contains(name) && !LibraryStore.shared.isFollowing(name) {
       LibraryStore.shared.toggleFollow(name)
     }
+    HomeStore.shared.onboardingPreferencesChanged()
     SoundFX.shared.play(.chord)
     Haptics.success()
     withAnimation(.easeInOut(duration: 0.55)) { loading = true }
@@ -648,6 +646,86 @@ private enum GenreLabel {
     case "soundtrack": return L("Trilhas & Games")
     default: return L(g.title)
     }
+  }
+}
+
+private struct AppearanceStep: View {
+  let onNext: () -> Void
+  @AppStorage("lume.appearance") private var appearance = "system"
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    VStack(spacing: 0) {
+      ScrollView(showsIndicators: false) {
+        VStack(spacing: 22) {
+          Text(L("Aparência"))
+            .font(.system(size: 28, weight: .bold, design: .rounded))
+            .foregroundStyle(Theme.text)
+            .multilineTextAlignment(.center)
+            .accessibilityAddTraits(.isHeader)
+
+          // Prévia viva: o disco e os controles usam as mesmas cores da tela inicial.
+          HStack(spacing: 15) {
+            ZStack {
+              Circle().fill(Theme.prismAngular)
+              Circle().fill(Theme.canvasRaised).padding(20)
+              Circle().fill(Theme.text).padding(25)
+            }.frame(width: 62, height: 62)
+            VStack(alignment: .leading, spacing: 7) {
+              Text("Lume Music").font(Theme.font(18, .bold)).foregroundStyle(Theme.text)
+              HStack(alignment: .center, spacing: 3) {
+                ForEach(0..<26, id: \.self) { i in
+                  Capsule().fill(i < 16 ? Theme.accent : Theme.fillStrong)
+                    .frame(height: CGFloat([5,10,6,17,12,19,8,6,13][i % 9]))
+                }
+              }.frame(maxWidth: 150)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "play.circle.fill").font(.system(size: 34)).foregroundStyle(Theme.text)
+          }
+          .padding(16)
+          .background(Theme.canvasRaised, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+          .accessibilityHidden(true)
+          .allowsHitTesting(false)
+
+          VStack(spacing: 0) {
+            choice("system", L("Automático"), "circle.lefthalf.filled", 0x398BB6)
+            Divider().padding(.leading, 70)
+            choice("light", L("Claro"), "sun.max.fill", 0xE99432)
+            Divider().padding(.leading, 70)
+            choice("dark", L("Escuro"), "moon.stars.fill", 0x8469DB)
+          }
+          .background(Theme.canvasRaised, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+          .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        }.frame(maxWidth: 510).padding(.horizontal, 20).padding(.vertical, 8)
+      }
+      PrismButton(title: L("Continuar"), systemImage: "arrow.forward", height: 54, action: onNext)
+        .padding(.horizontal, 28).padding(.top, 10).padding(.bottom, 32)
+    }
+  }
+
+  private func choice(_ id: String, _ label: String, _ symbol: String, _ tint: UInt32) -> some View {
+    let selected = appearance == id
+    return Button {
+      SoundFX.shared.play(.select)
+      Haptics.selection()
+      withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { appearance = id }
+    } label: {
+      HStack(spacing: 14) {
+        Image(systemName: symbol).font(.system(size: 19, weight: .medium))
+          .frame(width: 38, height: 38)
+          .background(Color(hex: tint).opacity(0.18), in: Circle())
+          .overlay(Circle().stroke(Color(hex: tint).opacity(0.32)))
+        Text(label).font(Theme.font(17, .semibold)).multilineTextAlignment(.leading)
+        Spacer(minLength: 0)
+        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+          .font(.system(size: 23, weight: .medium))
+          .foregroundStyle(selected ? Theme.accent : Theme.secondary)
+      }
+      .foregroundStyle(Theme.text).padding(.horizontal, 18).padding(.vertical, 14)
+      .contentShape(Rectangle())
+    }.buttonStyle(.plain).accessibilityLabel(label)
+      .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }
 

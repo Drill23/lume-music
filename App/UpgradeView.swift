@@ -112,6 +112,13 @@ struct PopupHost: View {
   @ObservedObject private var purchase = PurchaseService.shared
   @Environment(\.scenePhase) private var scenePhase
   @State private var debugDone = false
+  @State private var emailPrompt = false
+  @State private var emailStatus: RecoveryEmail.Result?
+  private var offerKey: String? {
+    guard debugDone, !blocked, access.isLifetime, let code = access.info?.code,
+          !popups.showUpgrade, popups.current == nil, !showUpdate, !emailPrompt, LegalText.accepted else { return nil }
+    return RecoveryEmail.promptKey(code)
+  }
 
   private var visiblePopup: Popups.Kind? {
     guard let cur = popups.current else { return nil }
@@ -155,6 +162,16 @@ struct PopupHost: View {
     .animation(.spring(response: 0.42, dampingFraction: 0.78), value: update.offer)
     .allowsHitTesting(visiblePopup != nil || showUpdate)
     .task { await launchTasks() }
+    .sheet(isPresented: $emailPrompt) { EmailRecoverySheet(register: true, initial: emailStatus) }
+    .task(id: offerKey) {
+      guard let key = offerKey, !UserDefaults.standard.bool(forKey: key) else { return }
+      try? await Task.sleep(for: .milliseconds(650))
+      guard !Task.isCancelled, let status = try? await RecoveryEmail.call("status"),
+            !Task.isCancelled, offerKey == key else { return }
+      if !status.verified { emailStatus = status; emailPrompt = true }
+      UserDefaults.standard.set(true, forKey: key)
+    }
+    .onChange(of: access.info?.code) { _, _ in emailPrompt = false }
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { Task { await resumeChecks() } }
     }

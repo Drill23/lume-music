@@ -1630,5 +1630,14 @@
   "Trocar estilo": "切換風格",
   "Carregando…": "載入中…",
   "Sem músicas por aqui": "暫無歌曲",
-  "Volte e escolha outra opção.": "請返回並選擇其他選項。"
+  "Volte e escolha outra opção.": "請返回並選擇其他選項。",
+  "E-mail de recuperação": "復原信箱",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "驗證信箱，即使沒有 PIN 也能找回終身代碼。",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "請輸入已驗證的信箱以接收終身代碼。",
+  "Digite os 6 números do e-mail em até 10 minutos.": "請在 10 分鐘內輸入郵件中的 6 位數字。",
+  "Enviar por e-mail": "寄送郵件",
+  "Reenviar": "重新寄送",
+  "E-mail confirmado.": "信箱已驗證。",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "若信箱已註冊，我們會寄送代碼。請查看垃圾郵件。",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "請在設定 › 存取權限中建立 PIN 以保護代碼。"
 }

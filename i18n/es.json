@@ -1630,5 +1630,14 @@
   "Trocar estilo": "Cambiar estilo",
   "Carregando…": "Cargando…",
   "Sem músicas por aqui": "No hay canciones disponibles",
-  "Volte e escolha outra opção.": "Vuelve y elige otra opción."
+  "Volte e escolha outra opção.": "Vuelve y elige otra opción.",
+  "E-mail de recuperação": "Correo de recuperación",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "Confirma tu correo para recuperar tu código vitalicio incluso sin PIN.",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "Indica tu correo verificado para recibir tu código vitalicio.",
+  "Digite os 6 números do e-mail em até 10 minutos.": "Introduce los 6 dígitos del correo en 10 minutos.",
+  "Enviar por e-mail": "Enviar por correo",
+  "Reenviar": "Reenviar",
+  "E-mail confirmado.": "Correo confirmado.",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "Si está registrado, te enviaremos tu código. Revisa también el spam.",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "Crea un PIN en Ajustes › Tu acceso para proteger tu código."
 }

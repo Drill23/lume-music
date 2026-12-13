@@ -1630,5 +1630,14 @@
   "Trocar estilo": "Change style",
   "Carregando…": "Loading…",
   "Sem músicas por aqui": "No songs available",
-  "Volte e escolha outra opção.": "Go back and choose another option."
+  "Volte e escolha outra opção.": "Go back and choose another option.",
+  "E-mail de recuperação": "Recovery email",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "Verify your email to recover your lifetime code even without a PIN.",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "Enter your verified email to receive your lifetime code.",
+  "Digite os 6 números do e-mail em até 10 minutos.": "Enter the 6 digits from your email within 10 minutes.",
+  "Enviar por e-mail": "Send by email",
+  "Reenviar": "Resend",
+  "E-mail confirmado.": "Email verified.",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "If registered, we'll send your code to this address. Check spam too.",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "Create a PIN in Settings › Your access to protect your code."
 }

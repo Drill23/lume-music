@@ -1630,5 +1630,14 @@
   "Trocar estilo": "스타일 변경",
   "Carregando…": "불러오는 중…",
   "Sem músicas por aqui": "곡이 없습니다",
-  "Volte e escolha outra opção.": "돌아가서 다른 항목을 선택하세요."
+  "Volte e escolha outra opção.": "돌아가서 다른 항목을 선택하세요.",
+  "E-mail de recuperação": "복구 이메일",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "PIN 없이도 평생 코드를 되찾을 수 있도록 이메일을 인증하세요.",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "평생 코드를 받을 인증된 이메일을 입력하세요.",
+  "Digite os 6 números do e-mail em até 10 minutos.": "10분 안에 이메일의 숫자 6자리를 입력하세요.",
+  "Enviar por e-mail": "이메일 보내기",
+  "Reenviar": "다시 보내기",
+  "E-mail confirmado.": "인증된 이메일입니다.",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "등록된 주소라면 코드를 보냅니다. 스팸함도 확인하세요.",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "설정 › 내 액세스에서 PIN을 만들어 코드를 보호하세요."
 }

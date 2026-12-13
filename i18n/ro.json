@@ -1630,5 +1630,14 @@
   "Trocar estilo": "Schimbă stilul",
   "Carregando…": "Se încarcă…",
   "Sem músicas por aqui": "Nu există melodii disponibile",
-  "Volte e escolha outra opção.": "Întoarce-te și alege altă opțiune."
+  "Volte e escolha outra opção.": "Întoarce-te și alege altă opțiune.",
+  "E-mail de recuperação": "E-mail de recuperare",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "Confirmă e-mailul pentru a recupera codul pe viață chiar și fără PIN.",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "Introdu e-mailul confirmat pentru a primi codul pe viață.",
+  "Digite os 6 números do e-mail em até 10 minutos.": "Introdu cele 6 cifre din e-mail în 10 minute.",
+  "Enviar por e-mail": "Trimite prin e-mail",
+  "Reenviar": "Retrimite",
+  "E-mail confirmado.": "E-mail confirmat.",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "Dacă adresa este înregistrată, îți vom trimite codul. Verifică și spamul.",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "Creează un PIN în Setări › Accesul tău pentru a proteja codul."
 }

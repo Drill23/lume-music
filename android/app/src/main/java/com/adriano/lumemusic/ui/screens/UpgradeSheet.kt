@@ -117,6 +117,7 @@ import com.adriano.lumemusic.ui.theme.sf
 import com.adriano.lumemusic.update.UpdateController
 import com.adriano.lumemusic.update.UpdatePhase
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.floor
 import kotlin.math.sin
@@ -216,17 +217,21 @@ private fun Busy() = CircularProgressIndicator(Modifier.size(26.dp), color = The
 fun CodeBoxes(
     value: String, count: Int, onChange: (String) -> Unit, hidden: Boolean = false, numeric: Boolean = false,
     autoFocus: Boolean = false, onDone: () -> Unit = {}, boxHeight: Dp = 56.dp, stripPrefix: String? = null,
-    showOkButton: Boolean = true,
+    showOkButton: Boolean = true, enabled: Boolean = true,
 ) {
     val focus = remember { FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val closeKeyboard = rememberKeyboardCloser()
     var focused by remember { mutableStateOf(false) }
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current
+    // Apenas na entrada da etapa. Fechar o teclado não deve reabrir por recomposição.
     LaunchedEffect(autoFocus) {
-        if (autoFocus) {
-            delay(300)
-            try { focus.requestFocus(); keyboard?.show() } catch (_: Exception) {}
-        }
+        if (!autoFocus || !enabled) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { window.isWindowFocused }.first { it }
+        androidx.compose.runtime.withFrameNanos { }
+        focus.requestFocus()
+        androidx.compose.runtime.withFrameNanos { }
+        if (focused) keyboard?.show()
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -245,13 +250,13 @@ fun CodeBoxes(
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(focus)
-                .onFocusChanged { focused = it.isFocused }
-                .clickable(remember { MutableInteractionSource() }, null) {
-                    try { focus.requestFocus(); keyboard?.show() } catch (_: Exception) {}
-                },
+                .onFocusChanged { focused = it.isFocused },
+            enabled = enabled,
+            visualTransformation = if (hidden) androidx.compose.ui.text.input.PasswordVisualTransformation()
+                else androidx.compose.ui.text.input.VisualTransformation.None,
             singleLine = true,
             cursorBrush = SolidColor(Color.Transparent),
-            textStyle = Theme.font(1f, color = Color.Transparent),
+            textStyle = Theme.font(18f, color = Color.Transparent),
             keyboardOptions = KeyboardOptions(
                 capitalization = if (numeric) KeyboardCapitalization.None else KeyboardCapitalization.Characters,
                 keyboardType = if (numeric) KeyboardType.NumberPassword else KeyboardType.Ascii,
@@ -259,8 +264,9 @@ fun CodeBoxes(
             ),
             keyboardActions = KeyboardActions(onDone = { onDone(); closeKeyboard() }),
             decorationBox = { innerTextField ->
-                Box(Modifier.fillMaxWidth()) {
-                    Box(Modifier.size(1.dp).graphicsLayer { alpha = 0f }) { innerTextField() }
+                // O próprio BasicTextField recebe o toque em toda a fileira, mesmo depois de ocultar o teclado.
+                Box(Modifier.fillMaxWidth().height(boxHeight), contentAlignment = Alignment.CenterStart) {
+                    Box(Modifier.fillMaxWidth().graphicsLayer { alpha = 0f }) { innerTextField() }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (count > 6) 5.dp else 8.dp)) {
                         for (i in 0 until count) {
                             val ch = value.getOrNull(i)
@@ -282,7 +288,7 @@ fun CodeBoxes(
         )
     }
     // Botão OK sempre visível enquanto o teclado está aberto: envia se o código está completo, senão só fecha o teclado.
-    if (showOkButton) KeyboardOkButton { if (value.length >= count) onDone() }
+    if (showOkButton && focused) KeyboardOkButton { if (value.length >= count) onDone() }
     }
 }
 
@@ -606,12 +612,13 @@ private fun RecoveryInputDialog(
 
 /** Campo de texto de vidro (resposta de recuperação, número do pedido…). */
 @Composable
-private fun GlassField(value: String, onChange: (String) -> Unit, placeholder: String, maxLen: Int = 80, onDone: () -> Unit = {}) {
+private fun GlassField(value: String, onChange: (String) -> Unit, placeholder: String, maxLen: Int = 80, keyboard: KeyboardType = KeyboardType.Text, onDone: () -> Unit = {}) {
     val closeKeyboard = rememberKeyboardCloser()
     BasicTextField(
         value, { onChange(it.take(maxLen)) }, singleLine = true,
         textStyle = Theme.font(17f, FontWeight.Medium, Theme.text), cursorBrush = SolidColor(Theme.rose),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+        visualTransformation = if (keyboard == KeyboardType.NumberPassword) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { closeKeyboard(); onDone() }),
         modifier = Modifier.fillMaxWidth(),
         decorationBox = { innerTextField ->
@@ -1102,9 +1109,11 @@ fun RevealCodeDialog() {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val hideInput = rememberKeyboardCloser()
     fun submit() {
         if (busy) return
         if (!isValidPin(pin)) { error = L("O PIN tem 6 números."); return }
+        hideInput()
         busy = true; error = null
         val typed = pin
         scope.launch {
@@ -1128,7 +1137,7 @@ fun RevealCodeDialog() {
         HeaderIcon("lock.fill")
         Title(L("Digite seu PIN"))
         Body(L("Para ver seu código vitalício, digite o PIN de 6 números que você criou."))
-        CodeBoxes(pin, 6, { pin = it; error = null }, hidden = true, numeric = true, autoFocus = true, onDone = { submit() })
+        CodeBoxes(pin, 6, { pin = it; error = null }, hidden = true, numeric = true, autoFocus = true, enabled = !busy, onDone = { submit() })
         ErrorText(error)
         if (busy) Busy() else PrismButton(L("Mostrar")) { submit() }
         LinkButton(L("Esqueci meu PIN")) { close(); UpgradeModel.showForgotPin = true }
@@ -1147,7 +1156,7 @@ fun CodeEntryDialog() {
         if (i != null) {
             AccessSuccessView(i, L("Continuar")) { close(); UpgradeModel.onActivated(i) }
         } else {
-            AccessCodeEntry(L("Tenho um código"), L("Digite o código que você recebeu."), L("Ativar")) { info = it }
+            AccessCodeEntry(L("Tenho um código"), L("Digite o código que você recebeu."), L("Ativar"), autoFocus = true) { info = it }
         }
     }
 }
@@ -1189,6 +1198,7 @@ fun RestoreDialog() {
         } else {
             HeaderIcon("arrow.counterclockwise")
             Title(L("Restaurar compra"))
+            EmailRecoveryButton()
             Body(L("Digite o código vitalício ou o número do pedido (LM-XXXXXX). Funciona neste aparelho; para trazer a conta de outro, use Já sou vitalício."), Theme.secondary, 14f)
             BasicTextField(
                 text, { text = it.uppercase().take(12); error = null }, singleLine = true,
@@ -1292,6 +1302,21 @@ fun UpgradeHost(onboarding: Boolean) {
     val anyOther = UpgradeModel.welcomeDays != null || UpgradeModel.showUpgrade || UpgradeModel.paidCode != null || UpgradeModel.pinMode != null ||
         UpgradeModel.showReveal || UpgradeModel.showForgotPin || UpgradeModel.showTransfer || UpgradeModel.showRecover || UpgradeModel.showRestore || UpgradeModel.showCodeEntry ||
         UpgradeModel.showBetaPopup
+    val lifetime = (state as? AccessState.Active)?.info?.takeIf { it.lifetime }
+    val mayOffer = !blocked && !anyOther && !UpgradeModel.gateSuccessVisible && UpdateController.available == null
+    var emailPrompt by remember(lifetime?.code) { mutableStateOf(false) }
+    LaunchedEffect(mayOffer, lifetime?.code) {
+        val code = lifetime?.code ?: return@LaunchedEffect
+        if (!mayOffer || Purchase.service.mailOffered(code)) return@LaunchedEffect
+        delay(750)
+        if (!TermsConsent.isAccepted(ctx)) return@LaunchedEffect
+        val result = Purchase.service.recoveryMail("status")
+        if (result is PurchaseResult.Ok) {
+            emailPrompt = !result.value.verified
+            Purchase.service.markMailOffered(code)
+        }
+    }
+    if (emailPrompt && mayOffer) EmailRecoveryDialog(true, true) { emailPrompt = false }
     if (!blocked && !anyOther && UpdateController.available != null) UpdateDialog()
     UpgradeModel.welcomeDays?.let { if (!blocked) WelcomeDialog(it, UpgradeModel.welcomeReminder) }
     if (!onboarding && UpgradeModel.showBetaPopup && (!blocked || UpgradeModel.betaPopupIsExpiry)) BetaOfferDialog()
@@ -1362,6 +1387,83 @@ private fun BetaOfferDialog() {
                 GlassButton(L("Não, atualizar para {0}", regularPrice)) { confirmDecline = true }
             } else {
                 GlassButton(L("Entendi, decidir depois")) { UpgradeModel.dismissBetaNotice() }
+            }
+        }
+    }
+}
+
+@Composable
+fun EmailRecoveryButton(register: Boolean = false) {
+    var open by remember { mutableStateOf(false) }
+    val closeKeyboard = rememberKeyboardCloser()
+    LinkButton(L(if (register) "E-mail de recuperação" else "Esqueci meu código")) {
+        closeKeyboard()
+        open = true
+    }
+    if (open) EmailRecoveryDialog(register, false) { open = false }
+}
+
+@Composable
+private fun EmailRecoveryDialog(enroll: Boolean, automatic: Boolean, close: () -> Unit) {
+    var register by remember { mutableStateOf(enroll) }
+    var email by remember { mutableStateOf("") }
+    var otp by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
+    var challenge by remember { mutableStateOf(false) }
+    var needsPin by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val keyboard = rememberKeyboardCloser()
+    val scope = rememberCoroutineScope()
+    fun submit(action: String) {
+        if (busy) return
+        busy = true
+        keyboard()
+        error = null
+        scope.launch {
+            try {
+                when (val result = Purchase.service.recoveryMail(action, email, otp, pin)) {
+                    is PurchaseResult.Ok -> {
+                        done = result.value.verified || action == "recover"
+                        needsPin = result.value.needsPin
+                        if (action == "start") { challenge = true; otp = "" }
+                    }
+                    is PurchaseResult.Err -> error = result.message
+                }
+            } finally { busy = false; pin = "" }
+        }
+    }
+    LaunchedEffect(Unit) { if (enroll && !automatic) submit("status") }
+    GlassOverlay(onDismiss = close) {
+        CloseRow(close)
+        Title(L(if (register) "E-mail de recuperação" else "Esqueci meu código"))
+        if (done) {
+            Body(L(if (register) "E-mail confirmado." else "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam."))
+            if (register && !needsPin) Body(L("Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código."))
+            if (register) LinkButton(L("Esqueci meu código")) { register = false; done = false; challenge = false; otp = "" }
+            PrismButton(L("Pronto")) { close() }
+        } else {
+            if (challenge) {
+                Body(L("Digite os 6 números do e-mail em até 10 minutos."))
+                Body(email)
+                GlassField(otp, { if (!busy) otp = it.filter { c -> c in '0'..'9' } }, "000000", 6, KeyboardType.Number)
+                if (needsPin) GlassField(pin, { if (!busy) pin = it.filter { c -> c in '0'..'9' } }, L("Digite seu PIN"), 6, KeyboardType.NumberPassword)
+            } else {
+                Body(L(if (register) "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN." else "Informe o e-mail confirmado para receber seu código vitalício."))
+                GlassField(email, { if (!busy) email = it }, "nome@exemplo.com", 254, KeyboardType.Email)
+            }
+            ErrorText(error)
+            if (busy) Busy()
+            else {
+                PrismButton(L(if (challenge) "Confirmar" else "Enviar por e-mail")) {
+                    submit(if (!register) "recover" else if (challenge) "confirm" else "start")
+                }
+                if (challenge) {
+                    LinkButton(L("Reenviar")) { submit("start") }
+                    LinkButton(L("Voltar")) { challenge = false; otp = ""; pin = ""; error = null }
+                }
+                LinkButton(L("Agora não")) { close() }
             }
         }
     }

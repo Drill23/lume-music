@@ -272,6 +272,12 @@ final class HomeStore: ObservableObject {
     return ["pop", "hiphop", "rock"].compactMap { id in MusicGenre.all.first { $0.id == id } }
   }
 
+  func onboardingPreferencesChanged() {
+    let ids = Set(preferredGenres().map(\.id))
+    genreMixes = genreMixes.filter { mix in ids.contains { mix.id == "genre_" + $0 } }
+    Task { await refreshGenreMixes() }
+  }
+
   private func reloadGenreMixesFromCache() {
     let genres = preferredGenres()
     guard !genres.isEmpty else { return }
@@ -280,7 +286,7 @@ final class HomeStore: ObservableObject {
       for g in genres {
         if let t = await ChartsService.shared.cachedGenreSongs(g) { out.append(Self.mix(for: g, tracks: t)) }
       }
-      if genreMixes.isEmpty, !out.isEmpty { genreMixes = out }
+      if genreMixes.isEmpty, !out.isEmpty, genres.map(\.id) == preferredGenres().map(\.id) { genreMixes = out }
     }
   }
 
@@ -299,6 +305,6 @@ final class HomeStore: ObservableObject {
       return out
     }
     let mixes = results.sorted { $0.0 < $1.0 }.compactMap(\.1)
-    if !mixes.isEmpty { genreMixes = mixes }
+    if !mixes.isEmpty, genres.map(\.id) == preferredGenres().map(\.id) { genreMixes = mixes }
   }
 }

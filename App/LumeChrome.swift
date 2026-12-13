@@ -334,6 +334,8 @@ private final class KeyboardTapDelegate: NSObject, UIGestureRecognizerDelegate {
     editingAtTouchStart = UIResponder.lmCurrentFirstResponder()
     guard let active = editingAtTouchStart, active is UITextField || active is UITextView else { return false }
     if let activeView = active as? UIView, let win = touch.window {
+      // O teclado pode ter janela própria. Nunca interpretar a digitação como toque externo.
+      guard activeView.window === win, !(activeView is AccessKeyboard.Field) else { return false }
       let pt = touch.location(in: win)
       let activeRect = activeView.convert(activeView.bounds, to: win).insetBy(dx: -18, dy: -18)
       if activeRect.contains(pt) { return false }

@@ -1630,5 +1630,14 @@
   "Trocar estilo": "Ubah gaya",
   "Carregando…": "Memuat…",
   "Sem músicas por aqui": "Tidak ada lagu",
-  "Volte e escolha outra opção.": "Kembali dan pilih opsi lain."
+  "Volte e escolha outra opção.": "Kembali dan pilih opsi lain.",
+  "E-mail de recuperação": "Email pemulihan",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "Verifikasi email agar kode seumur hidup bisa dipulihkan tanpa PIN.",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "Masukkan email terverifikasi untuk menerima kode seumur hidup.",
+  "Digite os 6 números do e-mail em até 10 minutos.": "Masukkan 6 angka dari email dalam 10 menit.",
+  "Enviar por e-mail": "Kirim email",
+  "Reenviar": "Kirim ulang",
+  "E-mail confirmado.": "Email terverifikasi.",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "Jika alamat terdaftar, kami akan mengirim kode. Periksa juga spam.",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "Buat PIN di Pengaturan › Akses Anda untuk melindungi kode."
 }

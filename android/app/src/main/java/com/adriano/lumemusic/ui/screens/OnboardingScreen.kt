@@ -37,6 +37,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -159,13 +162,15 @@ object Onboarding {
     fun isDone(c: Context) = prefs(c).getBoolean("onboarded", false)
     fun setDone(c: Context) = prefs(c).edit().putBoolean("onboarded", true).apply()
     /** Grava os ids (ex. "sertanejo", "rock") na chave única `lume.onboarding.genres` — a mesma que a Home lê. */
-    fun saveGenres(c: Context, ids: Set<String>) = prefs(c).edit().putStringSet(com.adriano.lumemusic.ui.OnboardingGenres.KEY, ids).apply()
-    fun genres(c: Context): Set<String> = (prefs(c).getStringSet(com.adriano.lumemusic.ui.OnboardingGenres.KEY, null) ?: emptySet()).toSet()
+    fun saveGenres(c: Context, ids: Set<String>) = prefs(c).edit()
+        .putStringSet(com.adriano.lumemusic.ui.OnboardingGenres.KEY, ids)
+        .putString(com.adriano.lumemusic.ui.OnboardingGenres.ORDER, ids.joinToString(",")).apply()
+    fun genres(c: Context): Set<String> = com.adriano.lumemusic.ui.OnboardingGenres.selected(c).mapTo(linkedSetOf()) { it.id }
     fun saveArtists(c: Context, names: Set<String>) = prefs(c).edit().putStringSet("artists", names).apply()
-    fun artists(c: Context): Set<String> = prefs(c).getStringSet("artists", emptySet()) ?: emptySet()
+    fun artists(c: Context): Set<String> = (prefs(c).all["artists"] as? Set<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
 }
 
-private enum class Step(val palette: Float) { WELCOME(0f), ACCESS(1f), GENRES(2f), ARTISTS(3f), IMPORT(4f), DONE(5f) }
+private enum class Step(val palette: Float) { WELCOME(0f), ACCESS(1f), GENRES(2f), ARTISTS(3f), APPEARANCE(3.5f), IMPORT(4f), DONE(5f) }
 
 // ============================================================ marca
 
@@ -264,16 +269,18 @@ fun OnboardingScreen(onFinished: () -> Unit) {
     val scope = rememberCoroutineScope()
     val accessState by Access.service.state.collectAsState()
     // v2.3: o teste grátis automático substitui o passo do código; ele volta só se o painel desligou o teste.
-    LaunchedEffect(Unit) { com.adriano.lumemusic.ui.UpgradeModel.runTrial() }
+    val replay = remember { Onboarding.isDone(ctx) }
+    LaunchedEffect(Unit) { if (!replay) com.adriano.lumemusic.ui.UpgradeModel.runTrial() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lstate by lifecycle.currentStateAsState()
     val running = lstate.isAtLeast(Lifecycle.State.RESUMED)
 
-    var steps by remember { mutableStateOf(listOf(Step.WELCOME, Step.GENRES, Step.ARTISTS, Step.IMPORT, Step.DONE)) }
+    var steps by remember { mutableStateOf(listOf(Step.WELCOME, Step.GENRES, Step.ARTISTS, Step.APPEARANCE, Step.IMPORT, Step.DONE)) }
     var index by remember { mutableIntStateOf(0) }
     var forward by remember { mutableStateOf(true) }
-    val selectedGenres = remember { mutableStateListOf<String>() }
-    val selectedArtists = remember { mutableStateListOf<String>() }
+    val selectedGenres = remember { mutableStateListOf<String>().also { it.addAll(Onboarding.genres(ctx)) } }
+    val previousArtists = remember { Onboarding.artists(ctx) }
+    val selectedArtists = remember { mutableStateListOf<String>().also { it.addAll(previousArtists) } }
     var ripple by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     var openImport by remember { mutableStateOf(false) }
@@ -287,7 +294,8 @@ fun OnboardingScreen(onFinished: () -> Unit) {
     DisposableEffect(Unit) { SoundFX.begin(); SoundFX.holdOpen = true; onDispose { SoundFX.end() } }
 
     fun go(delta: Int) {
-        val target = (index + delta).coerceIn(0, steps.size - 1)
+        var target = (index + delta).coerceIn(0, steps.size - 1)
+        if (steps[target] == Step.ARTISTS && chosenGenres.isEmpty()) target += if (delta < 0) -1 else 1
         if (target == index) return
         forward = delta > 0
         SoundFX.play(SoundFX.Effect.WHOOSH); SoundFX.resetScale(); Haptics.light()
@@ -296,14 +304,18 @@ fun OnboardingScreen(onFinished: () -> Unit) {
     }
     val canGoBack = index > 0 && step != Step.ACCESS && step != Step.DONE && steps[index - 1] != Step.ACCESS && steps[index - 1] != Step.WELCOME
     val canSkip = step == Step.GENRES || step == Step.ARTISTS || step == Step.IMPORT
-    fun skip() { if (step == Step.GENRES && selectedGenres.isEmpty()) go(steps.size - 1 - index) else go(1) }
+    fun skip() = go(1)
+    androidx.activity.compose.BackHandler(enabled = canGoBack || replay) {
+        if (!loading && canGoBack) go(-1)
+        else if (replay && !loading) onFinished()
+    }
 
     fun enterApp() {
         Onboarding.setDone(ctx)
         Onboarding.saveGenres(ctx, LinkedHashSet(selectedGenres))
         Onboarding.saveArtists(ctx, LinkedHashSet(selectedArtists))
         com.adriano.lumemusic.ui.HomeStore.onboardingGenresChanged()
-        for (n in selectedArtists) if (!LibraryStore.isFollowing(n)) LibraryStore.toggleFollow(n)
+        for (n in selectedArtists) if (n !in previousArtists && !LibraryStore.isFollowing(n)) LibraryStore.toggleFollow(n)
         SoundFX.play(SoundFX.Effect.CHORD); Haptics.success()
         loading = true
     }
@@ -374,7 +386,9 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                             Step.WELCOME -> WelcomeStep(markCY, {
                                 SoundFX.play(SoundFX.Effect.TAP)
                                 scope.launch {
+                                    if (replay) { go(1); return@launch }
                                     com.adriano.lumemusic.ui.UpgradeModel.awaitTrial()
+                                    if (index != 0) return@launch
                                     if (com.adriano.lumemusic.ui.UpgradeModel.trialNeedsCodeStep() && !steps.contains(Step.ACCESS)) steps = steps.toMutableList().also { it.add(1, Step.ACCESS) }
                                     go(1)
                                 }
@@ -386,6 +400,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                             }
                             Step.GENRES -> GenresStep(selectedGenres) { go(1) }
                             Step.ARTISTS -> ArtistsStep(chosenGenres, selectedArtists) { go(1) }
+                            Step.APPEARANCE -> AppearanceStep { go(1) }
                             Step.IMPORT -> ImportStep(onNext = { go(1) })
                             Step.DONE -> DoneStep(markCY, chosenGenres, selectedArtists.size) { enterApp() }
                         }
@@ -468,6 +483,65 @@ private fun WordLine(words: List<String>, offset: Int, prism: Boolean) {
                 style = if (prism) roundedTitle.copy(fontSize = 38.sp, brush = textBrush) else roundedTitle.copy(fontSize = 38.sp, color = Theme.text),
             )
         }
+    }
+}
+
+@Composable
+private fun AppearanceStep(onNext: () -> Unit) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.weight(1f).widthIn(max = 510.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+            Text(L("Aparência"), Modifier.fillMaxWidth(), style = roundedTitle.copy(fontSize = 28.sp, color = Theme.text), textAlign = TextAlign.Center)
+            Row(Modifier.fillMaxWidth().background(Theme.canvasRaised, RoundedCornerShape(26.dp)).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(15.dp)) {
+                Box(Modifier.size(62.dp).background(Brush.sweepGradient(Theme.prismColors + Theme.prismColors.first()), CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(22.dp).background(Theme.canvasRaised, CircleShape))
+                    Box(Modifier.size(12.dp).background(Theme.text, CircleShape))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("Lume Music", style = Theme.font(18f, FontWeight.Bold, Theme.text))
+                    Row(Modifier.widthIn(max = 150.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        val levels = listOf(5, 10, 6, 17, 12, 19, 8, 6, 13)
+                        repeat(26) { i ->
+                            Box(Modifier.weight(1f).padding(horizontal = 0.8.dp).height(levels[i % levels.size].dp)
+                                .background(if (i < 16) Theme.accent else Theme.fillStrong, CircleShape))
+                        }
+                    }
+                }
+                Box(Modifier.size(34.dp).background(Theme.text, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(sf("play.fill"), null, tint = Theme.canvasRaised, modifier = Modifier.size(23.dp))
+                }
+            }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Theme.canvasRaised).selectableGroup()) {
+                AppearanceChoice("auto", L("Automático"), "sparkles", Color(0xFF398BB6))
+                Spacer(Modifier.padding(start = 70.dp).fillMaxWidth().height(1.dp).background(Theme.hairline))
+                AppearanceChoice("light", L("Claro"), "sun.max.fill", Color(0xFFE99432))
+                Spacer(Modifier.padding(start = 70.dp).fillMaxWidth().height(1.dp).background(Theme.hairline))
+                AppearanceChoice("dark", L("Escuro"), "moon.stars.fill", Color(0xFF8469DB))
+            }
+        }
+        PrismCta(L("Continuar"), "arrow.right", 54, modifier = Modifier.padding(horizontal = 28.dp).padding(top = 10.dp, bottom = 32.dp)) { onNext() }
+    }
+}
+
+@Composable
+private fun AppearanceChoice(id: String, title: String, symbol: String, tint: Color) {
+    val ctx = LocalContext.current
+    val selected = AppModel.appearance == id
+    Row(Modifier.fillMaxWidth().selectable(selected, role = androidx.compose.ui.semantics.Role.RadioButton) {
+        SoundFX.play(SoundFX.Effect.SELECT)
+        Haptics.light()
+        AppModel.setAppearance(ctx, id)
+    }.padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(38.dp).background(tint.copy(alpha = 0.18f), CircleShape).border(1.dp, tint.copy(alpha = 0.32f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(sf(symbol), null, tint = Theme.text, modifier = Modifier.size(21.dp))
+        }
+        Text(title, Modifier.weight(1f), style = Theme.font(17f, FontWeight.SemiBold, Theme.text))
+        if (selected) Icon(sf("checkmark.circle.fill"), null, tint = Theme.accent, modifier = Modifier.size(25.dp))
+        else Box(Modifier.size(21.dp).border(1.5.dp, Theme.secondary, CircleShape))
     }
 }
 

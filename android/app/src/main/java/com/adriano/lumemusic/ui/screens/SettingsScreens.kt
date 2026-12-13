@@ -389,6 +389,8 @@ fun SettingsScreen(bottomInset: Dp) {
                 SettingsDivider()
                 SettingsToggleRow("sparkles", SettingsTint.peach, L("Abertura animada"), null, s.introEnabled) { s.introEnabled = it }
                 SettingsDivider()
+                SettingsNavRow("play.fill", SettingsTint.pink, L("Rever apresentação")) { AppModel.replayOnboarding = true }
+                SettingsDivider()
                 SettingsNavRow("globe", SettingsTint.blue, L("Idioma"), if (com.adriano.lumemusic.i18n.Lang.preference == com.adriano.lumemusic.i18n.Lang.AUTO) L("Automático") else com.adriano.lumemusic.i18n.Lang.languages.firstOrNull { it.code == com.adriano.lumemusic.i18n.Lang.preference }?.name) { AppModel.push(LumeRoute.Language) }
                 SettingsDivider()
                 val rs = com.adriano.lumemusic.engine.RegionService

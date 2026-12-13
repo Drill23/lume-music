@@ -1630,5 +1630,14 @@
   "Trocar estilo": "تغيير النمط",
   "Carregando…": "جارٍ التحميل…",
   "Sem músicas por aqui": "لا توجد أغانٍ متاحة",
-  "Volte e escolha outra opção.": "ارجع واختر خيارًا آخر."
+  "Volte e escolha outra opção.": "ارجع واختر خيارًا آخر.",
+  "E-mail de recuperação": "بريد الاسترداد",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "أكّد بريدك لاسترداد رمزك الدائم حتى بدون رقم سري.",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "أدخل بريدك المؤكد لتلقي رمزك الدائم.",
+  "Digite os 6 números do e-mail em até 10 minutos.": "أدخل الأرقام الستة المرسلة خلال 10 دقائق.",
+  "Enviar por e-mail": "إرسال بالبريد",
+  "Reenviar": "إعادة الإرسال",
+  "E-mail confirmado.": "تم تأكيد البريد.",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "إذا كان العنوان مسجلاً فسنرسل الرمز. راجع البريد غير المرغوب فيه.",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "أنشئ رقمًا سريًا في الإعدادات › وصولك لحماية الرمز."
 }

@@ -90,6 +90,7 @@ object AppModel {
     private var lastFeedLoad = 0L
 
     /** Aparência: "auto" (sistema), "light" ou "dark". */
+    var replayOnboarding by mutableStateOf(false)
     var appearance by mutableStateOf("auto"); private set
 
     fun loadPrefs(ctx: android.content.Context) {

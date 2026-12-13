@@ -120,7 +120,8 @@ fun RootScreen() {
     val bottomInset = if (imeOpen) Chrome.breathing else Chrome.bottomInset(navigationBarBottomDp(), hasTrack)
     val density = LocalDensity.current
     val appCtx = androidx.compose.ui.platform.LocalContext.current
-    var onboarding by remember { androidx.compose.runtime.mutableStateOf(LibraryStore.introEnabled && !com.adriano.lumemusic.ui.screens.Onboarding.isDone(appCtx)) }
+    var firstSetup by remember { androidx.compose.runtime.mutableStateOf(!com.adriano.lumemusic.ui.screens.Onboarding.isDone(appCtx)) }
+    val onboarding = firstSetup || AppModel.replayOnboarding
 
     // Permissão de notificações (Android 13+): só depois do onboarding, na primeira vez que uma música começa a tocar.
     val notifLauncher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
@@ -192,7 +193,10 @@ fun RootScreen() {
 
             Toast(Modifier.align(Alignment.TopCenter).zIndex(50f))
 
-            if (onboarding) com.adriano.lumemusic.ui.screens.OnboardingScreen { onboarding = false }
+            if (onboarding) com.adriano.lumemusic.ui.screens.OnboardingScreen {
+                firstSetup = false
+                AppModel.replayOnboarding = false
+            }
             else com.adriano.lumemusic.ui.screens.AccessGateScreen()
 
             // Pop-ups de boas-vindas, upgrade, pagamento, PIN, transferência e atualização (sempre por cima de tudo).

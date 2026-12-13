@@ -1630,5 +1630,14 @@
   "Trocar estilo": "Змінити стиль",
   "Carregando…": "Завантаження…",
   "Sem músicas por aqui": "Немає доступних пісень",
-  "Volte e escolha outra opção.": "Поверніться й виберіть інший варіант."
+  "Volte e escolha outra opção.": "Поверніться й виберіть інший варіант.",
+  "E-mail de recuperação": "Пошта для відновлення",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "Підтвердьте пошту для відновлення безстрокового коду навіть без PIN.",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "Вкажіть підтверджену пошту для отримання безстрокового коду.",
+  "Digite os 6 números do e-mail em até 10 minutos.": "Введіть 6 цифр із листа протягом 10 хвилин.",
+  "Enviar por e-mail": "Надіслати поштою",
+  "Reenviar": "Надіслати ще раз",
+  "E-mail confirmado.": "Пошту підтверджено.",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "Якщо адресу зареєстровано, ми надішлемо код. Перевірте також спам.",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "Створіть PIN у розділі Налаштування › Ваш доступ, щоб захистити код."
 }

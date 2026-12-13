@@ -1630,5 +1630,14 @@
   "Trocar estilo": "Byt stil",
   "Carregando…": "Läser in…",
   "Sem músicas por aqui": "Inga låtar tillgängliga",
-  "Volte e escolha outra opção.": "Gå tillbaka och välj ett annat alternativ."
+  "Volte e escolha outra opção.": "Gå tillbaka och välj ett annat alternativ.",
+  "E-mail de recuperação": "E-post för återställning",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "Bekräfta din e-post för att återfå din livstidskod även utan PIN.",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "Ange din bekräftade e-post för att få livstidskoden.",
+  "Digite os 6 números do e-mail em até 10 minutos.": "Ange mejlets 6 siffror inom 10 minuter.",
+  "Enviar por e-mail": "Skicka med e-post",
+  "Reenviar": "Skicka igen",
+  "E-mail confirmado.": "E-post bekräftad.",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "Om adressen är registrerad skickar vi koden. Kolla även skräppost.",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "Skapa en PIN under Inställningar › Din åtkomst för att skydda koden."
 }

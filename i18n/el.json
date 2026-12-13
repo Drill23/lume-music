@@ -1630,5 +1630,14 @@
   "Trocar estilo": "Αλλαγή στιλ",
   "Carregando…": "Φόρτωση…",
   "Sem músicas por aqui": "Δεν υπάρχουν τραγούδια",
-  "Volte e escolha outra opção.": "Επιστρέψτε και επιλέξτε κάτι άλλο."
+  "Volte e escolha outra opção.": "Επιστρέψτε και επιλέξτε κάτι άλλο.",
+  "E-mail de recuperação": "Email ανάκτησης",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "Επιβεβαιώστε το email για ανάκτηση του ισόβιου κωδικού ακόμη και χωρίς PIN.",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "Εισαγάγετε το επιβεβαιωμένο email για να λάβετε τον ισόβιο κωδικό.",
+  "Digite os 6 números do e-mail em até 10 minutos.": "Εισαγάγετε τα 6 ψηφία του email εντός 10 λεπτών.",
+  "Enviar por e-mail": "Αποστολή με email",
+  "Reenviar": "Νέα αποστολή",
+  "E-mail confirmado.": "Το email επιβεβαιώθηκε.",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "Αν το email είναι καταχωρισμένο, θα στείλουμε τον κωδικό. Ελέγξτε και τα ανεπιθύμητα.",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "Φτιάξτε PIN στις Ρυθμίσεις › Η πρόσβασή σας για προστασία του κωδικού."
 }

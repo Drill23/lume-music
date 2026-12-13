@@ -56,7 +56,10 @@ final class SoundFX {
       try engine.start()
       started = true
     } catch {
-      started = false
+      let keepOpen = holdOpen
+      end()
+      holdOpen = keepOpen
+      return
     }
     prewarm()
   }
@@ -65,7 +68,7 @@ final class SoundFX {
   func end() {
     holdOpen = false
     idleTask?.cancel()
-    guard started else { return }
+    guard started || !voices.isEmpty || previousCategory != nil else { return }
     voices.forEach { $0.stop() }
     engine.stop()
     for v in voices { engine.detach(v) }
@@ -92,14 +95,19 @@ final class SoundFX {
   func play(_ effect: Effect) {
     if !started { begin() }
     guard started else { return }
+    // Depois de uma interrupção de áudio, o motor pode estar preparado mas parado.
+    if !engine.isRunning {
+      do { try engine.start() } catch { return }
+    }
     let buffer: AVAudioPCMBuffer?
     switch effect {
     case .tap:
       buffer = makeBuffer("tap") { self.plink(freq: 1318.51, length: 0.5, decay: 0.16) }
     case .select:
-      let f = scale[scaleIndex % scale.count]
+      let note = scaleIndex % scale.count
+      let f = scale[note]
       scaleIndex += 1
-      buffer = makeBuffer("sel\(scaleIndex % scale.count)") { self.plink(freq: f, length: 0.8, decay: 0.26) }
+      buffer = makeBuffer("sel\(note)") { self.plink(freq: f, length: 0.8, decay: 0.26) }
     case .deselect:
       buffer = makeBuffer("desel") { self.plink(freq: 392.0, length: 0.4, decay: 0.12, gain: 0.7) }
     case .whoosh:
@@ -140,6 +148,7 @@ final class SoundFX {
   private func bufferExists(_ e: Effect) -> Bool {
     switch e {
     case .tap: return makeBuffer("tap") { self.plink(freq: 1318.51, length: 0.5, decay: 0.16) } != nil
+    case .select: return makeBuffer("sel0") { self.plink(freq: self.scale[0], length: 0.8, decay: 0.26) } != nil
     case .whoosh: return makeBuffer("whoosh") { self.whoosh() } != nil
     default: return true
     }

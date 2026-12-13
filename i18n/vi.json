@@ -1630,5 +1630,14 @@
   "Trocar estilo": "Đổi phong cách",
   "Carregando…": "Đang tải…",
   "Sem músicas por aqui": "Không có bài hát",
-  "Volte e escolha outra opção.": "Quay lại và chọn mục khác."
+  "Volte e escolha outra opção.": "Quay lại và chọn mục khác.",
+  "E-mail de recuperação": "Email khôi phục",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "Xác minh email để khôi phục mã trọn đời ngay cả khi chưa có PIN.",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "Nhập email đã xác minh để nhận mã trọn đời.",
+  "Digite os 6 números do e-mail em até 10 minutos.": "Nhập 6 số trong email trong vòng 10 phút.",
+  "Enviar por e-mail": "Gửi email",
+  "Reenviar": "Gửi lại",
+  "E-mail confirmado.": "Đã xác minh email.",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "Nếu email đã đăng ký, chúng tôi sẽ gửi mã. Hãy kiểm tra cả thư rác.",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "Tạo PIN ở Cài đặt › Quyền truy cập để bảo vệ mã."
 }

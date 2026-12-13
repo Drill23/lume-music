@@ -1630,5 +1630,14 @@
   "Trocar estilo": "Změnit styl",
   "Carregando…": "Načítání…",
   "Sem músicas por aqui": "Žádné skladby nejsou k dispozici",
-  "Volte e escolha outra opção.": "Vraťte se a vyberte jinou možnost."
+  "Volte e escolha outra opção.": "Vraťte se a vyberte jinou možnost.",
+  "E-mail de recuperação": "E-mail pro obnovení",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "Ověřte e-mail pro obnovení doživotního kódu i bez PINu.",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "Zadejte ověřený e-mail pro zaslání doživotního kódu.",
+  "Digite os 6 números do e-mail em até 10 minutos.": "Do 10 minut zadejte 6 číslic z e-mailu.",
+  "Enviar por e-mail": "Poslat e-mailem",
+  "Reenviar": "Poslat znovu",
+  "E-mail confirmado.": "E-mail ověřen.",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "Pokud je adresa registrována, zašleme kód. Zkontrolujte i spam.",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "V Nastavení › Váš přístup vytvořte PIN pro ochranu kódu."
 }

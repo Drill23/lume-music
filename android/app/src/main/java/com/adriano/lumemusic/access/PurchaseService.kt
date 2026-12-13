@@ -273,6 +273,32 @@ class PurchaseService(
     fun hasRecovery(): Boolean = recoveryQuestion() != null
     /** Este aparelho conhece um PIN (criado/confirmado aqui). */
     fun hasLocalPin(): Boolean = store.get(K_PIN_HASH) != null
+    data class MailState(val verified: Boolean, val needsPin: Boolean)
+    private fun offerKey(code: String) = "lume.mail.offer." + recoveryDigest(access.deviceId(), code)
+    fun mailOffered(code: String) = store.get(offerKey(code)) == "1"
+    fun markMailOffered(code: String) = store.put(offerKey(code), "1")
+
+    suspend fun recoveryMail(action: String, email: String = "", otp: String = "", pin: String = ""): PurchaseResult<MailState> {
+        val url = base()
+        if (url.isEmpty()) return noPanel
+        val fields = mutableMapOf("email" to JsonPrimitive(email.trim()))
+        val token = if (action == "recover") null else {
+            fields["device"] = JsonPrimitive(access.deviceId())
+            if (action == "confirm") {
+                fields["otp"] = JsonPrimitive(otp)
+                fields["pin"] = JsonPrimitive(pin)
+            }
+            access.savedToken() ?: return PurchaseResult.Err("session", L("Ative seu acesso antes de criar o PIN."))
+        }
+        val response = try { http.post("$url/api/purchase/email/$action", JsonObject(fields).toString(), token, 20_000) }
+        catch (_: IOException) { return noNet }
+        if (response.code != 200) return err(response.code, response.body, L("Não foi possível concluir agora. Tente de novo."))
+        val o = runCatching { Json.parseToJsonElement(response.body ?: "") as? JsonObject }.getOrNull() ?: return noNet
+        fun flag(name: String) = (o[name] as? JsonPrimitive)?.booleanOrNull == true
+        if (!flag("ok")) return noNet
+        return PurchaseResult.Ok(MailState(flag("verified"), flag("needsPin")))
+    }
+
     fun recoveryPrompted(): Boolean = store.get(K_REC_PROMPTED) == "1"
     fun setRecoveryPrompted() = store.put(K_REC_PROMPTED, "1")
 

@@ -1630,5 +1630,14 @@
   "Trocar estilo": "スタイルを変更",
   "Carregando…": "読み込み中…",
   "Sem músicas por aqui": "曲がありません",
-  "Volte e escolha outra opção.": "戻って別の項目を選んでください。"
+  "Volte e escolha outra opção.": "戻って別の項目を選んでください。",
+  "E-mail de recuperação": "復旧用メール",
+  "Confirme seu e-mail para recuperar o código vitalício mesmo sem PIN.": "PIN がなくても永久コードを復旧できるよう、メールを認証します。",
+  "Informe o e-mail confirmado para receber seu código vitalício.": "認証済みのメールアドレスを入力すると永久コードが届きます。",
+  "Digite os 6 números do e-mail em até 10 minutos.": "10分以内にメールの6桁を入力してください。",
+  "Enviar por e-mail": "メールで送信",
+  "Reenviar": "再送信",
+  "E-mail confirmado.": "メール認証済みです。",
+  "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam.": "登録済みの場合、コードが届きます。迷惑メールもご確認ください。",
+  "Crie um PIN em Ajustes › Seu acesso para proteger a visualização do código.": "設定 › アクセスから PIN を作成してコードを保護してください。"
 }
