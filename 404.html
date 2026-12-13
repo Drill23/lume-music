@@ -1,14 +1,95 @@
-<!doctype html><html lang="pt-BR"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#06070b"><meta name=robots content="noindex,nofollow"><title>Lume Music · Em manutenção</title><style>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#06070b"><meta name="robots" content="noindex,nofollow"><title>Lume Music · Em manutenção</title><style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100svh;display:grid;grid-template-rows:auto 1fr auto;overflow-x:hidden;color:#fff9f4;background:#06070c;font:16px/1.45 system-ui,-apple-system,sans-serif;letter-spacing:-.025em}header,footer{display:flex;justify-content:space-between;align-items:center;padding:clamp(20px,4vw,56px) 6vw}header strong{display:flex;align-items:center;gap:11px;font-size:20px;letter-spacing:-1px}header span,footer{color:#bfbfc8;font-size:13px}header span:before{content:"";background:#ff9e82;border-radius:9px;width:7px;height:7px;display:inline-block;margin-right:9px}main{align-self:center;padding:50px 5vw 7vh;text-align:center;position:relative;isolation:isolate}
 .orbit{position:absolute;z-index:-1;left:50%;top:43%;width:min(100%,980px);aspect-ratio:1.6;transform:translate(-50%,-50%);background:radial-gradient(closest-side,#05070afc 27%,#1e101eeb 54%,#ac435480 73%,#ff986790 76%,#842b530c 83%,transparent 97%);filter:blur(18px);opacity:.78}
 .orbit:before,.orbit:after{content:"";position:absolute;inset:15% 12%;border-radius:100%;box-shadow:-35px 0 35px #fc9565,0 25px 48px #582bcf,60px -20px 50px #f14169;animation:orbit 14s ease-in-out infinite alternate;transform:rotate(-13deg)}.orbit:after{inset:20%;animation-direction:alternate-reverse;opacity:.55}
 h1{font-size:clamp(32px,5.3vw,80px);letter-spacing:-.067em;line-height:1.09;margin:0 0 18px;font-weight:560;text-wrap:balance}p{font-size:clamp(15px,1.55vw,20px);color:#e3dce0;text-wrap:balance;margin:0}#timer{margin:clamp(25px,5vh,55px) auto 0;display:flex;justify-content:center;align-items:flex-start;gap:clamp(10px,2vw,32px);font-variant-numeric:tabular-nums}#timer b,#timer i{font:400 clamp(39px,7.1vw,92px)/1.1 system-ui;font-variant-numeric:tabular-nums;letter-spacing:-.055em}i{opacity:.52}small{display:block;color:#e4d7d9;font-size:12px;letter-spacing:.035em;margin-top:7px}footer{gap:14px;flex-wrap:wrap}svg{height:32px;width:32px}
 @keyframes orbit{to{transform:rotate(12deg) scale(1.05,.92)}}@media(prefers-reduced-motion:reduce){*{animation:none!important}}@media(max-width:640px){.orbit{aspect-ratio:1.1}.orbit:before{inset:10%}header span,footer{font-size:11px}header strong{font-size:17px}}
-</style><header><strong><svg viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="white"/><path fill="#08090c" d="M19 6q2 4 7 6 6 3 2 10-1-4-7-6l-3 11q-2 6-9 4-6-3 0-8 2-2 6-1z"/></svg>Lume Music</strong><span>Em manutenção</span></header>
-<main><div class=orbit></div><h1>Voltamos às 8h.</h1><p>O site e os downloads reabrem em 13 de dezembro,<br>no horário de Brasília.</p>
-<div id=timer role=timer aria-label="Tempo até a reabertura"><div><b>--</b><small>horas</small></div><i>:</i><div><b>--</b><small>minutos</small></div><i>:</i><div><b>--</b><small>segundos</small></div></div></main>
+</style><style>.locale8{display:inline-flex!important;align-items:center;justify-content:center;position:relative;gap:6px;font:600 13px/1.1 Inter,system-ui,sans-serif;letter-spacing:.02em;flex:0 0 auto;padding:11px 13px;background:#ffffff14;color:inherit;border:1px solid #8887;border-radius:36px;white-space:nowrap}.locale8 span{font:inherit!important}.locale8 svg{display:block!important;width:17px!important;height:17px!important;stroke:currentColor!important}.locale8 select{appearance:auto;cursor:pointer;inset:0;display:block;position:absolute;opacity:0;width:100%;height:100%;font-size:16px}.locale8:hover,.locale8:focus-within{outline:2px solid currentColor;outline-offset:2px}.locale8{margin-inline-start:auto;font-size:13px}header{gap:16px}header .locale8 span::before{display:none}header strong{white-space:nowrap}html:not(:lang(pt)) h1{font-size:clamp(38px,7vw,108px);overflow-wrap:anywhere}#timer small{letter-spacing:normal;text-transform:none}#timer{max-width:100%}#timer>div{min-width:0}#timer small{overflow-wrap:anywhere}@media(max-width:680px){header>span{display:none}header{gap:9px}.locale8{font-size:12px!important}header>strong{font-size:16px}footer{font-size:10px}#timer small{font-size:11px}#timer{gap:10px}}</style></head><body><header><strong><svg viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="white"></rect><path fill="#08090c" d="M19 6q2 4 7 6 6 3 2 10-1-4-7-6l-3 11q-2 6-9 4-6-3 0-8 2-2 6-1z"></path></svg>Lume Music</strong><span>Em manutenção</span></header>
+<main><div class="orbit"></div><h1>Voltamos às 8h.</h1><p>O site e os downloads reabrem em 13 de dezembro, no horário de Brasília.</p>
+<div id="timer" role="timer" aria-label="Tempo até a reabertura"><div><b>--</b><small>horas</small></div><i>:</i><div><b>--</b><small>minutos</small></div><i>:</i><div><b>--</b><small>segundos</small></div></div></main>
 <footer><span>Lume Music</span><span>13 de dezembro de 2026 · Brasília</span></footer>
+
 <script>
-const launch=1797159600000,base=Number("SERVER_MILLIS")||Date.now(),start=performance.now(),fields=document.querySelectorAll('b');
-function tick(){let t=Math.max(0,Math.ceil((launch-base-performance.now()+start)/1000));[Math.floor(t/3600),Math.floor(t%3600/60),t%60].forEach((n,i)=>fields[i].textContent=String(n).padStart(2,'0'));if(!t){setTimeout(()=>location.replace('https://lume-music-enq.pages.dev/'),1200);return}setTimeout(tick,500)}tick();
-</script></html>
+const launch=1797159600000,base=Date.now(),start=performance.now(),fields=document.querySelectorAll('b');
+function tick(){let t=Math.max(0,Math.ceil((launch-base-performance.now()+start)/1000));[Math.floor(t/3600),Math.floor(t%3600/60),t%60].forEach((n,i)=>fields[i].textContent=String(n).padStart(2,'0'));if(!t){setTimeout(()=>location.replace('https://lume-music-enq.pages.dev/'+(/\/tv\/?$/i.test(location.pathname)?'tv':location.search+location.hash)),1200);return}setTimeout(tick,500)}tick();
+</script><script>(()=>{'use strict';
+const settings={"raw":["Lume Music · Em manutenção","Em manutenção","Voltamos às 8h.","O site e os downloads reabrem em 13 de dezembro, no horário de Brasília.","Tempo até a reabertura","horas","minutos","segundos","13 de dezembro de 2026 · Brasília","Idioma"],"options":[{"code":"pt-BR","name":"Português (Brasil)","rtl":false},{"code":"en","name":"English","rtl":false},{"code":"es","name":"Español","rtl":false},{"code":"fr","name":"Français","rtl":false},{"code":"de","name":"Deutsch","rtl":false},{"code":"it","name":"Italiano","rtl":false},{"code":"nl","name":"Nederlands","rtl":false},{"code":"pl","name":"Polski","rtl":false},{"code":"ru","name":"Русский","rtl":false},{"code":"uk","name":"Українська","rtl":false},{"code":"tr","name":"Türkçe","rtl":false},{"code":"ar","name":"العربية","rtl":true},{"code":"hi","name":"हिन्दी","rtl":false},{"code":"zh-Hans","name":"简体中文","rtl":false},{"code":"zh-Hant","name":"繁體中文","rtl":false},{"code":"ja","name":"日本語","rtl":false},{"code":"ko","name":"한국어","rtl":false},{"code":"id","name":"Bahasa Indonesia","rtl":false},{"code":"vi","name":"Tiếng Việt","rtl":false},{"code":"th","name":"ไทย","rtl":false},{"code":"sv","name":"Svenska","rtl":false},{"code":"el","name":"Ελληνικά","rtl":false},{"code":"ro","name":"Română","rtl":false},{"code":"cs","name":"Čeština","rtl":false}],"wait":{"pt-BR":["Lume Music · Em manutenção","Em manutenção","Voltamos às 8h.","O site e os downloads reabrem em 13 de dezembro, no horário de Brasília.","Tempo até a reabertura","horas","minutos","segundos","13 de dezembro de 2026 · Brasília","Idioma","Automático"],"en":["Lume Music · Under maintenance","Under maintenance","Back at 8 AM.","The site and downloads reopen on December 13 at 8 AM Brasília time.","Time until reopening","hours","minutes","seconds","December 13, 2026 · Brasilia","Language","Automatic"],"es":["Lume Music · En mantenimiento","En mantenimiento","Volvemos a las 8:00.","El sitio y las descargas vuelven a estar disponibles el 13 de diciembre a las 8:00, hora de Brasilia.","Tiempo hasta la reapertura","horas","minutos","segundos","13 de diciembre de 2026 · Brasilia","Idioma","Automático"],"fr":["Lume Music · En maintenance","En maintenance","Retour à 8 h.","Le site Web et les téléchargements rouvriront le 13 décembre, heure de Brasilia.","Temps jusqu'à la réouverture","heures","minutes","secondes","13 décembre 2026 · Brasilia","Langue","Automatique"],"de":["Lume Music · In Wartung","Unter Wartung","Ab 8 Uhr wieder da.","Die Website und die Downloads werden am 13. Dezember, brasilianischer Zeit, wieder geöffnet.","Zeit bis zur Wiedereröffnung","Stunden","Minuten","Sekunden","13. Dezember 2026 · Brasilia","Sprache","Automatisch"],"it":["Lume Music · In manutenzione","In manutenzione","Torniamo alle 8.","Il sito web e i download riapriranno il 13 dicembre, ora di Brasilia.","Tempo alla riapertura","ore","minuti","secondi","13 dicembre 2026 · Brasilia","Lingua","Automatico"],"nl":["Lume Music · In onderhoud","Onder onderhoud","Terug om 8 uur.","De website en downloads gaan weer open op 13 december, Brasilia-tijd.","Tijd tot heropening","uur","minuten","seconden","13 december 2026 · Brazilië","Taal","Automatisch"],"pl":["Lume Music · W trakcie konserwacji","W trakcie konserwacji","Wracamy o 8:00.","Strona internetowa i pliki do pobrania zostaną ponownie otwarte 13 grudnia czasu brazylijskiego.","Czas do ponownego otwarcia","godziny","minuty","sekundy","13 grudnia 2026 · Brazylia","Język","Automatycznie"],"ru":["Lume Music · На техническом обслуживании","На техническом обслуживании","Вернёмся в 8:00.","Веб-сайт и загрузка возобновятся 13 декабря по времени Бразилиа.","Время до открытия","часы","минуты","секунды","13 декабря 2026 г. · Бразилиа","Язык","Автоматически"],"uk":["Lume Music · Технічне обслуговування","На техобслуговуванні","Повернемося о 8:00.","Веб-сайт і завантаження знову відкриються 13 грудня за бразильським часом.","Час до повторного відкриття","години","хвилин","секунд","13 грудня 2026 · Бразиліа","Мова","Автоматично"],"tr":["Lume Music · Bakımda","Bakımda","Saat 08.00’de dönüyoruz.","Web sitesi ve indirmeler Brezilya saatiyle 13 Aralık'ta yeniden açılıyor.","Yeniden açılmaya kadar süre","saat","dakika","saniye","13 Aralık 2026 · Brezilya","Dil","Otomatik"],"ar":["Lume Music · تحت الصيانة","تحت الصيانة","نعود الساعة ٨ صباحًا.","سيتم إعادة فتح الموقع والتنزيلات في 13 ديسمبر بتوقيت برازيليا.","الوقت حتى إعادة الافتتاح","ساعات","دقائق","ثواني","13 ديسمبر 2026 · برازيليا","اللغة","تلقائي"],"hi":["Lume Music · रखरखाव के तहत","रखरखाव के तहत","सुबह 8 बजे वापस आएँगे।","वेबसाइट और डाउनलोड 13 दिसंबर, ब्रासीलिया समयानुसार फिर से खुलेंगे।","दोबारा खुलने तक का समय","घंटे","मिनट","सेकंड","दिसम्बर 13, 2026 · ब्रासीलिया","भाषा","स्वचालित"],"zh-Hans":["Lume Music · 维护中","维护中","早上 8 点重新开放。","该网站和下载将于巴西利亚时间 12 月 13 日重新开放。","距离重新开放时间","小时","分钟","秒","2026 年 12 月 13 日·巴西利亚","语言","自动"],"zh-Hant":["Lume Music · 維護中","維護中","早上 8 點重新開放。","該網站和下載將於巴西利亞時間 12 月 13 日重新開放。","距離重新開放時間","小時","分分鐘","秒","2026 年 12 月 13 日·巴西利亞","語言","自動"],"ja":["Lume Music · メンテナンス中","メンテナンス中","朝8時に再開します。","ウェブサイトとダウンロードはブラジリア時間 12 月 13 日に再開されます。","再開までの時間","時間","分","秒","2026 年 12 月 13 日 · ブラジリア","言語","自動"],"ko":["Lume Music · 점검 중","유지보수 중","오전 8시에 다시 만나요.","웹사이트와 다운로드는 브라질 시간 기준 12월 13일에 다시 열립니다.","재개까지 남은 시간","시간","분","초","2026년 12월 13일 · 브라질리아","언어","자동"],"id":["Lume Music · Sedang dalam pemeliharaan","Sedang dalam pemeliharaan","Kembali pukul 08.00.","Situs web dan pengunduhan dibuka kembali pada 13 Desember waktu Brasília.","Waktunya sampai pembukaan kembali","jam","menit","detik","13 Desember 2026 · Brasilia","Bahasa","Otomatis"],"vi":["Lume Music · Đang bảo trì","Đang bảo trì","Trở lại lúc 8 giờ sáng.","Trang web và các bản tải xuống sẽ mở cửa trở lại vào ngày 13 tháng 12, giờ Brasília.","Thời gian cho đến khi mở cửa trở lại","giờ","phút","giây","Ngày 13 tháng 12 năm 2026 · Brasília","Ngôn ngữ","Tự động"],"th":["Lume Music · อยู่ระหว่างการบำรุงรักษา","อยู่ระหว่างการบำรุงรักษา","กลับมาเวลา 08.00 น.","เว็บไซต์และการดาวน์โหลดจะเปิดอีกครั้งในวันที่ 13 ธันวาคม ตามเวลาบราซิเลีย","ถึงเวลาเปิดใหม่.","ชั่วโมง","นาที","วินาที","13 ธันวาคม 2026 · บราซิเลีย","ภาษา","อัตโนมัติ"],"sv":["Lume Music · Under underhåll","Under underhåll","Tillbaka kl. 08.00.","Webbplatsen och nedladdningarna öppnar igen den 13 december, brasiliansk tid.","Tid till återöppning","timmar","minuter","sekunder","13 december 2026 · Brasilia","Språk","Automatiskt"],"el":["Lume Music · Υπό συντήρηση","Υπό συντήρηση","Επιστρέφουμε στις 08:00.","Ο ιστότοπος και οι λήψεις ανοίγουν ξανά στις 13 Δεκεμβρίου, ώρα Μπραζίλια.","Χρόνος μέχρι την επαναλειτουργία","ώρες","λεπτά","δευτερόλεπτα","13 Δεκεμβρίου 2026 · Μπραζίλια","Γλώσσα","Αυτόματα"],"ro":["Lume Music · În întreținere","În întreținere","Revenim la ora 8:00.","Site-ul și descărcările se redeschid pe 13 decembrie, ora Brasília.","Timp până la redeschidere","ore","minute","secunde","13 decembrie 2026 · Brasilia","Limbă","Automat"],"cs":["Lume Music · Probíhá údržba","Probíhá údržba","Vrátíme se v 8:00.","Webové stránky a stahování se znovu otevřou 13. prosince brazilského času.","Čas do znovuotevření","hodin","minut","sekund","13. prosince 2026 · Brasilia","Jazyk","Automaticky"]}},raw=settings.raw,options=settings.options,root=document.documentElement,waiting=!!settings.wait;
+function matchCode(tag){
+ tag=(tag||'').toLowerCase().replaceAll('_','-');
+ if(/^zh($|-)/.test(tag))return /-(tw|hk|mo|hant)(-|$)/.test(tag)?'zh-Hant':'zh-Hans';
+ const token=tag.split('-')[0];
+ return options.find(({code})=>code.toLowerCase().split('-')[0]===token)?.code;
+}
+let choice='';const request=new URL(location.href),key='lume.web.language';
+try{choice=localStorage.getItem(key)||''}catch{}
+if(request.searchParams.has('lang')){
+ const query=request.searchParams.get('lang');
+ if(query==='auto'||options.some(a=>a.code===query)){
+ choice=query==='auto'?'':query;try{localStorage.setItem(key,choice)}catch{}
+ }
+}
+if(!options.some(a=>a.code===choice))choice='';
+let code=choice||[...(navigator.languages||[]),navigator.language].map(matchCode).find(Boolean)||'pt-BR';
+const portuguese='pt-BR';
+const normalize=x=>x.trim().replace(/\s+/g,' ');
+function mount(data){
+ const right=code==='ar';
+ root.lang=code;root.dir=right?'rtl':'ltr';
+ const index=new Map(raw.map((k,i)=>[k,i])),trans=s=>{const i=index.get(normalize(s));return i==null?s:s.replace(s.trim(),()=>data[i]||s.trim())};
+ window.lumeTranslate=trans;
+ if(code!==portuguese){
+ for(const el of document.querySelectorAll('*')){
+   if(el.closest('script,svg,style,noscript,code,select'))continue;
+   if(el.matches('meta[name=description],meta[property="og:description"],meta[property="og:title"]'))el.content=trans(el.content);
+   for(const a of ['title','aria-label','label','placeholder','alt'])if(el.hasAttribute(a))el.setAttribute(a,trans(el.getAttribute(a)));
+   for(const n of el.childNodes)if(n.nodeType===3&&n.nodeValue.trim())n.nodeValue=trans(n.nodeValue);
+ }
+ }
+ const label=document.createElement('label');label.className='locale8';label.dir='ltr';
+ const name=options.find(a=>a.code===code).name;
+ label.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4.2" ry="9"/><path d="M3 12h18"/></svg><span></span><select></select>';
+ label.querySelector('span').textContent=code==='zh-Hans'?'简':code==='zh-Hant'?'繁':code.slice(0,2).toUpperCase();
+ const lang=label.querySelector('select');lang.setAttribute('aria-label',waiting?data[9]:trans('Idioma'));label.title=lang.getAttribute('aria-label')+' · '+name;
+ lang.add(new Option(data[raw.length]||'Automático',''));
+ for(const item of options){const opt=new Option(item.name,item.code);opt.lang=item.code;opt.dir=item.rtl?'rtl':'ltr';lang.add(opt)}
+ lang.value=choice;
+ lang.onchange=()=>{const next=lang.value;try{localStorage.setItem(key,next)}catch{}
+  const to=new URL(location.href);to.searchParams.set('lang',next||'auto');location.replace(to.href)
+ };
+ const slot=document.querySelector('header .nav__actions')||document.querySelector('header');
+ if(slot)slot.insertBefore(label,slot.lastElementChild);
+ if(waiting){document.querySelector('#timer')?.setAttribute('dir','ltr');return}
+ document.documentElement.style.setProperty('--here',JSON.stringify(' · '+trans('Seu aparelho')));
+ const cap=document.querySelector('#film track');
+ if(cap&&code!==portuguese){cap.srclang=code;cap.label=name;cap.src='lang/'+code+'.vtt';cap.default=true;cap.track.mode='showing'}
+ const legal=document.querySelector('.legal__card');
+ if(legal&&code!==portuguese){
+  const n=document.createElement('p'),back=document.createElement('a');n.className='translationNotice';
+  n.textContent=trans('Tradução automática. Consulte a versão original em português do Brasil.')+' ';
+  back.href='?lang=pt-BR';back.textContent=trans('Ler em português');n.append(back);legal.prepend(n)
+ }
+ const updateLinks=()=>{
+   for(const a of document.querySelectorAll('a[href]')){
+    const h=a.getAttribute('href');
+    if(h==='./'||h.startsWith('./#')||/^(guia|termos)(\.html)?(#|$)/.test(h)){
+      const link=new URL(a.href);
+      if(choice||request.searchParams.has('lang'))link.searchParams.set('lang',choice||'auto');
+      a.href=link.href
+    }
+   }
+ };
+ updateLinks();
+}
+if(waiting){mount(settings.wait[code]||raw);return}
+window.langReady=(async()=>{
+ try{
+ let data=raw;
+ if(code!==portuguese){
+ const res=await fetch('lang/'+code+'.json',{cache:'no-cache'});if(!res.ok)throw Error();
+ data=await res.json();if(!Array.isArray(data)||data.length!==raw.length+1)throw Error()
+ }
+ mount(data)
+ }catch(e){code=portuguese;mount(raw)}finally{root.removeAttribute('data-translating')}
+})();
+})();
+</script></body></html>
