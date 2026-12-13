@@ -1,12 +1,8 @@
 name: Janela de distribuição
 on:
-  schedule:
-    - cron: '13,32,49 10 13 12 *'
-    - cron: '6,24,51 11 13 12 *'
-    - cron: '18 12,14,18 13 12 *'
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: janela-de-distribuicao
   cancel-in-progress: false
@@ -20,4 +16,4 @@ jobs:
       - name: Conferir horário UTC e verificar arquivos
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/distribution.py
+        run: echo "Publicação suspensa até liberação manual."
