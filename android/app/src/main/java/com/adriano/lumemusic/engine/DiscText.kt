@@ -31,7 +31,7 @@ object DiscText {
     }
 
     fun artistMatches(a: String, b: String): Boolean {
-        if (a.equals(b, ignoreCase = true)) return a.isNotEmpty()
+        if (com.adriano.lumemusic.data.ArtistAliases.key(a) == com.adriano.lumemusic.data.ArtistAliases.key(b)) return a.isNotBlank()
         val na = normalize(a)
         val nb = normalize(b)
         if (na.isEmpty() || nb.isEmpty()) return false

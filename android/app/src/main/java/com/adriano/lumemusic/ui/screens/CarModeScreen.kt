@@ -88,6 +88,10 @@ import kotlin.math.abs
 @Composable
 fun CarModeScreen() {
     val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("studio8", 0) }
+    val stages = remember { mapOf(0 to "Capa",13 to "Álbum",1 to "Vinil",3 to "Cassete",15 to "CD Prisma",16 to "CD Carpas",17 to "Espiral",18 to "Água-viva",19 to "Betta",20 to "Íris") }
+    var carStage by remember { mutableStateOf(prefs.getInt("car.stage.v1",0).takeIf { it in stages } ?: 0) }
+    var chooseStage by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var nightSafe by remember { mutableStateOf(false) }
     var showDrawer by remember { mutableStateOf(false) }
@@ -213,6 +217,18 @@ fun CarModeScreen() {
                 }
 
                 Spacer(Modifier.weight(1f))
+                Box {
+                    androidx.compose.material3.IconButton(onClick = { chooseStage=true },modifier=Modifier.size(topBtn).clip(CircleShape).background(Color.White.copy(.11f))) {
+                        Icon(sf("photo.on.rectangle.angled"),L("Palco"),tint=Color.White,modifier=Modifier.size(20.dp))
+                    }
+                    androidx.compose.material3.DropdownMenu(expanded=chooseStage,onDismissRequest={chooseStage=false}) {
+                        stages.forEach { (id, label) ->
+                            androidx.compose.material3.DropdownMenuItem(text={ Text((if(id==carStage) "✓  " else "")+L(label)) },onClick={
+                                chooseStage=false; carStage=id; prefs.edit().putInt("car.stage.v1",id).apply()
+                            })
+                        }
+                    }
+                }
 
                 Box(
                     Modifier
@@ -263,7 +279,7 @@ fun CarModeScreen() {
                         verticalArrangement = Arrangement.Center,
                     ) {
                         CarArtworkGestureBox(
-                            track = track,
+                            stage = carStage, onFallback = { carStage = 0 }, track = track,
                             side = artSide,
                             onNext = { AudioPlayer.nextTrack(); flashHud("forward.end.fill", L("Próxima")) },
                             onPrev = { AudioPlayer.previousTrack(); flashHud("backward.end.fill", L("Anterior")) },
@@ -314,7 +330,7 @@ fun CarModeScreen() {
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         CarArtworkGestureBox(
-                            track = track,
+                            stage = carStage, onFallback = { carStage = 0 }, track = track,
                             side = artSide,
                             onNext = { AudioPlayer.nextTrack(); flashHud("forward.end.fill", L("Próxima")) },
                             onPrev = { AudioPlayer.previousTrack(); flashHud("backward.end.fill", L("Anterior")) },
@@ -381,6 +397,7 @@ fun CarModeScreen() {
 
 @Composable
 private fun CarArtworkGestureBox(
+    stage: Int, onFallback: () -> Unit,
     track: Track?,
     side: Dp,
     onNext: () -> Unit,
@@ -427,7 +444,14 @@ private fun CarArtworkGestureBox(
         contentAlignment = Alignment.Center,
     ) {
         if (track != null) {
-            TrackArtwork(track, Modifier.fillMaxSize(), 24.dp)
+            if (stage == 0) TrackArtwork(track, Modifier.fillMaxSize(), 24.dp)
+            else {
+                androidx.compose.runtime.key(stage) {
+                    StudioPlayer(tv=false,close={},classic=onFallback,carStage=stage)
+                }
+                // Keep the native parent in charge of all swipes and double taps.
+                Box(Modifier.matchParentSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
+            }
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(sf("car.fill"), null, tint = Theme.lavender, modifier = Modifier.size(42.dp))

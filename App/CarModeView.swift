@@ -17,6 +17,8 @@ struct CarModeView: View {
   @ObservedObject private var radioFavs = RadioFavoritesStore.shared
   @Environment(\.dismiss) private var dismiss
 
+  @AppStorage("car.stage.v1") private var carStage = 0
+  private let stages = [(0,"Capa"),(13,"Álbum"),(1,"Vinil"),(3,"Cassete"),(15,"CD Prisma"),(16,"CD Carpas"),(17,"Espiral"),(18,"Água-viva"),(19,"Betta"),(20,"Íris")]
   @State private var nightSafe = false
   @State private var showQuickDrawer = false
   @State private var drawerTab: DrawerTab = .queue
@@ -178,6 +180,18 @@ struct CarModeView: View {
 
       Spacer(minLength: 4)
 
+      Menu {
+        ForEach(stages, id: \.0) { item in
+          Button { carStage = item.0 } label: {
+            if carStage == item.0 { Label(L(item.1), systemImage: "checkmark") }
+            else { Text(L(item.1)) }
+          }
+        }
+      } label: {
+        Image(systemName: "square.stack.3d.up.fill")
+          .foregroundStyle(.white).frame(width: btnSize, height: btnSize)
+          .background(.white.opacity(0.12), in: Circle())
+      }.accessibilityLabel(L("Palco"))
       Button {
         Haptics.selection()
         withAnimation(.easeInOut(duration: 0.25)) { nightSafe.toggle() }
@@ -297,6 +311,12 @@ struct CarModeView: View {
     VStack(spacing: 8) {
       ZStack {
         if let tr = player.currentTrack {
+          if carStage != 0 && stages.contains(where: { $0.0 == carStage }) {
+            StudioView(close: {}, classic: { carStage = 0 }, carStage: carStage)
+              .id(carStage).frame(width: artSide,height: artSide)
+              .clipShape(RoundedRectangle(cornerRadius: 24,style: .continuous))
+              .allowsHitTesting(false).accessibilityHidden(true)
+          } else {
           let artURL = player.currentArtwork.isEmpty ? tr.artworkURL : player.currentArtwork
           Group {
             if let img = player.nowPlayingArtImage {
@@ -322,6 +342,7 @@ struct CarModeView: View {
           .shadow(color: .black.opacity(0.60), radius: 22, y: 10)
           .scaleEffect(player.isPlaying ? 1.0 : 0.94)
           .animation(.spring(response: 0.42, dampingFraction: 0.78), value: player.isPlaying)
+          }
         } else {
           RoundedRectangle(cornerRadius: 24, style: .continuous)
             .fill(.white.opacity(0.08))

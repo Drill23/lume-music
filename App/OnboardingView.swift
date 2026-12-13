@@ -76,14 +76,16 @@ struct OnboardingBackdrop: View, Animatable {
 
   @Environment(\.colorScheme) private var scheme
 
+  @Environment(\.accessibilityReduceTransparency) private var solid
+  @Environment(\.accessibilityReduceMotion) private var calm
   private static let palettes: [[UInt32]] = [
-    [0xFFB27A, 0xFF7BA9, 0xAD8CFF],
-    [0xAD8CFF, 0x7CC8FF, 0xFF7BA9],
-    [0xFF7BA9, 0xFFB27A, 0xAD8CFF],
-    [0x7CC8FF, 0xAD8CFF, 0x6FE3C1],
-    [0x6FE3C1, 0x7CC8FF, 0xFFB27A],
-    [0xFFB27A, 0xFF7BA9, 0xAD8CFF],
-    [0xAD8CFF, 0x7CC8FF, 0xFF7BA9],
+    [0x29CAC3, 0x417BE0, 0x7E70EB],
+    [0x7E70EB, 0x4DCAEE, 0x417BE0],
+    [0x417BE0, 0x29CAC3, 0x7E70EB],
+    [0x4DCAEE, 0x7E70EB, 0x45DDB6],
+    [0x45DDB6, 0x4DCAEE, 0x29CAC3],
+    [0x29CAC3, 0x417BE0, 0x7E70EB],
+    [0x7E70EB, 0x4DCAEE, 0x417BE0],
   ]
 
   private func color(_ blob: Int) -> Color {
@@ -98,10 +100,11 @@ struct OnboardingBackdrop: View, Animatable {
   }
 
   var body: some View {
-    TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !running || !Theme.motion)) { tl in
+    TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: !running || calm || solid || ProcessInfo.processInfo.isLowPowerModeEnabled)) { tl in
       let t = tl.date.timeIntervalSinceReferenceDate
       Canvas { ctx, size in
-        let alpha = scheme == .dark ? 0.50 : 0.42
+        guard !solid else { return }
+        let alpha = scheme == .dark ? 0.28 : 0.14
         let r = max(size.width, size.height) * 0.62
         for i in 0..<3 {
           let fi = Double(i)
@@ -223,6 +226,7 @@ struct OnboardingView: View {
       .frame(width: geo.size.width, height: geo.size.height)
       .modifier(ConditionalRevealMask(revealRadius: revealRadius, size: geo.size))
     }
+    .transaction { if !Theme.motion { $0.disablesAnimations = true } }
     .ignoresSafeArea(.container, edges: .bottom)
     .onAppear {
       SoundFX.shared.begin()
@@ -483,6 +487,8 @@ private struct WelcomeStep: View {
   @State private var spin = false
   @State private var pulse = false
 
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.accessibilityReduceMotion) private var calm
   private var words1: [String] { L("Sua música,").split(separator: " ").map(String.init) }
   private var words2: [String] { L("em outra luz.").split(separator: " ").map(String.init) }
 
@@ -494,9 +500,9 @@ private struct WelcomeStep: View {
           ForEach(0..<3, id: \.self) { i in
             Circle()
               .stroke(Theme.prismAngular.opacity(0.6), lineWidth: 1.6)
-              .frame(width: 170, height: 170)
-              .scaleEffect(pulse ? 2.3 : 0.9)
-              .opacity(pulse ? 0 : 0.7)
+              .frame(width: 208, height: 208)
+              .scaleEffect(pulse ? 1.9 : 1.05)
+              .opacity(calm || pulse ? 0 : 0.7)
               .animation(
                 Theme.motion ? .easeOut(duration: 3.6).repeatForever(autoreverses: false).delay(Double(i) * 1.2) : nil,
                 value: pulse
@@ -507,7 +513,7 @@ private struct WelcomeStep: View {
             .frame(width: 214, height: 214)
             .background(Circle().fill(Color.white.opacity(0.07)))   // sem vidro desfocando a marca por baixo
           Circle()
-            .stroke(Theme.prismAngular, lineWidth: 3)
+            .stroke(Theme.prismAngular, lineWidth: 2)
             .frame(width: 214, height: 214)
             .rotationEffect(.degrees(spin ? 360 : 0))
             .animation(Theme.motion ? .linear(duration: 16).repeatForever(autoreverses: false) : nil, value: spin)
@@ -561,7 +567,7 @@ private struct WelcomeStep: View {
       }
     }
     .onAppear {
-      appear = true; spin = true; pulse = true
+      appear = true; spin = !calm; pulse = !calm
       Haptics.soft()
     }
   }
@@ -571,7 +577,7 @@ private struct WelcomeStep: View {
       ForEach(Array(words.enumerated()), id: \.offset) { i, w in
         Text(w)
           .font(.system(size: 38, weight: .bold, design: .rounded))
-          .foregroundStyle(prism ? AnyShapeStyle(Theme.prism) : AnyShapeStyle(Theme.text))
+          .foregroundStyle(prism ? AnyShapeStyle(scheme == .dark ? Theme.prism : LinearGradient(colors: [Color(hex: 0x005B57), Color(hex: 0x2F4289)], startPoint: .leading, endPoint: .trailing)) : AnyShapeStyle(Theme.text))
           .opacity(appear ? 1 : 0)
           .offset(y: appear ? 0 : 16)
           .animation(.spring(response: 0.7, dampingFraction: 0.8).delay(0.35 + Double(offset + i) * 0.14), value: appear)
@@ -619,6 +625,13 @@ private struct AccessStep: View {
 // MARK: - 3. Estilos
 
 private enum GenreLabel {
+  static var choices: [MusicGenre] {
+    let global = MusicGenre.shown
+    let names = Set(global.map { short($0).lowercased() })
+    var seen = Set<String>()
+    let local = MusicGenre.local.filter { !names.contains(short($0).lowercased()) }
+    return (local + global).filter { seen.insert(short($0).lowercased()).inserted }
+  }
   static func short(_ g: MusicGenre) -> String {
     switch g.id {
     case "funk_br": return L("Funk")
@@ -662,7 +675,7 @@ private struct GenresStep: View {
       ScrollView(showsIndicators: false) {
         FlowLayout(spacing: 10, lineSpacing: 12) {
           // Os estilos do país da pessoa primeiro (Brasil: os brasileiros já abrem a lista).
-          ForEach(Array((MusicGenre.local + MusicGenre.shown).enumerated()), id: \.element.id) { i, g in
+          ForEach(Array(GenreLabel.choices.enumerated()), id: \.element.id) { i, g in
             GenreBubble(genre: g, selected: selected.contains(g.id)) { toggle(g) }
               .scaleEffect(shown ? 1 : 0.5)
               .opacity(shown ? 1 : 0)
@@ -718,23 +731,23 @@ private struct GenreBubble: View {
 
   var body: some View {
     Button {
-      burst += 1
+      if Theme.motion { burst += 1 }
       action()
     } label: {
       HStack(spacing: 8) {
-        Image(systemName: genre.icon)
-          .font(.system(size: 15, weight: .bold))
+        Image(systemName: selected ? "checkmark" : genre.icon)
+          .font(.system(size: 15, weight: .bold)).frame(width: 18)
         Text(GenreLabel.short(genre))
           .font(Theme.font(15.5, .semibold))
           .lineLimit(1)
       }
-      .foregroundStyle(selected ? Color.white : Theme.text)
+      .foregroundStyle(selected ? Color(hex: 0x061420) : Theme.text)
       .padding(.horizontal, 16)
       .frame(minHeight: 48)
       .background {
         if selected {
-          Capsule().fill(LinearGradient(colors: [Color(hex: genre.hexA), Color(hex: genre.hexB)], startPoint: .topLeading, endPoint: .bottomTrailing))
-            .shadow(color: Color(hex: genre.hexA).opacity(0.5), radius: 10, y: 4)
+          Capsule().fill(Theme.prismDiagonal)
+            .shadow(color: Theme.mint.opacity(0.22), radius: 8, y: 4)
         } else {
           Capsule().fill(Color.clear).glassCapsule(interactive: true)
         }

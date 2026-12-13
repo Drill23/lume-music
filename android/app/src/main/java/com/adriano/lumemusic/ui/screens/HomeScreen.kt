@@ -95,7 +95,7 @@ fun HomeScreen(bottomInset: Dp) {
         Box(
             Modifier.fillMaxWidth().height(440.dp).background(
                 Brush.verticalGradient(
-                    0f to Theme.lavender.copy(0.16f), 0.35f to Theme.rose.copy(0.08f), 0.72f to Theme.rose.copy(0.02f), 1f to Color.Transparent,
+                    0f to Theme.lavender.copy(0.26f), 0.35f to Theme.sky.copy(0.10f), 0.72f to Theme.rose.copy(0.02f), 1f to Color.Transparent,
                 ),
             ),
         )
@@ -145,7 +145,11 @@ private fun Header() {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            FitText(title, Theme.font(30f, FontWeight.ExtraBold, Theme.text, letterSpacing = androidx.compose.ui.unit.TextUnit(-0.5f, androidx.compose.ui.unit.TextUnitType.Sp)), 0.7f)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(sf("waveform"), null, tint = Theme.accent, modifier = Modifier.size(16.dp))
+                Text("Lume Music", style = Theme.font(13f, FontWeight.SemiBold, Theme.accent))
+            }
+            FitText(title, Theme.font(34f, FontWeight.Bold, Theme.text), 0.7f)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (LibraryStore.offlineMode) {
                     Row(Modifier.height(22.dp).clip(RoundedCornerShape(50)).background(Theme.fillStrong).padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -1,4 +1,4 @@
-; Lume Music 7.2.1 para Windows — Instalador Universal (Windows 7 sem SP1 até Windows 11/12 · 32 e 64 bits)
+; Lume Music 8.0.1 para Windows — Instalador Universal (Windows 7 sem SP1 até Windows 11/12 · 32 e 64 bits)
 Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
@@ -6,11 +6,11 @@ Unicode true
 !include "LogicLib.nsh"
 
 !ifndef VERSION
-  !define VERSION "7.2.1"
+  !define VERSION "8.0.1"
 !endif
 
 Name "Lume Music"
-OutFile "..\outputs\7.2.1\windows\Instalar-Lume-Music-${VERSION}.exe"
+OutFile "..\outputs\8.0.1\windows\Instalar-Lume-Music-${VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\LumeMusic"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -36,16 +36,25 @@ VIAddVersionKey "LegalCopyright" "Demerzel Studio"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "PortugueseBR"
 
-!macro KillOwnProcesses
-  nsExec::Exec `taskkill /F /IM LumeMusic.exe`
-!macroend
-
-!macro CleanOldBinary DIRPATH FILE
-  IfFileExists "${DIRPATH}\${FILE}" 0 +5
-    Delete "${DIRPATH}\${FILE}"
-    IfFileExists "${DIRPATH}\${FILE}" 0 +3
-      Rename "${DIRPATH}\${FILE}" "${DIRPATH}\${FILE}.old"
-      Delete /REBOOTOK "${DIRPATH}\${FILE}.old"
+!macro ClosePlayer
+  ; Request a normal exit so the app can persist the queue. Wait for the
+  ; desktop mutex even when the old player is using the browser fallback.
+  close_lume:
+  FindWindow $0 "LumeMusicWindow"
+  StrCmp $0 0 +2
+  SendMessage $0 0x0010 0 0 /TIMEOUT=3000
+  StrCpy $1 0
+  wait_lume:
+  System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\LumeMusicDesktopSingleInstance") p.r0'
+  StrCmp $0 0 closed_lume
+  System::Call 'kernel32::CloseHandle(p r0)'
+  Sleep 250
+  IntOp $1 $1 + 1
+  IntCmp $1 24 still_open wait_lume still_open
+  still_open:
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Feche o Lume Music, inclusive a janela da versão portátil, e aguarde até 45 segundos. Sua biblioteca será mantida." /SD IDCANCEL IDRETRY close_lume
+  Abort "O player anterior ainda está aberto."
+  closed_lume:
 !macroend
 
 ; Baixa dependências oficiais usando o próprio LumeMusic.exe (TLS 1.2/1.3 + CAs embutidos até no Win7 sem SP1!)
@@ -141,42 +150,74 @@ Function EnsureDependencies
   ${EndIf}
 FunctionEnd
 
-Function VerifyInstalledFiles
-  IfFileExists "$INSTDIR\LumeMusic.exe" verify_ok 0
-  IfSilent verify_ok
-  MessageBox MB_OK|MB_ICONEXCLAMATION "Atenção: o antivírus ou Windows Defender bloqueou a gravação do LumeMusic.exe.$\r$\n$\r$\nComo resolver em 3 passos:$\r$\n1. Abra Segurança do Windows → Proteção contra vírus e ameaças → Histórico de proteção.$\r$\n2. Selecione o item do Lume Music e clique em Permitir / Restaurar.$\r$\n3. Execute este instalador novamente."
-verify_ok:
-FunctionEnd
-
 Section "Lume Music" SecMain
-  !insertmacro KillOwnProcesses
-  Sleep 600
-  !insertmacro CleanOldBinary "$INSTDIR" "LumeMusic.exe"
-  !insertmacro CleanOldBinary "$INSTDIR" "WebView2Loader.dll"
-
-  SetOutPath "$INSTDIR"
+  SetOutPath "$INSTDIR\.lume-next"
+  SetOverwrite on
+  DetailPrint "Preparando a nova versão antes de substituir a anterior..."
   ${If} ${RunningX64}
     DetailPrint "Instalando Lume Music 64 bits..."
     ${If} ${AtLeastWin10}
-      File "/oname=LumeMusic.exe" "..\outputs\7.2.1\windows\LumeMusic-x64.exe"
+      File "/oname=LumeMusic.exe" "..\outputs\8.0.1\windows\LumeMusic-x64.exe"
     ${Else}
-      File "/oname=LumeMusic.exe" "..\outputs\7.2.1\windows\LumeMusic-legacy-x64.exe"
+      File "/oname=LumeMusic.exe" "..\outputs\8.0.1\windows\LumeMusic-legacy-x64.exe"
     ${EndIf}
     File "/oname=WebView2Loader.dll" "bin-x64\WebView2Loader.dll"
   ${Else}
     DetailPrint "Instalando Lume Music 32 bits (Windows 7/8/10 x86)..."
     ${If} ${AtLeastWin10}
-      File "/oname=LumeMusic.exe" "..\outputs\7.2.1\windows\LumeMusic-x86.exe"
+      File "/oname=LumeMusic.exe" "..\outputs\8.0.1\windows\LumeMusic-x86.exe"
     ${Else}
-      File "/oname=LumeMusic.exe" "..\outputs\7.2.1\windows\LumeMusic-legacy-x86.exe"
+      File "/oname=LumeMusic.exe" "..\outputs\8.0.1\windows\LumeMusic-legacy-x86.exe"
     ${EndIf}
     File "/oname=WebView2Loader.dll" "bin-x86\WebView2Loader.dll"
   ${EndIf}
   File "assets\lume-music.ico"
 
 
-  Sleep 300
-  Call VerifyInstalledFiles
+  SetOutPath "$INSTDIR"
+  IfFileExists "$INSTDIR\.lume-next\LumeMusic.exe" 0 incomplete
+  IfFileExists "$INSTDIR\.lume-next\WebView2Loader.dll" 0 incomplete
+  !insertmacro ClosePlayer
+  DetailPrint "Substituindo o player e mantendo a biblioteca e as preferências..."
+  ; Recover interrupted replacements before preparing the next one.
+  IfFileExists "$INSTDIR\LumeMusic.exe" +2 0
+    Rename "$INSTDIR\LumeMusic.exe.previous" "$INSTDIR\LumeMusic.exe"
+  IfFileExists "$INSTDIR\WebView2Loader.dll" +2 0
+    Rename "$INSTDIR\WebView2Loader.dll.previous" "$INSTDIR\WebView2Loader.dll"
+  IfFileExists "$INSTDIR\LumeMusic.exe" 0 backup_dll
+    Delete "$INSTDIR\LumeMusic.exe.previous"
+    ClearErrors
+    Rename "$INSTDIR\LumeMusic.exe" "$INSTDIR\LumeMusic.exe.previous"
+    IfErrors incomplete
+  backup_dll:
+  IfFileExists "$INSTDIR\WebView2Loader.dll" 0 replace_files
+    Delete "$INSTDIR\WebView2Loader.dll.previous"
+    ClearErrors
+    Rename "$INSTDIR\WebView2Loader.dll" "$INSTDIR\WebView2Loader.dll.previous"
+    IfErrors restore_exe
+  replace_files:
+  ClearErrors
+  Rename "$INSTDIR\.lume-next\WebView2Loader.dll" "$INSTDIR\WebView2Loader.dll"
+  IfErrors restore_dll
+  Rename "$INSTDIR\.lume-next\LumeMusic.exe" "$INSTDIR\LumeMusic.exe"
+  IfErrors remove_dll
+  IfFileExists "$INSTDIR\LumeMusic.exe" installed remove_dll
+  remove_dll:
+    Delete "$INSTDIR\WebView2Loader.dll"
+  restore_dll:
+    Rename "$INSTDIR\WebView2Loader.dll.previous" "$INSTDIR\WebView2Loader.dll"
+  restore_exe:
+    Rename "$INSTDIR\LumeMusic.exe.previous" "$INSTDIR\LumeMusic.exe"
+  incomplete:
+    Abort "Não foi possível substituir o player. Feche o aplicativo e tente novamente."
+  installed:
+  Delete "$INSTDIR\WebView2Loader.dll.previous"
+  Delete "$INSTDIR\LumeMusic.exe.previous"
+  Delete "$INSTDIR\WebView2Loader.dll.old"
+  Delete "$INSTDIR\LumeMusic.exe.old"
+  Delete "$INSTDIR\lume-music.ico"
+  Rename "$INSTDIR\.lume-next\lume-music.ico" "$INSTDIR\lume-music.ico"
+  RMDir "$INSTDIR\.lume-next"
   Call EnsureDependencies
 
   SetOutPath "$INSTDIR"
@@ -202,11 +243,15 @@ Section "Lume Music" SecMain
 SectionEnd
 
 Section "Uninstall"
-  !insertmacro KillOwnProcesses
+  !insertmacro ClosePlayer
   Sleep 600
   Delete "$DESKTOP\Lume Music.lnk"
   RMDir /r "$SMPROGRAMS\Lume Music"
-  RMDir /r "$INSTDIR"
+  Delete "$INSTDIR\LumeMusic.exe"
+  Delete "$INSTDIR\WebView2Loader.dll"
+  Delete "$INSTDIR\lume-music.ico"
+  Delete "$INSTDIR\Desinstalar.exe"
+  RMDir "$INSTDIR"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\LumeMusic"
   DeleteRegKey HKCU "Software\Classes\lumemusic"
 SectionEnd

@@ -55,7 +55,7 @@ object CatalogExplorerService {
     private val countryCache = ConcurrentHashMap<String, CountryChartBundle>()
     private val genreCache = ConcurrentHashMap<String, GenreHubBundle>()
     private val playlistCache = ConcurrentHashMap<Long, Pair<List<Track>, Long>>()
-    private const val TTL = 2 * 3600_000L
+    private const val TTL = ChartsService.FRESH_FOR_MS
     private const val DEEZER_TOP_WORLDWIDE = 3155776842L
 
     // ---------------- Paradas por País ----------------
@@ -123,7 +123,7 @@ object CatalogExplorerService {
         genreCache[GenreSources.cacheKey(genre)]?.let { return it }
         return withContext(Dispatchers.IO) {
             try {
-                val f = DiscNet.caches("lume_genre_v3_${GenreSources.cacheKey(genre)}.json")
+                val f = DiscNet.caches("lume_genre_v4_${GenreSources.cacheKey(genre)}.json")
                 if (!f.exists()) return@withContext null
                 val d = LumeJson.decodeFromString(GenreDisk.serializer(), f.readText())
                 if (d.topSongs.isEmpty()) return@withContext null
@@ -134,25 +134,20 @@ object CatalogExplorerService {
 
     suspend fun genreHub(genre: MusicGenre, force: Boolean = false): GenreHubBundle = coroutineScope {
         val now = System.currentTimeMillis()
-        if (!force) genreCache[GenreSources.cacheKey(genre)]?.let { if (now - it.updatedAt < TTL) return@coroutineScope it }
-        if (!force) cachedGenreHub(genre)?.let { if (now - it.updatedAt < TTL) return@coroutineScope it }
-        val sT = async { GenreSources.songs(genre, 30) }
+        if (!force) genreCache[GenreSources.cacheKey(genre)]?.let { if (it.topSongs.size >= 30 && now - it.updatedAt < TTL) return@coroutineScope it }
+        if (!force) cachedGenreHub(genre)?.let { if (it.topSongs.size >= 30 && now - it.updatedAt < TTL) return@coroutineScope it }
+        val sT = async { ChartsService.genreSongs(genre, force) }
         val aT = async { GenreSources.albums(genre, 16) }
         val pT = async { SearchService.playlists(genre.playlistQuery, 10) }
         val appleSongs = sT.await(); val appleAlbums = aT.await(); val playlists = pT.await()
-        val songs = appleSongs.toMutableList()
-        if (songs.size < 12) {
-            val extra = MusicEngine.searchSongs(genre.searchQuery, 25)
-            val seen = songs.map { it.id }.toMutableSet()
-            for (t in extra) if (seen.add(t.id)) songs.add(t)
-        }
+        val songs = appleSongs
         val artists = resolveArtists(songs.map { primaryArtist(it.artist) }, 16)
-        val bundle = GenreHubBundle(genre, songs.take(35), appleAlbums, artists, playlists, System.currentTimeMillis())
+        val bundle = GenreHubBundle(genre, songs, appleAlbums, artists, playlists, System.currentTimeMillis())
         if (bundle.topSongs.isNotEmpty()) {
             genreCache[GenreSources.cacheKey(genre)] = bundle
             withContext(Dispatchers.IO) {
                 try {
-                    DiscNet.caches("lume_genre_v3_${GenreSources.cacheKey(genre)}.json").writeText(
+                    DiscNet.caches("lume_genre_v4_${GenreSources.cacheKey(genre)}.json").writeText(
                         LumeJson.encodeToString(GenreDisk.serializer(), GenreDisk(bundle.topSongs, appleAlbums, artists, playlists, bundle.updatedAt)))
                 } catch (_: Exception) {}
             }

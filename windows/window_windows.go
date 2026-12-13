@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"golang.org/x/sys/windows/registry"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -109,12 +110,12 @@ type nativeWindow struct {
 }
 
 var (
-	winMu      sync.RWMutex
-	winByHwnd  = map[uintptr]*nativeWindow{}
-	wndProcCB  = syscall.NewCallback(lumeMusicWndProc)
-	classOnce  sync.Once
-	dpiOnce    sync.Once
-	mutexKeep  uintptr
+	winMu     sync.RWMutex
+	winByHwnd = map[uintptr]*nativeWindow{}
+	wndProcCB = syscall.NewCallback(lumeMusicWndProc)
+	classOnce sync.Once
+	dpiOnce   sync.Once
+	mutexKeep uintptr
 )
 
 func ensureSingleInstance() bool {
@@ -385,4 +386,15 @@ func openExternalURL(rawURL string) error {
 
 func launchInstallerFile(filePath string) error {
 	return exec.Command(filePath).Start()
+}
+
+// O Windows anterior ao 10 usa o acabamento opaco quando não há preferência disponível.
+func solidUI() bool {
+	key, err := registry.OpenKey(registry.CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", registry.QUERY_VALUE)
+	if err != nil {
+		return true
+	}
+	defer key.Close()
+	value, _, err := key.GetIntegerValue("EnableTransparency")
+	return err != nil || value == 0
 }

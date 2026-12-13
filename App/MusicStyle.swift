@@ -13,7 +13,9 @@ enum MusicStyle {
   }()
 
   static func key(_ raw: String) -> String {
-    raw.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier:"pt_BR"))
+    ArtistAliases.key(raw).decomposedStringWithCanonicalMapping
+      .replacingOccurrences(of: #"(?<=[a-zA-Z])[\u0300-\u036f]+"#, with: "", options: .regularExpression)
+      .precomposedStringWithCanonicalMapping
       .lowercased().replacingOccurrences(of: "&", with: " e ")
       .split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
   }
@@ -44,7 +46,7 @@ enum MusicStyle {
       if sub == .all { return style?.hasPrefix("sertanejo_") == true }
       return style == (sub == .modao ? "sertanejo_modao" : "sertanejo_univ")
     default:
-      if id.hasPrefix("custom_") || id.hasPrefix("loc_") {
+      if id.hasPrefix("custom_") || id.hasPrefix("loc_") || id.hasPrefix("local_") {
         let label = id.replacingOccurrences(of: "custom_", with: "")
         let hints = matches("markers", label)
         if hints.count == 1 { return style == hints.first }
@@ -62,7 +64,7 @@ enum MusicStyle {
     }.sorted { abs(energy($0)-mood) < abs(energy($1)-mood) }
   }
   static var blocked: Set<String> {
-    get { Set(UserDefaults.standard.stringArray(forKey:"blockedArtists") ?? []) }
+    get { Set((UserDefaults.standard.stringArray(forKey:"blockedArtists") ?? []).map(ArtistAliases.key)) }
     set { UserDefaults.standard.set(Array(newValue), forKey:"blockedArtists") }
   }
   static func hidden(_ t: Track) -> Bool {

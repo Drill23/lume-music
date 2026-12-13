@@ -27,7 +27,7 @@ actor CatalogExplorerService {
   private var genreCache: [String: GenreHubBundle] = [:]
   private var playlistCache: [Int: (tracks: [Track], at: Date)] = [:]
 
-  private let ttl: TimeInterval = 2 * 3600
+  private let ttl: TimeInterval = 20 * 60
 
   private static var ytContext: [String: Any] { YTContext.context }
   private static let ytHeaders = ["Origin": "https://music.youtube.com", "Referer": "https://music.youtube.com/"]
@@ -95,7 +95,7 @@ actor CatalogExplorerService {
   /// Último hub salvo (qualquer idade) para mostrar na hora e atualizar em seguida.
   func cachedGenreHub(for genre: MusicGenre) -> GenreHubBundle? {
     if let hit = genreCache[genre.cacheKey] { return hit }
-    guard let data = try? Data(contentsOf: DiscNet.caches("lume_genre_v2_\(genre.cacheKey).json")),
+    guard let data = try? Data(contentsOf: DiscNet.caches("lume_genre_v4_\(genre.cacheKey).json")),
           let saved = try? JSONDecoder().decode(GenreHubBundle.self, from: data), !saved.topSongs.isEmpty else { return nil }
     genreCache[genre.cacheKey] = saved
     return saved
@@ -107,40 +107,32 @@ actor CatalogExplorerService {
   }
 
   func genreHub(for genre: MusicGenre, force: Bool = false) async -> GenreHubBundle {
-    if !force, let hit = genreCache[genre.cacheKey], Date().timeIntervalSince(hit.updatedAt) < ttl {
+    if !force, let hit = genreCache[genre.cacheKey], hit.topSongs.count >= 30, Date().timeIntervalSince(hit.updatedAt) < ttl {
       return hit
     }
-    let disk = DiscNet.caches("lume_genre_v2_\(genre.cacheKey).json")
+    let disk = DiscNet.caches("lume_genre_v4_\(genre.cacheKey).json")
     if !force,
        let data = try? Data(contentsOf: disk),
        let saved = try? JSONDecoder().decode(GenreHubBundle.self, from: data),
        Date().timeIntervalSince(saved.updatedAt) < ttl,
-       !saved.topSongs.isEmpty {
+       saved.topSongs.count >= 30 {
       genreCache[genre.cacheKey] = saved
       return saved
     }
 
-    async let appleSongsTask = GenreSources.songs(for: genre, limit: 30)
+    async let appleSongsTask = ChartsService.shared.genreSongs(genre, force: force)
     async let appleAlbumsTask = GenreSources.albums(for: genre, limit: 16)
     async let playlistsTask = SearchService.shared.playlists(genre.playlistQuery, limit: 10)
 
     let (appleSongs, appleAlbums, playlists) = await (appleSongsTask, appleAlbumsTask, playlistsTask)
 
-    var songs = appleSongs
-    if songs.count < 12 {
-      let extra = await MusicEngine.shared.searchSongs(query: genre.searchQuery, limit: 25)
-      var seen = Set(songs.map(\.id))
-      for t in extra where seen.insert(t.id).inserted {
-        songs.append(t)
-      }
-    }
-
+    let songs = appleSongs
     let candidateArtists = songs.map { Self.primaryArtist($0.artist) }
     let artists = await resolveArtists(names: candidateArtists, limit: 16)
 
     let bundle = GenreHubBundle(
       genre: genre,
-      topSongs: Array(songs.prefix(35)),
+      topSongs: songs,
       topAlbums: appleAlbums,
       topArtists: artists,
       playlists: playlists,

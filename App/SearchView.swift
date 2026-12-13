@@ -452,7 +452,7 @@ struct SearchView: View {
         }
       }
     }
-    .glass(20)
+    .glass(26, tint: Theme.sky.opacity(0.1))
     .padding(.horizontal, 20)
   }
 
@@ -750,7 +750,7 @@ struct SearchView: View {
       }
       .padding(12)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .glass(20, interactive: true)
+      .glass(28, tint: Theme.sky.opacity(0.11), interactive: true)
     }
     .buttonStyle(PressableStyle(scale: 0.98))
     .contextMenu { TrackMenuItems(track: hit.track) }

@@ -86,10 +86,12 @@ final class LumeDNAEngine: ObservableObject {
   nonisolated private static let dashSuffixRegex = try! NSRegularExpression(
     pattern: #"\s*-\s*(ao vivo|live|single|remaster.*|acustico.*)$"#
   )
-  nonisolated private static let nonAlnumRegex = try! NSRegularExpression(pattern: #"[^a-z0-9\s]"#)
+  nonisolated private static let nonAlnumRegex = try! NSRegularExpression(pattern: #"[^\p{L}\p{N}\p{M}\s]"#)
 
   nonisolated static func normalizeText(_ raw: String) -> String {
-    var s = raw.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX")).lowercased()
+    var s = raw.decomposedStringWithCanonicalMapping
+      .replacingOccurrences(of: #"(?<=[a-zA-Z])[\u0300-\u036f]+"#, with: "", options: .regularExpression)
+      .precomposedStringWithCanonicalMapping.lowercased()
     // Remove sufixos comuns que duplicam a mesma música ("(Ao Vivo)", "(Official Video)", "[Remastered]", etc.)
     s = bracketSuffixRegex.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "")
     s = dashSuffixRegex.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "")

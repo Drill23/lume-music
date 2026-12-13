@@ -74,6 +74,24 @@ final class AudioPlayer: ObservableObject {
   @Published var sleepRemainingSeconds: Int = 0
   @Published var sessionHistory: [Track] = []
 
+  var studioBuffer: Double {
+    guard let item = player?.currentItem else { return 0 }
+    let t = item.currentTime()
+    for entry in item.loadedTimeRanges {
+      let range = entry.timeRangeValue
+      if CMTimeRangeContainsTime(range, time:t) {
+        let end = CMTimeRangeGetEnd(range).seconds
+        if end.isFinite { return end }
+      }
+    }
+    return 0
+  }
+  func studioTravel(_ enabled: Bool) {
+    UserDefaults.standard.set(enabled,forKey:"studioTravel")
+    if currentTrack?.sourceService != "Radio" && currentTrack?.sourceService != "Podcast" {
+      player?.currentItem?.preferredForwardBufferDuration = enabled ? 3600 : min(3600,max(600,duration+30))
+    }
+  }
   private var player: AVPlayer?
   private var fadingOutPlayer: AVPlayer?
   private var fadeOutTask: Task<Void, Never>?
@@ -781,6 +799,8 @@ final class AudioPlayer: ObservableObject {
     guard !queue.isEmpty else { return }
     let currentId = currentTrack?.id
     queue.move(fromOffsets: source, toOffset: destination)
+    // When only upcoming songs move, repeated track IDs must not rewind the current index.
+    if destination > currentIndex && source.allSatisfy({ $0 > currentIndex }) { return }
     if let currentId, let idx = queue.firstIndex(where: { $0.id == currentId }) { currentIndex = idx }
   }
 
@@ -790,6 +810,7 @@ final class AudioPlayer: ObservableObject {
     let removedIds = Set(safe.map { queue[$0].id })
     queue.remove(atOffsets: safe)
     if !removedIds.isEmpty { originalQueue.removeAll { removedIds.contains($0.id) } }
+    if safe.allSatisfy({ $0 > currentIndex }) { return }
     if let currentId, let idx = queue.firstIndex(where: { $0.id == currentId }) { currentIndex = idx }
   }
 
@@ -1193,7 +1214,7 @@ final class AudioPlayer: ObservableObject {
     // AVFoundation keeps the remaining progressive song in its transient buffer.
     // No duplicate URL request or entry in the download library.
     if isMusic && !track.deviceAudio && !asset.url.isFileURL {
-      item.preferredForwardBufferDuration = min(3600, max(600, max(knownDuration ?? 0, track.duration) + 30))
+      item.preferredForwardBufferDuration = UserDefaults.standard.bool(forKey:"studioTravel") ? 3600 : min(3600, max(600, max(knownDuration ?? 0, track.duration) + 30))
     } else { item.preferredForwardBufferDuration = 12 }
     item.audioTimePitchAlgorithm = abs(varispeed - 1) < 0.001 ? .timeDomain : .varispeed
     if track.sourceService == "Radio" {

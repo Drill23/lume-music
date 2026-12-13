@@ -429,14 +429,14 @@ final class LibraryStore: ObservableObject {
   // MARK: - Artists (follow + listening stats)
 
   func isFollowing(_ artist: String) -> Bool {
-    followedArtists.contains { $0.caseInsensitiveCompare(artist) == .orderedSame }
+    followedArtists.contains { ArtistAliases.key($0) == ArtistAliases.key(artist) }
   }
 
   func toggleFollow(_ artist: String) {
     let clean = artist.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !clean.isEmpty else { return }
-    if let idx = followedArtists.firstIndex(where: { $0.caseInsensitiveCompare(clean) == .orderedSame }) {
-      followedArtists.remove(at: idx)
+    if isFollowing(clean) {
+      followedArtists.removeAll { ArtistAliases.key($0) == ArtistAliases.key(clean) }
     } else {
       followedArtists.insert(clean, at: 0)
       Haptics.success()

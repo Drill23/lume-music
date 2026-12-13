@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -37,7 +38,7 @@ func TestNoStaleUI(t *testing.T) {
 	a := &App{}
 	m := http.NewServeMux()
 	a.registerAppRoutes(m)
-	for _, f := range []string{"/", "/app.js", "/styles.css"} {
+	for _, f := range []string{"/", "/app.js", "/styles.css", "/master.js", "/studio.html"} {
 		w := httptest.NewRecorder()
 		m.ServeHTTP(w, httptest.NewRequest("GET", f, nil))
 		if w.Code != 200 || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
@@ -45,6 +46,20 @@ func TestNoStaleUI(t *testing.T) {
 		}
 		if f == "/" && !strings.Contains(w.Body.String(), fmt.Sprintf("/app.js?build=%d", appBuild)) {
 			t.Fatal("stale script")
+		}
+		if f == "/app.js" && (!strings.Contains(w.Body.String(), fmt.Sprintf("const APP_VERSION = '%s';", appVersion)) || !strings.Contains(w.Body.String(), fmt.Sprintf("const APP_BUILD = %d;", appBuild))) {
+			t.Fatal("Windows settings version does not match the executable", appVersion, appBuild)
+		}
+		if f == "/" || f == "/master.js" {
+			tags := regexp.MustCompile(`[?]build=([0-9]+)`).FindAllStringSubmatch(w.Body.String(), -1)
+			if len(tags) == 0 {
+				t.Fatal("missing asset revision", f)
+			}
+			for _, tag := range tags {
+				if tag[1] != fmt.Sprint(appBuild) {
+					t.Fatal("stale asset", f, tag[0])
+				}
+			}
 		}
 		if f == "/app.js" && (strings.Contains(w.Body.String(), "Pulando…") || strings.Contains(w.Body.String(), "Clique em tocar para começar")) {
 			t.Fatal("old player loop")

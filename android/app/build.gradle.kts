@@ -21,8 +21,8 @@ android {
         applicationId = "com.adriano.lumemusic"
         minSdk = 26
         targetSdk = 36
-        versionCode = 58
-        versionName = "7.2.1"
+        versionCode = 62
+        versionName = "8.0.1"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -90,10 +90,11 @@ android {
 // Traduções: os .json da pasta i18n/ da RAIZ do repositório entram no APK em assets/i18n/.
 val copyI18nAssets = tasks.register<Sync>("copyI18nAssets") {
     from(rootProject.file("../i18n")) {
-        include("*.json")
+        include("*.json", "Inter-OFL.txt")
         exclude("strings.pt.json")
     }
     into(layout.buildDirectory.dir("generated/i18nAssets/i18n"))
+    from("../../windows/web") { include("studio.html", "palcos/*.jpg", "palcos/*.png") }
 }
 android.sourceSets.getByName("main").assets.srcDir("../../windows/style")
 android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/i18nAssets"))

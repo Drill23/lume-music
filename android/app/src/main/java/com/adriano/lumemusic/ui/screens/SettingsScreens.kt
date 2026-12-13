@@ -61,7 +61,6 @@ import com.adriano.lumemusic.data.SleepTimerOption
 import com.adriano.lumemusic.data.SoundProfile
 import com.adriano.lumemusic.data.TurntableFinish
 import com.adriano.lumemusic.data.VinylEdition
-import com.adriano.lumemusic.data.VisualizerStyle
 import com.adriano.lumemusic.engine.DiscNet
 import com.adriano.lumemusic.ui.AppModel
 import com.adriano.lumemusic.ui.DetailHeader
@@ -370,8 +369,7 @@ fun SettingsScreen(bottomInset: Dp) {
                 SettingsToggleRow("translate", SettingsTint.sky, L("Traduzir letras"), null, s.autoTranslateLyrics) { s.autoTranslateLyrics = it }
                 SettingsDivider()
                 SettingsToggleRow("sparkles.tv", SettingsTint.pink2, L("Capas animadas"), null, s.animatedArtEnabled) { s.animatedArtEnabled = it }
-                SettingsDivider()
-                SettingsMenuRow("waveform", SettingsTint.indigo, L("Estilo das ondas"), VisualizerStyle.entries.map { L(it.title) to it }, s.visualizerStyle) { s.visualizerStyle = it }
+
                 SettingsDivider()
                 SettingsNavRow("moon.zzz.fill", SettingsTint.lavender, L("Timer de dormir"), AudioPlayer.sleepTimerOption.takeIf { it != SleepTimerOption.OFF }?.label?.let { L(it) }) { AppModel.tabletSheet = "sleep" }
                 SettingsDivider()
@@ -383,7 +381,7 @@ fun SettingsScreen(bottomInset: Dp) {
                 var styleOpen by remember { mutableStateOf(false) }
                 SettingsNavRow("opticaldisc", SettingsTint.indigo, L("Estilo do player"), L(AppModel.playerStyle.raw)) { styleOpen = !styleOpen }
                 if (styleOpen) {
-                    ChipsRow(listOf(PlayerSurfaceTab.ARTWORK, PlayerSurfaceTab.VINYL, PlayerSurfaceTab.CASSETTE, PlayerSurfaceTab.WAVES).map { it.raw to it }, AppModel.playerStyle) { AppModel.playerStyle = it }
+                    ChipsRow(listOf(PlayerSurfaceTab.ARTWORK, PlayerSurfaceTab.VINYL, PlayerSurfaceTab.CASSETTE).map { it.raw to it }, AppModel.playerStyle) { AppModel.playerStyle = it }
                     androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
                 }
                 SettingsDivider()

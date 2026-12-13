@@ -41,8 +41,8 @@ var webFS embed.FS
 var embeddedCACerts []byte
 
 const (
-	appVersion            = "7.2.1"
-	appBuild              = 58
+	appVersion            = "8.0.1"
+	appBuild              = 62
 	panelAPIBase          = "https://lume-music-painel.adriano-s-almeida.chatgpt.site"
 	streamConfigBuiltDate = "2026-12-09T00:00:00Z"
 )
@@ -592,7 +592,7 @@ func (a *App) refreshRemoteStreamConfig(force bool) bool {
 var (
 	reParen   = regexp.MustCompile(`\s*[\(\[][^\)\]]*(ao vivo|live|official|video|clipe|audio|lyric|letra|remaster|acustico|acoustic|feat\.?|part\.?|versao|version|edit|radio)[^\)\]]*[\)\]]`)
 	reDash    = regexp.MustCompile(`\s*-\s*(ao vivo|live|single|remaster.*|acustico.*)$`)
-	reNonAln  = regexp.MustCompile(`[^a-z0-9\s]`)
+	reNonAln  = regexp.MustCompile(`[^\p{L}\p{N}\p{M}\s]`)
 	reSpaces  = regexp.MustCompile(`\s+`)
 	reFeatSep = regexp.MustCompile(`(?i)\s+(feat\.?|ft\.?|part\.?|participacao|x)\s+`)
 )
@@ -611,7 +611,7 @@ func stripAccents(s string) string {
 	for _, r := range strings.ToLower(s) {
 		if m, ok := repl[r]; ok {
 			b.WriteRune(m)
-		} else if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsSpace(r) || r == '(' || r == ')' || r == '[' || r == ']' || r == '-' || r == '&' {
+		} else if unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r) || unicode.IsSpace(r) || r == '(' || r == ')' || r == '[' || r == ']' || r == '-' || r == '&' {
 			b.WriteRune(r)
 		} else {
 			b.WriteRune(' ')
@@ -653,8 +653,8 @@ func stableTrackID(title, artist string) string {
 
 // ---------- Music Search & Anti-403 Stream Resolver ----------
 
-func (a *App) searchITunes(query string, limit int) []Track {
-	u := fmt.Sprintf("https://itunes.apple.com/search?term=%s&entity=song&limit=%d&country=BR", url.QueryEscape(query), limit)
+func (a *App) searchITunes(query string, limit int, country string) []Track {
+	u := fmt.Sprintf("https://itunes.apple.com/search?term=%s&entity=song&limit=%d&country=%s", url.QueryEscape(query), limit, country)
 	resp, err := a.httpClient.Get(u)
 	if err != nil {
 		return nil
@@ -701,6 +701,9 @@ func (a *App) searchITunes(query string, limit int) []Track {
 }
 
 func (a *App) searchYTMusic(query string, limit int) []Track {
+	return a.searchRegional(query, limit, "br", "pt")
+}
+func (a *App) searchRegional(query string, limit int, country, lang string) []Track {
 	payload := map[string]any{
 		"query":  query,
 		"params": "EgWKAQIIAWoMEAMQBBAJEAoQBRAV",
@@ -708,8 +711,8 @@ func (a *App) searchYTMusic(query string, limit int) []Track {
 			"client": map[string]any{
 				"clientName":    "WEB_REMIX",
 				"clientVersion": "1.20250401.01.00",
-				"hl":            "pt",
-				"gl":            "BR",
+				"hl":            lang,
+				"gl":            strings.ToUpper(country),
 			},
 		},
 	}
@@ -1191,7 +1194,7 @@ func (a *App) resolveFormat(videoID string, forceFresh, webm bool) (*ResolvedStr
 
 func (a *App) fetchAppleChart(country string, genreID int, limit int) []Track {
 	if country == "world" {
-		country = "us"
+		return a.countryChart(country)
 	}
 	u := fmt.Sprintf("https://itunes.apple.com/%s/rss/topsongs/limit=%d/json", country, limit)
 	if genreID > 0 {
@@ -1207,7 +1210,13 @@ func (a *App) fetchAppleChart(country string, genreID int, limit int) []Track {
 		return nil
 	}
 	feed, _ := doc["feed"].(map[string]any)
+	if genreID > 0 && !strings.Contains(nestedLabel(feed, "id"), fmt.Sprintf("/genre=%d/", genreID)) {
+		return nil
+	}
 	entries, _ := feed["entry"].([]any)
+	if entry, ok := feed["entry"].(map[string]any); ok {
+		entries = []any{entry}
+	}
 	out := make([]Track, 0, len(entries))
 	for _, e := range entries {
 		em, _ := e.(map[string]any)
@@ -1265,6 +1274,12 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-store, max-age=0")
 		w.Header().Set("X-Lume-Build", fmt.Sprint(appBuild))
 		fileSrv.ServeHTTP(w, r)
+	})
+
+	mux.HandleFunc("/api/ui-effects", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]bool{"solid": solidUI()})
 	})
 
 	mux.HandleFunc("/api/heartbeat", func(w http.ResponseWriter, r *http.Request) {
@@ -1395,9 +1410,14 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			writeJSON(w, []Track{})
 			return
 		}
-		ytm := a.searchYTMusic(q, 24)
+		country, lang := requestLocale(r)
+		limit := 24
+		if r.URL.Query().Get("explore") == "1" {
+			limit = 80
+		}
+		ytm := a.searchRegional(q, limit, country, lang)
 		if len(ytm) < 8 {
-			it := a.searchITunes(q, 20)
+			it := a.searchITunes(q, limit, country)
 			seen := map[string]bool{}
 			for _, t := range ytm {
 				seen[trackFingerprint(t.Title, t.Artist)] = true
@@ -1414,9 +1434,9 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/charts", func(w http.ResponseWriter, r *http.Request) {
 		country := r.URL.Query().Get("country")
 		if country == "" {
-			country = "br"
+			country = "world"
 		}
-		tracks := a.fetchAppleChart(country, 0, 50)
+		tracks := a.countryChart(country)
 		writeJSON(w, map[string]any{"country": country, "tracks": tracks})
 	})
 
@@ -1426,46 +1446,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		if sub == "" {
 			sub = "all"
 		}
-		genreIDs := map[string]int{
-			"sertanejo": 1228, "funk_br": 1229, "pagode": 1226, "mpb": 1225,
-			"forro": 1223, "pop": 14, "rock": 21, "hiphop": 18, "rnb": 15,
-			"electronic": 7, "country": 6, "latin": 12, "jazz": 11, "gospel": 22,
-		}
-		tracks := a.fetchAppleChart("br", genreIDs[gid], 40)
-		if gid == "sertanejo" && sub != "all" {
-			filtered := []Track{}
-			for _, t := range tracks {
-				if matchesGenre(t, map[string]string{"modao": "sertanejo_modao", "universitario": "sertanejo_univ"}[sub]) {
-					filtered = append(filtered, t)
-				}
-			}
-			if len(filtered) < 12 {
-				q := "modao sertanejo raiz classicos"
-				if sub == "universitario" {
-					q = "sertanejo universitario sucessos 2025 2026"
-				}
-				extra := a.searchYTMusic(q, 25)
-				seen := map[string]bool{}
-				for _, t := range filtered {
-					seen[trackFingerprint(t.Title, t.Artist)] = true
-				}
-				for _, t := range extra {
-					if matchesGenre(t, map[string]string{"modao": "sertanejo_modao", "universitario": "sertanejo_univ"}[sub]) && !seen[trackFingerprint(t.Title, t.Artist)] {
-						seen[trackFingerprint(t.Title, t.Artist)] = true
-						filtered = append(filtered, t)
-					}
-				}
-			}
-			tracks = filtered
-		} else {
-			filtered := []Track{}
-			for _, t := range tracks {
-				if matchesGenre(t, gid) {
-					filtered = append(filtered, t)
-				}
-			}
-			tracks = filtered
-		}
+		tracks := a.genreTracks(gid, sub, r.URL.Query().Get("country"))
 		writeJSON(w, map[string]any{"id": gid, "sub": sub, "tracks": tracks})
 	})
 
@@ -1476,6 +1457,9 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			filter = "all"
 		}
 		seed, _ := strconv.Atoi(r.URL.Query().Get("seed"))
+		if seed < 0 || seed > 1_000_000 {
+			seed = 0
+		}
 
 		a.mu.RLock()
 		playedSet := map[string]bool{}
@@ -1646,11 +1630,28 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			Reason string `json:"reason"`
 		}
 		pool := []Track{}
+		country, lang := requestLocale(r)
+		if filter == "all" && customStyle == "" && r.URL.Query().Get("country") != "" {
+			locality := country
+			if r.URL.Query().Get("country") == "world" {
+				locality = "world"
+			}
+			pool = a.countryChart(locality)
+			if country != "br" {
+				queries = nil
+				for i := 0; i < len(rankedArts) && i < 2; i++ {
+					queries = append(queries, rankedArts[(seed+i)%len(rankedArts)].display)
+				}
+				if len(pool) == 0 && len(queries) == 0 {
+					queries = []string{"top hits " + strings.ToUpper(country)}
+				}
+			}
+		}
 		for i, q := range queries {
 			if i >= 4 {
 				break
 			}
-			pool = append(pool, a.searchYTMusic(q, 18)...)
+			pool = append(pool, a.searchRegional(q, 18, country, lang)...)
 		}
 
 		seen := map[string]bool{}
@@ -1994,7 +1995,8 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			writeJSON(w, a.fetchPodcastEpisodes(feedURL))
 			return
 		}
-		u := fmt.Sprintf("https://itunes.apple.com/search?term=%s&media=podcast&entity=podcast&limit=20&country=BR", url.QueryEscape(q))
+		cc, _ := requestLocale(r)
+		u := fmt.Sprintf("https://itunes.apple.com/search?term=%s&media=podcast&entity=podcast&limit=20&country=%s", url.QueryEscape(q), cc)
 		resp, err := a.httpClient.Get(u)
 		if err != nil {
 			writeJSON(w, []any{})
@@ -2514,6 +2516,11 @@ func main() {
 	app := newApp()
 	if lf, err := os.OpenFile(filepath.Join(app.dataDir, "lume-music.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
 		log.SetOutput(lf)
+	}
+	if !*noLaunch {
+		if err := refreshRenderer(app.dataDir, appBuild); err != nil {
+			log.Printf("Cache ocupado, nova tentativa na próxima abertura: %v", err)
+		}
 	}
 	app.startLumeLinkReceiver()
 

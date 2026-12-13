@@ -1,8 +1,9 @@
-// Lume Music · Computador 7.2.1 — interface "Prisma" (Claude), motor HyperCore (Gemini)
+// Lume Music · Computador 8.0.1 — interface "Prisma" (Claude), motor HyperCore (Gemini)
 'use strict';
 
-const APP_VERSION = '7.2.1';
-const APP_BUILD = 58;
+const APP_VERSION = '8.0.1';
+const APP_BUILD = 62;
+const tr = (...args) => LocaleUI.tr(...args);
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -24,10 +25,13 @@ function mainArtist(a) { return String(a || '').split(/,| feat\.?| ft\.?| part\.
 function normText(s) {
   return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
     .replace(/\s*[\(\[][^\)\]]*(ao vivo|live|official|video|clipe|audio|remaster)[^\)\]]*[\)\]]/g, '')
-    .replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    .replace(/[^\p{L}\p{N}\p{M}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 const fpOf = (t) => normText(t.title) + '|' + normText(mainArtist(t.artist));
 async function getJSON(url, fallback) {
+  if (['/api/search?', '/api/dna?', '/api/podcasts?'].some(prefix=>url.startsWith(prefix))) {
+    url += '&country='+LocaleUI.country+'&lang='+LocaleUI.code;
+  }
   try { const r = await fetch(url); if (!r.ok) throw 0; return await r.json(); } catch (_) { return fallback; }
 }
 const shuffleArr = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -40,8 +44,9 @@ const LS = {
 };
 
 // Local preferences do not send personal photos to the paired device.
-const artistKey = n => String(n||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/&/g,' e ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
-const blockedArtists = new Set(LS.get('blockedArtists', []));
+const catalogNames = n => ['maki goto','後藤真希'].includes(String(n).trim().toLowerCase()) ? ['Maki Goto','後藤真希'] : [n];
+const artistKey = n => String(catalogNames(n)[0]||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/&/g,' e ').replace(/[^\p{L}\p{N}\p{M}]+/gu,' ').trim();
+const blockedArtists = new Set(LS.get('blockedArtists', []).map(artistKey));
 function blockedSong(t) {
   if (!t || !blockedArtists.size || isLive(t) || t.sourceService==='Podcast') return false;
   const name=' '+artistKey(t.artist)+' ';
@@ -98,9 +103,9 @@ function coverActions(key) {
 }
 
 // ---------------------------------------------------------------- Dados fixos
-const GENRES = [
+const BASE_GENRES = [
   { id: 'sertanejo', title: 'Sertanejo', sub: 'Modão, universitário e sucessos', g: 'linear-gradient(135deg,#F2A97E,#C2566E)' },
-  { id: 'funk_br', title: 'Funk', sub: 'Baile, consciente e hits do momento', g: 'linear-gradient(135deg,#FF7BA9,#7B4BD6)' },
+  { id: 'funk_br', title: 'Funk e trap BR', sub: 'Baile, consciente e trap nacional', g: 'linear-gradient(135deg,#FF7BA9,#7B4BD6)' },
   { id: 'pagode', title: 'Pagode e samba', sub: 'Raiz, roda e os novos nomes', g: 'linear-gradient(135deg,#5FD4B4,#2A7F86)' },
   { id: 'pop', title: 'Pop', sub: 'Sucessos globais e novidades', g: 'linear-gradient(135deg,#FF9EC4,#9C7BF2)' },
   { id: 'rock', title: 'Rock', sub: 'Clássicos, indie e nacional', g: 'linear-gradient(135deg,#6E6380,#22202A)' },
@@ -111,8 +116,16 @@ const GENRES = [
   { id: 'forro', title: 'Forró e piseiro', sub: 'Pé de serra e o nordeste', g: 'linear-gradient(135deg,#FFC48A,#DD6B8B)' },
   { id: 'country', title: 'Country', sub: 'Folk e acústico', g: 'linear-gradient(135deg,#E3B68C,#87664C)' },
   { id: 'gospel', title: 'Gospel', sub: 'Louvor e adoração', g: 'linear-gradient(135deg,#B8D8FF,#7686F0)' },
+  { id: 'latin', title: 'Latina e reggaeton', sub: 'Salsa, reggaeton e pop latino', g: 'linear-gradient(135deg,#EB8E59,#A63652)' },
+  { id: 'kpop', title: 'K-Pop', sub: 'Grupos e solos da Coreia', g: 'linear-gradient(135deg,#EB80B4,#6652A3)' },
+  { id: 'metal', title: 'Metal', sub: 'Heavy, thrash e metal moderno', g: 'linear-gradient(135deg,#716989,#28212F)' },
+  { id: 'indie', title: 'Indie e alternativo', sub: 'Cenas independentes e alt-pop', g: 'linear-gradient(135deg,#9ACCAA,#477179)' },
+  { id: 'jazz', title: 'Jazz', sub: 'Standards e jazz contemporâneo', g: 'linear-gradient(135deg,#CBB075,#69444C)' },
+  { id: 'classica', title: 'Clássica', sub: 'Piano, sinfonias e concertos', g: 'linear-gradient(135deg,#8B9DC6,#534170)' },
+  { id: 'reggae', title: 'Reggae', sub: 'Roots e dub', g: 'linear-gradient(135deg,#B5C067,#387563)' },
+  { id: 'soundtrack', title: 'Trilhas e games', sub: 'Cinema, séries e jogos', g: 'linear-gradient(135deg,#87A3E7,#503D8F)' },
 ];
-const MIXES = [
+const BASE_MIXES = [
   { id: 'manha', title: 'Manhã leve', sub: 'Para começar o dia', q: 'acustico manha leve pop nacional', g: 'linear-gradient(135deg,#FFD3A8,#FF8FB4)', icon: 'sun' },
   { id: 'foco', title: 'Foco', sub: 'Concentração sem letra', q: 'lofi focus instrumental', g: 'linear-gradient(135deg,#8FD9C4,#6E8EF5)', icon: 'bolt' },
   { id: 'treino', title: 'Treino', sub: 'Energia lá em cima', q: 'treino academia hits', g: 'linear-gradient(135deg,#FF8A8A,#B25BE0)', icon: 'bolt' },
@@ -122,16 +135,52 @@ const MIXES = [
   { id: 'romantica', title: 'Românticas', sub: 'Para quem está junto', q: 'romanticas love songs nacional', g: 'linear-gradient(135deg,#FF9EC4,#C2566E)', icon: 'heart' },
   { id: 'madrugada', title: 'Madrugada', sub: 'Baixinho, de noite', q: 'madrugada rnb slow chill', g: 'linear-gradient(135deg,#5B4B8A,#1C2240)', icon: 'moon' },
 ];
-const COUNTRIES = [['br', 'Brasil'], ['us', 'Estados Unidos'], ['pt', 'Portugal'], ['gb', 'Reino Unido'], ['es', 'Espanha'], ['mx', 'México'], ['ar', 'Argentina'], ['fr', 'França'], ['de', 'Alemanha'], ['jp', 'Japão'], ['kr', 'Coreia do Sul']];
+let GENRES = LocaleUI.genres(BASE_GENRES), MIXES = LocaleUI.mixes(BASE_MIXES);
+const countryChoices = () => Array.from(new Set([LocaleUI.country,'world','br','us','pt','gb','es','mx','ar','fr','de','jp','kr','in','za','ng','tr','it','ca','au'])).map(k=>[k,LocaleUI.name(k)]);
+let COUNTRIES = countryChoices();
 const RADIO_TAGS = [['', 'Todas'], ['sertanejo', 'Sertanejo'], ['pop', 'Pop'], ['rock', 'Rock'], ['gospel', 'Gospel'], ['news', 'Notícias'], ['mpb', 'MPB'], ['electronic', 'Eletrônica'], ['jazz', 'Jazz']];
 const EQ_PRESETS = { 'Natural': [0, 0, 0, 0, 0], 'Graves': [6, 4, 0, 1, 2], 'Voz': [-2, 1, 5, 4, 1], 'Acústico': [2, 1, 2, 3, 2], 'Noite': [-3, 1, 2, 0, -3], 'Estúdio': [3, 1, 0, 2, 4] };
 const EQ_FREQS = [60, 230, 910, 3600, 14000];
 const EQ_LABELS = ['60 Hz', '230 Hz', '910 Hz', '3,6 kHz', '14 kHz'];
 const VINYL_EDITIONS = ['Preto Clássico', 'Cristal Prisma', 'Ouro Limitado', 'Mármore Branco'];
-// As 8 ondas do celular (waves.js). raw = valor salvo (igual ao iPhone/Android); title = nome na tela.
-const WAVE_LIST = (window.LumeWaves && window.LumeWaves.styles) || [{ raw: 'Ondas Ares', title: 'Ondas 3D' }, { raw: 'Pulso', title: 'Pulso' }, { raw: 'Horizonte', title: 'Horizonte' }];
-const WAVE_STYLES = WAVE_LIST.map(w => w.raw);
-const waveTitle = (raw) => (WAVE_LIST.find(w => w.raw === raw) || { title: raw }).title;
+// The setting and the fullscreen renderer use the same stable IDs.
+const STAGE_IDS = [15,16,17,18,19,20,13,0,1,3];
+const STAGE_LABELS = {"pt-BR": ["CD Prisma", "CD Carpas", "Espiral", "Água-viva", "Betta", "Íris", "Álbum", "Capa", "Vinil", "Cassete"],
+  "en": ["Prism CD", "Koi CD", "Spiral", "Jellyfish", "Betta", "Iris", "Album", "Cover", "Vinyl", "Cassette"],
+  "es": ["CD Prisma", "CD Koi", "Espiral", "Medusa", "Betta", "Iris", "Álbum", "Portada", "Vinilo", "Casete"],
+  "fr": ["CD Prisme", "CD Koï", "Spirale", "Méduse", "Betta", "Iris", "Album", "Pochette", "Vinyle", "Cassette"],
+  "de": ["Prisma-CD", "Koi-CD", "Spirale", "Qualle", "Betta", "Iris", "Album", "Cover", "Vinyl", "Kassette"],
+  "it": ["CD Prisma", "CD Koi", "Spirale", "Medusa", "Betta", "Iride", "Album", "Copertina", "Vinile", "Cassetta"],
+  "nl": ["Prisma-cd", "Koi-cd", "Spiraal", "Kwal", "Betta", "Iris", "Album", "Cover", "Vinyl", "Cassette"],
+  "pl": ["CD Pryzmat", "CD Koi", "Spirala", "Meduza", "Bojownik", "Tęczówka", "Album", "Okładka", "Winyl", "Kaseta"],
+  "ru": ["CD Призма", "CD Кои", "Спираль", "Медуза", "Петушок", "Радужка", "Альбом", "Обложка", "Винил", "Кассета"],
+  "uk": ["CD Призма", "CD Кої", "Спіраль", "Медуза", "Півник", "Райдужка", "Альбом", "Обкладинка", "Вініл", "Касета"],
+  "tr": ["Prizma CD", "Koi CD", "Spiral", "Denizanası", "Beta", "İris", "Albüm", "Kapak", "Vinil", "Kaset"],
+  "ar": ["قرص المنشور", "قرص الكوي", "دوامة", "قنديل البحر", "بيتا", "القزحية", "ألبوم", "الغلاف", "فينيل", "شريط"],
+  "hi": ["प्रिज़्म सीडी", "कोई सीडी", "सर्पिल", "जेलीफ़िश", "बेट्टा", "आइरिस", "एल्बम", "कवर", "विनाइल", "कैसेट"],
+  "zh-Hans": ["棱镜光盘", "锦鲤光盘", "螺旋", "水母", "斗鱼", "虹膜", "专辑", "封面", "黑胶", "磁带"],
+  "zh-Hant": ["稜鏡光碟", "錦鯉光碟", "螺旋", "水母", "鬥魚", "虹膜", "專輯", "封面", "黑膠", "卡帶"],
+  "ja": ["プリズムCD", "錦鯉CD", "らせん", "クラゲ", "ベタ", "虹彩", "アルバム", "ジャケット", "レコード", "カセット"],
+  "ko": ["프리즘 CD", "비단잉어 CD", "나선", "해파리", "베타", "홍채", "앨범", "커버", "바이닐", "카세트"],
+  "id": ["CD Prisma", "CD Koi", "Spiral", "Ubur-ubur", "Cupang", "Iris", "Album", "Sampul", "Vinil", "Kaset"],
+  "vi": ["CD Lăng kính", "CD Cá Koi", "Xoắn ốc", "Sứa", "Cá betta", "Mống mắt", "Album", "Ảnh bìa", "Vinyl", "Băng cát-sét"],
+  "th": ["ซีดีปริซึม", "ซีดีปลาคาร์ป", "เกลียว", "แมงกะพรุน", "ปลากัด", "ม่านตา", "อัลบั้ม", "ปก", "แผ่นเสียง", "เทปคาสเซ็ต"],
+  "sv": ["Prisma-CD", "Koi-CD", "Spiral", "Manet", "Betta", "Iris", "Album", "Omslag", "Vinyl", "Kassett"],
+  "el": ["CD Πρίσμα", "CD Κόι", "Σπείρα", "Μέδουσα", "Μονομάχος", "Ίριδα", "Άλμπουμ", "Εξώφυλλο", "Βινύλιο", "Κασέτα"],
+  "ro": ["CD Prismă", "CD Koi", "Spirală", "Meduză", "Betta", "Iris", "Album", "Copertă", "Vinil", "Casetă"],
+  "cs": ["CD Hranol", "CD Koi", "Spirála", "Medúza", "Bojovnice", "Duhovka", "Album", "Obal", "Vinyl", "Kazeta"]};
+function stageChoice() {
+  const old = LS.get('studio8', {})?.mode;
+  if (STAGE_IDS.includes(old)) return old;
+  if ([5, 6].includes(old)) return 0;
+  if ([2, 4, 12].includes(old)) return 15;
+  return old === 9 ? 18 : Number.isInteger(old) ? 17 : 13;
+}
+function stageOptions() {
+  const labels = STAGE_LABELS[LocaleUI.code] || STAGE_LABELS.en;
+  const current = stageChoice();
+  return STAGE_IDS.map((v,i) => '<option value="'+v+'"'+(v===current?' selected':'')+'>'+esc(labels[i])+'</option>').join('');
+}
 const TAPE_STYLES = ['Estúdio Fumê', 'Cristal', 'Clássica Branca'];
 
 // ---------------------------------------------------------------- Estado
@@ -142,8 +191,8 @@ const S = {
   lyrics: [], lyricsSynced: false, lyricsFor: '',
   deck: 'A', xfading: false, prewarmId: null,
   listened: 0, counted: false,
-  stageMode: LS.get('stageMode', 'cover'),
-  vinylEd: LS.get('vinylEd', null), waveStyle: LS.get('waveStyle', null), tapeStyle: LS.get('tapeStyle', null),
+  stageMode: ['cover','vinyl','tape'].includes(LS.get('stageMode')) ? LS.get('stageMode') : 'cover',
+  vinylEd: LS.get('vinylEd', null), tapeStyle: LS.get('tapeStyle', null),
   rpm45: false, sideTab: 'queue', dnaFilter: 'all', dnaSeed: 0,
   vol: LS.get('vol', 0.85), muted: false,
   cache: {},
@@ -151,7 +200,7 @@ const S = {
 const hasAccess = (a) => !!(a && a.paired && a.access && (a.access.isLifetime || a.access.token || a.access.hasAccess));
 const planLabel = (a) => (a && a.access && a.access.isLifetime) ? 'Vitalício' : (a && a.access && a.access.plan) ? a.access.plan : 'Acesso ativo';
 const firstName = () => String((S.acc && S.acc.userName) || '').trim().split(/\s+/)[0] || '';
-const forYouLabel = () => firstName() ? `Feito para ${firstName()}` : 'Feito para você';
+const forYouLabel = () => LocaleUI.code !== 'pt-BR' ? tr('Para você') : firstName() ? `Feito para ${firstName()}` : 'Feito para você';
 const tracksOf = (ids) => (ids || []).map(id => S.acc.tracksById[id]).filter(Boolean);
 const isFav = (t) => !!(t && S.acc && S.acc.favoriteIds.indexOf(t.id) >= 0);
 const isLive = (t) => !!(t && (t.sourceService === 'Radio' || String(t.videoId || '').indexOf('radio:') === 0));
@@ -169,6 +218,13 @@ function normalizeAccount(a) {
   if (p.crossfadeSeconds == null) p.crossfadeSeconds = 6;
   if (!p.theme) p.theme = 'dark';
   if (!p.soundProfile) p.soundProfile = 'Natural';
+  // Preserve manual adjustments from older builds, even when the stored label is stale.
+  const named = Object.prototype.hasOwnProperty.call(EQ_PRESETS,p.soundProfile) && EQ_PRESETS[p.soundProfile];
+  p.customEQGains = p.customEQGains.slice(0,5).map(g => Number.isFinite(g) ? clamp(g,-12,12) : 0);
+  if (named && named.some((g,i) => g !== p.customEQGains[i])) {
+    if (p.customEQGains.every(g => g === 0)) p.customEQGains = named.slice();
+    else p.soundProfile = 'Personalizado';
+  }
   a.playback = a.playback || {};
   if (!Array.isArray(a.playback.queue)) a.playback.queue = [];
   return a;
@@ -226,11 +282,12 @@ const standbyDeck = () => S.deck === 'A' ? deckB : deckA;
 const activeGain = () => S.deck === 'A' ? gA : gB;
 const standbyGain = () => S.deck === 'A' ? gB : gA;
 function applyEQ() { const g = S.acc ? S.acc.preferences.customEQGains : [0, 0, 0, 0, 0]; eqNodes.forEach((n, i) => { n.gain.value = g[i] || 0; }); }
-function setVolume(v) {
+function toggleMute() { S.muted = !S.muted; setVolume(S.vol, true); }
+function setVolume(v, keepMute = false) {
   S.vol = clamp(v, 0, 1); LS.set('vol', S.vol);
-  if (S.vol > 0) S.muted = false;
+  if (!keepMute && S.vol > 0) S.muted = false;
   if (master) master.gain.setTargetAtTime(S.muted ? 0 : S.vol * S.vol, AC.currentTime, 0.02);
-  else { $('#deckA').volume = S.vol; $('#deckB').volume = S.vol; }
+  else { $('#deckA').volume = $('#deckB').volume = S.muted ? 0 : S.vol; }
   paintVolume();
 }
 function streamURL(t, retry = false) {
@@ -533,7 +590,7 @@ function trackList(tracks, ctx, o = {}) {
   const key = 'L' + (++listSeq);
   LISTS[key] = { tracks, ctx, o };
   if (!tracks || !tracks.length) return `<div class="empty"><strong>${esc(o.emptyTitle || 'Nada por aqui ainda')}</strong>${esc(o.empty || '')}</div>`;
-  const head = o.head === false ? '' : `<div class="tracks-head"><span>#</span><span>Título</span><span class="th-album">${o.albumHead || 'Álbum'}</span><span></span><span class="th-dur">${ic('clock')}</span></div>`;
+  const head = o.head === false ? '' : `<div class="tracks-head"><span>#</span><span>${tr("Música")}</span><span class="th-album">${o.albumHead || tr("Álbum")}</span><span></span><span class="th-dur">${ic('clock')}</span></div>`;
   return `<div class="tracks${o.compact ? ' compact' : ''}${o.reasons ? ' has-reasons' : ''}" data-list="${key}">${head}${tracks.map((t, i) => rowHTML(t, i, o)).join('')}</div>`;
 }
 function rowHTML(t, i, o) {
@@ -669,7 +726,13 @@ function toast(msg, icon = 'check') {
 
 // ---------------------------------------------------------------- Roteador
 const H = { stack: [], i: -1 };
-let renderTok = 0;
+let renderTok = 0, discoveryTimer, refreshAt = 0;
+function renewDiscovery() {
+  if (!refreshAt || document.hidden || Date.now()<refreshAt) return;
+  route().y=$('#scroller').scrollTop;
+  render(false);
+}
+document.addEventListener('visibilitychange',renewDiscovery);
 const route = () => H.stack[H.i] || { v: 'home', p: {} };
 function go(v, p = {}, replace = false) {
   const r = { v, p, y: 0 };
@@ -683,6 +746,10 @@ function fwd() { if (H.i < H.stack.length - 1) { H.stack[H.i].y = $('#scroller')
 const NAV_OF = { genre: 'explore', chart: 'explore', mix: 'explore', playlist: 'library', album: 'library', artist: 'search', podcast: 'podcasts' };
 async function render(fresh = true) {
   const r = route(), tok = ++renderTok;
+  clearTimeout(discoveryTimer);
+  const interval = ['chart','explore'].includes(r.v) ? 1200000 : ['genre','mix'].includes(r.v) ? 3600000 : 0;
+  refreshAt = interval ? Date.now()+interval+15000 : 0;
+  if (interval) discoveryTimer = setTimeout(renewDiscovery,interval+15100);
   const view = $('#view');
   closeMenu();
   $('#btnBack').disabled = H.i <= 0; $('#btnFwd').disabled = H.i >= H.stack.length - 1;
@@ -710,14 +777,22 @@ function moveNavIndicator() {
 // ---------------------------------------------------------------- Telas
 const VIEWS = {};
 const greet = () => { const h = new Date().getHours(); return h < 5 ? 'Boa madrugada' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; };
-const region = () => String((S.acc.preferences.region || 'br')).toLowerCase().slice(0, 2) || 'br';
-const countryName = (c) => (COUNTRIES.find(x => x[0] === c) || [c, c.toUpperCase()])[1];
-async function chart(c) { if (!S.cache['chart_' + c]) { const r = await getJSON('/api/charts?country=' + c, { tracks: [] }); S.cache['chart_' + c] = r.tracks || []; } return S.cache['chart_' + c]; }
+const region = () => LocaleUI.country;
+const countryName = LocaleUI.name;
+async function chart(cc) {
+  const key='chart_'+cc;
+  const old=S.cache[key];
+  if (!old || Date.now()-old.at >= 1200000) {
+    const r=await getJSON('/api/charts?country='+encodeURIComponent(cc),null);
+    if(r && r.tracks && r.tracks.length) S.cache[key]={at:Date.now(),tracks:r.tracks};
+  }
+  return (S.cache[key] ? S.cache[key].tracks : []).filter(t=>!blockedSong(t));
+}
 async function dna(filter, seed, style) {
   const qs = style ? `style=${encodeURIComponent(style)}&seed=${seed}` : `filter=${encodeURIComponent(filter)}&seed=${seed}`;
-  const k = 'dna_' + (style ? 'st_' + style : filter) + '_' + seed;
-  if (!S.cache[k]) S.cache[k] = await getJSON(`/api/dna?${qs}`, []) || [];
-  return S.cache[k].filter(x=>x.track && !blockedSong(x.track));
+  const k = 'dna_' + region() + '_' + Math.floor(Date.now()/3600000) + '_' + (style ? 'st_' + style : filter) + '_' + seed;
+  if (!S.cache[k] || !S.cache[k].length) S.cache[k] = await getJSON(`/api/dna?${qs}`, []) || [];
+  return S.cache[k].filter(x=>x.track && !blockedSong(x.track)).map(x=>LocaleUI.code==='pt-BR'?x:{...x,reason:tr('Inéditas · {0}',mainArtist(x.track.artist))});
 }
 function artistArt(name) {
   const custom=customArt("artist:"+artistKey(name)); if(custom)return custom;
@@ -781,7 +856,7 @@ VIEWS.home = async (el, p, c) => {
 };
 
 function renderArtistCards(el, names, arts = {}) {
-  const items = names.map(n => ({ id: 'art_' + n, title: n, artist: 'Artista', artworkURL: customArt("artist:"+artistKey(n)) || arts[n] || artistArt(n) || ART_PHOTO[n] || '' }));
+  const items = [...new Map(names.map(n=>[artistKey(n)||n,n])).values()].map(n => ({ id: 'art_' + n, title: n, artist: 'Artista', artworkURL: customArt("artist:"+artistKey(n)) || arts[n] || artistArt(n) || ART_PHOTO[n] || '' }));
   const key = 'L' + (++listSeq);
   LISTS[key] = { tracks: items, ctx: '', o: { onClick: (t) => go('artist', { name: t.title }) } };
   el.dataset.list = key;
@@ -824,7 +899,7 @@ function collHeader(o) {
     ${o.desc ? `<div class="coll-desc">${esc(o.desc)}</div>` : ''}${o.meta ? `<div class="coll-meta">${esc(o.meta)}</div>` : ''}
     <div class="coll-actions">${o.actions || ''}</div></div></section>`;
 }
-const playBtns = (id = 'collPlay', shuf = 'collShuffle') => `<button class="play-btn prism" id="${id}" title="Tocar">${ic('play')}</button><button class="btn btn-ghost" id="${shuf}">${ic('shuffle')}Aleatório</button>`;
+const playBtns = (id = 'collPlay', shuf = 'collShuffle') => `<button class="play-btn prism" id="${id}" title="${tr('Tocar')}">${ic('play')}</button><button class="btn btn-ghost" id="${shuf}">${ic('shuffle')}${tr('Aleatório')}</button>`;
 function bindPlayBtns(list, ctx) {
   const p = $('#collPlay'), s = $('#collShuffle');
   if (p) p.onclick = () => { if (!list.length) return; if (S.shuffle) { S.shuffle = false; paintModes(); } playList(list, 0, ctx); };
@@ -874,12 +949,12 @@ VIEWS.foryou = async (el, p, c) => {
 
 VIEWS.explore = async (el, p, c) => {
   const cc = p.c || region();
-  el.innerHTML = `<div class="page-head"><div><h1 class="page-title">Explorar</h1><div class="page-sub">Gêneros, climas e as paradas do mundo</div></div></div>
-    <section class="section">${secHead('Gêneros')}<div class="genre-grid">${GENRES.map(g => `<button class="genre" style="--g:${g.g}" data-g="${g.id}"><div class="genre-name">${esc(g.title)}</div><div class="genre-sub">${esc(g.sub)}</div></button>`).join('')}</div></section>
-    <section class="section">${secHead('Mixes do momento')}<div class="mix-grid">${MIXES.map(m => `<button class="mix-card" style="--g:${m.g}" data-mix="${m.id}">${ic(m.icon)}<div class="mix-title">${esc(m.title)}</div><div class="mix-sub">${esc(m.sub)}</div></button>`).join('')}</div></section>
-    <section class="section"><div class="sec-head"><div><h2 class="sec-title">Paradas pelo mundo</h2><div class="sec-sub">As 50 mais tocadas em cada país</div></div><button class="sec-link" id="chartAll">Ver tudo</button></div>
+  el.innerHTML = `<div class="page-head"><div><h1 class="page-title">${tr("Explorar")}</h1><div class="page-sub">${tr("Escolha um gênero ou um clima")}</div></div></div>
+    <section class="section">${secHead(tr('Gêneros'))}<div class="genre-grid">${GENRES.map(g => `<button class="genre" style="--g:${g.g}" data-g="${g.id}"><div class="genre-name">${esc(g.title)}</div><div class="genre-sub">${esc(g.sub)}</div></button>`).join('')}</div></section>
+    <section class="section">${secHead(tr('Climas e momentos'))}<div class="mix-grid">${MIXES.map(m => `<button class="mix-card" style="--g:${m.g}" data-mix="${m.id}">${ic(m.icon)}<div class="mix-title">${esc(m.title)}</div><div class="mix-sub">${esc(m.sub)}</div></button>`).join('')}</div></section>
+    <section class="section"><div class="sec-head"><div><h2 class="sec-title">${tr("Paradas")}</h2><div class="sec-sub">${tr("Top 50")}</div></div><button class="sec-link" id="chartAll">${tr("Ver tudo")}</button></div>
       <div class="chips" id="ccChips" style="margin-bottom:14px">${COUNTRIES.map(([k, l]) => `<button class="chip${k === cc ? ' on' : ''}" data-c="${k}">${esc(l)}</button>`).join('')}</div>
-      <div id="exChart">${skelCards()}</div></section>`;
+      <div id="exArtists" class="chips" style="margin-bottom:18px"></div><div id="exChart">${skelCards()}</div></section>`;
   $$('[data-g]').forEach(b => b.onclick = () => go('genre', { id: b.dataset.g }));
   $$('[data-mix]').forEach(b => b.onclick = () => go('mix', { id: b.dataset.mix }));
   $('#chartAll').onclick = () => go('chart', { c: route().p.c || cc });
@@ -889,7 +964,9 @@ VIEWS.explore = async (el, p, c) => {
     $('#exChart').innerHTML = skelCards();
     const t = await chart(k);
     if (!c.alive() || route().p.c !== k) return;
-    $('#exChart').innerHTML = t.length ? cards(t.slice(0, 24), 'Top ' + countryName(k), { grid: true, title: x => x.title }) : '<div class="empty">A parada desse país não carregou agora.</div>';
+    const artists = Array.from(new Set(t.map(song=>mainArtist(song.artist)).filter(Boolean))).slice(0,8);
+    $('#exArtists').innerHTML = artists.length ? '<strong>'+esc(tr('Principais artistas'))+'</strong>'+artists.map(artist=>`<button class="chip" data-artist="${esc(artist)}">${esc(artist)}</button>`).join('') : '';
+    $('#exChart').innerHTML = t.length ? cards(t.slice(0, 24), 'Top ' + countryName(k), { grid: true, title: x => x.title }) : `<div class="empty">${tr("Parada indisponível")}</div>`;
   };
   $$('#ccChips .chip').forEach(b => b.onclick = () => load(b.dataset.c));
   load(cc);
@@ -897,7 +974,7 @@ VIEWS.explore = async (el, p, c) => {
 
 VIEWS.chart = async (el, p, c) => {
   const cc = p.c || region();
-  el.innerHTML = collHeader({ kicker: 'Parada', title: 'Top 50 · ' + countryName(cc), desc: 'As músicas mais tocadas agora, atualizadas todos os dias.', g: 'linear-gradient(135deg,#FF7BA9,#AD8CFF)', icon: 'chart', actions: playBtns() }) + `<div id="chList">${skelRows(12)}</div>`;
+  el.innerHTML = collHeader({ kicker: tr('Paradas'), title: tr('Top 50 · {0}',countryName(cc)), desc: tr('Mais tocadas em {0}',countryName(cc)), g: 'linear-gradient(135deg,#FF7BA9,#AD8CFF)', icon: 'chart', actions: playBtns() }) + `<div id="chList">${skelRows(12)}</div>`;
   const t = await chart(cc);
   if (!c.alive()) return;
   $('#chList').innerHTML = trackList(t, 'Top ' + countryName(cc));
@@ -905,29 +982,51 @@ VIEWS.chart = async (el, p, c) => {
 };
 
 VIEWS.genre = async (el, p, c) => {
-  const g = GENRES.find(x => x.id === p.id) || GENRES[0], sub = p.sub || 'all';
+  const g = GENRES.find(x => x.id === p.id), sub = p.sub || 'all';
+  if (!g) return go('explore',{},true);
   const subLabel = sub === 'modao' ? ' · Modão e raiz' : sub === 'universitario' ? ' · Universitário' : '';
-  el.innerHTML = collHeader({ kicker: 'Gênero', title: g.title + subLabel, desc: g.sub + '. Primeiro as que você ainda não ouviu, depois as mais tocadas.', g: g.g, icon: 'compass', actions: playBtns() + `<button class="btn btn-ghost" id="gSpin">${ic('spark')}Outras inéditas</button>` })
-    + (g.id === 'sertanejo' ? `<div class="toolbar"><div class="chips">${[['all', 'Tudo'], ['modao', 'Modão e raiz'], ['universitario', 'Universitário']].map(([k, l]) => `<button class="chip${sub === k ? ' on' : ''}" data-sub="${k}">${l}</button>`).join('')}</div></div>` : '')
-    + `<section class="section"><div class="sec-head"><div><h2 class="sec-title">Inéditas para você</h2><div class="sec-sub">Nunca tocaram na sua conta</div></div></div><div id="gNew">${skelRows(6)}</div></section>
-       <section class="section"><div class="sec-head"><div><h2 class="sec-title">Mais tocadas em ${esc(g.title)}</h2></div></div><div id="gTop">${skelRows(8)}</div></section>`;
+  el.innerHTML = collHeader({ kicker: tr('Gêneros'), title: g.title + subLabel, desc: g.sub, g: g.g, icon: 'compass', actions: playBtns() + `<button class="btn btn-ghost" id="gSpin">${ic('spark')}${tr('Atualizar')}</button>` })
+    + (g.id === 'sertanejo' ? `<div class="toolbar"><div class="chips">${[['all', 'Tudo'], ['modao', 'Modão e raiz'], ['universitario', 'Universitário']].map(([k, l]) => `<button class="chip${sub === k ? ' on' : ''}" data-sub="${k}">${k==="all"?tr("Todos"):l}</button>`).join('')}</div></div>` : '')
+    + `<section class="section"><div class="sec-head"><div><h2 class="sec-title">${esc(tr('Inéditas · {0}',g.title))}</h2><div class="sec-sub">${tr("Músicas que ainda não tocaram na sua conta")}</div></div></div><div id="gNew">${skelRows(6)}</div></section>
+       <section class="section"><div class="sec-head"><div><h2 class="sec-title">${esc(tr('Mais tocadas em {0}',g.title))}</h2></div></div><div id="gTop">${skelRows(8)}</div></section>`;
   $$('[data-sub]').forEach(b => b.onclick = () => go('genre', { id: g.id, sub: b.dataset.sub }, true));
-  $('#gSpin').onclick = () => { S.dnaSeed++; render(false); };
+  $('#gSpin').onclick = () => { if (S.cache[key]) S.cache[key].at = 0; S.dnaSeed++; render(false); };
   const filter = g.id === 'sertanejo' ? (sub === 'modao' ? 'sertanejo_modao' : sub === 'universitario' ? 'sertanejo_univ' : 'sertanejo') : g.id;
-  const [gr, d] = await Promise.all([getJSON(`/api/genre?id=${g.id}&sub=${sub}`, { tracks: [] }), dna(filter, S.dnaSeed)]);
+  const pending = g.query ? Promise.resolve([]) : dna(filter, S.dnaSeed);
+  const key = 'genre4_' + region() + '_' + g.id + '_' + sub;
+  const saved = S.cache[key];
+  let top = saved ? saved.tracks.filter(t => !blockedSong(t)) : [];
+  const show = () => {
+    $('#gTop').innerHTML = trackList(top, g.title, {emptyTitle: tr('Sem músicas por aqui'), empty: tr('Tentar de novo')});
+    $('#gTop').parentElement.querySelector('h2').textContent = tr('Mais tocadas em {0}',g.title) + ' · ' + top.length;
+    bindPlayBtns(top, g.title);
+  };
+  if (saved) show();
+  if (!saved || saved.tracks.length < 30 || Date.now() - saved.at > 3600000) {
+    const gr = g.query ? {tracks: await getJSON('/api/search?explore=1&q='+encodeURIComponent(g.query),[])} : await getJSON(`/api/genre?id=${g.id}&sub=${sub}&country=${encodeURIComponent(region())}`, { tracks: [] });
+    if (!c.alive()) return;
+    if (gr && gr.tracks && (gr.tracks.length >= 30 || gr.tracks.length > top.length)) {
+      S.cache[key] = {tracks: gr.tracks, at: Date.now()};
+      top = gr.tracks.filter(t => !blockedSong(t));
+    }
+    show();
+  }
+  const d = await pending;
   if (!c.alive()) return;
-  const fresh = (d || []).map(x => x.track).filter(Boolean).slice(0, 10), top = (gr.tracks || []).filter(t=>!blockedSong(t)).slice(0, 30);
-  $('#gNew').innerHTML = trackList(fresh, 'Inéditas · ' + g.title, { reasons: (d || []).map(x => x.reason), empty: 'Gire o radar para buscar outras.', emptyTitle: 'Você já ouviu tudo daqui' });
-  $('#gTop').innerHTML = trackList(top, g.title);
-  bindPlayBtns(fresh.concat(top), g.title);
+  if (!d || !d.length) $('#gNew').closest('section').hidden = true;
+  const fresh = (d || []).slice(0, 10).map(x => x.track);
+  const known = new Set(fresh.map(fpOf));
+  $('#gNew').innerHTML = trackList(fresh, 'Inéditas · ' + g.title, { reasons: (d || []).map(x => x.reason), empty: '', emptyTitle: tr('Sem músicas por aqui') });
+  bindPlayBtns(fresh.concat(top.filter(t => !known.has(fpOf(t)))), g.title);
 };
 
 VIEWS.mix = async (el, p, c) => {
   const m = MIXES.find(x => x.id === p.id) || MIXES[0];
-  el.innerHTML = collHeader({ kicker: 'Mix do momento', title: m.title, desc: m.sub + '. Uma seleção nova toda vez que você abre.', g: m.g, icon: m.icon, actions: playBtns() }) + `<div id="mxList">${skelRows(10)}</div>`;
-  if (!S.cache['mix_' + m.id]) S.cache['mix_' + m.id] = await getJSON('/api/search?q=' + encodeURIComponent(m.q), []);
+  el.innerHTML = collHeader({ kicker: tr('Climas e momentos'), title: m.title, desc: m.sub, g: m.g, icon: m.icon, actions: playBtns() }) + `<div id="mxList">${skelRows(10)}</div>`;
+  const mix = await getJSON('/api/search?explore=1&q=' + encodeURIComponent(m.q), []);
+  if (mix && mix.length) S.cache['mix_' + m.id] = mix;
   if (!c.alive()) return;
-  const t = S.cache['mix_' + m.id] || [];
+  const t = (S.cache['mix_' + m.id] || []).filter(t => !blockedSong(t));
   $('#mxList').innerHTML = trackList(t, m.title);
   bindPlayBtns(t, m.title);
 };
@@ -979,7 +1078,7 @@ VIEWS.library = async (el, p) => {
     body.innerHTML = `<div class="grid" data-list="${key}">${items.map((t, i) => `<button class="card" data-i="${i}"><div class="card-art">${t.id === '__favs' ? `<div style="width:100%;height:100%;display:grid;place-items:center;background:var(--prism);color:var(--on-prism)"><svg class="ic" style="width:56px;height:56px"><use href="#i-heartf"/></svg></div>` : t.artworkURL ? `<img loading="lazy" src="${esc(hiRes(t.artworkURL))}" alt="">` : `<div style="width:100%;height:100%;display:grid;place-items:center;background:var(--prism-soft);color:var(--text-2)"><svg class="ic" style="width:44px;height:44px"><use href="#i-library"/></svg></div>`}</div><div class="card-title">${esc(t.title)}</div><div class="card-sub">${esc(t.artist)}</div></button>`).join('')}</div>`;
   } else if (tab === 'favs') {
     const l = tracksOf(a.favoriteIds);
-    body.innerHTML = `<div class="toolbar"><div class="page-sub" style="margin:0">${l.length} músicas${totalMin(l)}</div><div class="page-actions"><button class="btn btn-prism btn-sm" id="favPlay">${ic('play')}Tocar</button><button class="btn btn-ghost btn-sm" id="favShuf">${ic('shuffle')}Aleatório</button></div></div>` + trackList(l, 'Curtidas', { empty: 'Toque no coração de qualquer música para guardar aqui.', emptyTitle: 'Nenhuma curtida ainda' });
+    body.innerHTML = `<div class="toolbar"><div class="page-sub" style="margin:0">${l.length} músicas${totalMin(l)}</div><div class="page-actions"><button class="btn btn-prism btn-sm" id="favPlay">${ic('play')}Tocar</button><button class="btn btn-ghost btn-sm" id="favShuf">${ic('shuffle')}${tr('Aleatório')}</button></div></div>` + trackList(l, 'Curtidas', { empty: 'Toque no coração de qualquer música para guardar aqui.', emptyTitle: 'Nenhuma curtida ainda' });
     $('#favPlay').onclick = () => playList(l, 0, 'Curtidas');
     $('#favShuf').onclick = () => { S.shuffle = true; paintModes(); playList(l, Math.floor(Math.random() * l.length), 'Curtidas'); };
   } else if (tab === 'artists') {
@@ -1029,20 +1128,28 @@ VIEWS.album = async (el, p, c) => {
 
 VIEWS.artist = async (el, p, c) => {
   const name = p.name || '';
-  const following = () => S.acc.followedArtists.some(x => normText(x) === normText(name));
+  const following = () => S.acc.followedArtists.some(x => artistKey(x) === artistKey(name));
   el.innerHTML = collHeader({ kicker: 'Artista', title: name, art: artistArt(name), bgImg: artistArt(name), round: true, icon: 'artist', actions: playBtns() + `<button class="btn btn-ghost" id="arCover">Capa</button><button class="btn btn-ghost" id="arBlock">${blockedArtists.has(artistKey(name)) ? "Desbloquear artista" : "Bloquear artista"}</button><button class="btn btn-ghost" id="arFollow">${following() ? ic('check') + 'Seguindo' : ic('plus') + 'Seguir'}</button><button class="btn btn-ghost" id="arRadio">${ic('radio')}Rádio do artista</button>` })
     + `<section class="section">${secHead('Populares')}<div id="arTop">${skelRows(8)}</div></section><section class="section" id="arMoreSec">${secHead('Mais músicas')}<div id="arMore">${skelCards()}</div></section>`;
   $('#arCover').onclick = e => openMenu(coverActions('artist:'+artistKey(name)), e.clientX, e.clientY,e.currentTarget);
   $('#arBlock').onclick = () => toggleBlock(name);
   $('#arFollow').onclick = () => {
-    if (following()) S.acc.followedArtists = S.acc.followedArtists.filter(x => normText(x) !== normText(name));
+    if (following()) S.acc.followedArtists = S.acc.followedArtists.filter(x => artistKey(x) !== artistKey(name));
     else S.acc.followedArtists.unshift(name);
     persist(); $('#arFollow').innerHTML = following() ? ic('check') + 'Seguindo' : ic('plus') + 'Seguir';
     toast(following() ? 'Seguindo ' + name : 'Deixou de seguir', following() ? 'check' : 'close');
   };
-  const r = await getJSON('/api/search?q=' + encodeURIComponent(name), []);
+  const queries = catalogNames(name);
+  const lists = await Promise.all(queries.map(q => getJSON('/api/search?q=' + encodeURIComponent(q), [])));
   if (!c.alive()) return;
-  const mine = (r || []).filter(t => normText(t.artist).indexOf(normText(name)) >= 0);
+  const found = new Set();
+  const r = lists.flat().filter(t => {
+    if (!t) return false;
+    const id = t.videoId || t.id;
+    if (id && found.has(id)) return false;
+    found.add(id); return true;
+  });
+  const mine = r.filter(t => queries.some(q => normText(t.artist).includes(normText(q))));
   const list = mine.length ? mine : (r || []);
   const art = list[0] && list[0].artworkURL;
   if (art && !artistArt(name)) { const img = $('.coll-art'); if (img && img.tagName !== 'IMG') img.outerHTML = `<img class="coll-art round" src="${esc(hiRes(art))}" alt="">`; const bg = $('.coll-bg'); if (bg) { bg.className = 'coll-bg img'; bg.style.backgroundImage = `url('${hiRes(art)}')`; } }
@@ -1183,8 +1290,9 @@ VIEWS.settings = async (el) => {
   const lite = document.body.classList.contains('lite');
   const sw = (id, on) => `<button class="switch${on ? ' on' : ''}" id="${id}" role="switch" aria-checked="${on}"></button>`;
   const xf = pr.crossfadeSeconds;
-  el.innerHTML = `<div class="page-head"><div><h1 class="page-title">Ajustes</h1><div class="page-sub">Lume Music para computador · versão ${APP_VERSION}</div></div></div>
+  el.innerHTML = `<div class="page-head"><div><h1 class="page-title">${tr("Ajustes")}</h1><div class="page-sub">Lume Music para computador · versão ${APP_VERSION}</div></div></div>
   <div class="settings">
+    <div class="set-card wide">${LocaleUI.controls()}</div>
     <div class="set-card wide">
       <div class="acct"><div class="avatar">${esc((firstName() || 'L').charAt(0).toUpperCase())}</div>
         <div style="min-width:0;flex:1"><div class="acct-name">${esc(a.userName || 'Sua conta')}</div><div class="acct-sub">Conectado a ${esc(a.sourceDevice || 'seu celular')}</div></div>
@@ -1210,9 +1318,8 @@ VIEWS.settings = async (el) => {
     <div class="set-col">
     <div class="set-card">
       <div class="set-card-title"><span class="set-icon" style="background:linear-gradient(135deg,#FFB27A,#FF7BA9)">${ic('disc')}</span>Tocando agora</div>
-      <div class="field-row"><div><div class="fr-title">Estilo ao abrir</div><div class="fr-sub">O mesmo do celular: capa, vinil, fita ou ondas</div></div><div class="fr-ctrl"><div class="seg" id="setStage">${[['cover', 'Capa'], ['vinyl', 'Vinil'], ['tape', 'K7'], ['waves', 'Ondas']].map(([k, l]) => `<button data-v="${k}" class="${S.stageMode === k ? 'on' : ''}">${l}</button>`).join('')}</div></div></div>
+      <div class="field-row"><div><div class="fr-title">Palco</div></div><div class="fr-ctrl"><select id="setStage" class="input" aria-label="Palco" style="width:180px;height:36px">${stageOptions()}</select></div></div>
       <div class="field-row"><div><div class="fr-title">Disco de vinil</div><div class="fr-sub">Edição do disco no toca-discos</div></div><div class="fr-ctrl"><select class="input" id="setVinyl" style="width:180px;height:36px">${VINYL_EDITIONS.map(v => `<option${vinylEd() === v ? ' selected' : ''}>${v}</option>`).join('')}</select></div></div>
-      <div class="field-row"><div><div class="fr-title">Ondas</div><div class="fr-sub">Como o som aparece na tela</div></div><div class="fr-ctrl"><div class="seg seg-wrap" id="setWave">${WAVE_STYLES.map(w => `<button data-v="${w}" class="${waveStyle() === w ? 'on' : ''}">${waveTitle(w)}</button>`).join('')}</div></div></div>
     </div>
     <div class="set-card">
       <div class="set-card-title"><span class="set-icon" style="background:linear-gradient(135deg,#6FE3C1,#7CC8FF)">${ic('keyboard')}</span>Atalhos do teclado</div>
@@ -1224,6 +1331,17 @@ VIEWS.settings = async (el) => {
       <div class="field-row"><div><div class="fr-title">Lume Music para computador</div><div class="fr-sub">Versão ${APP_VERSION} (build ${APP_BUILD}) · Windows 7, 8, 10 e 11 · Desenvolvido por A.A · Demerzel Studio</div></div><div class="fr-ctrl" style="display:flex;align-items:center;gap:10px"><button class="btn btn-ghost btn-sm" id="setCheckUpdate">${ic('download')}Buscar e baixar atualização</button><span class="plan-badge">${esc(planLabel(a))}</span></div></div>
     </div>
   </div>`;
+  for (const key of ['desktopLanguage','desktopCountry']) {
+    $('#'+key).onchange = e => { LS.set(key, e.target.value);
+      LocaleUI=readDesktopLocale();
+      GENRES=LocaleUI.genres(BASE_GENRES);
+      MIXES=LocaleUI.mixes(BASE_MIXES);
+      COUNTRIES=countryChoices();
+      S.cache={};
+      for(const entry of H.stack) if(entry.v==='explore') delete entry.p.c;
+      paintChrome();
+      render(false); };
+  }
   $('#setName').onchange = (e) => { a.userName = e.target.value.trim(); paintChrome(); persist(); toast('Nome salvo', 'check'); };
   $('#setRepair').onclick = () => showGate(true);
   $('#setUnpair').onclick = async () => {
@@ -1234,9 +1352,14 @@ VIEWS.settings = async (el) => {
   $('#setEq').onclick = openEq;
   $$('#setXf button').forEach(b => b.onclick = () => { pr.crossfadeSeconds = +b.dataset.v; $$('#setXf button').forEach(x => x.classList.toggle('on', x === b)); persist(); });
   $('#setRadio').onclick = (e) => { const on = !LS.get('autoRadio', true); LS.set('autoRadio', on); e.currentTarget.classList.toggle('on', on); };
-  $$('#setStage button').forEach(b => b.onclick = () => { S.stageMode = b.dataset.v; LS.set('stageMode', S.stageMode); $$('#setStage button').forEach(x => x.classList.toggle('on', x === b)); });
+  $('#setStage').onchange = e => {
+    const mode = Number(e.target.value);
+    if (!STAGE_IDS.includes(mode)) return;
+    LS.set('studio8', {theme:'Adaptativo', ...LS.get('studio8', {}), mode});
+    S.stageMode = ({1:'vinyl',3:'tape'})[mode] || 'cover';
+    LS.set('stageMode', S.stageMode);
+  };
   $('#setVinyl').onchange = (e) => { S.vinylEd = e.target.value; LS.set('vinylEd', S.vinylEd); vinylCache = null; };
-  $$('#setWave button').forEach(b => b.onclick = () => { S.waveStyle = b.dataset.v; LS.set('waveStyle', S.waveStyle); $$('#setWave button').forEach(x => x.classList.toggle('on', x === b)); });
   $$('#setTheme button').forEach(b => b.onclick = () => { pr.theme = b.dataset.v; applyTheme(); $$('#setTheme button').forEach(x => x.classList.toggle('on', x === b)); persist(); });
   $('#setAmb').onclick = (e) => { const on = !LS.get('ambient', true); LS.set('ambient', on); e.currentTarget.classList.toggle('on', on); setAmbient(S.cur && S.cur.artworkURL); };
   $('#setLite').onclick = (e) => { const on = !document.body.classList.contains('lite'); document.body.classList.toggle('lite', on); LS.set('lite', on); e.currentTarget.classList.toggle('on', on); };
@@ -1417,7 +1540,7 @@ function openSide(tab) {
   renderSidePanel();
 }
 function queueRow(t, i, now) {
-  return `<div class="qrow${now ? ' now' : ''}" data-q="${i}" draggable="${now ? 'false' : 'true'}"><img src="${esc(t.artworkURL || '')}" alt=""><div class="tr-text"><div class="tr-title">${esc(t.title)}</div><div class="tr-artist">${esc(t.artist || '')}</div></div>${now ? eqbars.replace('eqbars', 'eqbars show') : `<button class="icon-btn" data-rm="${i}" title="Tirar da fila">${ic('close')}</button>`}</div>`;
+  return `<div class="qrow${now ? ' now' : ''}" data-q="${i}" draggable="false"><img draggable="false" src="${esc(t.artworkURL || '')}" alt=""><div class="tr-text"><div class="tr-title">${esc(t.title)}</div><div class="tr-artist">${esc(t.artist || '')}</div></div>${now ? eqbars.replace('eqbars', 'eqbars show') : `<button class="row-grip" aria-label="Reordenar" title="Arraste para mover ou use as teclas de direção"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><button class="row-remove" aria-label="Tirar da fila" title="Tirar da fila"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16m-11 0V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>`}</div>`;
 }
 function renderSidePanel() {
   if (!document.body.classList.contains('side-open')) { renderStageSide(); return; }
@@ -1431,16 +1554,76 @@ function renderSidePanel() {
   bindQueue(body);
   renderStageSide();
 }
+function reorderUpcoming(from,to){
+  if(![from,to].every(i=>Number.isInteger(i)&&i>S.idx&&i<S.queue.length)||from===to)return;
+  S.queue.splice(to,0,S.queue.splice(from,1)[0]);
+  S.prewarmId=null;
+  renderSidePanel();persist()
+}
 function bindQueue(body) {
-  let dragFrom = -1;
-  $$('.qrow', body).forEach(r => {
-    const i = +r.dataset.q;
-    r.onclick = (e) => { const rm = e.target.closest('[data-rm]'); if (rm) { S.queue.splice(+rm.dataset.rm, 1); renderSidePanel(); persist(); return; } if (i !== S.idx) { S.idx = i; playCurrent(); } };
-    r.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); trackMenu(S.queue[i], e, null); };
-    r.ondragstart = (e) => { dragFrom = i; r.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', String(i)); } catch (_) {} };
-    r.ondragend = () => { r.classList.remove('dragging'); $$('.qrow', body).forEach(x => x.classList.remove('drop-above')); };
-    r.ondragover = (e) => { if (dragFrom < 0 || i <= S.idx) return; e.preventDefault(); $$('.qrow', body).forEach(x => x.classList.toggle('drop-above', x === r)); };
-    r.ondrop = (e) => { e.preventDefault(); if (dragFrom < 0 || i <= S.idx) return; const [t] = S.queue.splice(dragFrom, 1); S.queue.splice(dragFrom < i ? i - 1 : i, 0, t); dragFrom = -1; renderSidePanel(); persist(); };
+  const rows=$$('.qrow:not(.now)',body);
+  rows.forEach(r=>{
+    const i=+r.dataset.q,track=S.queue[i],grip=r.querySelector('.row-grip');
+    const valid=()=>r.isConnected&&S.queue[i]===track&&i>S.idx;
+    const drop=()=>{if(!valid())return;S.queue.splice(i,1);S.prewarmId=null;renderSidePanel();persist()};
+    let pointer=null,block=0;
+    r.onclick=e=>{
+      if(Date.now()<block||!valid())return;
+      if(e.target.closest('.row-grip')){grip.focus();return}
+      if(e.target.closest('.row-remove')){drop();return}
+      S.idx=i;playCurrent()
+    };
+    r.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();if(valid())trackMenu(track,e,null)};
+    grip.onkeydown=e=>{
+      if(!valid())return;
+      if(e.key==='Delete'){e.preventDefault();e.stopPropagation();drop();return}
+      if(e.key!=='ArrowUp'&&e.key!=='ArrowDown')return;
+      e.preventDefault();e.stopPropagation();
+      const to=i+(e.key==='ArrowUp'?-1:1);
+      if(!rows.some(n=>+n.dataset.q===to))return;
+      reorderUpcoming(i,to);body.querySelector('[data-q="'+to+'"] .row-grip')?.focus()
+    };
+    r.onpointerdown=e=>{
+      if(!valid()||e.button!==0||!e.isPrimary||e.target.closest('.row-remove'))return;
+      pointer={id:e.pointerId,x:e.clientX,y:e.clientY,move:!!e.target.closest('.row-grip')||e.pointerType==='mouse',grip:!!e.target.closest('.row-grip'),to:i,start:body.scrollTop};
+      if(pointer.grip)grip.focus({preventScroll:true})
+    };
+    r.onpointermove=e=>{
+      if(!pointer||e.pointerId!==pointer.id)return;
+      const d=pointer,dy=e.clientY-d.y,dx=e.clientX-d.x;
+      if(!d.axis){
+        if(Math.max(Math.abs(dy),Math.abs(dx))<7)return;
+        if(!d.move&&Math.abs(dy)>=Math.abs(dx)){pointer=null;return}
+        d.axis=d.grip||Math.abs(dy)>Math.abs(dx)?'move':'remove';
+        r.setPointerCapture(d.id);
+      }
+      e.preventDefault();
+      if(d.axis==='move'){
+        const rect=body.getBoundingClientRect();
+        if(e.clientY<rect.top+24)body.scrollTop-=12;
+        if(e.clientY>rect.bottom-24)body.scrollTop+=12;
+        const offset=dy+body.scrollTop-d.start;
+        d.to=clamp(i+Math.round(offset/r.offsetHeight),+rows[0].dataset.q,+rows[rows.length-1].dataset.q);
+        r.classList.add('queue-lift');r.style.transform='translateY('+offset+'px)';
+        rows.forEach(n=>{const j=+n.dataset.q;if(n!==r)n.style.transform=j>i&&j<=d.to?'translateY(-100%)':j<i&&j>=d.to?'translateY(100%)':''})
+      }else{
+        d.remove=Math.abs(dx)>=Math.min(170,r.offsetWidth*.46);
+        r.style.transform='translateX('+dx+'px)';r.classList.toggle('queue-cut',d.remove);
+        r.classList.add('queue-swipe')
+      }
+    };
+    const end=e=>{
+      if(!pointer||e.pointerId!==pointer.id||e.type==='lostpointercapture'&&e.target!==r)return;
+      const d=pointer;pointer=null;
+      if(!d.axis)return;
+      block=Date.now()+400;
+      rows.forEach(n=>{n.style.transform='';n.classList.remove('queue-lift','queue-swipe','queue-cut')});
+      if(e.type!=='pointerup'||!valid())return;
+      if(d.axis==='move')reorderUpcoming(i,d.to);
+      else if(d.remove)drop();
+      else grip.focus({preventScroll:true})
+    };
+    r.onpointerup=r.onpointercancel=r.onlostpointercapture=end
   });
 }
 
@@ -1465,17 +1648,27 @@ function lyricsHTML() {
   if (S.lyricsFor === S.cur.id && !S.lyrics.length) return `<div class="lyr-empty">${ic('lyrics')}<br>${isLive(S.cur) ? 'Rádio ao vivo não tem letra.' : 'Não achamos a letra desta música.'}</div>`;
   return S.lyrics.map((l, i) => `<div class="lyr-line" data-l="${i}">${esc(l.text)}</div>`).join('') + (S.lyricsSynced ? '' : '<div class="lyr-empty" style="padding-top:18px">Letra sem sincronia de tempo.</div>');
 }
-function bindLyrics(root) { $$('.lyr-line', root).forEach(el => el.onclick = () => { const l = S.lyrics[+el.dataset.l]; if (l && l.t >= 0) { activeDeck().currentTime = l.t; lyrIdx = -2; } }); }
+function bindLyrics(root) {
+  if (!S.lyricsSynced) return;
+  $$('.lyr-line', root).forEach(el => el.onclick = () => {
+    const l = S.lyrics[+el.dataset.l];
+    if (l && l.t >= 0) { activeDeck().currentTime = l.t; syncLyrics(l.t); }
+  });
+  // Reopening the lyrics while paused must also restore the current verse.
+  lyrIdx = -2;
+  syncLyrics(activeDeck().currentTime || 0);
+}
 let lyrIdx = -2;
 function syncLyrics(cur) {
   if (!S.lyricsSynced) return;
   let k = -1;
-  for (let i = 0; i < S.lyrics.length; i++) { if (S.lyrics[i].t <= cur + 0.3) k = i; else break; }
+  for (let i = 0; i < S.lyrics.length; i++) { if (S.lyrics[i].t <= cur + 0.18) k = i; else break; }
   if (k === lyrIdx) return;
   lyrIdx = k;
   [$('#spBody'), $('#stageLyrics')].forEach(root => {
     if (!root) return;
-    $$('.lyr-line', root).forEach(el => { const i = +el.dataset.l; el.classList.toggle('on', i === k); el.classList.toggle('past', i < k); });
+    $$('.lyr-line', root).forEach(el => { const i = +el.dataset.l; el.classList.toggle('on', i === k); el.classList.toggle('past', i < k);
+      if (i === k) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current'); });
     const on = root.querySelector('.lyr-line.on');
     if (on && root.offsetParent !== null) { const top = on.offsetTop - root.clientHeight * 0.38; root.scrollTo({ top, behavior: 'smooth' }); }
   });
@@ -1483,14 +1676,9 @@ function syncLyrics(cur) {
 
 // ---------------------------------------------------------------- Tocando agora (palco)
 const vinylEd = () => S.vinylEd || (VINYL_EDITIONS.indexOf(S.acc.preferences.vinylEdition) >= 0 ? S.acc.preferences.vinylEdition : VINYL_EDITIONS[0]);
-const waveStyle = () => {
-  const v = S.waveStyle === 'Prisma' ? 'Ondas Ares' : S.waveStyle; // 'Prisma' era o nome antigo das ondas em camadas
-  if (v && WAVE_STYLES.indexOf(v) >= 0) return v;
-  const p = S.acc.preferences.visualizerStyle;
-  return WAVE_STYLES.indexOf(p) >= 0 ? p : 'Pulso';
-};
 const tapeStyle = () => S.tapeStyle || (TAPE_STYLES.indexOf(S.acc.preferences.cassetteStyle) >= 0 ? S.acc.preferences.cassetteStyle : TAPE_STYLES[0]);
 function openStage(mode) {
+  if (S.cur && !mode && window.openStudio) return window.openStudio();
   if (!S.cur) { toast('Escolha uma música primeiro', 'play'); return; }
   if (mode) { S.stageMode = mode; LS.set('stageMode', mode); }
   const st = $('#stage'); st.classList.remove('hidden', 'closing');
@@ -1505,18 +1693,16 @@ function syncStageMode() {
   const tools = $('#stageTools');
   const chipRow = (list, cur, key, title) => list.map(v => `<button class="chip${v === cur ? ' on' : ''}" data-${key}="${esc(v)}">${esc(title ? title(v) : v)}</button>`).join('');
   if (m === 'vinyl') tools.innerHTML = `<button class="chip${S.rpm45 ? ' on' : ''}" id="tRpm">${S.rpm45 ? '45 RPM' : '33⅓ RPM'}</button>` + chipRow(VINYL_EDITIONS, vinylEd(), 'ed');
-  else if (m === 'waves') tools.innerHTML = chipRow(WAVE_STYLES, waveStyle(), 'wv', waveTitle);
   else if (m === 'tape') tools.innerHTML = chipRow(TAPE_STYLES, tapeStyle(), 'tp');
   else tools.innerHTML = '';
   if ($('#tRpm')) $('#tRpm').onclick = () => { S.rpm45 = !S.rpm45; const d = activeDeck(); if (d) d.playbackRate = S.rpm45 ? 1.15 : 1; syncStageMode(); };
   $$('[data-ed]', tools).forEach(b => b.onclick = () => { S.vinylEd = b.dataset.ed; LS.set('vinylEd', S.vinylEd); vinylCache = null; syncStageMode(); });
-  $$('[data-wv]', tools).forEach(b => b.onclick = () => { S.waveStyle = b.dataset.wv; LS.set('waveStyle', S.waveStyle); syncStageMode(); });
   $$('[data-tp]', tools).forEach(b => b.onclick = () => { S.tapeStyle = b.dataset.tp; LS.set('tapeStyle', S.tapeStyle); syncStageMode(); });
   sizeCanvas();
 }
 function renderStageSide() {
   const box = $('#stageLyrics'); if (!box || $('#stage').classList.contains('hidden')) return;
-  if (S.cur && S.lyrics.length) { box.innerHTML = lyricsHTML(); bindLyrics(box); lyrIdx = -2; return; }
+  if (S.cur && S.lyrics.length) { box.innerHTML = lyricsHTML(); bindLyrics(box); return; }
   const up = S.queue.slice(S.idx + 1, S.idx + 9);
   box.innerHTML = `<div class="sp-label" style="color:rgba(255,255,255,.55);padding-left:6px">${S.lyricsFor === (S.cur && S.cur.id) ? 'A seguir' : 'Carregando a letra…'}</div><div class="stage-upnext">${up.map((t, k) => queueRow(t, S.idx + 1 + k, false)).join('') || '<div class="lyr-empty">A fila acaba aqui.</div>'}</div>`;
   bindQueue(box);
@@ -1652,39 +1838,6 @@ function drawTape(c, W, H, dt) {
     c.fillStyle = 'rgba(0,0,0,.5)'; c.font = '700 9px "Segoe UI",sans-serif'; c.fillText('VU', vx + 8, vy + 13);
   });
 }
-// Cores da capa (2 tons vivos) para as ondas: lidas uma vez por capa num canvas 12×12.
-let coverTones = null, coverTonesSrc = '';
-function readCoverTones() {
-  if (coverTonesSrc === coverImg.src || !coverImg.complete || !coverImg.naturalWidth) return;
-  coverTonesSrc = coverImg.src; coverTones = null;
-  try {
-    const k = document.createElement('canvas'); k.width = k.height = 12; const g = k.getContext('2d');
-    g.drawImage(coverImg, 0, 0, 12, 12); const d = g.getImageData(0, 0, 12, 12).data, px = [];
-    for (let i = 0; i < d.length; i += 4) { const r = d[i], gg = d[i + 1], b = d[i + 2], mx = Math.max(r, gg, b), mn = Math.min(r, gg, b); px.push({ c: `rgb(${r},${gg},${b})`, s: mx ? (mx - mn) / mx : 0, v: mx, h: Math.atan2(Math.sqrt(3) * (gg - b), 2 * r - gg - b) }); }
-    px.sort((x, y) => (y.s * y.v) - (x.s * x.v));
-    const a1 = px[0], a2 = px.find(p => Math.abs(p.h - a1.h) > 0.6 && p.s > 0.25) || px[Math.min(3, px.length - 1)];
-    if (a1 && a1.s > 0.18) coverTones = [a1.c, a2.c];
-  } catch (_) { coverTones = null; } // capa sem CORS: usa as cores do Lume
-}
-const WAVE_ACCENT = ['#FFB27A', '#FF7BA9', '#AD8CFF', '#7CC8FF'];
-let waveTime = null;
-function drawWaves(c, W, H, t, dt) {
-  const n = 64, v = smooth;
-  for (let i = 0; i < n; i++) {
-    const bin = Math.floor(Math.pow(i / n, 1.6) * 180) + 1;
-    const raw = (freq && S.playing) ? freq[bin] / 255 : 0;
-    v[i] += (raw - v[i]) * 0.35;
-  }
-  if (!window.LumeWaves) return;
-  if (analyser && S.playing) { if (!waveTime) waveTime = new Uint8Array(512); analyser.getByteTimeDomainData(waveTime); }
-  readCoverTones();
-  window.LumeWaves.draw(waveStyle(), c, W, H, t, dt || 0.016, {
-    bands: v, bass: level(1, 8), mid: level(8, 48), treble: level(48, 160),
-    wave: S.playing ? waveTime : null, playing: !!S.playing,
-    cover: (coverImg.complete && coverImg.naturalWidth) ? coverImg : null,
-    accent: WAVE_ACCENT, coverColors: coverTones,
-  });
-}
 function stageFrame(ts) {
   const dt = lastTs ? Math.min(0.1, (ts - lastTs) / 1000) : 0.016; lastTs = ts;
   tiltX += (tiltTX - tiltX) * 0.08; tiltY += (tiltTY - tiltY) * 0.08;
@@ -1699,7 +1852,6 @@ function stageFrame(ts) {
   cx2.clearRect(0, 0, cv.width, cv.height);
   if (S.stageMode === 'vinyl') drawVinyl(cx2, CW, CH, dt);
   else if (S.stageMode === 'tape') drawTape(cx2, CW, CH, dt);
-  else drawWaves(cx2, CW, CH, ts / 1000, dt);
 }
 
 // ---------------------------------------------------------------- Laço de quadros (HyperCore Desktop: pausa quando minimizado + zero escrita DOM redundante)
@@ -1731,7 +1883,10 @@ function frame(ts) {
       const a = live ? 'AO VIVO' : fmt(cur), b = live ? '' : fmt(dur);
       $('#tCur').textContent = a; $('#tDur').textContent = b; $('#sCur').textContent = a; $('#sDur').textContent = b;
     }
-    if (S.playing && ts - lastLyr > 200) { lastLyr = ts; syncLyrics(d.currentTime || 0); }
+    if (S.lyricsSynced && ts - lastLyr > 200 && (S.playing || stageOpen || (S.sideTab === 'lyrics' && document.body.classList.contains('side-open')))) {
+      lastLyr = ts;
+      syncLyrics(cur);
+    }
   }
   if (stageOpen) stageFrame(ts);
   rafId = requestAnimationFrame(frame);
@@ -1871,7 +2026,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowLeft' && d && S.cur && !isLive(S.cur)) d.currentTime = Math.max(0, d.currentTime - 5);
   else if (e.key === 'ArrowUp') { e.preventDefault(); setVolume(S.vol + 0.05); }
   else if (e.key === 'ArrowDown') { e.preventDefault(); setVolume(S.vol - 0.05); }
-  else if (e.key.toLowerCase() === 'm') { S.muted = !S.muted; setVolume(S.vol); }
+  else if (e.key.toLowerCase() === 'm') { toggleMute(); }
   else if (e.key.toLowerCase() === 'f') { $('#stage').classList.contains('hidden') ? openStage() : closeStage(); }
   else if (e.key.toLowerCase() === 'l') openSide('lyrics');
   else if (e.key.toLowerCase() === 'q') openSide('queue');
@@ -1909,7 +2064,7 @@ async function boot() {
   $('#btnShuffle').onclick = toggleShuffle; $('#sShuffle').onclick = toggleShuffle;
   $('#btnRepeat').onclick = cycleRepeat; $('#sRepeat').onclick = cycleRepeat;
   $('#plFav').onclick = (e) => toggleFav(S.cur, e.currentTarget); $('#sFav').onclick = (e) => toggleFav(S.cur, e.currentTarget);
-  $('#btnMute').onclick = () => { S.muted = !S.muted; setVolume(S.vol); };
+  $('#btnMute').onclick = () => { toggleMute(); };
   $('#plArtBtn').onclick = () => openStage(); $('#btnStage').onclick = () => openStage();
   $('#btnStageClose').onclick = closeStage;
   $$('#stageModes button').forEach(b => b.onclick = () => { S.stageMode = b.dataset.mode; LS.set('stageMode', S.stageMode); syncStageMode(); });

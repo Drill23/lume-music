@@ -100,22 +100,26 @@ fun Modifier.glass(
 ): Modifier {
     val dark = LocalDark.current
     val haze = LocalHaze.current
-    if (LocalFlatGlass.current && !blur) {
+    if (com.adriano.lumemusic.ui.theme.LocalSolid.current) {
+        return this.clip(shape).background(Theme.canvasRaised).border(1.dp, Theme.secondary, shape)
+    }
+    if (com.adriano.lumemusic.ui.theme.LocalEconomy.current || (LocalFlatGlass.current && !blur)) {
         // Superfície leve: 1 preenchimento + 1 borda sólida (sem shaders de degradê nem sombra a cada quadro).
-        val flatFill = if (dark) Color.White.copy(alpha = 0.085f) else Color.White.copy(alpha = 0.72f)
+        val flatFill = if (blur) Theme.canvasRaised else Theme.fillStrong
         val flatStroke = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.06f)
         var f = this.clip(shape).background(flatFill)
         if (tint != null) f = f.background(tint.copy(alpha = 0.18f))
         return f.border(0.8.dp, flatStroke, shape)
     }
-    val fill = if (dark) Color.White.copy(alpha = if (blur) 0.05f else 0.09f) else Color.White.copy(alpha = if (blur) 0.42f else 0.64f)
-    val strokeColors = if (dark) listOf(Color.White.copy(0.34f), Color.White.copy(0.07f), Color.White.copy(0.18f))
-    else listOf(Color.White.copy(0.95f), Color.Black.copy(0.035f), Color.Black.copy(0.07f))
+    val fill = if (dark) Color.White.copy(alpha = if (blur) 0.035f else 0.072f) else Color.White.copy(alpha = if (blur) 0.42f else 0.64f)
+    // 8.0.1 · aro neutro (sem o eco azul-céu que deixava a borda "plástica").
+    val strokeBrush = if (dark) Theme.glassRim
+    else Brush.linearGradient(listOf(Color.White.copy(0.95f), Color.Black.copy(0.035f), Color.Black.copy(0.07f)))
     var m = this
     if (elevation > 0.dp) m = m.shadow(elevation, shape, ambientColor = Theme.shadow, spotColor = Theme.shadow)
     m = m.clip(shape)
     if (blur && haze != null) {
-        val base = if (dark) hex(0x141418, 0.55f) else hex(0xF6F5FA, 0.50f)
+        val base = if (dark) hex(0x091B2E, 0.76f) else hex(0xEFF9FF, 0.8f)
         m = m.hazeEffect(haze, HazeStyle(
             backgroundColor = base, tint = HazeTint(base), blurRadius = 20.dp, noiseFactor = 0f,
             fallbackTint = HazeTint(if (dark) hex(0x1B1B20, 0.92f) else hex(0xFFFFFF, 0.90f)),
@@ -124,15 +128,15 @@ fun Modifier.glass(
     m = m.background(fill)
     if (tint != null) m = m.background(tint.copy(alpha = 0.18f))
     return m
-        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (dark) 0.10f else 0.35f), Color.Transparent)))
-        .border(0.8.dp, Brush.linearGradient(strokeColors), shape)
+        .background(Brush.linearGradient(listOf(Color.White.copy(alpha = if (dark) 0.11f else 0.48f), Color.Transparent, Color.Transparent)))
+        .border(0.8.dp, strokeBrush, shape)
 }
 
 fun Modifier.pressable(scale: Float = 0.965f, enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val s by animateFloatAsState(if (pressed) scale else 1f, spring(0.72f, Spring.StiffnessMedium), label = "press")
-    graphicsLayer { scaleX = s; scaleY = s }.clickable(src, null, enabled = enabled, onClick = onClick)
+    graphicsLayer { scaleX = (s + 1f) * .5f; scaleY = s }.clickable(src, null, enabled = enabled, onClick = onClick)
 }
 
 // ============================================================ Botões e chips

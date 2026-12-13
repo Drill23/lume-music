@@ -91,7 +91,14 @@ struct ExploreView: View {
       }
     }
     .navigationDestination(for: LumeHub.self) { hub in hub.destination }
-    .task(id: place.id) { await loadChart() }
+    .onChange(of: home.place.id) { _, _ in place = home.place }
+    .task(id: place.id) {
+      await loadChart()
+      while !Task.isCancelled {
+        do { try await Task.sleep(nanoseconds: 1_200_000_000_000) } catch { return }
+        if UIApplication.shared.applicationState == .active && activeTab != .forYou { await loadChart() }
+      }
+    }
     .task(id: "\(activeTab.rawValue)|\(dnaFilterId)|\(activeCustomStyle)|\(dnaSeed)") {
       if activeTab == .forYou {
         await loadDNA(spin: false)
@@ -541,7 +548,7 @@ struct MoodCard: View {
     } label: {
       ZStack(alignment: .bottomLeading) {
         LinearGradient(colors: [Theme.hex(mood.hexA), Theme.hex(mood.hexB)], startPoint: .topLeading, endPoint: .bottomTrailing)
-        LinearGradient(colors: [.white.opacity(0.18), .clear], startPoint: .top, endPoint: .center)
+        LinearGradient(colors: [.black.opacity(0.16), .black.opacity(0.62)], startPoint: .top, endPoint: .bottom)
         Image(systemName: mood.icon)
           .font(.system(size: 64, weight: .bold))
           .foregroundStyle(.white.opacity(0.28))
@@ -560,10 +567,10 @@ struct MoodCard: View {
           .padding(.bottom, 12)
       }
       .frame(height: 100)
-      .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-      .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white.opacity(0.18), lineWidth: 0.8))
+      .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Theme.glassStroke, lineWidth: 1))
       .lumeCardShadow(cornerRadius: 22, radius: 10, y: 6, opacity: 0.45)
-      .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+      .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
     .buttonStyle(PressableStyle(scale: 0.97))
     .accessibilityLabel(L(mood.title))
@@ -586,7 +593,7 @@ private struct ExploreEntryCard: View {
     } label: {
       ZStack(alignment: .leading) {
         LinearGradient(colors: [Theme.hex(hexA), Theme.hex(hexB)], startPoint: .topLeading, endPoint: .bottomTrailing)
-        LinearGradient(colors: [.white.opacity(0.16), .clear], startPoint: .top, endPoint: .center)
+        LinearGradient(colors: [.black.opacity(0.60), .black.opacity(0.19)], startPoint: .leading, endPoint: .trailing)
         Image(systemName: icon)
           .font(.system(size: 46, weight: .bold))
           .foregroundStyle(.white.opacity(0.24))
@@ -609,7 +616,7 @@ private struct ExploreEntryCard: View {
       .frame(maxWidth: .infinity)
       .frame(height: 64)
       .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-      .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(.white.opacity(0.18), lineWidth: 0.8))
+      .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.glassStroke, lineWidth: 1))
       .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
     .buttonStyle(PressableStyle(scale: 0.97))

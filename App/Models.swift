@@ -425,8 +425,8 @@ enum AppTab: String, CaseIterable, Identifiable {
   var icon: String {
     switch self {
     case .home: return "house.fill"
-    case .explore: return "safari.fill"
-    case .library: return "square.stack.fill"
+    case .explore: return "sparkles"
+    case .library: return "books.vertical.fill"
     case .search: return "magnifyingglass"
     }
   }

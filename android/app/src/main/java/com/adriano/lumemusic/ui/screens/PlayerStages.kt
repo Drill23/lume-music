@@ -257,11 +257,22 @@ private fun LyricsList(bundle: com.adriano.lumemusic.data.LyricsBundle, syncOffs
         items(lines.size, key = { it }) { i ->
             val l = lines[i]
             val isActive = i == active
-            val a by animateFloatAsState(if (!bundle.synced) 0.92f else if (isActive) 1f else if (active >= 0 && i < active) 0.38f else 0.5f, tween(300), label = "la")
-            val s by animateFloatAsState(if (isActive) 1.04f else 1f, spring(0.8f, Spring.StiffnessMedium), label = "ls")
-            Column(Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, null) { if (bundle.synced) AudioPlayer.seek((l.time - syncOffset).coerceAtLeast(0.0)) }.graphicsLayer { alpha = a; scaleX = s; scaleY = s; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (isRtl) 1f else 0f, 0.5f) }) {
-                Text(l.text, style = Theme.font(if (isActive) 26f else 24f, FontWeight.Bold, if (isActive) Color.White else Color.White.copy(0.9f)).copy(lineHeight = 31.sp))
-                if (AudioPlayer.showTranslation && l.translated != null) Text(l.translated, style = Theme.font(15.5f, FontWeight.Medium, Theme.peach), modifier = Modifier.padding(top = 3.dp))
+            val a by animateFloatAsState(if (!bundle.synced) 0.92f else if (isActive) 1f else 0.68f, tween(160), label = "la")
+            val ink = Color(0xFF94FFDF)
+            Column(Modifier.fillMaxWidth()
+                .clickable(remember { MutableInteractionSource() }, null) { if (bundle.synced) AudioPlayer.seek((l.time - syncOffset).coerceAtLeast(0.0)) }
+                .graphicsLayer { alpha = a }
+                .background(if (isActive) Color(0xFF103E40) else Color.Transparent, RoundedCornerShape(12.dp))
+                .drawWithContent {
+                    drawContent()
+                    if (isActive) {
+                        val x = if (isRtl) size.width - 6.dp.toPx() else 6.dp.toPx()
+                        drawLine(ink, Offset(x, 9.dp.toPx()), Offset(x, size.height - 9.dp.toPx()), 3.dp.toPx(), StrokeCap.Round)
+                    }
+                }
+                .padding(horizontal = 14.dp, vertical = 7.dp)) {
+                Text(l.text, style = Theme.font(24f, FontWeight.Bold, if (isActive) ink else Color.White).copy(lineHeight = 31.sp))
+                if (AudioPlayer.showTranslation && l.translated != null) Text(l.translated, style = Theme.font(15.5f, FontWeight.Medium, if (isActive) Color.White else Theme.peach), modifier = Modifier.padding(top = 3.dp))
             }
         }
         item { Text(if (bundle.synced) L("Letra sincronizada") else L("Letra"), style = Theme.font(12f, color = Color.White.copy(0.45f)), modifier = Modifier.padding(top = 24.dp)) }

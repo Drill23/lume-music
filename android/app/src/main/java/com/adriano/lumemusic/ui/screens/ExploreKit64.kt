@@ -179,8 +179,8 @@ internal fun ExpEntryCard(title: String, icon: ImageVector, hexA: Long, hexB: Lo
     Box(
         modifier.height(64.dp).pressable(0.97f) { Haptics.light(); onClick() }
             .clip(shape)
-            .background(Brush.linearGradient(listOf(hex(hexA), hex(hexB))))
-            .background(Brush.verticalGradient(0f to Color.White.copy(0.16f), 0.5f to Color.Transparent))
+            .background(Brush.linearGradient(listOf(hex(hexA), hex(hexB)))).background(Brush.verticalGradient(listOf(Color.Black.copy(.12f),Color.Black.copy(.55f))))
+            .background(Brush.verticalGradient(0f to Color.Black.copy(.38f), 1f to Color.Transparent))
             .border(0.8.dp, Color.White.copy(0.18f), shape),
     ) {
         Icon(icon, null, tint = Color.White.copy(0.24f), modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).size(46.dp).rotate(12f))
@@ -197,13 +197,13 @@ internal fun ExpEntryCard(title: String, icon: ImageVector, hexA: Long, hexB: Lo
 /** Cartão de clima / década (MoodCard): 100 de altura, canto 22, ícone grande inclinado. */
 @Composable
 internal fun ExpMoodCard(mood: MoodCategory, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(28.dp)
     Box(
         modifier.height(100.dp).pressable(0.97f) { Haptics.light(); onClick() }
             .shadow(8.dp, shape, ambientColor = hex(mood.hexB).copy(0.35f), spotColor = hex(mood.hexB).copy(0.35f))
             .clip(shape)
             .background(Brush.linearGradient(listOf(hex(mood.hexA), hex(mood.hexB))))
-            .background(Brush.verticalGradient(0f to Color.White.copy(0.18f), 0.5f to Color.Transparent))
+            .background(Brush.verticalGradient(0f to Color.Black.copy(0.16f), 1f to Color.Black.copy(0.60f)))
             .border(0.8.dp, Color.White.copy(0.18f), shape),
     ) {
         Box(Modifier.fillMaxSize().clipToBounds()) {
@@ -219,7 +219,7 @@ internal fun ExpMoodCard(mood: MoodCategory, modifier: Modifier = Modifier, onCl
 /** Cartão de país com bandeira (CountryFlagCard): 112 de altura, canto 22. */
 @Composable
 internal fun ExpCountryFlagCard(country: ChartCountry, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(28.dp)
     Box(
         modifier.height(112.dp).pressable(0.97f) { Haptics.light(); AppModel.push(LumeRoute.Country(country)) }
             .shadow(8.dp, shape, ambientColor = hex(country.hexB).copy(0.35f), spotColor = hex(country.hexB).copy(0.35f))

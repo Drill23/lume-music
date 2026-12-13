@@ -11,6 +11,23 @@ struct ArtistInfo: Identifiable, Codable, Hashable {
   var rank: Int?
 }
 
+// Only reviewed provider IDs are joined. Keep remote track, release and artwork IDs intact.
+enum ArtistAliases {
+  static let groups = [[301436251, 274150501]]
+  static func members(_ id: Int) -> [Int] { groups.first { $0.contains(id) } ?? [id] }
+  static func key(_ name: String) -> String {
+    let n = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return n == "後藤真希" ? "maki goto" : n
+  }
+  static func unique(_ items: [ArtistInfo]) -> [ArtistInfo] {
+    var seen = Set<Int>()
+    return items.filter { a in
+      guard let id = a.deezerId else { return true }
+      return seen.insert(members(id)[0]).inserted
+    }
+  }
+}
+
 struct ArtistDetail: Codable, Hashable {
   var artist: ArtistInfo
   var topTracks: [Track]
@@ -186,20 +203,17 @@ actor DiscoveryService {
     if info == nil { info = await resolveArtist(name: name) }
     guard let artist = info, let id = artist.deezerId else { return nil }
 
-    async let top = DiscNet.json("https://api.deezer.com/artist/\(id)/top?limit=20")
-    async let alb = artistAlbums(id: id, artistName: artist.name, limit: 50)
+    let members = ArtistAliases.members(id)
+    async let catalogue = mergedReleases(members, name: artist.name)
     async let rel = DiscNet.json("https://api.deezer.com/artist/\(id)/related?limit=12")
-    let (topObj, albums, relObj) = await (top, alb, rel)
-
-    let topTracks = ((topObj as? [String: Any])?["data"] as? [[String: Any]] ?? []).compactMap {
-      Self.deezerTrack($0, fallbackArtist: artist.name)
-    }
+    let (both, relObj) = await (catalogue, rel)
+    let (topTracks, albums) = both
     let related = ((relObj as? [String: Any])?["data"] as? [[String: Any]] ?? []).compactMap { Self.artistInfo($0) }
     let today = Self.dayString(daysAgo: 0)
     let sorted = albums
       .filter { ($0.releaseDate ?? "") <= today }
       .sorted { ($0.releaseDate ?? "") > ($1.releaseDate ?? "") }
-    return ArtistDetail(artist: artist, topTracks: topTracks, albums: sorted, related: related)
+    return ArtistDetail(artist: artist, topTracks: topTracks, albums: sorted, related: ArtistAliases.unique(related.filter { !members.contains($0.deezerId ?? -1) }))
   }
 
   func newReleases(forArtists names: [String], withinDays: Int = 45) async -> [AlbumShowcase] {
@@ -510,6 +524,22 @@ actor DiscoveryService {
     }
     albumsMemo[artistId] = task
     return await task.value
+  }
+
+  private func mergedReleases(_ ids: [Int], name: String) async -> ([Track], [AlbumShowcase]) {
+    var tracks = [Track](), albums = [AlbumShowcase]()
+    var seenTracks = Set<Int>(), seenAlbums = Set<String>()
+    for id in ids {
+      async let rows = DiscNet.json("https://api.deezer.com/artist/\(id)/top?limit=20")
+      async let releases = artistAlbums(id: id, artistName: name, limit: 50)
+      let (res, records) = await (rows, releases)
+      for row in (res as? [String: Any])?["data"] as? [[String: Any]] ?? [] {
+        if let tid = Self.int(row["id"]), !seenTracks.insert(tid).inserted { continue }
+        if let t = Self.deezerTrack(row, fallbackArtist: name) { tracks.append(t) }
+      }
+      albums += records.filter { seenAlbums.insert($0.id).inserted }
+    }
+    return (tracks, albums)
   }
 
   private func artistAlbums(id: Int, artistName: String, limit: Int) async -> [AlbumShowcase] {

@@ -25,12 +25,12 @@ actor SearchService {
     guard !query.isEmpty,
           let obj = await DiscNet.json("https://api.deezer.com/search/artist?q=\(DiscNet.enc(query))&limit=12") as? [String: Any],
           let data = obj["data"] as? [[String: Any]] else { return [] }
-    return data.compactMap { d in
+    return ArtistAliases.unique(data.compactMap { d in
       guard let id = Self.int(d["id"]), let name = d["name"] as? String, !name.isEmpty else { return nil }
       var pic = (d["picture_xl"] as? String) ?? (d["picture_big"] as? String) ?? ""
       if pic.contains("/images/artist//") { pic = "" }
       return ArtistInfo(id: "dz_\(id)", name: name, pictureURL: pic, deezerId: id, fans: Self.int(d["nb_fan"]), rank: nil)
-    }
+    })
   }
 
   func albums(_ q: String) async -> [AlbumShowcase] {

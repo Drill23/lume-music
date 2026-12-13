@@ -81,7 +81,7 @@ internal fun ArrowUpRight(size: Dp, tint: Color) {
 /** Atalho da grade 2×2 da Biblioteca: bolinha colorida com ícone, título e subtítulo. */
 @Composable
 internal fun LibraryShortcutTile(icon: String, title: String, subtitle: String, color: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(24.dp)
     Column(
         modifier.heightIn(min = 92.dp).pressable(0.97f) { Haptics.light(); onClick() }
             .clip(shape)
@@ -101,7 +101,7 @@ internal fun LibraryShortcutTile(icon: String, title: String, subtitle: String, 
 /** Faixa "Lume Replay": fundo elevado e borda em degradê prisma. */
 @Composable
 internal fun LibraryReplayBanner(subtitle: String, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(24.dp)
     Row(
         Modifier.fillMaxWidth().pressable(0.985f) { Haptics.light(); onClick() }
             .clip(shape).background(Theme.canvasRaised).border(1.5.dp, Theme.prismDiagonal, shape)
@@ -231,12 +231,12 @@ internal fun SearchCategoryCard(
     title: String, subtitle: String?, icon: String?, bigEmoji: String?, hexA: Long, hexB: Long,
     height: Dp, titleSize: Float = 16f, modifier: Modifier = Modifier, onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(28.dp)
     Box(
         modifier.height(height).pressable(0.97f) { Haptics.light(); onClick() }
             .shadow(8.dp, shape, ambientColor = Color.Black.copy(0.4f), spotColor = Color.Black.copy(0.4f))
             .clip(shape)
-            .background(Brush.linearGradient(listOf(hex(hexA), hex(hexB))))
+            .background(Brush.linearGradient(listOf(hex(hexA), hex(hexB)))).background(Brush.verticalGradient(listOf(Color.Black.copy(.12f),Color.Black.copy(.55f))))
             .background(Brush.verticalGradient(0f to Color.White.copy(0.18f), 0.5f to Color.Transparent))
             .border(0.8.dp, Color.White.copy(0.18f), shape),
     ) {

@@ -57,6 +57,7 @@ object StreamResolver {
 
 /** Dono do ExoPlayer único (processo todo) + processador de áudio (EQ/FFT). */
 object PlayerHolder {
+    @Volatile var travel = false
     // Let ExoPlayer fill its encoded sample queue while playing. No file, no second network request.
     // Leave live radio, podcasts and local media on Media3's normal loading policy.
     private class TrackBuffer(private val memoryLimit: Int) : androidx.media3.exoplayer.DefaultLoadControl() {
@@ -65,7 +66,7 @@ object PlayerHolder {
             if (!parameters.timeline.isEmpty &&
                 parameters.timeline.getWindow(0, window).mediaItem.localConfiguration?.tag == "online-song") {
                 if (parameters.bufferedDurationUs < 15_000_000L) return true
-                return allocator.totalBytesAllocated < memoryLimit
+                return allocator.totalBytesAllocated < (if (travel) minOf(memoryLimit * 3 / 2, (Runtime.getRuntime().maxMemory()/6).toInt()) else memoryLimit)
             }
             return super.shouldContinueLoading(parameters)
         }
@@ -77,13 +78,24 @@ object PlayerHolder {
     /** Segundo deck ExoPlayer para Lume Seamless Mix (crossfade sobreposto real sem roubar foco de áudio). */
     var auxPlayer: ExoPlayer? = null; private set
     val processor = LumeAudioProcessor()
+    val auxProcessor = LumeAudioProcessor()
+    private fun audioRenderers(app: Context, processor: LumeAudioProcessor) =
+        object : DefaultRenderersFactory(app) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+                DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(false)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(processor))
+                    .build()
+        }.setEnableDecoderFallback(true)
     @Volatile private var ready = false
 
     @Synchronized
     fun ensureAuxPlayer(): ExoPlayer {
         auxPlayer?.let { return it }
         val factory = resolvingFactory ?: throw IllegalStateException("PlayerHolder not initialized")
-        val aux = ExoPlayer.Builder(appCtx)
+        auxProcessor.setEQGains(LibraryStore.effectiveEQGains)
+        val aux = ExoPlayer.Builder(appCtx, audioRenderers(appCtx,auxProcessor))
             .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -97,17 +109,11 @@ object PlayerHolder {
     /** Garante UM único ExoPlayer no processo (Application e PlaybackService chamam; só a primeira chamada constrói). */
     @Synchronized
     fun init(context: Context) {
+        travel = context.getSharedPreferences("studio8", Context.MODE_PRIVATE).getBoolean("travel",false)
         if (ready) return
         val app = context.applicationContext
         appCtx = app
-        val renderers = object : DefaultRenderersFactory(app) {
-            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
-                DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(false)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(processor))
-                    .build()
-        }.setEnableDecoderFallback(true)
+        val renderers = audioRenderers(app, processor)
 
         // callTimeout(0): o áudio é lido em streaming por minutos; só o timeout de leitura vale.
         val streamClient = DiscNet.client.newBuilder().callTimeout(0, java.util.concurrent.TimeUnit.SECONDS)

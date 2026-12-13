@@ -511,6 +511,7 @@ private final class SpectrumTapContext: @unchecked Sendable {
   }
 
   deinit {
+    scratchList.unsafeMutablePointer.deallocate(); scratchPCM.deallocate()
     vDSP_destroy_fftsetup(fftSetup)
     ring.deallocate(); window.deallocate(); frame.deallocate()
     realp.deallocate(); imagp.deallocate(); power.deallocate(); db.deallocate()
@@ -536,6 +537,8 @@ private final class SpectrumTapContext: @unchecked Sendable {
     channels = max(1, Int(asbd.mChannelsPerFrame))
     let flags = asbd.mFormatFlags
     interleaved = (flags & kAudioFormatFlagIsNonInterleaved) == 0
+    packedSignedPCM = (flags & kAudioFormatFlagIsSignedInteger) != 0 && (flags & kAudioFormatFlagIsBigEndian) == 0 &&
+      Int(asbd.mBytesPerFrame) == Int(asbd.mBitsPerChannel / 8) * (interleaved ? channels : 1)
     let isFloat = (flags & kAudioFormatFlagIsFloat) != 0
     if asbd.mFormatID != kAudioFormatLinearPCM {
       kind = .unsupported
@@ -661,6 +664,51 @@ private final class SpectrumTapContext: @unchecked Sendable {
 
   // MARK: process (thread de áudio — sem alocação)
 
+  // Some assets deliver signed integer PCM to the tap. Reuse the same floating
+  // point DSP on bounded chunks, with no new buffer allocation in the callback.
+  private let scratchPCM = UnsafeMutablePointer<Float>.allocate(capacity: 8 * 512)
+  private let scratchList = AudioBufferList.allocate(maximumBuffers: 8)
+  private var packedSignedPCM = false
+
+  private func processInteger<T: FixedWidthInteger & SignedInteger>(_ type: T.Type, _ source: UnsafeMutableAudioBufferListPointer, _ frames: Int, _ time: Double, _ now: UInt64) {
+    guard packedSignedPCM, channels <= 8, source.count == (interleaved ? 1 : channels) else { return }
+    os_unfair_lock_lock(eqLock)
+    let flat = eqBypass
+    os_unfair_lock_unlock(eqLock)
+    if flat && dspFlags[0] == 1 && dspFlags[1] == 0 && dspFlags[3] == 0 && proc.gain == 1 && !proc.limiterBusy { return }
+    let stride = interleaved ? channels : 1
+    for b in 0..<source.count {
+      guard source[b].mData != nil, Int(source[b].mNumberChannels) == stride,
+            Int(source[b].mDataByteSize) / MemoryLayout<T>.stride / stride >= frames else { return }
+    }
+    scratchList.unsafeMutablePointer.pointee.mNumberBuffers = UInt32(source.count)
+    let scale = -Float(T.min)
+    var pos = 0
+    while pos < frames {
+      let count = min(512, frames - pos)
+      for b in 0..<source.count {
+        let input = source[b].mData!.assumingMemoryBound(to:T.self).advanced(by:pos * stride)
+        let pcm = scratchPCM.advanced(by:b * 512)
+        for i in 0..<(count * stride) { pcm[i] = Float(input[i]) / scale }
+        scratchList[b] = AudioBuffer(mNumberChannels:UInt32(stride),mDataByteSize:UInt32(count * stride * 4),mData:pcm)
+      }
+      measureSilenceIfNeeded(scratchList,count,start:time + Double(pos)/sampleRate,now:now)
+      let vocal = applyKaraokeIfNeeded(scratchList,count)
+      let eq = applyEQIfNeeded(scratchList,count)
+      applyLoudness(scratchList,count,eqApplied:vocal || eq)
+      for b in 0..<source.count {
+        let output = source[b].mData!.assumingMemoryBound(to:T.self).advanced(by:pos * stride)
+        let pcm = scratchPCM.advanced(by:b * 512)
+        for i in 0..<(count * stride) {
+          let v = pcm[i] * scale
+          output[i] = v.isFinite ? T(clamping:Int64(max(-scale,min(scale,v)).rounded())) : 0
+        }
+      }
+      pos += count
+    }
+  }
+
+
   func process(bufferList: UnsafeMutablePointer<AudioBufferList>, frames: CMItemCount, start: Double) {
     let n = Int(frames)
     guard n > 0, kind != .unsupported else { return }
@@ -678,6 +726,10 @@ private final class SpectrumTapContext: @unchecked Sendable {
       let karaokeApplied = applyKaraokeIfNeeded(abl, n)
       let eqApplied = applyEQIfNeeded(abl, n)
       applyLoudness(abl, n, eqApplied: eqApplied || karaokeApplied)
+    } else if kind == .int16 {
+      processInteger(Int16.self, abl, n, start, now)
+    } else if kind == .int32 {
+      processInteger(Int32.self, abl, n, start, now)
     }
     // Ninguém olhando (tela bloqueada, outro palco, app no fundo): nada de FFT.
     guard wanted else {
@@ -768,15 +820,15 @@ private final class SpectrumTapContext: @unchecked Sendable {
     if interleaved {
       guard let raw = abl[0].mData else { return false }
       let p = raw.assumingMemoryBound(to: Float.self)
-      let c = min(4, max(1, Int(abl[0].mNumberChannels)))
-      for ch in 0..<c {
+      let stride = max(1, Int(abl[0].mNumberChannels))
+      for ch in 0..<min(stride, 4) {
         for b in 0..<5 {
           let cb = b * 5
           let b0 = coeffs[cb], b1 = coeffs[cb + 1], b2 = coeffs[cb + 2], a1 = coeffs[cb + 3], a2 = coeffs[cb + 4]
           let st = (ch * 5 + b) * 2
           var z1 = eqStates[st], z2 = eqStates[st + 1]
           for f in 0..<n {
-            let idx = f * c + ch
+            let idx = f * stride + ch
             let x = p[idx]
             let y = b0 * x + z1
             z1 = b1 * x - a1 * y + z2

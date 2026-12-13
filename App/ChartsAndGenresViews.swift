@@ -222,7 +222,13 @@ struct CountryChartView: View {
     .lumeTabScroll()
     .background(Theme.canvas.ignoresSafeArea())
     .lumeDetailChrome(title: selectedCountry.code == "world" ? L("Top 50 Global") : L("Top 50 {0}", selectedCountry.localizedName), threshold: 170, veilAfter: 90)
-    .task(id: selectedCountry.code) { await loadChart() }
+    .task(id: selectedCountry.code) {
+      await loadChart()
+      while !Task.isCancelled {
+        do { try await Task.sleep(nanoseconds: 1_200_000_000_000) } catch { return }
+        if UIApplication.shared.applicationState == .active { await loadChart() }
+      }
+    }
   }
 
   /// Stale-while-revalidate: mostra o que já existe NA HORA, atualiza as músicas e só então completa artistas/em alta.
@@ -383,6 +389,7 @@ struct GenreHubView: View {
   let genre: MusicGenre
   @State private var bundle: GenreHubBundle?
   @State private var loading = true
+  @State private var retry = 0
   // Lume DNA (6.5): descoberta inédita dentro do gênero + separação Modão vs Universitário no Sertanejo
   @State private var sertanejoSub: SertanejoSubgenre = .all
   @State private var unheardItems: [DNADiscoveryItem] = []
@@ -403,6 +410,8 @@ struct GenreHubView: View {
           SkeletonTrackRows(count: 6).padding(.horizontal, 20)
         } else if let b = bundle {
           content(b)
+        } else {
+          Button(L("Tentar de novo")) { retry += 1 }.padding(.horizontal, 20)
         }
       }
       .padding(.bottom, 20)
@@ -411,7 +420,7 @@ struct GenreHubView: View {
     .lumeTabScroll()
     .background(Theme.canvas.ignoresSafeArea())
     .lumeDetailChrome(title: L(genre.title), threshold: 170, veilAfter: 90)
-    .task(id: genre.id) {
+    .task(id: "\(genre.id):\(retry)") {
       let svc = CatalogExplorerService.shared
       if let cached = await svc.cachedGenreHub(for: genre) {
         bundle = cached
@@ -419,11 +428,25 @@ struct GenreHubView: View {
       } else {
         loading = true
       }
+      if bundle == nil {
+        let songs = await ChartsService.shared.genreSongs(genre)
+        guard !Task.isCancelled else { return }
+        if !songs.isEmpty {
+          bundle = GenreHubBundle(genre: genre, topSongs: songs, topAlbums: [], topArtists: [], playlists: [], updatedAt: .distantPast)
+          loading = false
+        }
+      }
       let fresh = await svc.genreHub(for: genre)
       guard !Task.isCancelled else { return }
       if !fresh.topSongs.isEmpty { withAnimation(.easeOut(duration: 0.2)) { bundle = fresh } }
       if let arts = bundle?.topArtists { ArtworkStore.shared.register(arts) }
       loading = false
+      while !Task.isCancelled {
+        do { try await Task.sleep(nanoseconds: 3_600_000_000_000) } catch { return }
+        guard UIApplication.shared.applicationState == .active else { continue }
+        let updated = await svc.genreHub(for: genre)
+        if !Task.isCancelled && !updated.topSongs.isEmpty { bundle = updated }
+      }
     }
     .task(id: "\(genre.id)|\(sertanejoSub.rawValue)|\(dnaSeed)") {
       unheardItems = []
@@ -442,7 +465,7 @@ struct GenreHubView: View {
 
   private var sertanejoSubgenreBar: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text(L("Escolha o estilo de Sertanejo"))
+      Text(L("Estilos"))
         .font(Theme.font(13, .semibold))
         .foregroundStyle(Theme.secondary)
         .padding(.horizontal, 20)
@@ -472,12 +495,12 @@ struct GenreHubView: View {
               .font(.system(size: 14, weight: .bold))
               .foregroundStyle(Theme.accent)
             Text(isSertanejo && sertanejoSub != .all
-                 ? L("Inéditas em {0}", sertanejoSub.title)
-                 : L("Descoberta Inédita · {0}", L(genre.title)))
+                 ? L("Inéditas · {0}", sertanejoSub.title)
+                 : L("Inéditas · {0}", L(genre.title)))
               .font(Theme.font(20, .bold))
               .foregroundStyle(Theme.text)
           }
-          Text(L("Músicas que ainda não tocaram na sua conta (fora do Top 30 repetitivo)"))
+          Text(L("Músicas que ainda não tocaram na sua conta"))
             .font(Theme.font(12.5))
             .foregroundStyle(Theme.secondary)
         }
@@ -487,7 +510,7 @@ struct GenreHubView: View {
           LumeDNAEngine.shared.markShownInRound(unheardItems.map(\.track))
           dnaSeed += 1
         } label: {
-          Label(L("Renovar"), systemImage: "arrow.triangle.2.circlepath")
+          Label(L("Atualizar"), systemImage: "arrow.triangle.2.circlepath")
             .font(Theme.font(12.5, .semibold))
             .foregroundStyle(Theme.accent)
             .padding(.horizontal, 10)
@@ -554,7 +577,10 @@ struct GenreHubView: View {
 
   @ViewBuilder
   private func content(_ b: GenreHubBundle) -> some View {
-    let filteredTopSongs = b.topSongs.filter { MusicStyle.allows($0, genre.id, sertanejoSub) }
+    // The genre feed was verified at ingestion. Only a narrower subgenre needs inference.
+    let filteredTopSongs = b.topSongs.filter {
+      sertanejoSub == .all ? !MusicStyle.hidden($0) : MusicStyle.allows($0, genre.id, sertanejoSub)
+    }
 
     if !filteredTopSongs.isEmpty {
       HStack(spacing: 10) {
@@ -584,7 +610,7 @@ struct GenreHubView: View {
 
     if !filteredTopSongs.isEmpty {
       VStack(alignment: .leading, spacing: 8) {
-        SectionHeader(title: L("Mais tocadas em {0}", L(genre.title)), actionLabel: filteredTopSongs.count > 10 ? L("Ver tudo") : nil, action: filteredTopSongs.count > 10 ? {
+        SectionHeader(title: L("Mais tocadas em {0}", L(genre.title)), actionLabel: filteredTopSongs.count > 10 ? L("Ver tudo") + " (\(filteredTopSongs.count))" : nil, action: filteredTopSongs.count > 10 ? {
           AppModel.shared.push(.tracks(L("Top {0}", L(genre.title)), filteredTopSongs))
         } : nil)
         VStack(spacing: 0) {

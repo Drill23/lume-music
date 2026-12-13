@@ -2,6 +2,17 @@ package com.adriano.lumemusic.ui
 
 import com.adriano.lumemusic.i18n.L
 import android.content.Intent
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -306,34 +317,110 @@ fun QueueSheet(onDismiss: () -> Unit) {
             if (q.isEmpty()) {
                 EmptyState("list.bullet", L("Fila vazia"), L("Escolha uma música para começar."))
             } else {
-                LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                val state = rememberLazyListState()
+                var held by remember(q, cur) { mutableStateOf(-1) }
+                var drag by remember(q, cur) { mutableStateOf(0f) }
+                var destination by remember(q, cur) { mutableStateOf(-1) }
+                val moveUp = L("Subir")
+                val moveDown = L("Descer")
+                val remove = L("Remover da fila")
+                LazyColumn(Modifier.heightIn(max = 420.dp), state = state) {
                     itemsIndexed(q, key = { i, t -> "${t.id}#$i" }) { i, t ->
-                        if (i > 0) SheetDivider()
                         val active = i == cur
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 60.dp).pressable(0.99f) { AudioPlayer.jumpToQueueIndex(i) }
-                                .background(if (active) Theme.fill else Color.Transparent).padding(start = 14.dp, end = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            TrackArtwork(t, Modifier.size(44.dp).border(0.5.dp, Theme.hairline, RoundedCornerShape(8.dp)), 8.dp)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(t.title, style = Theme.font(15f, if (active) FontWeight.SemiBold else FontWeight.Medium, if (active) Theme.accent else Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(t.artist, style = Theme.font(12.5f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val upcoming = i > cur
+                        var swipe by remember(q, cur) { mutableStateOf(0f) }
+                        var reveal by remember(q, cur) { mutableStateOf(false) }
+                        fun stillHere() = AudioPlayer.currentIndex == cur && AudioPlayer.queue === q && !active
+                        fun erase() { if (stillHere()) AudioPlayer.removeFromQueue(i) }
+                        val movable = if (active) Modifier else Modifier
+                            .semantics {
+                                customActions = buildList {
+                                    if (upcoming && i > cur + 1) add(CustomAccessibilityAction(moveUp) { AudioPlayer.moveQueue(i,i-1);true })
+                                    if (upcoming && i < q.lastIndex) add(CustomAccessibilityAction(moveDown) { AudioPlayer.moveQueue(i,i+1);true })
+                                    add(CustomAccessibilityAction(remove) { erase();true })
+                                }
                             }
-                            if (!active) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(width = 34.dp, height = 44.dp).alpha(if (i > 0) 1f else 0.3f).pressable(0.85f, enabled = i > 0) { AudioPlayer.moveQueue(i, i - 1) }, contentAlignment = Alignment.Center) {
-                                        Icon(sf("chevron.up"), L("Subir"), tint = Theme.secondary, modifier = Modifier.size(19.dp))
+                            .pointerInput(q, cur, i) {
+                                detectHorizontalDragGestures(
+                                    onDragEnd = {
+                                        if (kotlin.math.abs(swipe) >= size.width * .46f) erase()
+                                        else reveal = kotlin.math.abs(swipe) > 34.dp.toPx()
+                                        swipe = 0f
+                                    },
+                                    onDragCancel = { swipe = 0f },
+                                ) { change, dx ->
+                                    change.consume()
+                                    swipe = (swipe + dx).coerceIn(-size.width * .6f, size.width * .6f)
+                                }
+                            }
+                        Box(Modifier.fillMaxWidth().height(62.dp).zIndex(if (held == i) 2f else 0f)) {
+                            if (swipe != 0f) {
+                                Box(Modifier.matchParentSize().background(Theme.danger.copy(.2f)).padding(horizontal = 14.dp),
+                                    contentAlignment = if (swipe > 0) Alignment.CenterStart else Alignment.CenterEnd) {
+                                    Icon(sf("trash"), remove, tint = Theme.danger)
+                                }
+                            }
+                            Row(
+                                Modifier.fillMaxWidth().height(62.dp)
+                                    .graphicsLayer {
+                                        translationX = swipe
+                                        translationY = when {
+                                            held == i -> drag
+                                            held < 0 -> 0f
+                                            i > held && i <= destination -> -size.height
+                                            i < held && i >= destination -> size.height
+                                            else -> 0f
+                                        }
                                     }
-                                    Box(Modifier.size(width = 34.dp, height = 44.dp).alpha(if (i < q.lastIndex) 1f else 0.3f).pressable(0.85f, enabled = i < q.lastIndex) { AudioPlayer.moveQueue(i, i + 1) }, contentAlignment = Alignment.Center) {
-                                        Icon(sf("chevron.down"), L("Descer"), tint = Theme.secondary, modifier = Modifier.size(19.dp))
-                                    }
-                                    Box(Modifier.size(width = 34.dp, height = 44.dp).pressable(0.85f) { AudioPlayer.removeFromQueue(i) }, contentAlignment = Alignment.Center) {
-                                        Icon(sf("xmark"), L("Remover"), tint = Theme.secondary, modifier = Modifier.size(17.dp))
+                                    .then(movable)
+                                    .background(if (held == i) Theme.canvasRaised else if (active) Theme.fill else if (swipe != 0f) Theme.canvas else Color.Transparent, RoundedCornerShape(12.dp))
+                                    .padding(start = 14.dp, end = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(Modifier.weight(1f).height(60.dp).clickable {
+                                    if (reveal) reveal = false else if (held < 0) AudioPlayer.jumpToQueueIndex(i)
+                                }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    TrackArtwork(t, Modifier.size(44.dp).border(0.5.dp, Theme.hairline, RoundedCornerShape(8.dp)), 8.dp)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        Text(t.title, style = Theme.font(15f, if (active) FontWeight.SemiBold else FontWeight.Medium, if (active) Theme.accent else Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(t.artist, style = Theme.font(12.5f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
-                            } else {
-                                Icon(sf("waveform"), null, tint = Theme.accent, modifier = Modifier.padding(end = 10.dp).size(20.dp))
+                                if (reveal && !active) {
+                                    Box(Modifier.size(44.dp).clickable { erase() }, contentAlignment = Alignment.Center) {
+                                        Icon(sf("trash"), remove, tint = Theme.danger)
+                                    }
+                                }
+                                if (upcoming) {
+                                    Column(Modifier.size(44.dp).clickable { reveal = !reveal }
+                                        .pointerInput(q, cur, i) {
+                                            val height = 62.dp.toPx()
+                                            fun reset() { held = -1; destination = -1; drag = 0f }
+                                            detectDragGestures(
+                                                onDragStart = { reveal = false; held = i; destination = i; drag = 0f; Haptics.selection() },
+                                                onDragCancel = { reset() },
+                                                onDragEnd = {
+                                                    val target = destination
+                                                    reset()
+                                                    if (stillHere() && target > cur && target != i && target in q.indices) AudioPlayer.moveQueue(i, target)
+                                                }
+                                            ) { change, amount ->
+                                                change.consume()
+                                                val visible = state.layoutInfo.visibleItemsInfo
+                                                val first = maxOf(cur + 1,visible.firstOrNull()?.index ?: i)
+                                                val last = visible.lastOrNull()?.index ?: i
+                                                if (first <= last) {
+                                                    drag = (drag + amount.y).coerceIn((first - i) * height, (last - i) * height)
+                                                    destination = (i + (drag / height).roundToInt()).coerceIn(first,last)
+                                                }
+                                            }
+                                        },
+                                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp,Alignment.CenterVertically)) {
+                                        repeat(3) { Box(Modifier.size(20.dp, 2.dp).background(if (held == i) Theme.accent else Theme.secondary, RoundedCornerShape(1.dp))) }
+                                    }
+                                } else if (active) {
+                                    Icon(sf("waveform"), null, tint = Theme.accent, modifier = Modifier.padding(end = 10.dp).size(20.dp))
+                                }
                             }
                         }
                     }
@@ -384,14 +471,13 @@ fun StylesSheet(onDismiss: () -> Unit) {
         }
     }
     LumeSheet(onDismiss) {
-        SheetHeader(L("Estilos do Tocando agora"), L("Personalize capa, vinil, K7 e ondas"), onTrailing = onDismiss)
+        SheetHeader(L("Estilos do Tocando agora"), listOf(L("Capa"), L("Vinil"), L("K7")).joinToString(" · "), onTrailing = onDismiss)
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            StyleRow(L("Palco"), listOf(com.adriano.lumemusic.data.PlayerSurfaceTab.ARTWORK, com.adriano.lumemusic.data.PlayerSurfaceTab.VINYL, com.adriano.lumemusic.data.PlayerSurfaceTab.CASSETTE, com.adriano.lumemusic.data.PlayerSurfaceTab.WAVES).map { it.raw to it }, AppModel.playerStyle) { AppModel.playerStyle = it; AppModel.playerTab = it }
+            StyleRow(L("Palco"), listOf(com.adriano.lumemusic.data.PlayerSurfaceTab.ARTWORK, com.adriano.lumemusic.data.PlayerSurfaceTab.VINYL, com.adriano.lumemusic.data.PlayerSurfaceTab.CASSETTE).map { it.raw to it }, AppModel.playerStyle) { AppModel.playerStyle = it; AppModel.playerTab = it }
             StyleRow(L("Tela de bloqueio"), com.adriano.lumemusic.data.LockArtStyle.entries.map { it.title to it }, s.lockArtStyle) { s.lockArtStyle = it; AudioPlayer.refreshLockScreenArtwork() }
-            StyleRow(L("Estilo das ondas"), com.adriano.lumemusic.data.VisualizerStyle.entries.map { it.title to it }, s.visualizerStyle) { s.visualizerStyle = it }
             StyleRow(L("Acabamento do toca-discos"), com.adriano.lumemusic.data.TurntableFinish.entries.map { it.raw to it }, s.turntableFinish) { s.turntableFinish = it }
             StyleRow(L("Edição do disco"), com.adriano.lumemusic.data.VinylEdition.entries.map { it.raw to it }, s.vinylEdition) { s.vinylEdition = it; AudioPlayer.refreshLockScreenArtwork() }
             StyleRow(L("Estilo da fita K7"), com.adriano.lumemusic.data.CassetteStyle.entries.map { it.raw to it }, s.cassetteStyle) { s.cassetteStyle = it; AudioPlayer.refreshLockScreenArtwork() }

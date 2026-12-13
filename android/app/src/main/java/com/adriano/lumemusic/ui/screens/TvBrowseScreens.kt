@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,7 +44,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import com.adriano.lumemusic.data.VisualizerStyle
 import com.adriano.lumemusic.ui.stage.LocalStageChrome
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +62,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.Key
@@ -93,6 +94,8 @@ import com.adriano.lumemusic.engine.MusicEngine
 import com.adriano.lumemusic.engine.RegionService
 import com.adriano.lumemusic.engine.guarded
 import com.adriano.lumemusic.i18n.L
+import com.adriano.lumemusic.i18n.Lang
+import com.adriano.lumemusic.engine.ChartPlace
 import com.adriano.lumemusic.link.LumeLink
 import com.adriano.lumemusic.ui.AppModel
 import com.adriano.lumemusic.ui.ArtworkImage
@@ -109,10 +112,11 @@ private val WIDE = TextUnit(1.2f, TextUnitType.Sp)
 // ============================================================================================
 
 @Composable
-private fun rememberTracks(key: Any, initial: List<Track> = emptyList(), loader: suspend () -> List<Track>): Pair<List<Track>, Boolean> {
+private fun rememberTracks(key: Any, initial: List<Track> = emptyList(), interval: Long = 0L, loader: suspend () -> List<Track>): Pair<List<Track>, Boolean> {
     var tracks by remember(key) { mutableStateOf(initial) }
     var loading by remember(key) { mutableStateOf(initial.isEmpty()) }
-    LaunchedEffect(key) {
+    val pulse = refreshPulse(interval)
+    LaunchedEffect(key, pulse) {
         loading = tracks.isEmpty()
         guarded { val r = loader(); if (r.isNotEmpty()) tracks = r.distinctBy { it.id } }
         loading = false
@@ -143,11 +147,19 @@ private fun TvTrackListPage(
             val artShape = RoundedCornerShape(24.dp)
             val selectedArt = if (coverKey != null) cover(coverKey,artUrl) else artUrl
             if (selectedArt.isNotBlank()) {
-                ArtworkImage(selectedArt, Modifier.size(150.dp), 24.dp, sizePx = 420)
+                ArtworkImage(
+                    selectedArt,
+                    Modifier.size(150.dp).graphicsLayer { shadowElevation = 18.dp.toPx(); shape = artShape },
+                    24.dp, sizePx = 420,
+                )
             } else {
                 val a = tint?.first ?: Color(0xFF2A2634)
                 val b = tint?.second ?: Color(0xFF16141C)
-                Box(Modifier.size(150.dp).clip(artShape).background(Brush.linearGradient(listOf(a, b))), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(150.dp).clip(artShape).background(Brush.linearGradient(listOf(a, b)))
+                        .tvGlass(artShape, fill = 0f, edge = 0.22f),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(sf(icon), null, tint = Color.White.copy(0.92f), modifier = Modifier.size(60.dp))
                 }
             }
@@ -157,7 +169,7 @@ private fun TvTrackListPage(
                 if (tracks.isNotEmpty()) nav.play(tracks.first(), tracks, context)
             }
             TvButton(L("Aleatório"), Modifier.fillMaxWidth(), icon = "shuffle") { nav.shuffle(tracks, context) }
-            if (styleChange != null) TvButton("Trocar estilo", Modifier.fillMaxWidth()) { styleChange() }
+            if (styleChange != null) TvButton(L("Trocar estilo"), Modifier.fillMaxWidth()) { styleChange() }
             if (coverKey != null) Personalize(coverKey, artist, true, tracks.map { it.artworkURL })
         }
         Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -176,20 +188,21 @@ private fun TvTrackListPage(
 
 @Composable
 internal fun TvGenrePage(g: MusicGenre, nav: TvNav) {
-    val (tracks, loading) = rememberTracks(g.id) { ChartsService.cachedGenreSongs(g)?.takeIf { it.isNotEmpty() } ?: ChartsService.genreSongs(g) }
+    val (tracks, loading) = rememberTracks(com.adriano.lumemusic.engine.GenreSources.cacheKey(g), interval = ChartsService.GENRE_FRESH_MS) { ChartsService.genreSongs(g) }
     val dark = Color(0xFF101014)
     var sub by remember(g.id) { mutableStateOf(com.adriano.lumemusic.data.SertanejoSubgenre.ALL) }
     val isSert = g.id == "sertanejo"
-    val filtered = remember(tracks, sub) { tracks.filter { MusicStyle.allows(it,g.id,sub) } }
-    TvTrackListPage(L(g.title), if (isSert) sub.label() else L(g.subtitle), "", g.icon, lerp(hex(g.hexA), dark, 0.5f) to lerp(hex(g.hexB), dark, 0.7f), filtered, loading, L(g.title), nav, L("Sem músicas por aqui"),
+    val filtered by remember(tracks, sub) { androidx.compose.runtime.derivedStateOf { tracks.filter { MusicStyle.visibleInChart(it, g.id, sub) } } }
+    val caption = if (loading) L(g.subtitle) else L("{0} músicas", filtered.size) + " · " + (if (isSert) sub.label() else L(g.subtitle))
+    TvTrackListPage(L(g.title), caption, "", g.icon, lerp(hex(g.hexA), dark, 0.5f) to lerp(hex(g.hexB), dark, 0.7f), filtered, loading, L(g.title), nav, L("Sem músicas por aqui"),
         styleChange = if (isSert) ({ val types = com.adriano.lumemusic.data.SertanejoSubgenre.entries; sub = types[(sub.ordinal+1)%types.size] }) else null)
 }
 
 @Composable
 internal fun TvMoodPage(mood: MoodCategory, nav: TvNav) {
-    val (tracks, loading) = rememberTracks(mood.id) { MusicEngine.searchSongs(mood.regionalQuery, 30) }
+    val (tracks, loading) = rememberTracks(mood.id, interval = ChartsService.GENRE_FRESH_MS) { MusicEngine.searchSongs(mood.regionalQuery, 80).filterNot { MusicStyle.hidden(it) } }
     val dark = Color(0xFF101014)
-    TvTrackListPage(L(mood.title), L("Clima para ouvir agora"), "", mood.icon, lerp(hex(mood.hexA), dark, 0.5f) to lerp(hex(mood.hexB), dark, 0.7f), tracks, loading, L(mood.title), nav, L("Sem músicas por aqui"))
+    TvTrackListPage(L(mood.title), L("Climas e momentos"), "", mood.icon, lerp(hex(mood.hexA), dark, 0.5f) to lerp(hex(mood.hexB), dark, 0.7f), tracks, loading, L(mood.title), nav, L("Sem músicas por aqui"))
 }
 
 @Composable
@@ -262,8 +275,8 @@ internal fun TvLibraryPage(nav: TvNav) {
     ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
             Column {
-                Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TvPageHeader(L("Sua biblioteca"), L("{0} curtidas · {1} playlists", favs.size, playlists.size), Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvPageHeader(L("Sua biblioteca"), L("{0} curtidas · {1} playlists", favs.size, playlists.size), Modifier.weight(1f), icon = "square.stack.fill")
                     if (tracks.isNotEmpty()) {
                         TvButton(L("Tocar tudo"), icon = "play.fill", primary = true) { nav.play(tracks.first(), tracks, ctxTitle) }
                         TvButton(L("Aleatório"), icon = "shuffle") { nav.shuffle(tracks, ctxTitle) }
@@ -338,8 +351,8 @@ internal fun TvRadioPage(nav: TvNav) {
     ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
             Column {
-                Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TvPageHeader(L("Rádios ao vivo"), L("Emissoras do mundo inteiro, sem anúncios do app"), Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvPageHeader(L("Rádios ao vivo"), L("Emissoras do mundo inteiro, sem anúncios do app"), Modifier.weight(1f), icon = "dot.radiowaves.left.and.right")
                     if (playingStation != null) {
                         val isFav = RadioFavoritesStore.isFavorite(playingStation)
                         TvButton(if (isFav) L("Remover das favoritas") else L("Favoritar rádio"), icon = "heart.fill") { RadioFavoritesStore.toggle(ctx, playingStation) }
@@ -379,14 +392,20 @@ internal fun TvRadioPage(nav: TvNav) {
 
 @Composable
 private fun SettingsCard(title: String, icon: String, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(24.dp)
+    val acc = LocalTvAccent.current
+    val shape = RoundedCornerShape(21.dp)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(Color.White.copy(0.06f)).border(1.dp, Color.White.copy(0.08f), shape).padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.fillMaxWidth().clip(shape)
+            .background(Brush.verticalGradient(listOf(Color(0xF01B1D23), Color(0xEF111317))))
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(0.14f), Color.White.copy(0.04f))), shape)
+            .padding(horizontal = 22.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp),
     ) {
         Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(sf(icon), null, tint = Theme.rose, modifier = Modifier.size(26.dp))
-            TvText(title, 24f, FontWeight.ExtraBold, Color.White, Modifier.weight(1f))
+            Box(Modifier.size(34.dp).background(acc.glow.copy(0.12f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                Icon(sf(icon), null, tint = acc.a, modifier = Modifier.size(20.dp))
+            }
+            TvText(title, 22f, FontWeight.SemiBold, Color.White, Modifier.weight(1f))
         }
         content()
     }
@@ -394,6 +413,7 @@ private fun SettingsCard(title: String, icon: String, content: @Composable Colum
 
 @Composable
 internal fun TvSettingsPage(nav: TvNav) {
+    val acc = LocalTvAccent.current
     val ctx = LocalContext.current
     val focus = rememberInitialFocus()
     val device = remember { ctx.getSharedPreferences("lume_link_tv", android.content.Context.MODE_PRIVATE).getString("device", null) }
@@ -402,17 +422,26 @@ internal fun TvSettingsPage(nav: TvNav) {
     val (badge, prism) = rememberAccessBadge()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item(key = "head") { TvPageHeader(L("Ajustes"), L("Conta, som e jeito de tocar")) }
+        item(key = "head") { TvPageHeader(L("Ajustes"), L("Conta, som e jeito de tocar"), icon = "gearshape.fill") }
 
         item(key = "updates") {
             SettingsCard(L("Atualizações"), "arrow.clockwise") {
                 TvUpdateButton(focus)
             }
         }
+        item(key = "locale") {
+            SettingsCard(L("País da música"), "globe.americas.fill") {
+                val cc = RegionService.current
+                val name = if (cc == "world") L("Global") else RegionService.countryName(cc)
+                TvButton(L("País da música") + " · " + name, Modifier.fillMaxWidth()) { nav.openDetail(TvDetail.Picker(false)) }
+                val lang = Lang.languages.firstOrNull { it.code == Lang.resolved }?.name ?: Lang.resolved
+                TvButton(L("Idioma") + " · " + lang, Modifier.fillMaxWidth()) { nav.openDetail(TvDetail.Picker(true)) }
+            }
+        }
         item(key = "account") {
             SettingsCard(L("Conta e acesso"), "person.fill") {
                 Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Box(Modifier.size(48.dp).clip(CircleShape).background(Theme.prismDiagonal), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(acc.pill), contentAlignment = Alignment.Center) {
                         TvText(user.ifEmpty { "L" }.take(1).uppercase(), 24f, FontWeight.ExtraBold, Theme.onPrism, align = TextAlign.Center)
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -458,7 +487,7 @@ internal fun TvSettingsPage(nav: TvNav) {
         item(key = "player") {
             SettingsCard(L("Tocando agora"), "compactdisc") {
                 TvText(L("Estilo padrão do palco"), 18f, FontWeight.SemiBold, Color.White.copy(0.7f), Modifier.fillMaxWidth())
-                val styles = listOf(PlayerSurfaceTab.ARTWORK, PlayerSurfaceTab.VINYL, PlayerSurfaceTab.CASSETTE, PlayerSurfaceTab.WAVES)
+                val styles = listOf(PlayerSurfaceTab.ARTWORK, PlayerSurfaceTab.VINYL, PlayerSurfaceTab.CASSETTE)
                 TvChipRow(styles, key = { it.name }) { t -> TvChip(L(t.raw), AppModel.playerStyle == t, icon = t.icon) { AppModel.playerStyle = t } }
                 TvText(L("Letras"), 18f, FontWeight.SemiBold, Color.White.copy(0.7f), Modifier.fillMaxWidth())
                 TvChipRow(listOf(true, false), key = { it.toString() }) { on ->
@@ -493,6 +522,11 @@ internal fun TvNowPlayingScreen(nav: TvNav, onBack: () -> Unit, onOpenArtist: (S
         }
         return
     }
+    var classic by remember { mutableStateOf(false) }
+    if (!classic) {
+        StudioPlayer(true,onBack,{ classic=true })
+        return
+    }
     val art = AudioPlayer.currentArtwork.ifBlank { tr.artworkURL }
     var stage by remember { mutableStateOf(AppModel.playerStyle) }
     var showQueue by remember { mutableStateOf(false) }
@@ -506,7 +540,6 @@ internal fun TvNowPlayingScreen(nav: TvNav, onBack: () -> Unit, onOpenArtist: (S
         else if (queueSeen) { delay(140); try { queueFocus.requestFocus() } catch (_: Throwable) {} }
     }
 
-    val wavesStyle = LibraryStore.visualizerStyle
     Box(Modifier.fillMaxSize().padding(horizontal = TvDims.overscanH, vertical = TvDims.overscanV)) {
         Row(
             Modifier.fillMaxSize().focusProperties { canFocus = !showQueue },
@@ -542,7 +575,7 @@ internal fun TvNowPlayingScreen(nav: TvNav, onBack: () -> Unit, onOpenArtist: (S
                         Row(
                             Modifier
                                 .height(40.dp)
-                                .tvFocusable(shape, st, null, 1.05f) { onOpenArtist(LibraryStore.mainArtist(tr.artist)) }
+                                .tvFocusable(shape, st, null) { onOpenArtist(LibraryStore.mainArtist(tr.artist)) }
                                 .clip(shape)
                                 .background(Color.White.copy(0.08f))
                                 .padding(horizontal = 16.dp),
@@ -566,19 +599,11 @@ internal fun TvNowPlayingScreen(nav: TvNav, onBack: () -> Unit, onOpenArtist: (S
                     TvControl("list.bullet", L("Fila"), focusRequester = queueFocus) { showQueue = true }
                 }
                 Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (t in listOf(PlayerSurfaceTab.ARTWORK, PlayerSurfaceTab.VINYL, PlayerSurfaceTab.CASSETTE, PlayerSurfaceTab.WAVES)) {
+                    for (t in listOf(PlayerSurfaceTab.ARTWORK, PlayerSurfaceTab.VINYL, PlayerSurfaceTab.CASSETTE)) {
                         TvChip(L(t.raw), stage == t) { stage = t; AppModel.playerStyle = t }
                     }
                 }
-                // Os 8 estilos de ondas (iguais aos do celular) logo abaixo — o ▼ do controle chega direto
-                AnimatedVisibility(stage == PlayerSurfaceTab.WAVES, enter = fadeIn(tween(200)), exit = fadeOut(tween(160))) {
-                    Column(Modifier.fillMaxWidth()) {
-                        TvText(L("ESTILO DAS ONDAS"), 13f, FontWeight.Bold, Color.White.copy(0.5f), Modifier.padding(start = 6.dp, top = 2.dp), letterSpacing = WIDE)
-                        TvChipRow(VisualizerStyle.activeStyles, key = { it.raw }) { vs ->
-                            TvChip(L(vs.title), wavesStyle == vs) { LibraryStore.visualizerStyle = vs }
-                        }
-                    }
-                }
+
             }
         }
 
@@ -604,30 +629,31 @@ private fun TvControl(
     onClick: () -> Unit,
 ) {
     val st = rememberTvFocusState()
+    val acc = LocalTvAccent.current
     val size = if (primary) 64.dp else 50.dp
     Column(Modifier.width(if (primary) 74.dp else 58.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.height(64.dp), contentAlignment = Alignment.Center) {
             Box(
                 Modifier
                     .size(size)
-                    .tvFocusable(CircleShape, st, focusRequester, 1.1f, onClick)
+                    .tvFocusable(CircleShape, st, focusRequester, onClick)
                     .clip(CircleShape)
                     .background(
                         when {
-                            primary -> Theme.prismDiagonal
+                            primary -> acc.pill
                             st.focused -> Brush.linearGradient(listOf(Color.White, Color.White))
                             else -> Brush.linearGradient(listOf(Color.White.copy(0.10f), Color.White.copy(0.10f)))
                         }
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                val tint = when { primary -> Theme.onPrism; st.focused -> Color(0xFF111114); active -> Theme.rose; else -> Color.White }
+                val tint = when { primary -> Theme.onPrism; st.focused -> Color(0xFF111114); active -> acc.glow; else -> Color.White }
                 Icon(sf(icon), label, tint = tint, modifier = Modifier.size(if (primary) 32.dp else 24.dp))
             }
         }
         TvText(
             label, 13f, if (st.focused) FontWeight.Bold else FontWeight.Medium,
-            if (st.focused) Color.White else if (active) Theme.rose else Color.White.copy(0.55f),
+            if (st.focused) Color.White else if (active) acc.glow else Color.White.copy(0.55f),
             align = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -635,6 +661,7 @@ private fun TvControl(
 
 @Composable
 private fun TvProgress() {
+    val acc = LocalTvAccent.current
     val st = rememberTvFocusState()
     val dur = PlaybackClock.duration
     val cur = PlaybackClock.currentTime
@@ -644,7 +671,7 @@ private fun TvProgress() {
             Modifier
                 .fillMaxWidth()
                 .height(24.dp)
-                .tvFocusVisual(RoundedCornerShape(12.dp), st, 1.02f)
+                .tvFocusVisual(RoundedCornerShape(12.dp), st)
                 .onFocusChanged { st.focused = it.isFocused }
                 .onKeyEvent { ev ->
                     if (ev.type == KeyEventType.KeyDown && (ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight)) {
@@ -660,7 +687,7 @@ private fun TvProgress() {
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color.White.copy(0.16f))) {
-                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().clip(CircleShape).background(Theme.prismHorizontal))
+                Box(Modifier.fillMaxWidth(frac).fillMaxHeight().clip(CircleShape).background(acc.pill))
             }
         }
         Row(Modifier.fillMaxWidth().height(22.dp)) {
@@ -696,7 +723,9 @@ private fun TvLyricsPane(tr: Track, modifier: Modifier) {
                     val isCur = bundle.synced && i == a
                     TvText(
                         l.text.ifBlank { "♪" }, if (isCur) 26f else 20f, if (isCur) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        Color.White.copy(if (isCur) 1f else if (bundle.synced) 0.45f else 0.75f), Modifier.fillMaxWidth(), maxLines = if (isCur) 2 else 1,
+                        if (isCur) Color.White else Color.White.copy(if (bundle.synced) 0.68f else 0.8f),
+                        Modifier.fillMaxWidth().background(if (isCur) Color.White.copy(0.075f) else Color.Transparent, RoundedCornerShape(10.dp)).padding(horizontal = 9.dp),
+                        maxLines = if (isCur) 2 else 1,
                     )
                 }
             }
@@ -755,6 +784,37 @@ private fun TvQueuePanel(onClose: () -> Unit) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = state, contentPadding = PaddingValues(vertical = 6.dp, horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             itemsIndexed(queue, key = { i, _ -> "q$i" }) { i, t ->
                 TvTrackRow(t, onClick = { AudioPlayer.jumpToQueueIndex(i) }, index = i + 1, playing = i == cur, showDuration = false, focusRequester = if (i == cur) fr else null)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TvChartPage(code: String, nav: TvNav) {
+    val place = ChartPlace.forCountry(code)
+    val (tracks, loading) = rememberTracks(code, interval = ChartsService.FRESH_FOR_MS) {
+        ChartsService.load(place)?.songs.orEmpty()
+    }
+    val title = if (place.isGlobal) L("Top 50 Global") else L("Top 50 · {0}", RegionService.countryName(code))
+    val list = tracks.filterNot { MusicStyle.hidden(it) }
+    TvTrackListPage(title, L("{0} músicas", list.size), "", "globe.americas.fill",
+        hex(place.hexA) to hex(place.hexB), list, loading, title, nav, L("Parada indisponível"))
+}
+
+@Composable
+internal fun TvLocalePicker(language: Boolean, nav: TvNav) {
+    val selected = if (language) Lang.preference else RegionService.manual ?: "auto"
+    val choices = remember(language, Lang.resolved) {
+        listOf("auto" to L("Automático")) + if (language) Lang.languages.map { it.code to it.name }
+        else listOf("world" to L("Global")) + RegionService.allCountries()
+    }
+    val focus = rememberInitialFocus()
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { TvPageHeader(if (language) L("Idioma") else L("País da música"), L("Ajustes"), icon = "globe.americas.fill") }
+        itemsIndexed(choices, key = { _, item -> item.first }) { i, (code, label) ->
+            TvButton(label, Modifier.fillMaxWidth(), primary = selected == code, focusRequester = if (i == 0) focus else null) {
+                if (language) Lang.set(code) else RegionService.chooseManual(code)
+                nav.goSection(TvSection.SETTINGS)
             }
         }
     }

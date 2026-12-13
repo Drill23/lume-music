@@ -70,11 +70,14 @@ class MainActivity : ComponentActivity() {
                         if (com.adriano.lumemusic.i18n.Lang.isRtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
                 ) {
                     androidx.compose.runtime.key(com.adriano.lumemusic.i18n.Lang.resolved) {
-                        val isTv = androidx.compose.runtime.remember { com.adriano.lumemusic.link.LumeLink.isTvDevice(this@MainActivity) }
+                        val isTv = androidx.compose.runtime.remember { com.adriano.lumemusic.link.LumeLink.isTvDevice(this@MainActivity) || debugTv() }
+                        androidx.compose.foundation.layout.Box {
                         if (isTv) {
                             com.adriano.lumemusic.ui.screens.TvRootScreen()
                         } else {
                             RootScreen()
+                        }
+                        if (savedInstanceState == null) com.adriano.lumemusic.ui.screens.StudioIntro()
                         }
                     }
                 }
@@ -119,8 +122,12 @@ class MainActivity : ComponentActivity() {
      * lm_debug_welcome (Int dias), lm_debug_upgrade (Boolean) [+ lm_debug_manual], lm_debug_paid (String código),
      * lm_debug_update (Boolean), lm_debug_transfer (Boolean), lm_debug_pin (Boolean), lm_debug_trial (Int dias), lm_debug_trial_used (Boolean), lm_debug_route (String: "artist:Anitta", "search:texto", "library", "settings", "queue"). Dados sempre falsos e locais.
      */
+    /** Só na build de depuração: abre a interface da TV num emulador de celular (para conferir as telas da TV sem um Fire Stick). */
+    private fun debugTv(): Boolean = BuildConfig.DEBUG && getSharedPreferences("lume_debug", MODE_PRIVATE).getBoolean("tv", false)
+
     private fun handleDebug(i: Intent?) {
         if (i == null) return
+        if (BuildConfig.DEBUG && i.hasExtra("lm_debug_tv")) getSharedPreferences("lume_debug", MODE_PRIVATE).edit().putBoolean("tv", i.getBooleanExtra("lm_debug_tv", false)).commit()
         if (!(BuildConfig.DEBUG || i.getStringExtra("lm_debug_token") == "lume-orq-2026")) return
         if (i.hasExtra("lm_debug_welcome")) UpgradeModel.debugWelcome(i.getIntExtra("lm_debug_welcome", 30))
         if (i.getBooleanExtra("lm_debug_upgrade", false)) UpgradeModel.debugUpgrade(i.getBooleanExtra("lm_debug_manual", false))

@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.adriano.lumemusic.audio.AudioPlayer
 import com.adriano.lumemusic.audio.PlaybackClock
@@ -310,29 +312,38 @@ fun BottomBar() {
     val tabScope = androidx.compose.runtime.rememberCoroutineScope()
     Column(
         Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 12.dp).padding(bottom = Chrome.tabBarBottomPad)
-            .glass(RoundedCornerShape(30.dp), blur = true, elevation = 10.dp),
+            .glass(RoundedCornerShape(32.dp), blur = true, elevation = 8.dp)
+            // Base densa mantém os títulos legíveis mesmo em aparelhos sem blur.
+            .background(Theme.canvasRaised.copy(alpha = if (com.adriano.lumemusic.ui.theme.LocalSolid.current) 1f else .94f))
+            .background(Brush.verticalGradient(0f to Color.White.copy(.07f), .5f to Color.Transparent)),
     ) {
         AnimatedVisibility(track != null, enter = fadeIn(tween(200)) + expandVertically(spring(0.86f, 420f)), exit = fadeOut(tween(150)) + shrinkVertically(tween(180))) {
             if (track != null) {
                 Column {
                     MiniPlayer(track)
-                    Box(Modifier.padding(horizontal = 14.dp).fillMaxWidth().height(1.dp).background(Theme.hairline))
+                    Box(Modifier.padding(horizontal = 18.dp).fillMaxWidth().height(0.7.dp).background(Theme.hairline))
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             for (t in AppTab.entries) {
                 val active = AppModel.tab == t
-                val color = if (active) Theme.accent else Theme.secondary
+                val flex by androidx.compose.animation.core.animateFloatAsState(if (active) 2.55f else 1f, spring(.85f, 540f), label = "tabLens")
+                val fg = if (active) Theme.text else Theme.tertiary
                 val icon = if (active) sf(t.icon) else tabOutlineIcon(t)
-                Column(
-                    Modifier.weight(1f).height(Chrome.tabRowHeight)
-                        .pressable(0.92f) { if (t == AppTab.HOME && scrollRegistry != null) AppModel.homeTap(scrollRegistry, tabScope) else AppModel.select(t, scrollRegistry, tabScope) }
-                        .semantics { contentDescription = L(t.title); selected = active },
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                Box(Modifier.weight(flex).height(Chrome.tabRowHeight)
+                    .pressable(0.92f) { if (t == AppTab.HOME && scrollRegistry != null) AppModel.homeTap(scrollRegistry, tabScope) else AppModel.select(t, scrollRegistry, tabScope) }
+                    .semantics { contentDescription = L(t.title); selected = active },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(icon, null, tint = color, modifier = Modifier.size(24.dp))
-                    Text(L(t.title), style = Theme.font(11f, FontWeight.SemiBold, color), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(Modifier.fillMaxWidth().height(44.dp).clip(CircleShape)
+                        .then(if (active) Modifier.background(Theme.glassLens).background(Brush.verticalGradient(0f to Color.White.copy(.16f), .5f to Color.Transparent)).border(0.8.dp, Theme.glassRim, CircleShape) else Modifier)
+                        .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(icon, null, tint = fg, modifier = Modifier.size(21.dp))
+                        if (active) Text(L(t.title), style = Theme.font(13f, FontWeight.SemiBold, fg), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -353,6 +364,7 @@ fun MiniPlayer(track: com.adriano.lumemusic.data.Track) {
     var dragX by remember { mutableFloatStateOf(0f) }
     Box(
         Modifier.fillMaxWidth().height(60.dp)
+            .background(Brush.verticalGradient(listOf(Color.White.copy(.045f), Color.Transparent)), RoundedCornerShape(20.dp))
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragEnd = {
@@ -369,12 +381,12 @@ fun MiniPlayer(track: com.adriano.lumemusic.data.Track) {
             Modifier.fillMaxSize().padding(start = 9.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp),
         ) {
-            ArtworkImage(AudioPlayer.currentArtwork.ifEmpty { track.artworkURL }, Modifier.size(42.dp).border(0.5.dp, Theme.hairline, RoundedCornerShape(10.dp)), 10.dp)
+            ArtworkImage(AudioPlayer.currentArtwork.ifEmpty { track.artworkURL }, Modifier.size(46.dp).border(0.5.dp, Theme.hairline, RoundedCornerShape(13.dp)), 13.dp)
             Column(
                 Modifier.weight(1f).offset { IntOffset((dragX * 0.4f).roundToInt(), 0) }.graphicsLayer { alpha = 1f - (minOf(abs(dragX), 300f) / 600f) },
                 verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
-                Text(track.title, style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.title, style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text, letterSpacing = (-0.2f).sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val liveSub = if (track.sourceService == "Radio") AudioPlayer.liveRadioNowPlaying else null
                 if (!liveSub.isNullOrEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -382,22 +394,27 @@ fun MiniPlayer(track: com.adriano.lumemusic.data.Track) {
                         Text(liveSub, style = Theme.font(12f, FontWeight.Medium, Theme.rose), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 } else {
-                    Text(track.artist, style = Theme.font(12.5f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.artist, style = Theme.font(12.5f, FontWeight.Medium, Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val fav = track.id in LibraryStore.favoriteIds
                     Box(Modifier.size(width = 34.dp, height = 48.dp).pressable(0.85f) { LibraryStore.toggleFavorite(track) }, contentAlignment = Alignment.Center) {
-                        Icon(sf(if (fav) "heart.fill" else "heart"), if (fav) L("Remover das curtidas") else L("Curtir"), tint = if (fav) Theme.rose else Theme.secondary,
+                        Icon(sf(if (fav) "heart.fill" else "heart"), if (fav) L("Remover das curtidas") else L("Curtir"), tint = if (fav) Theme.text else Theme.tertiary,
                             modifier = Modifier.size(20.dp))
                     }
                     Box(Modifier.size(width = 44.dp, height = 48.dp).pressable(0.85f) { AudioPlayer.togglePlayPause() }, contentAlignment = Alignment.Center) {
-                        if (AudioPlayer.isLoading) CircularProgressIndicator(Modifier.size(20.dp), color = Theme.text, strokeWidth = 2.dp)
-                        else Icon(sf(if (AudioPlayer.isPlaying) "pause.fill" else "play.fill"), if (AudioPlayer.isPlaying) L("Pausar") else L("Tocar"), tint = Theme.text, modifier = Modifier.size(26.dp))
+                        // 8.0.1 · play "tinted glass": face clara com brilho no topo e aro fino (antes: degradê roxo).
+                        Box(Modifier.size(38.dp).shadow(5.dp, CircleShape).background(Theme.primaryFace, CircleShape)
+                            .background(Brush.verticalGradient(0f to Color.White.copy(.35f), .5f to Color.Transparent), CircleShape)
+                            .border(0.6.dp, Color.White.copy(.5f), CircleShape), contentAlignment = Alignment.Center) {
+                            if (AudioPlayer.isLoading) CircularProgressIndicator(Modifier.size(20.dp), color = Theme.onPrimaryFace, strokeWidth = 2.dp)
+                            else Icon(sf(if (AudioPlayer.isPlaying) "pause.fill" else "play.fill"), if (AudioPlayer.isPlaying) L("Pausar") else L("Tocar"), tint = Theme.onPrimaryFace, modifier = Modifier.size(18.dp))
+                        }
                     }
                     Box(Modifier.size(width = 44.dp, height = 48.dp).pressable(0.85f) { AudioPlayer.nextTrack() }, contentAlignment = Alignment.Center) {
-                        Icon(sf("forward.fill"), L("Próxima"), tint = Theme.text, modifier = Modifier.size(24.dp))
+                        Icon(sf("forward.fill"), L("Próxima"), tint = Theme.text, modifier = Modifier.size(22.dp))
                     }
                 }
             }
@@ -410,7 +427,7 @@ fun MiniPlayer(track: com.adriano.lumemusic.data.Track) {
 @Composable
 private fun MiniProgress(modifier: Modifier) {
     androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Box(modifier.fillMaxWidth().height(2.5.dp).clip(CircleShape).background(Theme.text.copy(0.10f))) {
+        Box(modifier.fillMaxWidth().height(2.dp).clip(CircleShape).background(Theme.text.copy(0.09f))) {
             // Leitura do PlaybackClock dentro do graphicsLayer: só redesenha a barra no GPU sem recompor nem relayoutar o dock com blur!
             Box(
                 Modifier.fillMaxSize()
@@ -420,7 +437,7 @@ private fun MiniProgress(modifier: Modifier) {
                         scaleX = frac
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
                     }
-                    .background(Theme.prismHorizontal),
+                    .background(Theme.text.copy(0.78f)),
             )
         }
     }

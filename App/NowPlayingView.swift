@@ -21,9 +21,17 @@ struct NowPlayingView: View {
   private var mode: PlayerSurfaceTab { app.playerTab }
 
   /// Palcos que o deslize alterna (o Letra tem botão próprio no rodapé).
-  private static let swipeStyles: [PlayerSurfaceTab] = [.artwork, .vinyl, .cassette, .waves]
+  private static let swipeStyles: [PlayerSurfaceTab] = [.artwork, .vinyl, .cassette]
 
+  @State private var classic = false
   var body: some View {
+    if !classic && mode != .lyrics && player.currentTrack != nil && !app.debugOpenQueue {
+      StudioView(close: { app.showPlayer = false }, classic: { classic = true })
+        .ignoresSafeArea()
+        .background(Color.black.ignoresSafeArea())
+    } else { legacy }
+  }
+  private var legacy: some View {
     ZStack {
       AmbientMeshBackground(
         palette: player.palette,
@@ -484,7 +492,7 @@ struct NowPlayingView: View {
   }
 }
 
-// MARK: - Palco + linha dos pontinhos (troca Capa · Vinil · K7 · Ondas)
+// MARK: - Palco + linha dos pontinhos (troca Capa · Vinil · K7)
 
 /// Envolve o palco atual. O deslize horizontal sobre o palco continua sendo dos palcos (na Capa: próxima/anterior faixa).
 /// O estilo troca pela linha dos pontinhos: toque num pontinho, toque no nome (avança) ou deslizar na própria linha.
@@ -992,6 +1000,14 @@ struct SuggestionsSheet: View {
 // MARK: - Queue sheet
 
 struct QueueSheet: View {
+  private func removeUpcoming(_ index: Int) -> some View {
+    Button(role: .destructive) {
+      if index > player.currentIndex, player.queue.indices.contains(index) {
+        player.removeFromQueue(at: IndexSet(integer: index))
+      }
+    } label: { Label(L("Remover da fila"), systemImage: "trash") }
+  }
+
   @ObservedObject private var player = AudioPlayer.shared
   @State private var tab: QueueTab = .upNext
   @State private var showShareQueue = false
@@ -1049,15 +1065,13 @@ struct QueueSheet: View {
                 QueueRow(track: player.queue[idx], current: false)
                   .contentShape(Rectangle())
                   .onTapGesture { player.jumpToQueueIndex(idx) }
+                  .swipeActions(edge: .leading) { removeUpcoming(idx) }
+                  .swipeActions(edge: .trailing) { removeUpcoming(idx) }
               }
             }
             .onMove { from, to in
               let base = player.currentIndex + 1
               player.moveQueue(from: IndexSet(from.map { $0 + base }), to: to + base)
-            }
-            .onDelete { offsets in
-              let base = player.currentIndex + 1
-              player.removeFromQueue(at: IndexSet(offsets.map { $0 + base }))
             }
           } header: {
             HStack {
@@ -1305,11 +1319,6 @@ struct PlayerOptionsSheet: View {
         Section(L("Visual")) {
           Toggle(isOn: $store.animatedArtEnabled) { Label(L("Capas animadas"), systemImage: "sparkles.tv") }
           Toggle(isOn: $store.autoTranslateLyrics) { Label(L("Traduzir letras automaticamente"), systemImage: "translate") }
-          Picker(selection: $store.visualizerStyle) {
-            ForEach(VisualizerStyle.activeStyles) { Text($0.title).tag($0) }
-          } label: {
-            Label(L("Estilo das ondas"), systemImage: "waveform")
-          }
         }
       }
       .scrollContentBackground(.hidden)
@@ -1723,6 +1732,5 @@ struct PlayerStyleOption: Identifiable {
     PlayerStyleOption(style: .artwork, title: N("Capa clássica"), shortTitle: N("Capa"), subtitle: N("A capa grande, limpa, com capas animadas"), icon: "square.fill"),
     PlayerStyleOption(style: .vinyl, title: N("Vinil"), shortTitle: N("Vinil"), subtitle: N("Toca-discos com a capa no selo do disco"), icon: "record.circle"),
     PlayerStyleOption(style: .cassette, title: N("Fita K7"), shortTitle: N("Fita K7"), subtitle: N("Deck com a capa na fita e VU analógico"), icon: "recordingtape"),
-    PlayerStyleOption(style: .waves, title: N("Ondas 3D"), shortTitle: N("Ondas 3D"), subtitle: N("Visualizador que reage ao som de verdade"), icon: "waveform"),
   ]
 }

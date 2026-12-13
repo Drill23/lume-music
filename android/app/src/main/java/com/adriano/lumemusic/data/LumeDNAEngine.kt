@@ -64,10 +64,10 @@ object LumeDNAEngine {
     private val sessionSkipped = HashSet<String>()
     private val cache = LinkedHashMap<String, Pair<List<DNADiscoveryItem>, Long>>()
 
-    private val reMarks = Regex("\\p{M}+")
+    private val reMarks = Regex("(?<=[a-zA-Z])[\\u0300-\\u036f]+")
     private val reParens = Regex("""\s*[\(\[][^\)\]]*(ao vivo|live|official|video|clipe|audio|lyric|letra|remaster|acustico|acoustic|feat\.?|part\.?|versao|version|edit|radio)[^\)\]]*[\)\]]""")
     private val reDash = Regex("""\s*-\s*(ao vivo|live|single|remaster.*|acustico.*)$""")
-    private val reNonAlnum = Regex("""[^a-z0-9\s]""")
+    private val reNonAlnum = Regex("""[^\p{L}\p{N}\p{M}\s]""")
     private val reSpaces = Regex("""\s+""")
 
     fun init(context: Context) {
@@ -79,7 +79,7 @@ object LumeDNAEngine {
     }
 
     fun normalizeText(raw: String): String {
-        var s = Normalizer.normalize(raw, Normalizer.Form.NFD).replace(reMarks, "").lowercase(Locale.ROOT)
+        var s = Normalizer.normalize(Normalizer.normalize(raw, Normalizer.Form.NFD).replace(reMarks, ""), Normalizer.Form.NFC).lowercase(Locale.ROOT)
         s = reParens.replace(s, "")
         s = reDash.replace(s, "")
         s = reNonAlnum.replace(s, " ")

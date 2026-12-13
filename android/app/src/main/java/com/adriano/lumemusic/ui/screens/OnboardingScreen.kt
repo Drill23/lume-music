@@ -134,6 +134,8 @@ import com.adriano.lumemusic.ui.LumeRoute
 import com.adriano.lumemusic.ui.glass
 import com.adriano.lumemusic.ui.pressable
 import com.adriano.lumemusic.ui.theme.LocalDark
+import com.adriano.lumemusic.ui.theme.LocalSolid
+import com.adriano.lumemusic.ui.theme.LocalEconomy
 import com.adriano.lumemusic.ui.theme.Theme
 import com.adriano.lumemusic.ui.theme.hex
 import com.adriano.lumemusic.ui.theme.reduceMotion
@@ -179,25 +181,26 @@ fun PrismMark(size: Float) {
 // ============================================================ fundo animado
 
 private val palettes = listOf(
-    longArrayOf(0xFFB27A, 0xFF7BA9, 0xAD8CFF), longArrayOf(0xAD8CFF, 0x7CC8FF, 0xFF7BA9), longArrayOf(0xFF7BA9, 0xFFB27A, 0xAD8CFF),
-    longArrayOf(0x7CC8FF, 0xAD8CFF, 0x6FE3C1), longArrayOf(0x6FE3C1, 0x7CC8FF, 0xFFB27A), longArrayOf(0xFFB27A, 0xFF7BA9, 0xAD8CFF),
-    longArrayOf(0xAD8CFF, 0x7CC8FF, 0xFF7BA9),
+    longArrayOf(0x29CAC3, 0x417BE0, 0x7E70EB), longArrayOf(0x7E70EB, 0x4DCAEE, 0x417BE0), longArrayOf(0x417BE0, 0x29CAC3, 0x7E70EB),
+    longArrayOf(0x4DCAEE, 0x7E70EB, 0x45DDB6), longArrayOf(0x45DDB6, 0x4DCAEE, 0x29CAC3), longArrayOf(0x29CAC3, 0x417BE0, 0x7E70EB),
+    longArrayOf(0x7E70EB, 0x4DCAEE, 0x417BE0),
 )
 
-/** Manchas de cor suaves que se movem devagar e mudam de paleta a cada passo. <= 30 fps e pausa fora de cena. */
+/** Manchas de cor suaves que se movem devagar e mudam de paleta a cada passo. <= 12 fps e pausa fora de cena. */
 @Composable
 private fun OnboardingBackdrop(phase: Float, running: Boolean, modifier: Modifier = Modifier) {
+    if (LocalSolid.current) return
     val dark = LocalDark.current
-    val reduce = reduceMotion()
+    val reduce = reduceMotion() || LocalEconomy.current
     var tick by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(running, reduce) {
         if (!running || reduce) return@LaunchedEffect
         var last = 0L
-        while (true) { val n = withFrameNanos { it }; if (n - last >= 33_000_000L) { last = n; tick = n / 1e9f } }
+        while (true) { val n = withFrameNanos { it }; if (n - last >= 83_000_000L) { last = n; tick = n / 1e9f } }
     }
     Canvas(modifier) {
         val t = tick.toDouble()
-        val alpha = if (dark) 0.50f else 0.42f
+        val alpha = if (dark) 0.28f else 0.14f
         val r = max(size.width, size.height) * 0.62f
         val p = phase.coerceIn(0f, (palettes.size - 1).toFloat())
         val lo = p.toInt(); val hi = min(palettes.size - 1, lo + 1); val f = p - lo
@@ -213,6 +216,7 @@ private fun OnboardingBackdrop(phase: Float, running: Boolean, modifier: Modifie
 
 @Composable
 private fun appearProgress(delayMs: Int, response: Float = 0.7f, damping: Float = 0.8f): Float {
+    if (reduceMotion()) return 1f
     var on by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(delayMs.toLong()); on = true }
     val k = (2f * PI.toFloat() / response).let { it * it }
@@ -421,10 +425,10 @@ private fun WelcomeStep(centerY: Float, onStart: () -> Unit) {
         Box(Modifier.fillMaxWidth().offset(y = (centerY - 60 - 120).dp).height(240.dp).graphicsLayer { alpha = appear; val s = 0.5f + 0.5f * appear; scaleX = s; scaleY = s }, contentAlignment = Alignment.Center) {
             for (i in 0 until 3) {
                 val k by inf.animateFloat(0f, 1f, infiniteRepeatable(tween(3600, easing = EaseOut), RepeatMode.Restart, StartOffset(i * 1200)), label = "ring$i")
-                Box(Modifier.size(170.dp).graphicsLayer { val s = 0.9f + 1.4f * k; scaleX = s; scaleY = s; alpha = if (reduce) 0f else 0.7f * (1f - k) }.border(1.6.dp, Theme.prismSweep, CircleShape))
+                Box(Modifier.size(208.dp).graphicsLayer { val s = 1.05f + 0.85f * k; scaleX = s; scaleY = s; alpha = if (reduce) 0f else 0.7f * (1f - k) }.border(1.6.dp, Theme.prismSweep, CircleShape))
             }
             Box(Modifier.size(214.dp).background(Color.White.copy(0.07f), CircleShape))
-            Box(Modifier.size(214.dp).graphicsLayer { rotationZ = if (reduce) 0f else spin; alpha = 0.8f }.border(3.dp, Theme.prismSweep, CircleShape))
+            Box(Modifier.size(214.dp).graphicsLayer { rotationZ = if (reduce) 0f else spin; alpha = 0.8f }.border(2.dp, Theme.prismSweep, CircleShape))
         }
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.weight(1f))
@@ -455,7 +459,7 @@ private fun WelcomeStep(centerY: Float, onStart: () -> Unit) {
 @Composable
 private fun WordLine(words: List<String>, offset: Int, prism: Boolean) {
     val dark = LocalDark.current
-    val textBrush = if (dark) Theme.prismHorizontal else Brush.horizontalGradient(listOf(hex(0xE86A2E), hex(0xE03E78), hex(0x7B52E8), hex(0x2B8CE6)))
+    val textBrush = if (dark) Theme.prismHorizontal else Brush.horizontalGradient(listOf(hex(0x005B57), hex(0x2F4289)))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         for ((i, wd) in words.withIndex()) {
             val p = appearProgress(350 + (offset + i) * 140, 0.7f, 0.8f)
@@ -483,7 +487,10 @@ private fun GenresStep(selected: MutableList<String>, onNext: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 val regionGenres = com.adriano.lumemusic.data.LocalGenres.forRegion(com.adriano.lumemusic.engine.RegionService.current, regionLabel()).filter { it.group == MusicGenre.Group.LOCAL }
-                (regionGenres + MusicGenre.shown).forEachIndexed { i, g -> GenreBubble(g, g.id in selected, i) {
+                val standard = MusicGenre.shown
+                val globalLabels = standard.map { genreShort(it).trim().lowercase() }.toSet()
+                val uniqueLocal = regionGenres.filterNot { genreShort(it).trim().lowercase() in globalLabels }
+                (uniqueLocal + standard).distinctBy { genreShort(it).trim().lowercase() }.forEachIndexed { i, g -> GenreBubble(g, g.id in selected, i) {
                     if (g.id in selected) { selected.remove(g.id); SoundFX.play(SoundFX.Effect.DESELECT); Haptics.light() }
                     else { selected.add(g.id); SoundFX.play(SoundFX.Effect.SELECT); Haptics.medium() }
                 } }
@@ -503,14 +510,15 @@ private fun GenreBubble(g: MusicGenre, selected: Boolean, index: Int, onClick: (
     val pulse = remember { Animatable(1f) }
     val ring = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    val a = hex(g.hexA); val b = hex(g.hexB)
+    val a = Theme.mint
+    val calm = reduceMotion()
     Box(
         Modifier.graphicsLayer { val s = (0.5f + 0.5f * appear) * pulse.value; scaleX = s; scaleY = s; alpha = appear }
             .defaultMinSize(minHeight = 48.dp)
-            .then(if (selected) Modifier.shadow(10.dp, shape, ambientColor = a.copy(0.5f), spotColor = a.copy(0.5f)).clip(shape).background(Brush.linearGradient(listOf(a, b)), shape).border(1.dp, Color.White.copy(0.5f), shape) else Modifier.glass(shape))
+            .then(if (selected) Modifier.shadow(8.dp, shape, ambientColor = a.copy(0.22f), spotColor = a.copy(0.22f)).clip(shape).background(Theme.prismDiagonal, shape).border(1.dp, Color.White.copy(0.5f), shape) else Modifier.glass(shape))
             .clickable(MutableInteractionSource(), null) {
-                scope.launch { pulse.animateTo(0.88f, tween(90)); pulse.animateTo(1.1f, spring(0.5f, 500f)); pulse.animateTo(1f, spring(0.8f, 300f)) }
-                scope.launch { ring.snapTo(0f); ring.animateTo(1f, tween(500, easing = EaseOut)) }
+                if (!calm) scope.launch { pulse.animateTo(0.88f, tween(90)); pulse.animateTo(1.1f, spring(0.5f, 500f)); pulse.animateTo(1f, spring(0.8f, 300f)) }
+                if (!calm) scope.launch { ring.snapTo(0f); ring.animateTo(1f, tween(500, easing = EaseOut)) }
                 onClick()
             }
             .drawWithContent {
@@ -522,8 +530,8 @@ private fun GenreBubble(g: MusicGenre, selected: Boolean, index: Int, onClick: (
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(sf(g.icon), null, tint = if (selected) Color.White else Theme.text, modifier = Modifier.size(17.dp))
-            Text(genreShort(g), style = Theme.font(15.5f, FontWeight.SemiBold, if (selected) Color.White else Theme.text), maxLines = 1)
+            Icon(sf(if (selected) "checkmark" else g.icon), null, tint = if (selected) hex(0x061420) else Theme.text, modifier = Modifier.size(17.dp))
+            Text(genreShort(g), style = Theme.font(15.5f, FontWeight.SemiBold, if (selected) hex(0x061420) else Theme.text), maxLines = 1)
         }
     }
 }
@@ -850,7 +858,7 @@ private fun LoadingMusicView(genres: List<MusicGenre>, running: Boolean, onFinis
         var last = 0L
         while (!finished) {
             val n = withFrameNanos { it }
-            if (n - last < 33_000_000L) continue
+            if (n - last < 83_000_000L) continue
             last = n
             val e = (System.nanoTime() - start) / 1e9f
             elapsed = e

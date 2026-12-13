@@ -70,9 +70,9 @@ import com.adriano.lumemusic.ui.theme.sf
 
 object FeedLayout {
     /** Margem lateral das telas Início e Explorar. */
-    val gutter = 18.dp
+    val gutter = 20.dp
     /** Espaço entre seções. */
-    val sectionGap = 22.dp
+    val sectionGap = 26.dp
 }
 
 /** Texto de uma linha que encolhe até [minScale] antes de cortar (o minimumScaleFactor do iPhone). */
@@ -91,12 +91,15 @@ fun FitText(text: String, style: TextStyle, minScale: Float, modifier: Modifier 
 fun FeedSectionHeader(title: String, subtitle: String? = null, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(horizontal = FeedLayout.gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            FitText(title, Theme.font(21f, FontWeight.Bold, Theme.text), 0.8f, Modifier.padding(top = 3.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Box(Modifier.width(4.dp).height(23.dp).background(Theme.prismVertical, CircleShape))
+                FitText(title, Theme.font(22f, FontWeight.Bold, Theme.text), 0.8f, Modifier.padding(top = 3.dp))
+            }
             if (subtitle != null) Text(subtitle, style = Theme.font(13f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (onAction != null) {
             Row(
-                Modifier.heightIn(min = 32.dp).pressable(0.94f) { Haptics.light(); onAction() }.padding(start = 6.dp),
+                Modifier.heightIn(min = 34.dp).background(Theme.fill, CircleShape).padding(horizontal=6.dp).pressable(0.94f) { Haptics.light(); onAction() }.padding(start = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(actionLabel ?: L("Ver tudo"), style = Theme.font(14f, FontWeight.Medium, Theme.secondary), maxLines = 1)
@@ -212,6 +215,7 @@ fun MomentMixHeroCard(kind: MomentMixKind = MomentMixKind.current()) {
             .shadow(14.dp, shape, ambientColor = kind.colors.first().copy(0.28f), spotColor = kind.colors.first().copy(0.28f))
             .clip(shape)
             .background(Brush.linearGradient(kind.colors))
+            .background(Brush.horizontalGradient(listOf(Color.Black.copy(.59f), Color.Black.copy(.11f))))
             .drawBehind {
                 // brilho suave no canto superior direito (o círculo borrado do iPhone)
                 val c = Offset(size.width - 56.dp.toPx(), 22.dp.toPx())

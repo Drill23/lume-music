@@ -246,6 +246,9 @@ enum GenreSources {
     case "pagode": return [("br", 1226), ("br", 1227)]      // Pagode + Samba
     case "mpb": return [("br", 1225), ("br", 1221)]         // MPB + Bossa Nova
     case "forro": return [("br", 1223)]
+    case "eletronica":
+      let country = fallbackUS ? "us" : RegionService.storefront
+      return [(country, 17), (country, 7)]
     case "kpop": return [("us", 51)]                        // a loja kr não publica o gênero 51
     default:
       guard let id = g.appleGenreId else { return [] }
@@ -255,10 +258,11 @@ enum GenreSources {
     }
   }
 
-  static func songs(for g: MusicGenre, limit: Int = 30) async -> [Track] {
+  static func songs(for g: MusicGenre, limit: Int = 200) async -> [Track] {
     let first = await songs(for: g, limit: limit, fallbackUS: false)
-    if first.isEmpty, g.group == .internacional, RegionService.storefront != "us" {
-      return await songs(for: g, limit: limit, fallbackUS: true)
+    if first.count < 40, g.group == .internacional, g.id != "kpop", RegionService.storefront != "us" {
+      let extra = await songs(for: g, limit: limit, fallbackUS: true)
+      return interleave([first + extra], limit: limit)
     }
     return first
   }
@@ -267,7 +271,12 @@ enum GenreSources {
     let src = sources(for: g, fallbackUS: fallbackUS)
     let lists: [[Track]] = await withTaskGroup(of: (Int, [Track]).self) { group in
       for (i, s) in src.enumerated() {
-        group.addTask { (i, await fetchSongs(country: s.country, genreId: s.id, limit: limit, label: g.title)) }
+        group.addTask {
+          let tracks = await fetchSongs(country: s.country, genreId: s.id, limit: limit, label: g.title)
+          // A parada geral de rap não classifica automaticamente uma faixa como funk brasileiro.
+          if g.id == "funk_br", s.id == 18 { return (i, tracks.filter { MusicStyle.genre($0) == g.id }) }
+          return (i, tracks)
+        }
       }
       var out: [(Int, [Track])] = []
       for await r in group { out.append(r) }
@@ -313,9 +322,14 @@ enum GenreSources {
     return out
   }
 
-  private static func fetchSongs(country: String, genreId: Int, limit: Int, label: String) async -> [Track] {
-    guard let obj = await DiscNet.json("https://itunes.apple.com/\(country)/rss/topsongs/limit=\(limit)/genre=\(genreId)/json", timeout: 6, retries: 1) as? [String: Any],
-          let entries = (obj["feed"] as? [String: Any])?["entry"] as? [[String: Any]] else { return [] }
+  static func fetchSongs(country: String, genreId: Int, limit: Int, label: String) async -> [Track] {
+    let suffix = genreId == 0 ? "" : "genre=\(genreId)/"
+    let path = "/\(country)/rss/topsongs/limit=\(limit)/\(suffix)json"
+    guard let obj = await DiscNet.json("https://itunes.apple.com" + path, timeout: 6, retries: 1) as? [String: Any],
+          let feed = obj["feed"] as? [String: Any],
+          let feedID = (feed["id"] as? [String: Any])?["label"] as? String,
+          feedID.contains(path) else { return [] }
+    let entries = feed["entry"] as? [[String: Any]] ?? (feed["entry"] as? [String: Any]).map { [$0] } ?? []
     return entries.compactMap { e in
       guard let title = (e["im:name"] as? [String: Any])?["label"] as? String,
             let artist = (e["im:artist"] as? [String: Any])?["label"] as? String else { return nil }
@@ -328,7 +342,10 @@ enum GenreSources {
 
   private static func fetchAlbums(country: String, genreId: Int, limit: Int, genreTitle: String) async -> [AlbumShowcase] {
     guard let obj = await DiscNet.json("https://itunes.apple.com/\(country)/rss/topalbums/limit=\(limit)/genre=\(genreId)/json", timeout: 6, retries: 1) as? [String: Any],
-          let entries = (obj["feed"] as? [String: Any])?["entry"] as? [[String: Any]] else { return [] }
+          let feed = obj["feed"] as? [String: Any],
+          let feedID = (feed["id"] as? [String: Any])?["label"] as? String,
+          feedID.contains("/genre=\(genreId)/") else { return [] }
+    let entries = feed["entry"] as? [[String: Any]] ?? (feed["entry"] as? [String: Any]).map { [$0] } ?? []
     return entries.compactMap { e in
       guard let title = (e["im:name"] as? [String: Any])?["label"] as? String,
             let artist = (e["im:artist"] as? [String: Any])?["label"] as? String else { return nil }
@@ -358,7 +375,7 @@ actor ChartsService {
   private var genreMemory: [String: (tracks: [Track], at: Date)] = [:]
 
   private static func diskURL(_ id: String) -> URL { DiscNet.caches("lume_chart_v2_\(id).json") }
-  private static func genreURL(_ id: String) -> URL { DiscNet.caches("lume_genre_songs_v2_\(id).json") }
+  private static func genreURL(_ id: String) -> URL { DiscNet.caches("lume_genre_songs_v4_\(id).json") }
 
   // MARK: Países / Global
 
@@ -418,6 +435,9 @@ actor ChartsService {
       return ChartList(placeId: p.id, songs: dz.tracks.map { var t = $0; t.sourceService = "Deezer Top Worldwide"; return t },
                        albums: Array(dz.albums.prefix(25)), source: "Deezer Charts · Top Worldwide", updatedAt: Date())
     }
+    if appleSongs.isEmpty, let country = p.apple, dz?.tracks.isEmpty != false {
+      appleSongs = await GenreSources.fetchSongs(country: country, genreId: 0, limit: 50, label: "Apple " + country.uppercased())
+    }
     if !appleSongs.isEmpty {
       return ChartList(placeId: p.id, songs: appleSongs, albums: appleAlbums.isEmpty ? Array((dz?.albums ?? []).prefix(25)) : appleAlbums,
                        source: "Apple Music", updatedAt: Date())
@@ -442,13 +462,18 @@ actor ChartsService {
 
   func genreSongs(_ g: MusicGenre, force: Bool = false) async -> [Track] {
     if genreMemory[g.cacheKey] == nil { _ = cachedGenreSongs(g) }
-    if !force, let m = genreMemory[g.cacheKey], Date().timeIntervalSince(m.at) < 3 * 3600 { return m.tracks }
-    var songs = await GenreSources.songs(for: g, limit: 30)
-    if songs.count < 8 {
-      let extra = await MusicEngine.shared.searchSongs(query: g.searchQuery, limit: 25)
-      var seen = Set(songs.map(\.id))
-      for t in extra where seen.insert(t.id).inserted { songs.append(t) }
+    if !force, let m = genreMemory[g.cacheKey], m.tracks.count >= 30, Date().timeIntervalSince(m.at) < 3600 { return m.tracks }
+    var songs = await GenreSources.songs(for: g)
+    if songs.count < 40 {
+      let extra = await MusicEngine.shared.searchSongs(query: g.searchQuery, limit: 80)
+      // Local styles use a country-specific search, not the global artist vocabulary.
+      songs += g.group == .local ? extra : extra.filter { MusicStyle.allows($0, g.id, .all) }
     }
+    if songs.count < 30, let previous = genreMemory[g.cacheKey], previous.tracks.count > songs.count {
+      return previous.tracks
+    }
+    var seen = Set<String>()
+    songs = songs.filter { seen.insert(MusicStyle.key($0.artist) + "::" + MusicStyle.key($0.title)).inserted }
     guard !songs.isEmpty else { return genreMemory[g.cacheKey]?.tracks ?? [] }
     genreMemory[g.cacheKey] = (songs, Date())
     if let data = try? JSONEncoder().encode(songs) { try? data.write(to: Self.genreURL(g.cacheKey), options: .atomic) }

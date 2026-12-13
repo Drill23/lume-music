@@ -60,9 +60,9 @@ struct SkeletonTrackRows: View {
 
 enum FeedLayout {
   /// Margem lateral das telas Início e Explorar.
-  static let gutter: CGFloat = 18
+  static let gutter: CGFloat = 20
   /// Espaço entre seções.
-  static let sectionGap: CGFloat = 22
+  static let sectionGap: CGFloat = 26
 }
 
 /// Título de seção: ~21 pt forte, "Ver tudo" cinza à direita alinhado pela base do título.
@@ -73,10 +73,11 @@ struct FeedSectionHeader: View {
   var action: (() -> Void)? = nil
 
   var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 8) {
-      VStack(alignment: .leading, spacing: 2) {
+    HStack(alignment: .center, spacing: 10) {
+      Capsule().fill(Theme.prismDiagonal).frame(width: 4, height: 23).accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: 3) {
         Text(title)
-          .font(Theme.font(21, .bold))
+          .font(Theme.font(22, .bold)).tracking(-0.45)
           .foregroundStyle(Theme.text)
           .lineLimit(1)
           .minimumScaleFactor(0.8)
@@ -94,12 +95,12 @@ struct FeedSectionHeader: View {
           action()
         } label: {
           HStack(spacing: 3) {
-            Text(actionLabel ?? L("Ver tudo")).font(Theme.font(14, .medium))
+            Text(actionLabel ?? L("Ver tudo")).font(Theme.font(13, .semibold))
             Image(systemName: "chevron.forward").font(.system(size: 11, weight: .semibold))
           }
           .foregroundStyle(Theme.secondary)
-          .frame(minHeight: 32)
-          .contentShape(Rectangle())
+          .padding(.horizontal, 10).frame(minHeight: 32)
+          .background(Theme.fill, in: Capsule()).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
       }

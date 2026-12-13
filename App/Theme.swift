@@ -20,11 +20,11 @@ enum Theme {
     })
   }
 
-  static let canvas = dyn(0xF3F2F7, 0x09090B)
-  static let canvasRaised = dyn(0xFFFFFF, 0x141418)
-  static let text = dyn(0x101013, 0xF5F5F7)
-  static let secondary = dyn(0x101013, 0xF5F5F7, la: 0.58, da: 0.62)
-  static let tertiary = dyn(0x101013, 0xF5F5F7, la: 0.32, da: 0.34)
+  static let canvas = dyn(0xEEF6F8, 0x060E18)
+  static let canvasRaised = dyn(0xFFFFFF, 0x112132)
+  static let text = dyn(0x0B1D2F, 0xF4FCFF)
+  static let secondary = dyn(0x0B1D2F, 0xF4FCFF, la: 0.74, da: 0.82)
+  static let tertiary = dyn(0x0B1D2F, 0xF4FCFF, la: 0.65, da: 0.70)
   static let hairline = dyn(0x000000, 0xFFFFFF, la: 0.08, da: 0.10)
   static let fill = dyn(0x000000, 0xFFFFFF, la: 0.05, da: 0.075)
   static let fillStrong = dyn(0x000000, 0xFFFFFF, la: 0.09, da: 0.13)
@@ -32,12 +32,12 @@ enum Theme {
 
   // MARK: Prism palette
 
-  static let peach = Color(hex: 0xFFB27A)
-  static let rose = Color(hex: 0xFF7BA9)
-  static let lavender = Color(hex: 0xAD8CFF)
-  static let sky = Color(hex: 0x7CC8FF)
-  static let mint = Color(hex: 0x6FE3C1)
-  static let accent = dyn(0xE0457B, 0xFF7BA9)
+  static let peach = Color(hex: 0xC6FFF2)
+  static let rose = Color(hex: 0x77F3D9)
+  static let lavender = Color(hex: 0x8FAAFF)
+  static let sky = Color(hex: 0x88E7FF)
+  static let mint = Color(hex: 0x4ADAC3)
+  static let accent = dyn(0x00665D, 0x77F3D9)
   static let ok = Color(hex: 0x30D158)
   static let danger = Color(hex: 0xFF453A)
   static let onPrism = Color(red: 0.07, green: 0.06, blue: 0.09)
@@ -47,10 +47,23 @@ enum Theme {
   static let prismDiagonal = LinearGradient(colors: prismColors, startPoint: .topLeading, endPoint: .bottomTrailing)
   static let prismAngular = AngularGradient(colors: prismColors + [peach], center: .center)
 
+  /// 8.0.1 · Lume Glass: aro neutro iluminado do alto-esquerda, quase some no meio e volta fraco embaixo
+  /// (o eco frio de antes deixava a borda azulada e "plástica").
   static let glassStroke = LinearGradient(
-    colors: [Color.white.opacity(0.42), Color.white.opacity(0.10), Color.white.opacity(0.22)],
+    stops: [
+      .init(color: Color.white.opacity(0.42), location: 0),
+      .init(color: Color.white.opacity(0.10), location: 0.34),
+      .init(color: Color.white.opacity(0.035), location: 0.66),
+      .init(color: Color.white.opacity(0.14), location: 1),
+    ],
     startPoint: .topLeading, endPoint: .bottomTrailing
   )
+
+  /// Lente de vidro (seleção, aba ativa): branco leve + brilho no topo, sem cor própria.
+  static let glassLens = dyn(0x0B1D2F, 0xFFFFFF, la: 0.07, da: 0.15)
+  /// Botão principal "tinted glass": branco no escuro, tinta no claro (ícone com a cor oposta).
+  static let primaryFace = dyn(0x0B1D2F, 0xF7F8FA)
+  static let onPrimaryFace = dyn(0xFFFFFF, 0x0B0C10)
 
   // MARK: Legacy aliases (older call sites)
 
@@ -70,7 +83,8 @@ enum Theme {
   static var motion: Bool { !UIAccessibility.isReduceMotionEnabled }
 
   static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-    .system(size: size, weight: weight)
+     .system(size: size, weight: weight == .heavy || weight == .black ? .bold : weight, design: .default)
+      .width(size >= 26 ? .condensed : .standard)
   }
 
   static func rounded(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
@@ -158,9 +172,15 @@ struct GlassSurface<S: Shape>: ViewModifier {
   var interactive: Bool = false
   var clear: Bool = false
   @Environment(\.lumeFlatGlass) private var flat
+  @Environment(\.accessibilityReduceTransparency) private var opaque
+  @Environment(\.accessibilityReduceMotion) private var calm
+  @Environment(\.colorSchemeContrast) private var contrast
 
   func body(content: Content) -> some View {
-    if flat {
+    if opaque || contrast == .increased {
+      content.background(shape.fill(clear ? Color(hex: 0x0B1D2F) : Theme.canvasRaised))
+        .overlay(shape.stroke(Theme.secondary.opacity(0.7), lineWidth: 1))
+    } else if flat || ProcessInfo.processInfo.isLowPowerModeEnabled || ProcessInfo.processInfo.thermalState.rawValue >= 2 {
       content
         .background {
           ZStack {
@@ -175,7 +195,7 @@ struct GlassSurface<S: Shape>: ViewModifier {
       content
         .background {
           ZStack {
-            shape.fill(.ultraThinMaterial)
+            shape.fill(.regularMaterial)
             if let tint { shape.fill(tint.opacity(0.18)) }
             shape.fill(LinearGradient(colors: [.white.opacity(0.12), .clear], startPoint: .top, endPoint: .bottom))
           }
@@ -188,7 +208,7 @@ struct GlassSurface<S: Shape>: ViewModifier {
   private var glass: Glass {
     var g: Glass = clear ? .clear : .regular
     if let tint { g = g.tint(tint) }
-    if interactive { g = g.interactive() }
+    if interactive && !calm { g = g.interactive() }
     return g
   }
 }
@@ -250,10 +270,15 @@ extension View {
 private struct LumeGlassGroupModifier: ViewModifier {
   let spacing: CGFloat
   @Environment(\.lumeFlatGlass) private var flat
+  @Environment(\.accessibilityReduceTransparency) private var opaque
+  @Environment(\.accessibilityReduceMotion) private var calm
+  @Environment(\.colorSchemeContrast) private var contrast
 
   @ViewBuilder
   func body(content: Content) -> some View {
-    if flat {
+    if opaque || contrast == .increased {
+      content
+    } else if flat || ProcessInfo.processInfo.isLowPowerModeEnabled || ProcessInfo.processInfo.thermalState.rawValue >= 2 {
       content
     } else if #available(iOS 26.0, *) {
       GlassEffectContainer(spacing: spacing) { content }
@@ -265,11 +290,13 @@ private struct LumeGlassGroupModifier: ViewModifier {
 
 /// Pressable scale style used by cards (gentle, iOS-like).
 struct PressableStyle: ButtonStyle {
+  @Environment(\.accessibilityReduceMotion) private var calm
   var scale: CGFloat = 0.965
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
-      .scaleEffect(configuration.isPressed ? scale : 1)
-      .animation(.spring(response: 0.28, dampingFraction: 0.72), value: configuration.isPressed)
+      .scaleEffect(x: configuration.isPressed && !calm ? (scale + 1) / 2 : 1, y: configuration.isPressed && !calm ? scale : 1)
+      .brightness(configuration.isPressed ? 0.055 : 0)
+      .animation(calm ? nil : .spring(response: 0.28, dampingFraction: 0.78), value: configuration.isPressed)
   }
 }
 
@@ -439,13 +466,14 @@ struct GlassButton: View {
 struct PrismMark: View {
   var size: CGFloat = 32
 
-  /// 5.0: a mesma arte do ícone novo (disco de vidro claro com anel prisma), nítida em qualquer tamanho.
+
   var body: some View {
     Image("Mark")
       .resizable()
       .interpolation(.high)
       .antialiased(true)
       .frame(width: size, height: size)
+      .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
       .shadow(color: Theme.lavender.opacity(0.30), radius: size * 0.12, y: size * 0.05)
   }
 }
@@ -787,6 +815,7 @@ enum BlurredArtworkCache {
 // MARK: - Ambient animated mesh background (Apple Music-like, driven by artwork)
 
 struct AmbientMeshBackground: View {
+  @Environment(\.accessibilityReduceTransparency) private var opaque
   let palette: ArtworkPalette
   var artworkURL: String = ""
   var animate: Bool = true
@@ -796,7 +825,7 @@ struct AmbientMeshBackground: View {
   var body: some View {
     ZStack {
       Theme.canvas
-      if !artworkURL.isEmpty {
+      if !opaque && !artworkURL.isEmpty {
         // 5.0: a capa chega JÁ desfocada (CoreImage, uma vez, fora da main). Antes era um
         // `.blur(radius: 70)` ao vivo em tela cheia, recomposto pela GPU a cada quadro do mesh.
         // 7.0.5: `.clipped()` impede o scaleEffect(1.8) de vazar 40% acima do player ao abrir/fechar.
@@ -807,7 +836,7 @@ struct AmbientMeshBackground: View {
       }
       // HyperCore: o mesh move bem devagar (períodos de 30–50 s): 8 fps são visualmente idênticos a 12 fps
       // e cortam 33% do custo de preenchimento de GPU em tela cheia.
-      TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: !animate || !Theme.motion || !gov.isActive || gov.reduced)) { tl in
+      TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: opaque || !animate || !Theme.motion || !gov.isActive || gov.reduced)) { tl in
         let t = tl.date.timeIntervalSinceReferenceDate
         mesh(t: t)
       }

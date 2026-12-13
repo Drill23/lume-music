@@ -4,14 +4,11 @@ package com.adriano.lumemusic.ui.screens
 
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -63,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -70,7 +69,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.Key
@@ -85,6 +86,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.adriano.lumemusic.access.Access
 import com.adriano.lumemusic.access.AccessState
@@ -108,13 +110,20 @@ import com.adriano.lumemusic.ui.AppModel
 import com.adriano.lumemusic.ui.ArtworkImage
 import com.adriano.lumemusic.ui.HomeStore
 import com.adriano.lumemusic.ui.QrMatrix
+import com.adriano.lumemusic.ui.theme.ArtworkPalette
 import com.adriano.lumemusic.ui.theme.LocalDark
 import com.adriano.lumemusic.ui.theme.Theme
 import com.adriano.lumemusic.ui.theme.hex
 import com.adriano.lumemusic.ui.theme.sf
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private enum class TvMode { PAIR, SHELL, NOW_PLAYING }
+
+// O cálculo das prateleiras pode levar mais de um quadro. Mantenha as mesmas consultas
+// em uma fila de trabalho e devolva só o resultado à interface, sem bloquear o controle.
+private val tvDiscoveryDispatcher = Dispatchers.Default.limitedParallelism(1)
 
 /** Cache leve entre visitas ao Início (a fileira "Feito para você" não recarrega a cada volta). */
 private object TvCache {
@@ -131,7 +140,16 @@ fun TvRootScreen(onExitTvMode: (() -> Unit)? = null) {
     CompositionLocalProvider(LocalDark provides true) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val metrics = remember(maxWidth) { tvMetrics(maxWidth) }
-            CompositionLocalProvider(LocalTvMetrics provides metrics) { TvRootContent(onExitTvMode) }
+            val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.toPx() }
+            val scroll = remember(edge) { TvFocusScroll(edge) }
+            val hasArt = AudioPlayer.currentArtwork.isNotBlank() || !AudioPlayer.currentTrack?.artworkURL.isNullOrBlank()
+            val pal = if (hasArt) AudioPlayer.palette else ArtworkPalette.Fallback
+            val accent = remember(pal) { TvAccent.from(pal) }
+            CompositionLocalProvider(
+                LocalTvAccent provides accent,
+                LocalTvMetrics provides metrics,
+                LocalBringIntoViewSpec provides scroll,
+            ) { TvRootContent(onExitTvMode) }
         }
     }
 }
@@ -188,7 +206,7 @@ private fun TvRootContent(onExitTvMode: (() -> Unit)?) {
     BackHandler(enabled = mode == TvMode.PAIR && !pairFirst) { mode = TvMode.SHELL }
 
     Box(Modifier.fillMaxSize().onPreviewKeyEvent { handleMediaKey(it) }) {
-        TvAurora(drift = mode == TvMode.SHELL)
+        TvAurora()
         AnimatedContent(
             targetState = mode,
             modifier = Modifier.fillMaxSize(),
@@ -307,6 +325,8 @@ private fun TvShell(
             label = "tvPage",
         ) { page ->
             when (val d = page.detail) {
+                is TvDetail.Chart -> TvChartPage(d.code, nav)
+                is TvDetail.Picker -> TvLocalePicker(d.language, nav)
                 is TvDetail.Genre -> TvGenrePage(d.genre, nav)
                 is TvDetail.Mood -> TvMoodPage(d.mood, nav)
                 is TvDetail.Playlist -> TvPlaylistPage(d.id, nav)
@@ -353,7 +373,7 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
     // Inicia o receptor Lume Link em Dispatchers.IO e permite renovação manual/automática sem encerrar outros aparelhos conectados
     LaunchedEffect(refreshTick) {
         denied = false
-        val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val s = withContext(Dispatchers.IO) {
             LumeLink.startTvReceiver(ctx) { payload -> if (LumeLink.payloadHasAccess(payload)) paired(payload) else denied = true }
         }
         session = s
@@ -366,7 +386,7 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
     LaunchedEffect(Unit) {
         while (true) {
             delay(8_000)
-            val healthy = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val healthy = withContext(Dispatchers.IO) {
                 LumeLink.isTvReceiverHealthy(ctx)
             }
             if (!healthy) {
@@ -376,10 +396,16 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
     }
     val focus = rememberInitialFocus()
 
-    // Duas animações baratas só nesta tela: anel girando (graphicsLayer) e ponto pulsante.
-    val inf = rememberInfiniteTransition(label = "pair")
-    val spin = inf.animateFloat(0f, 360f, infiniteRepeatable(tween(14000, easing = LinearEasing)), label = "spin")
-    val pulse = inf.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse")
+    // O anel só se movimenta na entrada do QR. A tela parada não mantém um relógio de animação.
+    val acc = LocalTvAccent.current
+    val sweep = remember(acc) { Brush.sweepGradient(listOf(acc.a, acc.glow, acc.b, Color.White, acc.a)) }
+    val spin = remember { Animatable(0f) }
+    LaunchedEffect(session?.qrUrl) {
+        if (session != null) {
+            spin.snapTo(0f)
+            spin.animateTo(120f, tween(900))
+        }
+    }
 
     Row(
         Modifier.fillMaxSize().padding(horizontal = TvDims.overscanH, vertical = TvDims.overscanV),
@@ -387,7 +413,7 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.clip(RoundedCornerShape(50)).background(Theme.prismHorizontal).padding(horizontal = 16.dp, vertical = 5.dp)) {
+            Box(Modifier.clip(RoundedCornerShape(50)).background(acc.pill).padding(horizontal = 16.dp, vertical = 5.dp)) {
                 TvText("LUME LINK · TV", 15f, FontWeight.ExtraBold, Theme.onPrism, letterSpacing = androidx.compose.ui.unit.TextUnit(1.2f, androidx.compose.ui.unit.TextUnitType.Sp))
             }
             // Já conectado? Mostra quem está ligado em vez de pedir conexão de novo.
@@ -416,7 +442,7 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 steps.forEachIndexed { i, t ->
                     Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Box(Modifier.size(36.dp).clip(CircleShape).background(Theme.prismDiagonal), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(36.dp).clip(CircleShape).background(acc.pill), contentAlignment = Alignment.Center) {
                             TvText("${i + 1}", 20f, FontWeight.ExtraBold, Theme.onPrism, align = TextAlign.Center)
                         }
                         TvText(t, 21f, FontWeight.Medium, Color.White.copy(0.9f), Modifier.weight(1f), maxLines = 2)
@@ -426,7 +452,7 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
             Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val noWifi = session?.host == "127.0.0.1"
                 val tone = if (denied || noWifi) Theme.peach else Theme.mint
-                Box(Modifier.size(12.dp).graphicsLayer { alpha = if (denied || noWifi) 1f else pulse.value }.clip(CircleShape).background(tone))
+                Box(Modifier.size(12.dp).clip(CircleShape).background(tone))
                 TvText(
                     when {
                         denied -> L("Esse celular ainda não tem acesso liberado. Ative o Lume Music nele e leia de novo.")
@@ -444,10 +470,10 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
             }
         }
 
-        // QR em cartão branco com anel Prisma girando (rotação barata por graphicsLayer, recortada em cantos arredondados)
+        // O gradiente se move por trás do cartão branco, sem mexer nos módulos do QR.
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(284.dp).clip(RoundedCornerShape(40.dp)), contentAlignment = Alignment.Center) {
-                Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = spin.value; scaleX = 1.6f; scaleY = 1.6f }.background(Theme.prismSweep))
+                Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = spin.value; scaleX = 1.6f; scaleY = 1.6f }.background(sweep))
                 Box(Modifier.size(262.dp).clip(RoundedCornerShape(32.dp)).background(Color.White).padding(18.dp), contentAlignment = Alignment.Center) {
                     val matrix = remember(session?.qrUrl) { session?.qrUrl?.let { QrMatrix.build(it) } }
                     if (matrix != null) {
@@ -496,8 +522,10 @@ private fun TvHomePage(nav: TvNav, pendingNp: androidx.compose.runtime.MutableSt
     var dna by remember { mutableStateOf(TvCache.dna) }
     LaunchedEffect(Unit) {
         if (TvCache.dna.isEmpty()) guarded {
-            val chips = LumeDNAEngine.discoveryFilterChips()
-            val list = LumeDNAEngine.discoverForYou(chips.first(), 0, 16).map { it.track }.distinctBy { it.id }
+            val list = withContext(tvDiscoveryDispatcher) {
+                val chips = LumeDNAEngine.discoveryFilterChips()
+                LumeDNAEngine.discoverForYou(chips.first(), 0, 16).map { it.track }.distinctBy { it.id }
+            }
             TvCache.dna = list
             dna = list
         }
@@ -548,28 +576,55 @@ private fun TvTrackShelf(title: String, tracks: List<Track>, nav: TvNav, cover: 
     }
 }
 
-/** Cartão de "mix do momento": gradiente do Prisma suavizado (nada de cor pura saturada). */
+/** O cartão de mix e o de gênero compartilham a luz e o recorte. O foco é desenhado fora do recorte. */
 @Composable
-private fun TvMixCard(kind: MomentMixKind, isNow: Boolean, cover: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+private fun TvTintedCard(
+    modifier: Modifier, icon: String, watermarkSize: Dp, a: Color, b: Color,
+    state: TvFocusState, focus: FocusRequester?, onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        modifier
+            .tvFocusable(shape, state, focus, onClick)
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(a, b)))
+            .background(Brush.linearGradient(listOf(Color.Black.copy(.48f), Color.Black.copy(.30f), Color.Black.copy(.57f))))
+            .tvGlass(shape, fill = 0f, edge = 0.18f),
+    ) {
+        Icon(
+            sf(icon), null, tint = Color.White.copy(0.10f),
+            modifier = Modifier.align(Alignment.BottomEnd).size(watermarkSize).graphicsLayer {
+                rotationZ = -12f
+                translationX = size.width * 0.14f
+                translationY = size.height * 0.14f
+            },
+        )
+        content()
+    }
+}
+
+@Composable
+private fun TvCardIcon(icon: String, diameter: Dp) {
+    Box(Modifier.size(diameter).tvGlass(CircleShape, fill = 0.16f), contentAlignment = Alignment.Center) {
+        Icon(sf(icon), null, tint = Color.White, modifier = Modifier.size(diameter * 0.55f))
+    }
+}
+
+@Composable
+private fun TvMixCard(kind: MomentMixKind, isNow: Boolean, cover: Dp, onClick: () -> Unit) {
     val st = rememberTvFocusState()
     val dim by st.dimAlpha()
-    val shape = RoundedCornerShape(22.dp)
     val dark = Color(0xFF111116)
     val a = lerp(kind.colors[0], dark, 0.55f)
     val b = lerp(kind.colors.getOrElse(1) { kind.colors[0] }, dark, 0.72f)
-    Box(Modifier.padding(8.dp)) {
+    TvTintedCard(Modifier.padding(8.dp).size(cover), kind.icon, cover * 0.62f, a, b, st, null, onClick) {
         Column(
-            Modifier
-                .size(cover)
-                .tvFocusable(shape, st, null, 1.08f, onClick)
-                .clip(shape)
-                .background(Brush.linearGradient(listOf(a, b)))
-                .padding(14.dp)
-                .graphicsLayer { alpha = dim },
+            Modifier.fillMaxSize().padding(12.dp).graphicsLayer { alpha = dim },
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(sf(kind.icon), null, tint = Color.White, modifier = Modifier.size(28.dp))
+                TvCardIcon(kind.icon, 34.dp)
                 Spacer(Modifier.weight(1f))
                 if (isNow) TvBadge(L("AGORA"), false)
             }
@@ -583,29 +638,52 @@ private fun TvMixCard(kind: MomentMixKind, isNow: Boolean, cover: androidx.compo
 
 @Composable
 private fun TvHero(track: Track?, recents: List<Track>, top: List<Track>, nav: TvNav, focus: FocusRequester) {
-    val pal = AudioPlayer.palette
-    val shape = RoundedCornerShape(28.dp)
     val cur = AudioPlayer.currentTrack
     val isCur = track != null && cur?.id == track.id
     val playing = isCur && AudioPlayer.isPlaying
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(196.dp)
-            .clip(shape)
-            .background(Brush.horizontalGradient(listOf(pal.vibrant.copy(0.30f), pal.vibrant2.copy(0.10f), Color.White.copy(0.04f))))
-            .border(1.dp, Color.White.copy(0.08f), shape)
-            .padding(13.dp),
-        horizontalArrangement = Arrangement.spacedBy(22.dp),
+    val acc = LocalTvAccent.current
+    val shape = RoundedCornerShape(32.dp)
+    Box(
+        Modifier.fillMaxWidth().height(232.dp).clip(shape)
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val ink = Color(0xFF0B0C10)
+                val base = Brush.horizontalGradient(listOf(ink, lerp(acc.deep, ink, 0.35f), lerp(acc.glow, acc.deep, 0.68f)))
+                val light = Brush.radialGradient(
+                    listOf(acc.glow.copy(0.40f), acc.glow.copy(0f)), Offset(w * 0.84f, h * .25f), w * 0.42f,
+                )
+                val reflection = Brush.radialGradient(
+                    listOf(acc.b.copy(0.22f), acc.b.copy(0f)), Offset(w * 0.53f, h), w * 0.34f,
+                )
+                val curves = Path().apply {
+                    for (i in 0..13) {
+                        moveTo(0.29f * w, h * (1.02f + i * 0.016f))
+                        cubicTo(w * .55f, h * (.90f - i * .05f), w * .51f, h * (-.10f + i * .09f), w * 1.05f, h * (.41f - i * .046f))
+                    }
+                }
+                val line = Stroke(width = 0.95.dp.toPx())
+                val sheen = Brush.verticalGradient(0f to Color.White.copy(0.07f), 0.5f to Color.Transparent)
+                onDrawBehind {
+                    drawRect(base)
+                    drawRect(light)
+                    drawRect(reflection)
+                    drawPath(curves, Color.White.copy(0.07f), style = line)
+                    drawRect(Brush.horizontalGradient(listOf(Color(0x80060709),Color.Transparent)))
+                    drawRect(sheen)
+                }
+            }
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(0.22f), Color.White.copy(0.05f))), shape),
     ) {
+        Row(Modifier.fillMaxSize().padding(horizontal=28.dp,vertical=16.dp),
+            horizontalArrangement=Arrangement.spacedBy(18.dp),verticalAlignment=Alignment.CenterVertically) {
         if (track != null) {
-            ArtworkImage(if (isCur) AudioPlayer.currentArtwork.ifBlank { track.artworkURL } else track.artworkURL, Modifier.size(170.dp), 20.dp, sizePx = 480)
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
                 TvText(
-                    if (playing) L("TOCANDO AGORA") else L("CONTINUAR OUVINDO"), 17f, FontWeight.Bold, Theme.accent,
+                    "LUME MUSIC    •    " + (if (playing) L("TOCANDO AGORA") else L("CONTINUAR OUVINDO")), 15f, FontWeight.Bold, acc.a,
                     Modifier.fillMaxWidth(), letterSpacing = androidx.compose.ui.unit.TextUnit(1.2f, androidx.compose.ui.unit.TextUnitType.Sp),
                 )
-                TvText(track.title, 40f, FontWeight.ExtraBold, Color.White, Modifier.fillMaxWidth())
+                TvText(track.title, 42f, FontWeight.ExtraBold, Color.White, Modifier.fillMaxWidth())
                 TvText(track.artist.ifBlank { " " }, 22f, FontWeight.Medium, Color.White.copy(0.75f), Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -621,9 +699,23 @@ private fun TvHero(track: Track?, recents: List<Track>, top: List<Track>, nav: T
                     if (recents.size > 1) TvButton(L("Aleatório"), icon = "shuffle") { nav.shuffle(recents, L("Continuar ouvindo")) }
                 }
             }
+            Box(Modifier.width(257.dp).height(184.dp)) {
+                Canvas(Modifier.size(176.dp).align(Alignment.CenterEnd)) {
+                    val r = size.width / 2f
+                    drawCircle(Brush.sweepGradient(listOf(Color(0xFF101017),Color(0xFF514F57),Color(0xFF101014),
+                        Color.Black,Color(0xFF343339),Color(0xFF09090F),Color(0xFF403E43),Color(0xFF101017))))
+                    val groove=androidx.compose.ui.graphics.drawscope.Stroke(width=.6.dp.toPx())
+                    for(i in 1..23) drawCircle(Color.White.copy(.11f),radius=r*(1f-.026f*i),style=groove)
+                    drawCircle(acc.glow, radius = r * 0.34f)
+                    drawCircle(acc.deep, radius = r * 0.26f, style = groove)
+                }
+                ArtworkImage(if (isCur) AudioPlayer.currentArtwork.ifBlank { track.artworkURL } else track.artworkURL,
+                    Modifier.size(184.dp).graphicsLayer { shadowElevation=14.dp.toPx();this.shape=RoundedCornerShape(21.dp) },
+                    21.dp, sizePx = 520)
+            }
         } else {
             Column(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp), verticalArrangement = Arrangement.Center) {
-                TvText(L("BEM-VINDO"), 17f, FontWeight.Bold, Theme.accent, Modifier.fillMaxWidth(), letterSpacing = androidx.compose.ui.unit.TextUnit(1.2f, androidx.compose.ui.unit.TextUnitType.Sp))
+                TvText(L("BEM-VINDO"), 17f, FontWeight.Bold, acc.a, Modifier.fillMaxWidth(), letterSpacing = androidx.compose.ui.unit.TextUnit(1.2f, androidx.compose.ui.unit.TextUnitType.Sp))
                 TvText(L("Lume Music na sua TV"), 40f, FontWeight.ExtraBold, Color.White, Modifier.fillMaxWidth())
                 TvText(L("Conecte o celular para trazer sua conta ou comece pelas paradas."), 20f, FontWeight.Medium, Color.White.copy(0.75f), Modifier.fillMaxWidth(), maxLines = 2)
                 Spacer(Modifier.height(12.dp))
@@ -634,6 +726,7 @@ private fun TvHero(track: Track?, recents: List<Track>, top: List<Track>, nav: T
                     TvButton(L("Conectar celular"), icon = "qrcode", onClick = nav.pair)
                 }
             }
+        }
         }
     }
 }
@@ -653,7 +746,12 @@ private fun TvForYouPage(nav: TvNav) {
     val chip = chips.firstOrNull { it.id == selectedId } ?: chips.first()
     LaunchedEffect(selectedId, seed) {
         loading = true
-        guarded { items = LumeDNAEngine.discoverForYou(chip, seed, 25).distinctBy { it.track.id } }
+        val round = seed
+        guarded {
+            items = withContext(tvDiscoveryDispatcher) {
+                LumeDNAEngine.discoverForYou(chip, round, 25).distinctBy { it.track.id }
+            }
+        }
         loading = false
     }
     val focus = rememberInitialFocus()
@@ -670,12 +768,12 @@ private fun TvForYouPage(nav: TvNav) {
     ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
             Column {
-                Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TvPageHeader(
                         if (nm.isNotEmpty()) L("Feito para {0}", nm) else L("Feito para você"),
                         if (chip.id == "all") L("Mix personalizado · mistura os estilos que você ouve (só inéditas)")
                         else L("Trava de estilo ativa · só {0} inédito na sua conta", chip.title),
-                        Modifier.weight(1f),
+                        Modifier.weight(1f), icon = "sparkles",
                     )
                     TvButton(L("Tocar inéditas"), icon = "play.fill", primary = true, focusRequester = focus) {
                         if (tracks.isNotEmpty()) nav.play(tracks.first(), tracks, L("Lume DNA"))
@@ -703,8 +801,11 @@ private fun TvForYouPage(nav: TvNav) {
 
 @Composable
 private fun TvExplorePage(nav: TvNav) {
-    val genres = remember { (MusicGenre.shown + LocalGenres.forRegion(RegionService.current)).distinctBy { it.id } }
-    val moods = remember { MoodCategory.presetsFor(RegionService.current) }
+    val region = RegionService.current
+    val lang = com.adriano.lumemusic.i18n.Lang.resolved
+    val genres = remember(region, lang) { (LocalGenres.forRegion(region) + MusicGenre.shown).distinctBy { it.id } }
+    val moods = remember(region) { MoodCategory.presetsFor(region) }
+    val places = remember(region) { com.adriano.lumemusic.engine.ChartPlace.chips(region).take(4) }
     val focus = rememberInitialFocus()
     LazyVerticalGrid(
         GridCells.Fixed(4),
@@ -713,13 +814,23 @@ private fun TvExplorePage(nav: TvNav) {
         horizontalArrangement = Arrangement.spacedBy(TvDims.gridGap + 4.dp),
         verticalArrangement = Arrangement.spacedBy(TvDims.gridGap + 4.dp),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }, key = "head") { TvPageHeader(L("Explorar"), L("Escolha um gênero ou um clima")) }
+        item(span = { GridItemSpan(maxLineSpan) }, key = "head") { TvPageHeader(L("Explorar"), L("Escolha um gênero ou um clima"), icon = "safari") }
+        items(places.size, key = { "top_" + places[it].id }) { i ->
+            val place = places[i]
+            val name = if (place.isGlobal) L("Global") else RegionService.countryName(place.id)
+            TvGenreCard(name, L("Top 50"), "globe.americas.fill", place.hexA, place.hexB, if (i == 0) focus else null) {
+                nav.openDetail(TvDetail.Chart(place.id))
+            }
+        }
         items(genres.size, key = { "g_" + genres[it].id }) { i ->
             val g = genres[i]
-            TvGenreCard(L(g.title), L(g.subtitle), g.icon, g.hexA, g.hexB, if (i == 0) focus else null) { nav.openDetail(TvDetail.Genre(g)) }
+            TvGenreCard(L(g.title), L(g.subtitle), g.icon, g.hexA, g.hexB, null) { nav.openDetail(TvDetail.Genre(g)) }
         }
         item(span = { GridItemSpan(maxLineSpan) }, key = "moods_head") {
-            TvText(L("Climas e momentos"), 24f, FontWeight.ExtraBold, Color.White, Modifier.padding(start = 4.dp, top = 6.dp).fillMaxWidth())
+            Row(Modifier.padding(start = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TvShelfMarker()
+                TvText(L("Climas e momentos"), 24f, FontWeight.ExtraBold, Color.White, Modifier.weight(1f))
+            }
         }
         items(moods.size, key = { "m_" + moods[it].id }) { i ->
             val md = moods[i]
@@ -733,27 +844,20 @@ private fun TvExplorePage(nav: TvNav) {
 private fun TvGenreCard(title: String, subtitle: String, icon: String, hexA: Long, hexB: Long, focus: FocusRequester?, onClick: () -> Unit) {
     val st = rememberTvFocusState()
     val dim by st.dimAlpha()
-    val shape = RoundedCornerShape(22.dp)
     val dark = Color(0xFF101014)
     val a = lerp(hex(hexA), dark, 0.58f)
     val b = lerp(hex(hexB), dark, 0.74f)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(88.dp)
-            .tvFocusable(shape, st, focus, 1.08f, onClick)
-            .clip(shape)
-            .background(Brush.linearGradient(listOf(a, b)))
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White.copy(0.14f)), contentAlignment = Alignment.Center) {
-            Icon(sf(icon), null, tint = Color.White, modifier = Modifier.size(22.dp))
-        }
-        Column(Modifier.weight(1f).graphicsLayer { alpha = dim }, verticalArrangement = Arrangement.Center) {
-            TvText(title, 20f, FontWeight.ExtraBold, Color.White, Modifier.fillMaxWidth())
-            if (subtitle.isNotBlank()) TvText(subtitle, 15f, FontWeight.Medium, Color.White.copy(0.78f), Modifier.fillMaxWidth())
+    TvTintedCard(Modifier.fillMaxWidth().height(88.dp), icon, 76.dp, a, b, st, focus, onClick) {
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            TvCardIcon(icon, 40.dp)
+            Column(Modifier.weight(1f).graphicsLayer { alpha = dim }, verticalArrangement = Arrangement.Center) {
+                TvText(title, if (title.length > 12) 17f else 20f, FontWeight.ExtraBold, Color.White, Modifier.fillMaxWidth(), maxLines = 2)
+                if (subtitle.isNotBlank() && title.length <= 12) TvText(subtitle, 15f, FontWeight.Medium, Color.White.copy(0.78f), Modifier.fillMaxWidth())
+            }
         }
     }
 }
@@ -792,7 +896,7 @@ private fun TvSearchPage(nav: TvNav) {
     ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TvPageHeader(L("Buscar"), L("Músicas, artistas e álbuns · aperte OK no campo para abrir o teclado"))
+                TvPageHeader(L("Buscar"), L("Músicas, artistas e álbuns · aperte OK no campo para abrir o teclado"), icon = "magnifyingglass")
                 TvSearchField(query, { query = it }, focus)
                 val hist = LibraryStore.searchHistory.distinct().take(8)
                 if (query.isBlank() && hist.isNotEmpty()) TvChipRow(hist, key = { it }) { h -> TvChip(h, false, icon = "clock.fill") { query = h } }
@@ -813,18 +917,19 @@ private fun TvSearchField(query: String, onQuery: (String) -> Unit, focus: Focus
     val st = rememberTvFocusState()
     val kb = LocalSoftwareKeyboardController.current
     val shape = RoundedCornerShape(50)
+    val acc = LocalTvAccent.current
     BasicTextField(
         value = query,
         onValueChange = onQuery,
         singleLine = true,
         textStyle = Theme.font(24f, FontWeight.SemiBold, Color.White),
-        cursorBrush = SolidColor(Theme.rose),
+        cursorBrush = SolidColor(acc.glow),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { kb?.hide() }),
         modifier = Modifier
             .fillMaxWidth()
             .height(60.dp)
-            .tvFocusVisual(shape, st, 1.03f)
+            .tvFocusVisual(shape, st)
             .focusRequester(focus)
             .onFocusChanged { st.focused = it.isFocused }
             .onKeyEvent { ev ->
@@ -833,11 +938,11 @@ private fun TvSearchField(query: String, onQuery: (String) -> Unit, focus: Focus
                 false
             }
             .clip(shape)
-            .background(Color.White.copy(0.10f))
+            .tvGlass(shape, if (st.focused) 0.14f else 0.08f)
             .padding(horizontal = 22.dp),
         decorationBox = { inner ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Icon(sf("magnifyingglass"), null, tint = Color.White.copy(0.7f), modifier = Modifier.size(28.dp))
+                Icon(sf("magnifyingglass"), null, tint = acc.a, modifier = Modifier.size(28.dp))
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (query.isEmpty()) TvText(L("Digite música, cantor ou álbum…"), 24f, FontWeight.Medium, Color.White.copy(0.45f), Modifier.fillMaxWidth())
                     inner()

@@ -10,9 +10,10 @@ struct SettingsIcon: View {
   var body: some View {
     Image(systemName: systemName)
       .font(.system(size: 15, weight: .semibold))
-      .foregroundStyle(.white)
-      .frame(width: 29, height: 29)
-      .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(color))
+      .foregroundStyle(Theme.text)
+      .frame(width: 33, height: 33)
+      .background(Circle().fill(color.opacity(0.21)))
+      .overlay(Circle().stroke(color.opacity(0.48), lineWidth: 0.8))
       .accessibilityHidden(true)
   }
 }
@@ -176,11 +177,6 @@ struct SettingsView: View {
         }
         Toggle(isOn: $store.animatedArtEnabled) {
           SettingsLabel(L("Capas animadas"), "sparkles.tv", SettingsTint.pink2)
-        }
-        Picker(selection: $store.visualizerStyle) {
-          ForEach(VisualizerStyle.activeStyles) { Text($0.title).tag($0) }
-        } label: {
-          SettingsLabel(L("Estilo das ondas"), "waveform", SettingsTint.indigo)
         }
       } header: {
         Text(L("Reprodução"))

@@ -107,8 +107,8 @@ fun settingsIcon(name: String): ImageVector = when (name) {
 /** Quadradinho de 29 dp (cantos 8) com glifo branco: cor sólida, sem vidro. */
 @Composable
 fun SettingsIconBox(icon: String, color: Color) {
-    Box(Modifier.size(29.dp).background(color, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-        Icon(settingsIcon(icon), null, tint = Color.White, modifier = Modifier.size(17.dp))
+    Box(Modifier.size(33.dp).background(color.copy(.2f), RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
+        Icon(settingsIcon(icon), null, tint = Theme.text, modifier = Modifier.size(17.dp))
     }
 }
 
@@ -123,7 +123,7 @@ fun SettingsLargeTitle(text: String) {
 fun SettingsGroup(header: String? = null, footer: String? = null, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         if (header != null) Text(header, style = Theme.font(15f, FontWeight.SemiBold, Theme.secondary), modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
-        Column(Modifier.fillMaxWidth().background(Theme.canvasRaised, RoundedCornerShape(24.dp)).padding(vertical = 2.dp)) { content() }
+        Column(Modifier.fillMaxWidth().background(Theme.canvasRaised, RoundedCornerShape(29.dp)).padding(vertical = 2.dp)) { content() }
         if (footer != null) Text(footer, style = Theme.font(13.5f, color = Theme.secondary), modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
     }
 }

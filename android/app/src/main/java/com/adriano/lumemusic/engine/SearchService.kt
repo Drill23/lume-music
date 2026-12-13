@@ -4,6 +4,7 @@ import com.adriano.lumemusic.i18n.L
 import com.adriano.lumemusic.i18n.N
 import com.adriano.lumemusic.data.AlbumShowcase
 import com.adriano.lumemusic.data.ArtistInfo
+import com.adriano.lumemusic.data.ArtistAliases
 import com.adriano.lumemusic.data.LyricSearchHit
 import com.adriano.lumemusic.data.RemotePlaylist
 import com.adriano.lumemusic.data.newTrack
@@ -26,13 +27,13 @@ object SearchService {
         val query = q.trim()
         if (query.isEmpty()) return emptyList()
         val obj = DiscNet.json("https://api.deezer.com/search/artist?q=${DiscNet.enc(query)}&limit=12") ?: return emptyList()
-        return obj["data"].objs().mapNotNull { d ->
+        return ArtistAliases.unique(obj["data"].objs().mapNotNull { d ->
             val id = d["id"].lng() ?: return@mapNotNull null
             val name = d["name"].str()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             var pic = d["picture_xl"].str() ?: d["picture_big"].str() ?: ""
             if (pic.contains("/images/artist//")) pic = ""
             ArtistInfo(id = "dz_$id", name = name, pictureURL = pic, deezerId = id, fans = d["nb_fan"].lng())
-        }
+        })
     }
 
     suspend fun albums(q: String): List<AlbumShowcase> {

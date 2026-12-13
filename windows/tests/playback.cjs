@@ -2,7 +2,7 @@ const {chromium}=require('playwright'),assert=require('assert');
 (async()=>{
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--autoplay-policy=no-user-gesture-required','--mute-audio']})
 try{
-const p=await browser.newPage({viewport:{width:390,height:844}});p.setDefaultTimeout(7000);const errors=[];
+const p=await browser.newPage({locale:'pt-BR',viewport:{width:390,height:844}});p.setDefaultTimeout(7000);const errors=[];
 p.on('pageerror',e=>errors.push(e.message));
 let fails=0,real=false;
 await p.route('**/*',async r=>{
@@ -16,6 +16,21 @@ return r.abort()
 });
 await p.setViewportSize({width:1304,height:807});
 await p.goto(process.env.LOCAL_URL,{waitUntil:'domcontentloaded'});await p.waitForFunction(()=>typeof S!=='undefined' && S.acc && document.body && !document.body.classList.contains('booting'));
+const response = await p.evaluate(()=>{
+  initAudio();
+  const prefs = S.acc.preferences, original = prefs.customEQGains, curves = {};
+  for (const [profile,gains] of Object.entries(EQ_PRESETS)){
+    prefs.customEQGains=gains;applyEQ();
+    const f=new Float32Array(EQ_FREQS),mag=new Float32Array(f.length),ph=new Float32Array(f.length);
+    const db=Array(f.length).fill(0);
+    for(const node of eqNodes){node.getFrequencyResponse(f,mag,ph);mag.forEach((m,i)=>db[i]+=20*Math.log10(m))}
+    curves[profile]=db.map(v=>+v.toFixed(2));
+  }
+  prefs.customEQGains=original;applyEQ(); return curves;
+});
+console.log('EQ dB', JSON.stringify(response));
+assert(response.Natural.every(db=>Math.abs(db)<.1));assert(response.Voz[2]>4);assert(response.Graves[0]>2);
+assert(new Set(Object.values(response).map(x=>x.join(','))).size===6);
 await p.evaluate(()=>{playList([{id:"a",title:"Into It",artist:"Chase Atlantic"},{id:"b",title:"Friends",artist:"Chase Atlantic"}],0)});
 await p.waitForFunction(()=>S.wantPlay===false);
 await p.waitForTimeout(1200);
@@ -32,6 +47,23 @@ assert.equal(await p.locator('#toasts .toast').count(),0);
 await p.evaluate(()=>{const a=activeDeck();a.play=window.realPlay;const real=a.canPlayType;a.canPlayType=t=>t.includes('webm')?'probably':'';
  if(!streamURL(S.cur).includes('fmt=webm'))throw Error('no codec fallback');a.canPlayType=real});
 console.log('Blocked autoplay: same song, inline notice, no popup. WebM fallback OK');
+await p.evaluate(()=>openStage());
+const studio=p.frameLocator('#lumeStudio');
+await studio.getByText('Into It',{exact:true}).waitFor();
+await studio.getByRole('button',{name:'Álbum',exact:true}).waitFor();
+await studio.locator('#gain').evaluate(el=>{el.value='35';el.dispatchEvent(new Event('input'))});
+await p.waitForFunction(()=>S.vol===.35);
+await studio.locator('#mute').click();await p.waitForFunction(()=>S.muted);
+await studio.locator('#mute').click();await p.waitForFunction(()=>!S.muted);
+await studio.locator('#scenes').click();
+await studio.getByRole('button',{name:'Cassete',exact:true}).click();
+await p.waitForFunction(()=>LS.get('studio8',{}).mode===3);
+await studio.locator('#queue').click();
+await studio.getByRole('button',{name:'Friends · Chase Atlantic'}).waitFor();
+await studio.locator('#close').click();
+await studio.locator('#back').click();
+await p.waitForFunction(()=>!document.querySelector('#lumeStudio'));
+console.log('Studio, scene persistence, queue and return OK');
 real=true;await p.evaluate(()=>togglePlay());await p.waitForFunction(()=>activeDeck().currentTime>1.1,null,{timeout:30000});
 console.log('real audio',await p.evaluate(()=>[S.cur.title,activeDeck().currentTime,activeDeck().duration,AC.state]));
 await p.evaluate(()=>{S.acc.preferences.crossfadeSeconds=3;activeDeck().currentTime=activeDeck().duration-8});
@@ -54,7 +86,7 @@ await p.waitForFunction(()=>document.querySelector('img.coll-art')?.src.startsWi
 await p.locator('#plMore').click();
 await p.getByText('Restaurar capa original',{exact:true}).click();
 await p.waitForFunction(()=>!customArt('playlist:test-cover'));
-await p.route('**/api/app/update',r=>r.fulfill({json:{ok:true,available:true,versionName:'7.3.0',build:58,url:'https://github.com/Drill23/lume-music/releases/download/v7.3.0/Lume-Music-Windows-Instalador.exe'}}));
+await p.route('**/api/app/update',r=>r.fulfill({json:{ok:true,available:true,versionName:'8.0.1',build:59,url:'https://github.com/Drill23/lume-music/releases/download/v8.0.1/Lume-Music-Windows-Instalador.exe'}}));
 let staged=false;
 await p.route('**/api/app/update/install',r=>{staged=r.request().postDataJSON().prepareOnly===true;return r.fulfill({json:{ok:true,ready:true}})});
 await p.evaluate(()=>checkAppUpdate(false));

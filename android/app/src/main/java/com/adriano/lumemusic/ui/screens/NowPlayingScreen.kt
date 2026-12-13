@@ -103,6 +103,13 @@ import kotlin.math.abs
 fun NowPlayingScreen() {
     val track = AudioPlayer.currentTrack ?: run { AppModel.showPlayer = false; return }
     val pal = AudioPlayer.palette
+    var classic by remember { mutableStateOf(false) }
+    // Both players are dark: light system icons while either is open.
+    PlayerSystemBars(false)
+    if (!classic && AppModel.playerTab != PlayerSurfaceTab.LYRICS) {
+        StudioPlayer(false, { AppModel.showPlayer=false }, { classic=true })
+        return
+    }
     val art = AudioPlayer.currentArtwork.ifEmpty { track.artworkURL }
     val dragOffset = remember { androidx.compose.animation.core.Animatable(0f) }
     val dragScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -181,7 +188,7 @@ fun NowPlayingScreen() {
             // Barra superior: alça + (fechar | de onde está tocando | opções)
             TopBar(track)
 
-            // Palco + linha dos pontinhos (troca Capa · Vinil · K7 · Ondas)
+            // Palco + linha dos pontinhos (troca Capa · Vinil · K7)
             Column((if (compact) Modifier.height(if (lyrics) 330.dp else 330.dp) else Modifier.weight(1f)).fillMaxWidth().padding(top = 6.dp).zIndex(1f)) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     Crossfade(AppModel.playerTab, animationSpec = tween(260), label = "stage") { tab ->
@@ -253,9 +260,9 @@ private fun TopBar(track: Track) {
     }
 }
 
-// ---------------------------------------------------------------- linha dos pontinhos (Capa · Vinil · K7 · Ondas)
+// ---------------------------------------------------------------- linha dos pontinhos (Capa · Vinil · K7)
 
-private val swipeStyles = listOf(PlayerSurfaceTab.ARTWORK, PlayerSurfaceTab.VINYL, PlayerSurfaceTab.CASSETTE, PlayerSurfaceTab.WAVES)
+private val swipeStyles = listOf(PlayerSurfaceTab.ARTWORK, PlayerSurfaceTab.VINYL, PlayerSurfaceTab.CASSETTE)
 
 /**
  * O estilo troca pela linha dos pontinhos: toque num pontinho, toque no nome (avança) ou deslizar na própria linha.

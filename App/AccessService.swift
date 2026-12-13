@@ -90,7 +90,9 @@ struct KeychainSecretStore: SecretStore {
   func set(_ value: String, for key: String) { Keychain.set(value, for: key) }
   func remove(_ key: String) { Keychain.remove(key) }
   func ensureStored(_ key: String) {
-    if Keychain.getStrict(key) == nil, let v = Keychain.get(key) { Keychain.set(v, for: key) }
+    if let value = Keychain.get(key), key == AccessKeys.device || key == AccessKeys.token || Keychain.getStrict(key) == nil {
+      Keychain.set(value, for: key)
+    }
   }
 }
 
@@ -191,8 +193,13 @@ final class AccessService: ObservableObject {
   private func migrateIntoSecrets() {
     secrets.ensureStored(AccessKeys.device)
     secrets.ensureStored(AccessKeys.token)
-    if secrets.get(AccessKeys.device) == nil, let v = defaults.string(forKey: AccessKeys.device), v.count >= 8 {
+    // Migrate legacy UUIDs in place. Do not let a copy of preferences carry
+    // the device identity to another phone after a successful migration.
+    if secrets.get(AccessKeys.device) == nil, let v = defaults.string(forKey: AccessKeys.device), (8...128).contains(v.count) {
       secrets.set(v, for: AccessKeys.device)
+    }
+    if isShared, let saved = Keychain.getStrict(AccessKeys.device), !saved.isEmpty {
+      defaults.removeObject(forKey: AccessKeys.device)
     }
     if let i = info, i.lifetime, !i.code.isEmpty {
       if secrets.get(AccessKeys.lifetimeCode) == nil { secrets.set(i.code, for: AccessKeys.lifetimeCode) }
@@ -298,13 +305,13 @@ final class AccessService: ObservableObject {
 
   // MARK: Identidade do aparelho
 
-  /// UUID único, guardado no Keychain (sobrevive a reinstalações) com cópia em UserDefaults como reserva.
+  /// Prefer the original device-local secret. A new identity never uses a model or display name.
   var deviceId: String {
-    if let v = secrets.get(AccessKeys.device) { return v }
+    if let v = secrets.get(AccessKeys.device), (8...128).contains(v.count) { return v }
     if let v = defaults.string(forKey: AccessKeys.device), v.count >= 8 { secrets.set(v, for: AccessKeys.device); return v }
     let v = UUID().uuidString
     secrets.set(v, for: AccessKeys.device)
-    defaults.set(v, forKey: AccessKeys.device)
+    if !isShared { defaults.set(v, forKey: AccessKeys.device) }
     return v
   }
 
@@ -841,6 +848,9 @@ enum Keychain {
   private static let service = "com.adriano.lumemusic.access"
 
   /// Só o Keychain de verdade (sem reserva em UserDefaults).
+  private static var deviceFallback: URL? {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("lume-device.local")
+  }
   static func getStrict(_ key: String) -> String? {
     let q: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key,
@@ -854,16 +864,34 @@ enum Keychain {
   static func get(_ key: String) -> String? {
     if let v = getStrict(key) { return v }
     // Reserva em UserDefaults (ex.: ambiente sem Keychain).
+    if key == AccessKeys.device, let local = deviceFallback,
+       let value = try? String(contentsOf: local,encoding: .utf8), !value.isEmpty { return value }
     return UserDefaults.standard.string(forKey: "kc.\(key)")
   }
 
   static func set(_ value: String, for key: String) {
-    remove(key, alsoFallback: false)
     let q: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key,
-      kSecValueData as String: Data(value.utf8), kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+      kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key
     ]
-    if SecItemAdd(q as CFDictionary, nil) != errSecSuccess {
+    // Atomic updates preserve the old item if the keychain is temporarily unavailable.
+    let attrs: [String:Any] = [kSecValueData as String: Data(value.utf8),
+      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+    var result = SecItemUpdate(q as CFDictionary, attrs as CFDictionary)
+    if result == errSecItemNotFound {
+      result = SecItemAdd(q.merging(attrs) { _, v in v } as CFDictionary, nil)
+    }
+    if result == errSecSuccess {
+      UserDefaults.standard.removeObject(forKey: "kc.\(key)")
+    } else if key == AccessKeys.device, var local = deviceFallback {
+      do {
+        try FileManager.default.createDirectory(at: local.deletingLastPathComponent(), withIntermediateDirectories:true)
+        try Data(value.utf8).write(to:local,options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = true
+        try local.setResourceValues(flags)
+        UserDefaults.standard.removeObject(forKey:"kc.\(key)")
+      } catch { return }
+    } else if getStrict(key) == nil {
       UserDefaults.standard.set(value, forKey: "kc.\(key)")
     }
   }

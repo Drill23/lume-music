@@ -29,3 +29,5 @@ func openExternalURL(rawURL string) error {
 func launchInstallerFile(filePath string) error {
 	return openExternalURL(filePath)
 }
+
+func solidUI() bool { return false }

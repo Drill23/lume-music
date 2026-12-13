@@ -815,7 +815,7 @@ struct LyricsStage: View {
     let active = activeIndex(bundle)
     return ScrollViewReader { proxy in
       ScrollView(showsIndicators: false) {
-        LazyVStack(alignment: .leading, spacing: bundle.synced ? 26 : 16) {
+        LazyVStack(alignment: .leading, spacing: bundle.synced ? 10 : 16) {
           Color.clear.frame(height: 40)
           ForEach(Array(bundle.lines.enumerated()), id: \.element.id) { idx, line in
             LyricLineView(
@@ -867,7 +867,7 @@ struct LyricsStage: View {
     for (i, l) in bundle.lines.enumerated() {
       if l.time <= t { best = i } else { break }
     }
-    return max(0, best)
+    return best
   }
 }
 
@@ -888,10 +888,8 @@ private struct LyricLineView: View {
       } else {
         Text(line.text)
           .font(.system(size: synced ? 30 : 22, weight: .bold))
-          .foregroundStyle(Theme.text.opacity(opacity))
+          .foregroundStyle(state == .current ? Theme.accent : Theme.text.opacity(opacity))
           .fixedSize(horizontal: false, vertical: true)
-          .blur(radius: state == .future || state == .past ? 0.6 : 0)
-          .scaleEffect(state == .current ? 1 : 0.97, anchor: .leading)
         if showTranslation, let tr = line.translated, !tr.isEmpty {
           Text(tr)
             .font(.system(size: synced ? 18 : 16, weight: .semibold))
@@ -901,15 +899,21 @@ private struct LyricLineView: View {
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, synced ? 15 : 0)
+    .padding(.vertical, synced ? 8 : 0)
+    .background(RoundedRectangle(cornerRadius: 13).fill(Theme.accent.opacity(state == .current ? 0.13 : 0)))
+    .overlay(alignment: .leading) {
+      if state == .current { Capsule().fill(Theme.accent).frame(width: 4).padding(.vertical, 8).padding(.leading, 4) }
+    }
+    .accessibilityAddTraits(state == .current ? .isSelected : [])
     .contentShape(Rectangle())
-    .animation(.easeOut(duration: 0.35), value: state == .current)
+    .animation(.easeOut(duration: 0.16), value: state == .current)
   }
 
   private var opacity: Double {
     switch state {
     case .current: return 1
-    case .past: return 0.32
-    case .future: return 0.38
+    case .past, .future: return 0.66
     case .plain: return 0.88
     }
   }

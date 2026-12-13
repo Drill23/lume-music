@@ -9,16 +9,16 @@ import kotlinx.serialization.json.Json
 /** Same artist, genre and energy vocabulary as iPhone and Windows. No audio analysis or radio changes. */
 object MusicStyle {
     private var rules = emptyMap<String, Map<String, List<String>>>()
-    private val spaces = Regex("[^\\p{L}\\p{N}]+")
-    private val marks = Regex("\\p{M}+")
-    fun key(value: String) = Normalizer.normalize(value.lowercase().replace("&"," e "), Normalizer.Form.NFD)
+    private val spaces = Regex("[^\\p{L}\\p{N}\\p{M}]+")
+    private val marks = Regex("(?<=[a-zA-Z])[\\u0300-\\u036f]+")
+    fun key(value: String) = Normalizer.normalize(ArtistAliases.key(value).replace("&"," e "), Normalizer.Form.NFD)
         .replace(marks, "").replace(spaces, " ").trim()
     private var settings: SharedPreferences? = null
     private val blocked = mutableStateOf(emptySet<String>())
     fun init(context: Context) {
         load(context.assets.open("genres.json").bufferedReader().use { it.readText() })
         settings = context.getSharedPreferences("musicStyle", Context.MODE_PRIVATE)
-        blocked.value = settings?.getStringSet("blocked", null)?.toSet().orEmpty()
+        blocked.value = settings?.getStringSet("blocked", null)?.map(ArtistAliases::key)?.toSet().orEmpty()
     }
     internal fun load(json: String) { rules = Json.decodeFromString(json) }
     fun blocked(name: String) = key(name) in blocked.value
@@ -72,6 +72,10 @@ object MusicStyle {
         }
         return g == target
     }
+    // Only for validated genre feeds. Unclassified search and autoplay still require allows().
+    fun visibleInChart(t: Track, id: String, sub: SertanejoSubgenre) =
+        if (sub == SertanejoSubgenre.ALL) !hidden(t) else allows(t, id, sub)
+
     fun follow(seed: Track, candidates: List<Track>): List<Track> {
         val style = genre(seed)
         val mood = energy(seed)

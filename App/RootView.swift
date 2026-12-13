@@ -47,7 +47,10 @@ final class AppModel: ObservableObject {
   @Published var showPlayer = false
   @Published var playerTab: PlayerSurfaceTab = .artwork
   /// Style chosen in Settings for the Now Playing stage (Capa, Vinil, K7, Ondas 3D).
-  @Published var playerStyle: PlayerSurfaceTab = PlayerSurfaceTab(rawValue: UserDefaults.standard.string(forKey: "lume.playerStyle") ?? "") ?? .artwork {
+  @Published var playerStyle: PlayerSurfaceTab = {
+    let saved = PlayerSurfaceTab(rawValue: UserDefaults.standard.string(forKey: "lume.playerStyle") ?? "") ?? .artwork
+    return saved == .waves ? .artwork : saved
+  }() {
     didSet {
       if playerStyle == .lyrics { playerStyle = .artwork }
       UserDefaults.standard.set(playerStyle.rawValue, forKey: "lume.playerStyle")
@@ -757,21 +760,32 @@ struct BottomBar: View {
           .transition(.opacity)
         Rectangle()
           .fill(Theme.hairline)
-          .frame(height: 1)
-          .padding(.horizontal, 14)
+          .frame(height: 0.7)
+          .padding(.horizontal, 18)
       }
       tabsRow
     }
-    // Uma única camada de vidro para a peça inteira (nada de vidro sobre vidro).
-    .glass(30)
-    .padding(.horizontal, 12)
+    // Dense material below the dock prevents scrolling titles bleeding through its labels.
+    .background {
+      let shape = RoundedRectangle(cornerRadius: 32, style: .continuous)
+      ZStack {
+        if !opaque { shape.fill(.regularMaterial) }
+        shape.fill(Theme.canvasRaised.opacity(opaque ? 1 : 0.94))
+        if !opaque {
+          shape.fill(LinearGradient(colors: [.white.opacity(0.075), .white.opacity(0.012), .clear], startPoint: .top, endPoint: .center))
+        }
+      }.allowsHitTesting(false)
+    }
+    .overlay(RoundedRectangle(cornerRadius: 32, style: .continuous).strokeBorder(Theme.glassStroke, lineWidth: 0.8).allowsHitTesting(false))
+    .shadow(color: .black.opacity(opaque ? 0 : 0.22), radius: 18, y: 8)
+    .padding(.horizontal, 14)
     .padding(.bottom, LumeLayout.tabBarHeight - 56)
     .opacity(hidden ? 0 : 1)
     .offset(y: hidden ? 28 : 0)
     .allowsHitTesting(!hidden)
     .accessibilityHidden(hidden)
     .animation(.easeInOut(duration: 0.24), value: hidden)
-    .animation(.spring(response: 0.36, dampingFraction: 0.84), value: activeTab)
+    .animation(calm ? nil : .spring(response: 0.34, dampingFraction: 0.82), value: activeTab)
     .animation(.spring(response: 0.42, dampingFraction: 0.86), value: currentTrack?.id)
     .onReceive(AppModel.shared.$tab.removeDuplicates()) { next in
       if activeTab != next { activeTab = next }
@@ -783,32 +797,46 @@ struct BottomBar: View {
     }
   }
 
+  @Environment(\.accessibilityReduceTransparency) private var opaque
+  @Namespace private var tabLens
+  @Environment(\.accessibilityReduceMotion) private var calm
+
   private var tabsRow: some View {
-    HStack(spacing: 0) {
+    HStack(spacing: 2) {
       ForEach(AppTab.allCases) { t in
         let active = activeTab == t
         Button { AppModel.shared.select(t) } label: {
-          VStack(spacing: 3) {
+          HStack(spacing: 7) {
             Image(systemName: active ? t.icon : t.icon.replacingOccurrences(of: ".fill", with: ""))
-              .font(.system(size: 21, weight: .semibold))
-              .symbolEffect(.bounce, value: active)
-              .frame(height: 24)
-            Text(t.label)
-              .font(Theme.font(11, .semibold))
-              .lineLimit(1)
-              .minimumScaleFactor(0.75)
+              .font(.system(size: 19, weight: active ? .semibold : .regular))
+              .frame(width: 24)
+            if active {
+              Text(t.label).font(Theme.font(13, .semibold)).tracking(-0.1)
+                .lineLimit(1).minimumScaleFactor(0.73).transition(.opacity)
+            }
           }
-          .foregroundStyle(active ? Theme.accent : Theme.secondary)
-          .frame(maxWidth: .infinity)
-          .frame(height: 56)
-          .contentShape(Rectangle())
+          .padding(.horizontal, active ? 11 : 0)
+          .frame(minWidth: 44, maxWidth: active ? .infinity : 48, minHeight: 44)
+          .foregroundStyle(active ? Theme.text : Theme.tertiary)
+          .background {
+            if active {
+              // 8.0.1 · aba ativa vira lente de vidro neutra (antes: pílula em degradê prisma).
+              Capsule().fill(Theme.glassLens)
+                .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.16), .clear], startPoint: .top, endPoint: .center)))
+                .overlay(Capsule().strokeBorder(Theme.glassStroke, lineWidth: 0.8))
+                .matchedGeometryEffect(id: "lens", in: tabLens)
+            }
+          }
+          .contentShape(Capsule())
         }
-        .buttonStyle(PressableStyle(scale: 0.92))
+        .buttonStyle(PressableStyle(scale: 0.96))
         .accessibilityLabel(t.label)
         .accessibilityAddTraits(active ? .isSelected : [])
       }
     }
-    .padding(.horizontal, 6)
+    .frame(maxWidth: 500, minHeight: 56)
+    .padding(.horizontal, 7)
+    .transaction { if calm { $0.disablesAnimations = true } }
   }
 }
 
@@ -824,13 +852,14 @@ struct MiniPlayer: View {
 
   var body: some View {
     HStack(spacing: 11) {
-      ArtworkImage(url: artworkURL.isEmpty ? track.artworkURL : artworkURL, cornerRadius: 10, maxPixel: 160)
-        .frame(width: 42, height: 42)
+      ArtworkImage(url: artworkURL.isEmpty ? track.artworkURL : artworkURL, cornerRadius: 13, maxPixel: 160)
+        .frame(width: 46, height: 46)
         .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
 
       VStack(alignment: .leading, spacing: 1) {
         Text(track.title)
           .font(Theme.font(15, .semibold))
+          .tracking(-0.2)
           .foregroundStyle(Theme.text)
           .lineLimit(1)
         if track.sourceService == "Radio", let live = liveRadio, !live.isEmpty {
@@ -843,7 +872,7 @@ struct MiniPlayer: View {
           }
         } else {
           Text(track.artist)
-            .font(Theme.font(13))
+            .font(Theme.font(13, .medium))
             .foregroundStyle(Theme.secondary)
             .lineLimit(1)
         }
@@ -859,22 +888,30 @@ struct MiniPlayer: View {
         Button { AudioPlayer.shared.togglePlayPause() } label: {
           ZStack {
             if isLoading {
-              ProgressView().controlSize(.small).tint(Theme.text)
+              ProgressView().controlSize(.small).tint(Theme.onPrimaryFace)
             } else {
               Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(Theme.text)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.onPrimaryFace)
                 .contentTransition(.symbolEffect(.replace))
             }
           }
           .frame(width: 44, height: 44)
+          // 8.0.1 · play "tinted glass": face clara com brilho no topo e aro fino (antes: degradê roxo).
+          .background(
+            Circle().fill(Theme.primaryFace)
+              .overlay(Circle().fill(LinearGradient(colors: [.white.opacity(0.35), .clear], startPoint: .top, endPoint: .center)))
+              .overlay(Circle().strokeBorder(.white.opacity(0.5), lineWidth: 0.6))
+              .shadow(color: .black.opacity(0.22), radius: 6, y: 3)
+              .padding(4)
+          )
           .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle(scale: 0.85))
 
         Button { AudioPlayer.shared.nextTrack() } label: {
           Image(systemName: "forward.fill")
-            .font(.system(size: 20, weight: .semibold))
+            .font(.system(size: 18, weight: .semibold))
             .foregroundStyle(Theme.text)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
@@ -886,6 +923,7 @@ struct MiniPlayer: View {
     .padding(.leading, 9)
     .padding(.trailing, 8)
     .frame(height: 60)
+    .background(LinearGradient(colors: [.white.opacity(0.045), .white.opacity(0.0)], startPoint: .top, endPoint: .bottom).clipShape(RoundedRectangle(cornerRadius: 27, style: .continuous)))
     .overlay(alignment: .bottom) {
       // Progresso fininho em degradê prisma na base da linha, começando depois da capa.
       MiniPlayerProgressBar()
@@ -938,7 +976,7 @@ private struct MiniPlayerHeartButton: View {
     } label: {
       Image(systemName: fav ? "heart.fill" : "heart")
         .font(.system(size: 16, weight: .semibold))
-        .foregroundStyle(fav ? Theme.rose : Theme.secondary)
+        .foregroundStyle(fav ? Theme.text : Theme.tertiary)
         .symbolEffect(.bounce, value: fav)
         .frame(width: 34, height: 44)
         .contentShape(Rectangle())
@@ -961,14 +999,14 @@ private struct MiniPlayerProgressBar: View {
     // 120 Hz / iOS 26: `scaleEffect(x:)` move só a matriz GPU sem invalidar o layout do dock `.glass(30)` 6,7x/s.
     let frac = clock.duration > 0 ? max(0, min(1, clock.currentTime / clock.duration)) : 0
     Capsule()
-      .fill(Theme.text.opacity(0.10))
+      .fill(Theme.text.opacity(0.09))
       .overlay {
         Capsule()
-          .fill(Theme.prism)
+          .fill(Theme.text.opacity(0.78))
           .scaleEffect(x: frac, y: 1, anchor: .leading)
       }
       .clipShape(Capsule())
       .environment(\.layoutDirection, .leftToRight)
-      .frame(height: 2.5)
+      .frame(height: 2)
   }
 }

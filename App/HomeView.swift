@@ -61,8 +61,8 @@ struct HomeView: View {
       // HyperCore: gradiente pré-suavizado multi-stop sem `.blur(radius: 20)` em tempo real (0ms GPU).
       LinearGradient(
         stops: [
-          .init(color: Theme.lavender.opacity(0.16), location: 0.0),
-          .init(color: Theme.rose.opacity(0.08), location: 0.35),
+          .init(color: Theme.lavender.opacity(0.26), location: 0.0),
+          .init(color: Theme.sky.opacity(0.10), location: 0.35),
           .init(color: Theme.rose.opacity(0.02), location: 0.72),
           .init(color: .clear, location: 1.0),
         ],
@@ -106,9 +106,11 @@ struct HomeView: View {
   private var header: some View {
     HStack(alignment: .center, spacing: 10) {
       VStack(alignment: .leading, spacing: 3) {
+        Label("Lume Music", systemImage: "waveform")
+          .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
         Text(greeting)
-          .font(Theme.font(30, .heavy))
-          .tracking(-0.5)
+          .font(Theme.font(34, .bold))
+          .tracking(-0.85)
           .foregroundStyle(Theme.text)
           .lineLimit(1)
           .minimumScaleFactor(0.7)

@@ -649,12 +649,12 @@ object LibraryStore {
 
     // ---------- Artistas ----------
 
-    fun isFollowing(artist: String) = followedArtists.any { it.equals(artist, ignoreCase = true) }
+    fun isFollowing(artist: String) = followedArtists.any { ArtistAliases.key(it) == ArtistAliases.key(artist) }
 
     fun toggleFollow(artist: String) {
         val clean = artist.trim()
         if (clean.isEmpty()) return
-        if (isFollowing(clean)) followedArtists = followedArtists.filter { !it.equals(clean, ignoreCase = true) }
+        if (isFollowing(clean)) followedArtists = followedArtists.filter { ArtistAliases.key(it) != ArtistAliases.key(clean) }
         else { followedArtists = listOf(clean) + followedArtists; Haptics.success() }
         save(); LibraryBackup.markChanged()
     }

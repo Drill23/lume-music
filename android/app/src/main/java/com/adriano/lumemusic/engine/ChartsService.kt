@@ -6,6 +6,7 @@ import com.adriano.lumemusic.data.AlbumShowcase
 import com.adriano.lumemusic.data.ArtistInfo
 import com.adriano.lumemusic.data.ChartCountry
 import com.adriano.lumemusic.data.MusicGenre
+import com.adriano.lumemusic.data.MusicStyle
 import com.adriano.lumemusic.data.Track
 import com.adriano.lumemusic.data.newTrack
 import kotlinx.coroutines.CoroutineScope
@@ -273,6 +274,7 @@ object GenreSources {
         "pagode" -> listOf(Source("br", 1226), Source("br", 1227))     // Pagode + Samba
         "mpb" -> listOf(Source("br", 1225), Source("br", 1221))        // MPB + Bossa Nova
         "forro" -> listOf(Source("br", 1223))
+        "eletronica" -> listOf(Source(RegionService.appleCountry(), 17), Source(RegionService.appleCountry(), 7))
         "kpop" -> listOf(Source("us", 51))                             // a loja kr não publica o gênero 51
         else -> when (g.group) {
             // gêneros internacionais: parada do gênero na loja do país da pessoa (a reserva "us" entra em [songs]/[albums])
@@ -282,14 +284,24 @@ object GenreSources {
         }
     }
 
-    suspend fun songs(g: MusicGenre, limit: Int = 30): List<Track> = coroutineScope {
-        val lists = sources(g).map { s -> async { fetchSongs(s.country, s.id, limit, g.title) } }.awaitAll()
+    internal fun chartTracks(id: String, source: Int, tracks: List<Track>): List<Track> =
+        // The supplemental rap chart is broader than the requested Brazilian genre.
+        if (id == "funk_br" && source == 18) tracks.filter { MusicStyle.genre(it) == id } else tracks
+
+    suspend fun songs(g: MusicGenre, limit: Int = 200): List<Track> = withContext(Dispatchers.Default) {
+        val lists = sources(g).map { s -> async {
+            chartTracks(g.id, s.id, fetchSongs(s.country, s.id, limit, g.title))
+        } }.awaitAll()
         var out = interleave(lists, limit) { it.id }
-        // loja do país sem a parada desse gênero: usa a dos EUA (nunca fica vazio por causa do país)
-        if (out.isEmpty() && g.group == MusicGenre.Group.INTERNACIONAL && RegionService.appleCountry() != "us") {
-            g.appleGenreId?.let { out = fetchSongs("us", it, limit, g.title) }
+        if (out.size < 40 && g.group == MusicGenre.Group.INTERNACIONAL && g.id != "kpop" && RegionService.appleCountry() != "us") {
+            val extra = sources(g).map { s -> async { fetchSongs("us", s.id, limit, g.title) } }.awaitAll()
+            out = (out + interleave(extra, limit) { it.id }).distinctBy { it.id }.take(limit)
         }
-        out
+        if (out.size < 40) {
+            val extra = MusicEngine.searchSongs(g.searchQuery, 80)
+            out = out + if (g.group == MusicGenre.Group.LOCAL) extra else extra.filter { MusicStyle.allows(it, g.id) }
+        }
+        out.distinctBy { MusicStyle.key(it.artist) to MusicStyle.key(it.title) }.take(limit)
     }
 
     suspend fun albums(g: MusicGenre, limit: Int = 16): List<AlbumShowcase> = coroutineScope {
@@ -323,8 +335,15 @@ object GenreSources {
         return if (e is JsonObject) listOf(e) else e.objs()
     }
 
-    private suspend fun fetchSongs(country: String, genreId: Int, limit: Int, label: String): List<Track> {
-        val obj = DiscNet.json("https://itunes.apple.com/$country/rss/topsongs/limit=$limit/genre=$genreId/json", 6, retries = 1)
+    internal suspend fun fetchSongs(country: String, genreId: Int, limit: Int, label: String): List<Track> {
+        val suffix = if (genreId == 0) "" else "genre=$genreId/"
+        val path = "/$country/rss/topsongs/limit=$limit/" + suffix + "json"
+        val obj = DiscNet.json("https://itunes.apple.com$path", 6, retries = 1)
+        return parseFeed(obj, path, label)
+    }
+
+    internal fun parseFeed(obj: JsonElement?, path: String, label: String): List<Track> {
+        if (obj["feed"]["id"]["label"].str()?.contains(path) != true) return emptyList()
         return entries(obj).mapNotNull { e ->
             val title = e["im:name"]["label"].str() ?: return@mapNotNull null
             val artist = e["im:artist"]["label"].str() ?: return@mapNotNull null
@@ -336,6 +355,7 @@ object GenreSources {
 
     private suspend fun fetchAlbums(country: String, genreId: Int, limit: Int, genreTitle: String): List<AlbumShowcase> {
         val obj = DiscNet.json("https://itunes.apple.com/$country/rss/topalbums/limit=$limit/genre=$genreId/json", 6, retries = 1)
+        if (obj["feed"]["id"]["label"].str()?.contains("/genre=$genreId/") != true) return emptyList()
         return entries(obj).mapNotNull { e ->
             val title = e["im:name"]["label"].str() ?: return@mapNotNull null
             val artist = e["im:artist"]["label"].str() ?: return@mapNotNull null
@@ -358,7 +378,7 @@ object GenreSources {
  */
 object ChartsService {
     const val FRESH_FOR_MS = 20 * 60_000L
-    private const val GENRE_FRESH_MS = 3 * 3600_000L
+    const val GENRE_FRESH_MS = 3600_000L
 
     private val memory = ConcurrentHashMap<String, ChartList>()
     private val inflight = ConcurrentHashMap<String, Deferred<ChartList?>>()
@@ -367,7 +387,7 @@ object ChartsService {
     private val genreMemory = ConcurrentHashMap<String, Pair<List<Track>, Long>>()
 
     private fun diskFile(id: String) = DiscNet.caches("lume_chart_v2_$id.json")
-    private fun genreFile(key: String) = DiscNet.caches("lume_genre_songs_v3_$key.json")
+    private fun genreFile(key: String) = DiscNet.caches("lume_genre_songs_v4_$key.json")
 
     // ---- Países / Global ----
 
@@ -427,6 +447,9 @@ object ChartsService {
             return@coroutineScope ChartList(p.id, dz.tracks.map { it.copy(sourceService = "Deezer Top Worldwide") },
                 dz.albums.take(25), "Deezer Charts · Top Worldwide", now)
         }
+        if (appleSongs.isEmpty() && p.apple != null && dz?.tracks.isNullOrEmpty()) {
+            appleSongs = GenreSources.fetchSongs(p.apple, 0, 50, "Apple " + p.apple.uppercase())
+        }
         if (appleSongs.isNotEmpty()) {
             return@coroutineScope ChartList(p.id, appleSongs, appleAlbums.ifEmpty { dz?.albums?.take(25) ?: emptyList() }, "Apple Music", now)
         }
@@ -456,13 +479,10 @@ object ChartsService {
 
     suspend fun genreSongs(g: MusicGenre, force: Boolean = false): List<Track> {
         if (genreMemory[GenreSources.cacheKey(g)] == null) cachedGenreSongs(g)
-        genreMemory[GenreSources.cacheKey(g)]?.let { if (!force && System.currentTimeMillis() - it.second < GENRE_FRESH_MS) return it.first }
-        var songs = GenreSources.songs(g, 30)
-        if (songs.size < 8) {
-            val extra = MusicEngine.searchSongs(g.searchQuery, 25)
-            val seen = songs.map { it.id }.toMutableSet()
-            songs = songs + extra.filter { seen.add(it.id) }
-        }
+        genreMemory[GenreSources.cacheKey(g)]?.let { if (!force && it.first.size >= 30 && System.currentTimeMillis() - it.second < GENRE_FRESH_MS) return it.first }
+        val songs = GenreSources.songs(g)
+        val previous = genreMemory[GenreSources.cacheKey(g)]?.first.orEmpty()
+        if (songs.size < 30 && previous.size > songs.size) return previous
         if (songs.isEmpty()) return genreMemory[GenreSources.cacheKey(g)]?.first ?: emptyList()
         genreMemory[GenreSources.cacheKey(g)] = songs to System.currentTimeMillis()
         withContext(Dispatchers.IO) {

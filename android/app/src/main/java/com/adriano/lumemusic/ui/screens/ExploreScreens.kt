@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -154,7 +155,7 @@ fun ExploreScreen(bottomInset: Dp) {
     LaunchedEffect(HomeStore.place.id) { place = HomeStore.place }
 
     // Mostra o cache na hora e atualiza em seguida.
-    LaunchedEffect(place.id, reloadToken) {
+    LaunchedEffect(place.id, reloadToken, refreshPulse(ChartsService.FRESH_FOR_MS)) {
         loadingChart = true
         com.adriano.lumemusic.engine.guarded {
             list = ChartsService.cached(place)
@@ -390,7 +391,7 @@ fun CountryChartScreen(country: ChartCountry, bottomInset: Dp) {
     var scope by remember { mutableStateOf(CountryScope.SONGS) }
 
     // Stale-while-revalidate: mostra o que já existe NA HORA, atualiza as músicas e só então completa artistas/em alta.
-    LaunchedEffect(selected.code) {
+    LaunchedEffect(selected.code, refreshPulse(ChartsService.FRESH_FOR_MS)) {
         val c = selected
         com.adriano.lumemusic.engine.guarded {
             val cached = CatalogExplorerService.cachedCountryChart(c)
@@ -495,10 +496,18 @@ fun GenreHubScreen(genre: MusicGenre, bottomInset: Dp) {
     var loadingUnheard by remember { mutableStateOf(false) }
     var dnaSeed by remember { mutableStateOf(0) }
 
-    LaunchedEffect(genre.id) {
+    var retry by remember(genre.id) { mutableStateOf(0) }
+    LaunchedEffect(genre.id, retry, refreshPulse(ChartsService.GENRE_FRESH_MS)) {
         com.adriano.lumemusic.engine.guarded {
             val cached = CatalogExplorerService.cachedGenreHub(genre)
             if (cached != null) { hub = cached; loading = false } else loading = true
+            if (cached == null) {
+                val songs = ChartsService.genreSongs(genre)
+                if (songs.isNotEmpty()) {
+                    hub = GenreHubBundle(genre, songs, emptyList(), emptyList(), emptyList(), 0L)
+                    loading = false
+                }
+            }
             val fresh = CatalogExplorerService.genreHub(genre)
             if (fresh.topSongs.isNotEmpty()) hub = fresh
             hub?.topArtists?.let { ArtworkStore.register(it) }
@@ -521,9 +530,9 @@ fun GenreHubScreen(genre: MusicGenre, bottomInset: Dp) {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     com.adriano.lumemusic.ui.RegisterScrollTop(listState)
     Box(Modifier.fillMaxSize()) {
-        val h = remember(hub, sertanejoSub) { hub?.let { b ->
-            b.copy(topSongs = b.topSongs.filter { com.adriano.lumemusic.data.MusicStyle.allows(it, genre.id, sertanejoSub) })
-        } }
+        val h = remember(hub, sertanejoSub) { androidx.compose.runtime.derivedStateOf { hub?.let { b ->
+            b.copy(topSongs = b.topSongs.filter { com.adriano.lumemusic.data.MusicStyle.visibleInChart(it, genre.id, sertanejoSub) })
+        } } }.value
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(26.dp)) {
             item {
                 Box(Modifier.fillMaxWidth().height(268.dp).clipToBounds().background(Brush.linearGradient(listOf(hex(genre.hexA), hex(genre.hexB))))) {
@@ -539,7 +548,7 @@ fun GenreHubScreen(genre: MusicGenre, bottomInset: Dp) {
             if (isSertanejo) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(L("Escolha o estilo de Sertanejo"), style = Theme.font(13f, FontWeight.SemiBold, Theme.secondary), modifier = Modifier.padding(horizontal = 20.dp))
+                        Text(L("Estilos"), style = Theme.font(13f, FontWeight.SemiBold, Theme.secondary), modifier = Modifier.padding(horizontal = 20.dp))
                         HRow(spacing = 8.dp) {
                             items(com.adriano.lumemusic.data.SertanejoSubgenre.entries.toList()) { sub ->
                                 PrismChip(sub.label(), sertanejoSub == sub) { sertanejoSub = sub }
@@ -551,9 +560,9 @@ fun GenreHubScreen(genre: MusicGenre, bottomInset: Dp) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionHeader(
-                        if (isSertanejo && sertanejoSub != com.adriano.lumemusic.data.SertanejoSubgenre.ALL) L("Inéditas em {0}", sertanejoSub.label()) else L("Descoberta Inédita · {0}", L(genre.title)),
+                        if (isSertanejo && sertanejoSub != com.adriano.lumemusic.data.SertanejoSubgenre.ALL) L("Inéditas · {0}", sertanejoSub.label()) else L("Inéditas · {0}", L(genre.title)),
                         L("Músicas que ainda não tocaram na sua conta"),
-                        L("Renovar"),
+                        L("Atualizar"),
                         onAction = { com.adriano.lumemusic.data.LumeDNAEngine.markShownInRound(unheardItems.map { it.track }); dnaSeed++ },
                     )
                     if (loadingUnheard && unheardItems.isEmpty()) {
@@ -572,6 +581,7 @@ fun GenreHubScreen(genre: MusicGenre, bottomInset: Dp) {
             }
             if (h == null) {
                 if (loading) item { ExploreSkeleton() }
+                else item { androidx.compose.material3.TextButton(onClick = { retry++ }) { Text(L("Tentar de novo")) } }
             } else {
                 if (h.topSongs.isNotEmpty()) item {
                     Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -587,7 +597,7 @@ fun GenreHubScreen(genre: MusicGenre, bottomInset: Dp) {
                 }
                 if (h.topSongs.isNotEmpty()) item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SectionHeader(L("Mais tocadas em {0}", L(genre.title)), actionLabel = if (h.topSongs.size > 10) L("Ver tudo") else null,
+                        SectionHeader(L("Mais tocadas em {0}", L(genre.title)), actionLabel = if (h.topSongs.size > 10) L("Ver tudo") + " (" + h.topSongs.size + ")" else null,
                             onAction = if (h.topSongs.size > 10) { { AppModel.push(LumeRoute.Tracks(L("Top {0}", L(genre.title)), h.topSongs, QueueLogic.QueueSource.GENRE_CHART)) } } else null)
                         h.topSongs.take(12).forEachIndexed { i, t -> ExpRankedTrackRow(t, i + 1, h.topSongs, QueueLogic.QueueSource.GENRE_CHART) }
                     }
@@ -683,4 +693,24 @@ fun MoodScreen(mood: MoodCategory, bottomInset: Dp) {
             }
         }
     }
+}
+
+// Resume checks the cache timestamp. A background or closed screen never polls.
+@Composable
+internal fun refreshPulse(interval: Long): Int {
+    if (interval <= 0L) return 0
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var pulse by remember(interval) { mutableStateOf(0) }
+    LaunchedEffect(owner, interval) {
+        var first = true
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            if (!first) pulse++
+            first = false
+            while (true) {
+                kotlinx.coroutines.delay(interval + 15_000L)
+                pulse++
+            }
+        }
+    }
+    return pulse
 }

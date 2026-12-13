@@ -194,7 +194,7 @@ struct LibraryView: View {
   // MARK: Lume Replay
 
   private var replayBanner: some View {
-    let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+    let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
     return Button {
       Haptics.light()
       app.push(.replay)
@@ -291,7 +291,7 @@ struct LibraryView: View {
   }
 
   private func shortcutTile(_ item: Shortcut) -> some View {
-    let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+    let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
     return Button {
       Haptics.light()
       item.action()
@@ -557,7 +557,7 @@ private struct LibraryDownloadBanner: View {
             .foregroundStyle(Theme.tertiary)
         }
         .padding(14)
-        .glass(20, interactive: true)
+        .glass(28, tint: Theme.sky.opacity(0.11), interactive: true)
         .padding(.horizontal, 20)
       }
       .buttonStyle(PressableStyle(scale: 0.98))

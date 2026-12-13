@@ -43,7 +43,7 @@ object AudioSpectrum {
         p.setAnalysisActive(consumers > 0)
     }
 
-    fun setEQGains(g: List<Float>) { eq = g; processor?.setEQGains(g) }
+    fun setEQGains(g: List<Float>) { eq = g; processor?.setEQGains(g); PlayerHolder.auxProcessor.setEQGains(g) }
 
     fun acquire() {
         consumers++

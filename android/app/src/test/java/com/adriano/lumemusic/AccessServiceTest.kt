@@ -34,6 +34,22 @@ private class FakeHttp : AccessHttp {
 }
 
 class AccessServiceTest {
+    @Test fun reinstallAndRestoredBackup() {
+        val backup = MemStore()
+        fun device(s:String, store:SecureStore=MemStore(), b:SecureStore=backup) =
+            AccessService(store,FakeHttp(),deviceSeed={s},lifetimeStore=b).deviceId()
+        val a="a".repeat(64)
+        val one=device(a)
+        assertEquals(one,device(a,b=MemStore()))
+        val old=MemStore().apply { put("lume.access.device","legacy-device-123456") }
+        assertEquals("legacy-device-123456",device(a,old))
+        assertEquals("legacy-device-123456",device(a))
+        assertFalse(backup.m.values.any { it.contains("legacy-device") })
+        assertFalse(device("b".repeat(64))=="legacy-device-123456")
+        assertFalse(device("")==device(""))
+        assertFalse(device("0".repeat(64))==device("0".repeat(64)))
+    }
+
     private val okBody = """{"ok":true,"token":"tok_${"x".repeat(43)}","code":"AB12CD","lifetime":false,"expires":2000000,
         "plan":{"kind":"months","value":3},"activatedAt":1000,"message":"Código válido por 3 meses.","note":"Obrigado!"}"""
 

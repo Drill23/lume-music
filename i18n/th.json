@@ -1623,5 +1623,12 @@
   "{0} · toque para trocar": "{0} · แตะเพื่อเปลี่ยน",
   "Álbum · {0}": "อัลบั้ม · {0}",
   "Pulso": "ชีพจร",
-  "Horizonte": "ขอบฟ้า"
+  "Horizonte": "ขอบฟ้า",
+  "Escolha um gênero ou um clima": "เลือกแนวเพลงหรืออารมณ์",
+  "Inéditas · {0}": "ใหม่สำหรับคุณ · {0}",
+  "Músicas que ainda não tocaram na sua conta": "เพลงที่คุณยังไม่เคยฟัง",
+  "Trocar estilo": "เปลี่ยนสไตล์",
+  "Carregando…": "กำลังโหลด…",
+  "Sem músicas por aqui": "ไม่มีเพลง",
+  "Volte e escolha outra opção.": "กลับไปแล้วเลือกตัวเลือกอื่น"
 }

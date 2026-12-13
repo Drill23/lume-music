@@ -216,12 +216,36 @@ class AccessService(
     /** UUID gerado uma vez; mistura o hash do Android ID (seed) apenas como reforço de identidade. */
     fun hardwareHash(): String = hw()
 
-    fun deviceId(): String {
-        store.get(K_DEVICE)?.let { if (it.length in 8..128) return it }
-        val seed = deviceSeed()
-        val id = (UUID.randomUUID().toString() + if (seed.isNotEmpty()) "-" + seed.take(12) else "")
-            .filter { it.isLetterOrDigit() || it == '-' }.take(128)
-        store.put(K_DEVICE, id)
+    // The backup may follow the account to another phone. Only the same Android
+    // user + signing key + device can reopen it. No access token goes in the backup.
+    @Volatile private var cachedDevice: String? = null
+    @Synchronized fun deviceId(): String {
+        cachedDevice?.let { return it }
+        val current = store.get(K_DEVICE)?.takeIf { it.matches(Regex("[a-zA-Z0-9-]{8,128}")) }
+        val seed = deviceSeed().takeIf { it.matches(Regex("[a-f0-9]{64}")) && it.any { c -> c != '0' } }
+        fun derive(scope: String) = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("LumeMusic|$scope|$seed".toByteArray())
+        fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+        val backupKey = "lume.bound.v1"
+        val saved = if (seed != null) lifetimeStore.get(backupKey) else null
+        val binding = javax.crypto.spec.SecretKeySpec(derive("bind.v1"), "AES")
+        val recovered = saved?.takeIf { it.length in 72..312 }?.let {
+            runCatching {
+                val bytes = it.chunked(2).map { pair -> pair.toInt(16).toByte() }.toByteArray()
+                val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(javax.crypto.Cipher.DECRYPT_MODE,binding,javax.crypto.spec.GCMParameterSpec(128,bytes,0,12))
+                String(cipher.doFinal(bytes,12,bytes.size-12)).takeIf { id -> id.matches(Regex("[a-zA-Z0-9-]{8,128}")) }
+            }.getOrNull()
+        }
+        val id = current ?: recovered ?: if (seed != null) "lm2-" + hex(derive("device.v2")) else UUID.randomUUID().toString()
+        if (current == null) store.put(K_DEVICE,id)
+        if (seed != null && recovered != id) runCatching {
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE,binding)
+            check(cipher.iv.size == 12)
+            lifetimeStore.put(backupKey,hex(cipher.iv + cipher.doFinal(id.toByteArray())))
+        }
+        cachedDevice = id
         return id
     }
 

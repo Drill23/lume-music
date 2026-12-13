@@ -1,12 +1,166 @@
 import CryptoKit
 import Foundation
 
-@main
-struct LumeMusicTests {
-  static func main() async {
+import XCTest
+import SwiftUI
+import WebKit
+@testable import LumeMusic
+final class LumeMusicTests: XCTestCase {
+
+  @MainActor func testRecognizedReinstallPreservesIdentity() throws {
+    let domain = "Lume.reinstall.tests." + UUID().uuidString
+    let prefs = try XCTUnwrap(UserDefaults(suiteName: domain))
+    defer { prefs.removePersistentDomain(forName: domain) }
+    let local = MemorySecretStore()
+    let original = AccessService(defaults: prefs, secrets: local).deviceId
+    prefs.removePersistentDomain(forName: domain)
+    XCTAssertEqual(AccessService(defaults: prefs, secrets: local).deviceId, original)
+    prefs.removePersistentDomain(forName: domain)
+    XCTAssertNotEqual(AccessService(defaults: prefs, secrets: MemorySecretStore()).deviceId, original)
+  }
+
+  @MainActor func testReviewedCatalogIdentity() {
+    func artist(_ id: Int, _ name: String) -> ArtistInfo {
+      ArtistInfo(id: "dz_\(id)", name: name, pictureURL: "", deezerId: id, fans: nil, rank: nil)
+    }
+    let latin = artist(301436251, "Maki Goto")
+    let japanese = artist(274150501, "後藤真希")
+    let unrelated = artist(17, "Maki Goto")
+    XCTAssertEqual(ArtistAliases.members(274150501), [301436251, 274150501])
+    XCTAssertEqual(ArtistAliases.unique([japanese, latin, unrelated]).map(\.id), [japanese.id, unrelated.id])
+    XCTAssertEqual(ArtistAliases.key(latin.name), ArtistAliases.key(japanese.name))
+  }
+
+  @MainActor func testStudioLocalMaterials() async throws {
+    let renderer = StudioView(close: {}, classic: { XCTFail("Studio unexpectedly requested the classic renderer") })
+    let bridge = renderer.makeCoordinator()
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = .nonPersistent()
+    config.userContentController.add(bridge, name: "lume")
+    let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
+    web.navigationDelegate = bridge
+    bridge.web = web
+    defer { StudioView.dismantleUIView(web, coordinator: bridge) }
+    let url = try XCTUnwrap(Bundle.main.url(forResource: "studio", withExtension: "html"))
+    web.loadHTMLString(try String(contentsOf: url, encoding: .utf8), baseURL: nil)
+    func waitFor(_ code: String) async throws -> Bool {
+      let end = Date().addingTimeInterval(18)
+      repeat {
+        if let ready = try? await web.evaluateJavaScript(code) as? Bool, ready { return true }
+        try await Task.sleep(nanoseconds: 100_000_000)
+      } while Date() < end
+      return false
+    }
+    guard try await waitFor("typeof window.lume === 'function' && stageOrder.length === 10") else {
+      return XCTFail("Studio did not initialize")
+    }
+    bridge.timer?.invalidate()
+    for mode in [15,16,17,18,19,20,0,1,3,13] {
+      let js = """
+      window.lume({id:'fixture',title:'Lume',artist:'Test',time:0,duration:180,playing:false,
+        prefs:JSON.stringify({mode:\(mode),theme:'Adaptativo'})});true
+      """
+      _ = try await web.evaluateJavaScript(js)
+      let loaded = try await waitFor("pref.mode === \(mode) && !artPending && (!artFiles[pref.mode] || texImage?.naturalWidth > 0)")
+      XCTAssertTrue(loaded, "Failed to decode the asset for scene \(mode)")
+      if !loaded {break}
+    }
+    _ = try await web.evaluateJavaScript("""
+      window.lume({time:4, synced:true, lines:[[1,"Um"],[4,"Dois","Two"],[7,"Três"]]});
+      lyrics(); true
+      """)
+    for (time, index) in [(4,1), (8,2), (1,0), (0,-1)] {
+      let matched = try await web.evaluateJavaScript("""
+        window.lume({time:\(time),playing:false});
+        (function(){
+          const current = document.querySelectorAll('.ly.active[aria-current=true]');
+          return \(index) === -1 ? !current.length :
+            current.length === 1 && current[0] === document.querySelectorAll('.ly')[\(index)];
+        })()
+        """) as? Bool
+      XCTAssertEqual(matched, true)
+    }
+    let plain = try await web.evaluateJavaScript("""
+      window.lume({synced:false, lines:[[-1,"Um"],[-1,"Dois"]]});
+      !document.querySelector('.ly.active') && document.querySelectorAll('.ly').length === 2
+      """) as? Bool
+    XCTAssertEqual(plain, true)
+    _ = try await web.evaluateJavaScript("scenes();true")
+    let menus = try await waitFor("""
+      document.querySelectorAll('.stageGrid .sample').length===10 &&
+      document.fonts.check('16px "Lume Inter"') && document.fonts.size>=1 &&
+      getComputedStyle(document.querySelector('[data-stage="16"] .sample')).backgroundImage.indexOf('data:image/')>=0
+      """)
+    XCTAssertTrue(menus)
+    for mode in [0,13,1,3,15,16,17,18,19,20] {
+      let ok = try await web.evaluateJavaScript("""
+        // Both native clients create a new renderer per selection. First packet includes metadata.
+        window.lume({carStage:\(mode), id:'fixture', title:'Lume', artist:'Test', playing:false, prefs:JSON.stringify({mode:13,auto:true})});
+        window.lume({carStage:\(mode), time:3, playing:false});
+        document.body.classList.contains('carArt') &&
+        Number(document.body.dataset.mode) === \(mode) &&
+        getComputedStyle(document.querySelector('#dock')).display === 'none'
+        """) as? Bool
+      XCTAssertEqual(ok, true, "Car stage \(mode)")
+    }
+  }
+
+
+  @MainActor func testDockAndQueue() async throws {
+    let engine = AudioPlayer.shared
+    let saved = (engine.currentTrack, engine.currentIndex, engine.queue)
+    let item = Track(id:"ui-fixture", title:"Maré Alta", artist:"Lume Music")
+    let samples = ["Início","Primeira","Segunda","Terceira"].map { Track(title: $0, artist: "Teste") }
+    defer { engine.currentTrack = saved.0; engine.currentIndex = saved.1; engine.queue = saved.2 }
+    engine.currentTrack = item
+    engine.queue = [item, samples[0], item] + Array(samples.dropFirst())
+    engine.currentIndex = 2
+    engine.moveQueue(from:IndexSet(integer:3),to:6)
+    XCTAssertEqual(engine.currentIndex,2)
+    XCTAssertEqual(engine.queue.last?.title,"Primeira")
+    engine.moveQueue(from:IndexSet(integer:5),to:3)
+    XCTAssertEqual(engine.currentIndex,2)
+    XCTAssertEqual(engine.queue[3].title,"Primeira")
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene:scene)
+    window.frame = CGRect(x:0,y:0,width:390,height:844)
+    defer { window.isHidden=true; window.rootViewController=nil }
+    for dark in [true,false] {
+      let sample = ZStack(alignment:.bottom) {
+        (dark ? Color.black : Color.white).ignoresSafeArea()
+        VStack(alignment:.leading,spacing:0) {
+          ForEach(0..<15, id:\.self) { index in
+            HStack {
+              RoundedRectangle(cornerRadius:8).fill(index.isMultiple(of:2) ? Color.orange : Color.cyan).frame(width:46,height:46)
+              Text("Música no fundo · \(index)").foregroundStyle(dark ? Color.white : .black).font(.title2)
+              Spacer()
+            }.padding(.horizontal,16).frame(height:60)
+          }
+        }
+        BottomBar()
+      }.environment(\.colorScheme,dark ? .dark : .light)
+      let host = UIHostingController(rootView:sample)
+      window.overrideUserInterfaceStyle = dark ? .dark : .light
+      window.rootViewController=host
+      window.isHidden=false
+      try await Task.sleep(nanoseconds:480_000_000)
+      window.layoutIfNeeded()
+      let shot=UIGraphicsImageRenderer(bounds:window.bounds).image { _ in
+        window.drawHierarchy(in:window.bounds,afterScreenUpdates:true)
+      }
+      let proof=XCTAttachment(image:shot)
+      proof.name=dark ? "DockDark" : "DockLight"
+      proof.lifetime = .keepAlways
+      add(proof)
+      XCTAssertGreaterThan(shot.size.width,300)
+    }
+  }
+
+
+  @MainActor func testMusicCore() async {
     var passed = 0
     func expect(_ cond: Bool, _ msg: String) {
-      if !cond { fputs("FAIL: \(msg)\n", stderr); exit(1) }
+      XCTAssertTrue(cond, msg)
       passed += 1
     }
 
@@ -28,6 +182,7 @@ struct LumeMusicTests {
     """
     let lines = LyricsService.parseLRC(sampleLRC)
     expect(lines.count == 3, "parseLRC count")
+    guard lines.count == 3 else { return }
     expect(abs(lines[0].time - 12.5) < 0.01 && lines[0].text == "I've been tryna call", "parseLRC line 0")
     expect(abs(lines[2].time - 62.0) < 0.01, "parseLRC line 2")
 
@@ -48,6 +203,7 @@ struct LumeMusicTests {
     """
     let res = await ImportService.shared.importFromText(text, name: "Teste")
     expect(res.tracks.count == 3, "Import text track count")
+    guard res.tracks.count == 3 else { return }
     expect(res.tracks[0].artist == "The Weeknd" && res.tracks[0].title == "Blinding Lights", "M3U EXTINF parse")
     expect(res.tracks[1].artist == "Daft Punk" && res.tracks[1].title == "Instant Crush", "Text Artist - Title parse")
     expect(res.tracks[2].title == "Bohemian Rhapsody", "Plain title parse")
@@ -90,12 +246,12 @@ struct LumeMusicTests {
     )
     expect(mixes.count >= 4, "Personalized mixes generated")
 
-    // 11. VisualizerStyle preserves old rawValues & has 6 active styles
+    // 11. VisualizerStyle preserves old rawValues & has 7 active styles
     expect(VisualizerStyle.ares.rawValue == "Ondas Ares", "VisualizerStyle.ares rawValue preserved")
     expect(VisualizerStyle.aurora.rawValue == "Espectro", "VisualizerStyle.aurora rawValue preserved")
     expect(VisualizerStyle.orb.rawValue == "Orbe", "VisualizerStyle.orb rawValue preserved")
     expect(VisualizerStyle.off.rawValue == "Desligado", "VisualizerStyle.off rawValue preserved")
-    expect(VisualizerStyle.activeStyles.count == 6, "6 active visualizers")
+    expect(VisualizerStyle.activeStyles == [.ares, .aurora, .orb, .oscilloscope, .nebula, .pulse, .horizon], "7 active visualizers")
 
     // 12. Turntable / Vinyl / Cassette customization enums
     expect(TurntableFinish.allCases.count == 4, "4 turntable finishes")
@@ -127,6 +283,6 @@ struct LumeMusicTests {
     expect(digest == expected && digest.count == 64, "recoveryDigest = SHA256(lume|device|rec|resposta normalizada)")
     expect(digest != PurchaseService.recoveryDigest(answer: "bob", deviceId: "dev2"), "recoveryDigest depende do aparelho")
 
-    print("ALL \(passed) LUME MUSIC UNIT TESTS PASSED!")
+    print("Lume assertions: \(passed)")
   }
 }

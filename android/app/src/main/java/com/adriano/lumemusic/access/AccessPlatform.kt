@@ -107,16 +107,17 @@ object Access {
         if (::service.isInitialized) return
         val app = context.applicationContext
         val seed = try {
-            val id = Settings.Secure.getString(app.contentResolver, Settings.Secure.ANDROID_ID) ?: ""
+            val id = Settings.Secure.getString(app.contentResolver, Settings.Secure.ANDROID_ID)?.takeIf { it.matches(Regex("[0-9a-fA-F]{1,16}")) && it.any { c -> c != '0' } && !it.equals("9774d56d682e549c",true) } ?: error("no scoped id")
             MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).joinToString("") { "%02x".format(it) }
         } catch (_: Exception) { "" }
         // NUNCA mudar estes nomes: "lume_lifetime" (entra no Auto Backup) e "access.sec" (Keystore, fora do backup).
         val http = OkHttpAccessHttp()
         val hw = try {
-            val id = Settings.Secure.getString(app.contentResolver, Settings.Secure.ANDROID_ID) ?: ""
+            val id = Settings.Secure.getString(app.contentResolver, Settings.Secure.ANDROID_ID)?.takeIf { it.matches(Regex("[0-9a-fA-F]{1,16}")) && it.any { c -> c != '0' } && !it.equals("9774d56d682e549c",true) } ?: error("no scoped id")
             MessageDigest.getInstance("SHA-256").digest((id + app.packageName).toByteArray()).joinToString("") { "%02x".format(it) }
         } catch (_: Exception) { "" }
         service = AccessService(KeystoreSecureStore(app), http, deviceSeed = { seed }, lifetimeStore = PrefsStore(app, "lume_lifetime"), hw = { hw })
+        service.deviceId() // Seal any previous UUID before a future reinstall.
         service.loadInitialState()
         // Vitalício ativado/transferido/restaurado: junta a biblioteca guardada no painel com a local (nunca apaga nada).
         service.onLifetimeAdopted = { com.adriano.lumemusic.data.LibraryBackup.onLifetimeActivated() }

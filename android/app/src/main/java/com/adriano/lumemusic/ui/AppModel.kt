@@ -106,7 +106,7 @@ object AppModel {
 
     /** Estilo escolhido nos Ajustes para o palco do Tocando agora (nunca "Letra"). */
     var playerStyle: PlayerSurfaceTab
-        get() = LibraryStore.playerSurface.let { if (it == PlayerSurfaceTab.LYRICS) PlayerSurfaceTab.ARTWORK else it }
+        get() = LibraryStore.playerSurface.let { if (it == PlayerSurfaceTab.LYRICS || it == PlayerSurfaceTab.WAVES) PlayerSurfaceTab.ARTWORK else it }
         set(v) { LibraryStore.playerSurface = if (v == PlayerSurfaceTab.LYRICS) PlayerSurfaceTab.ARTWORK else v; if (playerTab != PlayerSurfaceTab.LYRICS) playerTab = LibraryStore.playerSurface; AudioPlayer.refreshLockScreenArtwork() }
 
     val currentStack get() = stacks.getValue(tab)

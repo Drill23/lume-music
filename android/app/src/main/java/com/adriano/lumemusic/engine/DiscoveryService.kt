@@ -4,6 +4,7 @@ import com.adriano.lumemusic.i18n.N
 import com.adriano.lumemusic.data.AlbumShowcase
 import com.adriano.lumemusic.data.ArtistDetail
 import com.adriano.lumemusic.data.ArtistInfo
+import com.adriano.lumemusic.data.ArtistAliases
 import com.adriano.lumemusic.data.DiscoverFeed
 import com.adriano.lumemusic.data.Track
 import com.adriano.lumemusic.data.newTrack
@@ -151,15 +152,17 @@ object DiscoveryService {
         if (info == null) info = resolveArtist(name)
         val artist = info ?: return@coroutineScope null
         val id = artist.deezerId ?: return@coroutineScope null
-        val top = async { DiscNet.json("https://api.deezer.com/artist/$id/top?limit=20") }
-        val alb = async { artistAlbums(id, artist.name, 50) }
+        val ids = ArtistAliases.members(id)
+        val top = ids.map { member -> async { DiscNet.json("https://api.deezer.com/artist/$member/top?limit=20") } }
+        val alb = ids.map { member -> async { artistAlbums(member, artist.name, 50) } }
         val rel = async { DiscNet.json("https://api.deezer.com/artist/$id/related?limit=12") }
-        val topTracks = top.await()["data"].objs().mapNotNull { deezerTrack(it, artist.name) }
-        val albums = alb.await()
+        val seen = HashSet<Long>()
+        val topTracks = top.flatMap { it.await()["data"].objs() }.filter { it["id"].lng()?.let(seen::add) != false }.mapNotNull { deezerTrack(it, artist.name) }
+        val albums = alb.flatMap { it.await() }.distinctBy { it.id }
         val related = rel.await()["data"].objs().mapNotNull { artistInfo(it) }
         val today = dayString(0)
         val sorted = albums.filter { (it.releaseDate ?: "") <= today }.sortedByDescending { it.releaseDate ?: "" }
-        ArtistDetail(artist, topTracks, sorted, related)
+        ArtistDetail(artist, topTracks, sorted, ArtistAliases.unique(related.filterNot { it.deezerId in ids }))
     }
 
     suspend fun newReleases(forArtists: List<String>, withinDays: Int = 45): List<AlbumShowcase> = coroutineScope {

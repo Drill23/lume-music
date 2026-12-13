@@ -123,7 +123,7 @@ enum DiscText {
 
   /// Verdadeiro se os nomes de artista batem (nomes curtos ≤4 exigem igualdade ou fronteira de palavra).
   static func artistMatches(_ a: String, _ b: String) -> Bool {
-    if a.caseInsensitiveCompare(b) == .orderedSame { return !a.isEmpty }
+    if ArtistAliases.key(a) == ArtistAliases.key(b) { return !a.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
     let na = normalize(a), nb = normalize(b)
     if na.isEmpty || nb.isEmpty { return false }
     if na == nb { return true }
