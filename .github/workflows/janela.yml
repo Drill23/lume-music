@@ -1,0 +1,23 @@
+name: Janela de distribuição
+on:
+  schedule:
+    - cron: '13,32,49 10 13 12 *'
+    - cron: '6,24,51 11 13 12 *'
+    - cron: '18 12,14,18 13 12 *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: janela-de-distribuicao
+  cancel-in-progress: false
+jobs:
+  janela:
+    if: github.repository == 'Drill23/lume-music' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir horário UTC e verificar arquivos
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/distribution.py
