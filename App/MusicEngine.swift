@@ -248,7 +248,7 @@ actor MusicEngine {
       "query": trimmed,
       "params": "EgWKAQIIAWoMEAMQBBAJEAoQBRAV" // Songs filter
     ]
-    var req = URLRequest(url: url)
+    var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
     req.httpMethod = "POST"
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     req.setValue(Self.webUserAgent, forHTTPHeaderField: "User-Agent")
@@ -271,7 +271,7 @@ actor MusicEngine {
       "context": YTContext.parsingContext,
       "query": query
     ]
-    var req = URLRequest(url: url)
+    var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
     req.httpMethod = "POST"
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     req.setValue(Self.webUserAgent, forHTTPHeaderField: "User-Agent")
@@ -292,7 +292,7 @@ actor MusicEngine {
       "isAudioOnly": true,
       "context": YTContext.context
     ]
-    var req = URLRequest(url: url)
+    var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
     req.httpMethod = "POST"
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     req.setValue(Self.webUserAgent, forHTTPHeaderField: "User-Agent")
@@ -334,12 +334,42 @@ actor MusicEngine {
     guard !track.deviceAudio else { return nil }
     if let vid = track.videoId, vid.count == 11 { return vid }
     if let cached = videoIdCache[track.id] { return cached }
-    let hits = await searchSongs(query: track.searchQuery, limit: 5)
-    if let best = hits.first(where: { $0.videoId != nil }), let vid = best.videoId {
-      videoIdCache[track.id] = vid
-      return vid
+    let hits = await searchSongs(query: track.searchQuery, limit: 12)
+    guard !Task.isCancelled else { return nil }
+    var match = Self.matchingVideoId(for: track, in: hits)
+    if match == nil {
+      // As participações podem dominar a consulta de um título curto.
+      let concise = (DiscText.searchTitle(track.title) + " " + LibraryStore.mainArtist(track.artist)).trimmingCharacters(in: .whitespaces)
+      if !concise.isEmpty && concise != track.searchQuery {
+        let retry = await searchSongs(query: concise, limit: 12)
+        match = Self.matchingVideoId(for: track, in: retry)
+      }
     }
-    return nil
+    // Importações de texto livre podem conter apenas uma consulta, sem metadados.
+    if match == nil && (track.artist.isEmpty || ["Lista", "Arquivo"].contains(track.sourceService)) {
+      match = hits.first?.videoId
+    }
+    guard !Task.isCancelled, let vid = match else { return nil }
+    videoIdCache[track.id] = vid
+    return vid
+  }
+
+  /// O primeiro resultado pode ser o maior sucesso do artista em todas as consultas.
+  /// Preserve números no título (ex.: Resenha 011 e Resenha 062).
+  static func matchingVideoId(for track: Track, in hits: [Track]) -> String? {
+    let title = DiscText.versionless(track.title)
+    var best: (id: String, score: Int)?
+    for hit in hits {
+      guard let id = hit.videoId, id.count == 11 else { continue }
+      let exact = track.title.caseInsensitiveCompare(hit.title) == .orderedSame
+      guard exact || (!title.isEmpty && title == DiscText.versionless(hit.title)) else { continue }
+      let sameArtist = DiscText.artistMatches(track.artist, hit.artist)
+      let sameLength = track.duration > 0 && hit.duration > 0 && abs(track.duration - hit.duration) <= 4
+      guard sameArtist || track.artist.isEmpty || sameLength else { continue }
+      let score = (sameArtist ? 4 : 0) + (sameLength ? 2 : 0) + (exact ? 1 : 0)
+      if score > (best?.score ?? -1) { best = (id, score) }
+    }
+    return best?.id
   }
 
   func invalidateStream(videoId: String) {
@@ -621,7 +651,7 @@ actor MusicEngine {
       "contentCheckOk": true,
       "racyCheckOk": true
     ]
-    var req = URLRequest(url: url)
+    var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
     req.httpMethod = "POST"
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
@@ -631,6 +661,9 @@ actor MusicEngine {
       let (data, _) = try await session.data(for: req)
       guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
             let sd = json["streamingData"] as? [String: Any] else { return nil }
+      if let returned = (json["videoDetails"] as? [String: Any])?["videoId"] as? String, returned != videoId {
+        return nil
+      }
       let audioConfig = (json["playerConfig"] as? [String: Any])?["audioConfig"] as? [String: Any]
       let loudness = (audioConfig?["loudnessDb"] as? NSNumber)?.doubleValue
         ?? (audioConfig?["perceptualLoudnessDb"] as? NSNumber)?.doubleValue

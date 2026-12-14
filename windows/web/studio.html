@@ -1324,6 +1324,7 @@ window.lume=function(s){
   k=-2
  }
  const change=trackChanged;
+ const waitingChanged=s.queueLoading!=null&&s.queueLoading!==song.queueLoading&&!tracks.length;
  song=Object.assign(song,s);
  if(s.playing===false)body.classList.remove("quiet");
  if(change){levels.fill(0);low=mid=high=pulse=0;baseline=.12;interact();loopA=loopB=null;bands=[];recordStarted=performance.now();$('frame').animate?.([{opacity:.25,transform:'translateY(12px) scale(.94)'},{opacity:1,transform:'none'}],{duration:reduce?0:500});k=-2}
@@ -1355,7 +1356,8 @@ window.lume=function(s){
  let idx=-1;if(song.synced)for(let i=0;i<lines.length&&lines[i][0]<=pos+.18;i++)idx=i;
  if(k!==idx||change||s.queue){k=idx;$('verse').textContent=lines[k]?.[1]||(!wide&&tracks[0]?tr('A seguir')+' · '+tracks[0][1]:'');$('verse').hidden=!$('verse').textContent;
   if(sheet==='lyrics'&&newLyrics)lyrics();else highlight();
-  if(sheet==='queue'&&s.queue)queue()}
+  }
+ if(sheet==='queue'&&(s.queue||waitingChanged))queue();
  if(reduce&&(s.title||s.time!=null&&pref.mode===3&&Math.floor(song.time)!==restart)){restart=Math.floor(song.time);draw()}
 };
 /* ---------- Drawing kit (design units; c can point at a cached layer) ---------- */
@@ -2131,7 +2133,7 @@ function draw(){
  scale=min(W/box[2],H/box[3]);c.setTransform(scale,0,0,scale,(W-box[2]*scale)/2-box[0]*scale,(H-box[3]*scale)/2-box[1]*scale);
  if(m===1)turntable(p,sceneTime);else if(m===3)cassette(p,sceneTime);else placeholder(90,90,820,40)
 }
-let painting=false, restart=0;
+let painting=false, restart=0, nextPaint=0;
 function schedule(){
  if(painting||document.hidden)return;
  painting=true;requestAnimationFrame(tick)
@@ -2143,7 +2145,11 @@ function tick(ts){
  if(!song.playing&&spinning<=.005&&ts-recordStarted>750&&lift>.99)return;
  schedule();
  const fps=sheet?15:body.classList.contains('saver')?24:pref.quality==='Ultra'?90:60;
- if(document.hidden||ts-lastPaint<1000/fps-1.5)return;
+ // Keep the frame deadline on its clock. Small WebKit timing variations must
+ // not drop every other frame or automatically force Eco on a smooth display.
+ const period=1000/fps;
+ if(lastPaint&&ts<nextPaint-1.5)return;
+ nextPaint=lastPaint&&ts-nextPaint<period?nextPaint+period:ts+period;
  let dt=min(.07,(ts-lastPaint)/1000);lastPaint=ts;lastDt=dt;
  spinning+=((song.playing?1:0)-spinning)*min(1,dt*3.6);
  lift+=((song.playing&&!song.loading?0:1)-lift)*min(1,dt*4);
@@ -2153,7 +2159,7 @@ function tick(ts){
   const elapsed=performance.now()-started;
   if(pref.quality==='Auto'&&!usingTV&&!sheet&&!song.lowPower){
     if(!body.classList.contains('saver')){
-      slow=max(0,slow+(elapsed>13||dt>.029?2:-1));
+      slow=max(0,slow+(elapsed>13||(dt>.029&&elapsed>8)?2:-1));
       if(slow>20){slow=0;lightUntil=ts+30000;apply()}
     }else if(lightUntil&&ts>lightUntil){lightUntil=0;apply()}
   }
@@ -2467,7 +2473,7 @@ function queue(){
  const desired=queueFocus;queueFocus=null;resetSwipe();
  finishMove();
  if(wasOpen)root.replaceChildren();else show('queue','A seguir');
- if(!tracks.length)el('p',tr('Fila vazia'),root,'note');
+ if(!tracks.length)el('p',tr(song.queueLoading?'Carregando…':'Fila vazia'),root,'note');
  for(const item of tracks){
   const [i,title,artist,url]=item;
   const row=el('div','',root,'track');

@@ -58,10 +58,21 @@ enum MusicStyle {
   static func follow(_ seed: Track, _ candidates: [Track]) -> [Track] {
     let style = genre(seed), mood = energy(seed)
     let artist = key(LibraryStore.mainArtist(seed.artist))
-    return candidates.filter { t in
-      guard !hidden(t), style != "conflict", genre(t) == style, energy(t)*mood >= 0 else { return false }
-      return style != nil || (!artist.isEmpty && artist == key(LibraryStore.mainArtist(t.artist)))
-    }.sorted { abs(energy($0)-mood) < abs(energy($1)-mood) }
+    // O lote já vem de artistas relacionados. Metadados incompletos são comuns
+    // nas paradas. Só use a reserva se não houver nenhuma correspondência estrita.
+    var strict: [(track: Track, distance: Int)] = []
+    var backup: [Track] = []
+    for t in candidates where !hidden(t) {
+      let other = genre(t), level = energy(t)
+      guard other != "conflict", level * mood >= 0 else { continue }
+      if style == other && (style != nil || (!artist.isEmpty && artist == key(LibraryStore.mainArtist(t.artist)))) {
+        strict.append((t, abs(level - mood)))
+      } else if style == nil || style == "conflict" || other == nil {
+        backup.append(t)
+      }
+    }
+    if strict.isEmpty { return Array(backup.prefix(5)) }
+    return strict.sorted { $0.distance < $1.distance }.map(\.track)
   }
   static var blocked: Set<String> {
     get { Set((UserDefaults.standard.stringArray(forKey:"blockedArtists") ?? []).map(ArtistAliases.key)) }

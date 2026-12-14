@@ -143,7 +143,14 @@ final class AudioPlayer: ObservableObject {
   private var shouldFadeInNext = false
   /// Geração de reprodução: sobe a cada troca de faixa. Resultados assíncronos (resolução de stream, rádio, retentativa)
   /// de uma geração antiga são descartados — assim A nunca toca por cima de B nem pula a faixa errada.
-  private var playGen = 0
+  private var playGen = 0 {
+    didSet {
+      // Apenas pedidos da MESMA reprodução podem compartilhar uma busca.
+      radioInFlight?.cancel()
+      radioInFlight = nil
+      if radioLoading { radioLoading = false }
+    }
+  }
 
   // 5.4.0 — histórico real, aleatório, sessão e gravação em "recentes"
   /// Pilha (máx. 100) de faixas que REALMENTE começaram a tocar, na ordem. Alimenta o botão "voltar".
@@ -538,10 +545,6 @@ final class AudioPlayer: ObservableObject {
     radioAnchor = track
     explicitStart = true
     startCurrentTrack()
-    if autoplayRadio && !track.deviceAudio {
-      let gen = playGen
-      Task { await appendRadio(for: track, expectedGen: gen) }
-    }
   }
 
   /// Toque numa linha/cartão de uma lista. `continuesList`: só telas COERENTES (álbum, artista, playlist, gênero, mix) seguem a
@@ -1145,13 +1148,18 @@ final class AudioPlayer: ObservableObject {
         self.errorToast = L("Áudio não encontrado para {0}.", track.title)
         return
       }
+      guard !stale() else { return }
       working.videoId = vid
       store.updateVideoId(vid, for: track.id)
       if self.currentIndex < self.queue.count && self.queue[self.currentIndex].id == track.id {
         self.queue[self.currentIndex].videoId = vid
       }
       if self.currentTrack?.id == track.id { self.currentTrack?.videoId = vid }
-      guard !stale() else { return }
+      // Paradas da Início não trazem videoId. Use a mesma semente da busca assim
+      // que o áudio for identificado, enquanto o stream ainda está conectando.
+      if self.autoplayRadio && self.queue.count - self.currentIndex - 1 <= 3 {
+        Task { await self.appendRadio(for: working, expectedGen: gen) }
+      }
 
       guard let resolved = await MusicEngine.shared.resolveStream(videoId: vid) else {
         guard !stale() else { return }
@@ -1170,11 +1178,6 @@ final class AudioPlayer: ObservableObject {
         : AVURLAsset(url: resolved.url, options: ["AVURLAssetHTTPHeaderFieldsKey": resolved.headers])
       self.beginAVPlayback(asset: asset, track: working, resumeAt: resumeAt)
       self.retryCoverFromThumbnail(track: working)
-
-      // Pre-populate autoplay radio silently if queue is short
-      if self.autoplayRadio && self.queue.count - self.currentIndex - 1 <= 3 {
-        Task { await self.appendRadio(for: working, expectedGen: gen) }
-      }
       self.scheduleNextTrackPrefetch()
     }
   }
@@ -1793,6 +1796,8 @@ final class AudioPlayer: ObservableObject {
 
   /// Pede (e espera) o próximo lote da rádio. Uma busca de cada vez: se já há uma em andamento, só espera por ela.
   private func appendRadio(for track: Track, expectedGen: Int) async {
+    guard expectedGen == playGen, autoplayRadio, !LibraryStore.shared.offlineMode,
+          !track.deviceAudio, !["Radio", "Podcast"].contains(track.sourceService) else { return }
     if let running = radioInFlight {
       await running.value
       return
@@ -1802,39 +1807,27 @@ final class AudioPlayer: ObservableObject {
     radioInFlight = task
     radioLoading = true
     await task.value
+    guard expectedGen == playGen else { return }
     radioInFlight = nil
     radioLoading = false
   }
 
   private func fetchRadioBatch(for track: Track, expectedGen: Int) async {
-    // Sementes: a faixa ATUAL + a âncora + as últimas tocadas (que só entram se forem parecidas). Exclui o que já tocou
-    // nesta sessão, as últimas 200 dos recentes e o que já está na fila.
-    let recent = Array(playHistory.suffix(8).reversed())
-    var exclude = Set<String>()
-    func addKey(_ t: Track) { let k = SmartRadio.key(for: t); if !k.isEmpty { exclude.insert(k) } }
-    addKey(track)
-    for t in playHistory { addKey(t) }
-    for t in sessionHistory { addKey(t) }
-    for t in LibraryStore.shared.recentTracks.prefix(200) { addKey(t) }
-    for t in queue { addKey(t) }
-    let local = (AppModel.shared.feed?.topArtists ?? []).map(\.name)
-    let tailArtists = queue.suffix(3).map { SmartRadio.primaryArtistKey(for: $0.artist) }
-    let more = await SmartRadio.shared.nextBatch(seed: track, anchor: radioAnchor, recent: recent, exclude: exclude, tailArtists: tailArtists, localArtists: local, limit: 15)
-    guard playGen == expectedGen else { return }
-    // A fila pode ter mudado durante a espera: confere de novo (id e título|artista).
-    var ids = Set(queue.map(\.id))
-    var keys = Set(queue.map { SmartRadio.key(for: $0) })
-    var fresh: [Track] = []
-    for t in MusicStyle.follow(radioAnchor ?? track, more) {
-      let k = SmartRadio.key(for: t)
-      guard ids.insert(t.id).inserted, k.isEmpty || keys.insert(k).inserted else { continue }
-      fresh.append(t)
-    }
+    guard playGen == expectedGen, !Task.isCancelled else { return }
+    let store = LibraryStore.shared
+    let more = await SmartRadio.shared.recommendations(
+      seed: track, anchor: radioAnchor, queue: queue, history: playHistory,
+      recent: sessionHistory + store.recentTracks, localArtists: (AppModel.shared.feed?.topArtists ?? []).map(\.name))
+    guard playGen == expectedGen, !Task.isCancelled, autoplayRadio, !store.offlineMode else { return }
+    // Uma faixa pode ter sido enfileirada ou bloqueada durante a consulta.
+    let fresh = SmartRadio.fresh(more, excluding: queue)
     for t in fresh { LibraryStore.shared.register(t) }
     if !fresh.isEmpty {
       // Rádio entra no fim, em ordem coerente (nunca embaralhada), mesmo com o aleatório ligado.
       queue.append(contentsOf: fresh)
       originalQueue.append(contentsOf: fresh)
+      saveLastSession()
+      if isPlaying { scheduleNextTrackPrefetch() }
     }
   }
 
@@ -2077,6 +2070,10 @@ extension AudioPlayer {
       return
     }
     // A sessão restaurada (ou pausada) continua da posição; se já está tocando, abre o Tocando agora.
+    if player != nil, currentIndex + 1 == queue.count, let track = currentTrack {
+      let gen = playGen
+      Task { await appendRadio(for: track, expectedGen: gen) }
+    }
     if isPlaying { AppModel.shared.openPlayer() } else { togglePlayPause() }
   }
 
