@@ -47,6 +47,68 @@ struct ReserveFile: Codable, Equatable {
   }
 }
 
+/// O índice continua válido para a primeira 8.0.4. A imagem pode ser refeita
+/// independentemente do áudio. Nenhum caminho local entra na biblioteca.
+struct ReserveCover {
+  static let limit: Int64 = 256 * 1024
+  let local: URL
+  let web: String
+  let thumbnail: String
+  let bytes: Int64
+
+  static func load(_ path: URL) -> ReserveCover? {
+    guard let size = try? path.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+          size > 0, size <= limit, let data = try? Data(contentsOf: path),
+          data.starts(with: [0xff,0xd8]), data.suffix(2) == Data([0xff,0xd9]),
+          let thumb = ImagePipeline.downsample(data, maxPixel: 120)?.jpegData(compressionQuality: 0.76) else { return nil }
+    let prefix = "data:image/jpeg;base64,"
+    return ReserveCover(local: path, web: prefix + data.base64EncodedString(),
+                        thumbnail: prefix + thumb.base64EncodedString(), bytes: Int64(data.count))
+  }
+
+  static func fetch(_ urls: [String], to path: URL) async -> ReserveCover? {
+    var seen = Set<String>()
+    for raw in urls {
+      if Task.isCancelled { return nil }
+      guard seen.insert(raw).inserted, let url = URL(string: raw),
+            url.scheme == "https" || (url.scheme == "http" && url.host == "127.0.0.1") else { continue }
+      var image = ImagePipeline.shared.cached(raw, maxPixel: 800) ?? ImagePipeline.shared.cached(raw, maxPixel: 1024)
+      if image == nil {
+        var req = URLRequest(url: url, timeoutInterval: 9)
+        req.allowsCellularAccess = false
+        req.allowsExpensiveNetworkAccess = false
+        req.allowsConstrainedNetworkAccess = false
+        req.cachePolicy = .returnCacheDataElseLoad
+        guard let (temp, response) = try? await DiscNet.session.download(for: req) else { continue }
+        defer { try? FileManager.default.removeItem(at: temp) }
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let size = try? temp.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 6 * 1024 * 1024,
+              let data = try? Data(contentsOf: temp) else { continue }
+        image = ImagePipeline.downsample(data, maxPixel: 1024)
+      }
+      guard let image, let cg = image.cgImage, min(cg.width, cg.height) >= 64,
+            !raw.contains("ytimg.com") || cg.width > 160, !Task.isCancelled else { continue }
+      let square = NowPlayingArt.squareCrop(image, maxSide: 768)
+      for quality in [0.88, 0.72, 0.50] {
+        guard let jpg = square.jpegData(compressionQuality: quality), jpg.count <= limit,
+              !Task.isCancelled else { continue }
+        do {
+          try jpg.write(to: path, options: .atomic)
+          if let ready = load(path) { return ready }
+          try? FileManager.default.removeItem(at: path)
+        } catch { return nil }
+      }
+    }
+    return nil
+  }
+}
+
+extension ReserveFile {
+  func coverURL(in folder: URL) -> URL {
+    folder.appendingPathComponent(id.uuidString).appendingPathExtension("jpg")
+  }
+}
+
 @MainActor
 final class OfflineReserve: ObservableObject {
   static let shared = OfflineReserve()
@@ -57,6 +119,10 @@ final class OfflineReserve: ObservableObject {
   @Published private(set) var wifi = false
   @Published private(set) var preparing = false
   @Published private(set) var paused = false
+  @Published private(set) var coverRevision = 0
+  private var covers: [UUID: ReserveCover] = [:]
+  private var coverRetries: [UUID: Date] = [:]
+  private var restoring: Task<Void, Never>?
   private var started = false
   private var monitor: NWPathMonitor?
   private var subscriptions = Set<AnyCancellable>()
@@ -92,9 +158,23 @@ final class OfflineReserve: ObservableObject {
        let saved = try? JSONDecoder().decode([ReserveFile].self, from: data) {
       files = saved.filter { $0.valid(in: folder) }
     }
-    let keep = Set(files.map { $0.url(in: folder).lastPathComponent } + [index.lastPathComponent])
+    let keep = Set(files.flatMap { [$0.url(in: folder).lastPathComponent, $0.coverURL(in: folder).lastPathComponent] } + [index.lastPathComponent])
     for url in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where !keep.contains(url.lastPathComponent) {
       try? fm.removeItem(at: url)
+    }
+    let paths = files.map { ($0.id, $0.coverURL(in: folder)) }
+    restoring = Task(priority: .utility) {
+      let saved = await Task.detached(priority: .utility) {
+        var result: [UUID: ReserveCover] = [:]
+        for (id, path) in paths { result[id] = ReserveCover.load(path) }
+        return result
+      }.value
+      guard !Task.isCancelled, enabled else { return }
+      restoring = nil
+      for f in files {
+        if let image = saved[f.id] { covers[f.id] = image; publishCover(f.track) }
+      }
+      refresh()
     }
     let store = LibraryStore.shared
     Publishers.CombineLatest3(store.$playCounts, store.$recentIds, store.$downloadedIds)
@@ -130,9 +210,62 @@ final class OfflineReserve: ObservableObject {
     started = false
     disconnected = false
     wifi = false
+    restoring?.cancel()
+    restoring = nil
+    coverRetries.removeAll()
+    let previous = files
     files = []
+    covers.removeAll()
+    for file in previous { publishCover(file.track) }
     retryAfter.removeAll()
     try? FileManager.default.removeItem(at: folder)
+  }
+
+  func cover(for track: Track) -> ReserveCover? {
+    guard enabled, !covers.isEmpty, !track.deviceAudio,
+          track.sourceService != "Radio", track.sourceService != "Podcast" else { return nil }
+    if let direct = files.first(where: { $0.track.id == track.id && ReservePolicy.same($0.track, track) }) {
+      return covers[direct.id]
+    }
+    guard let other = files.first(where: {
+      if let v = track.videoId, let w = $0.track.videoId { return v == w }
+      return track.title.caseInsensitiveCompare($0.track.title) == .orderedSame &&
+        track.artist.caseInsensitiveCompare($0.track.artist) == .orderedSame
+    }) else { return nil }
+    return covers[other.id]
+  }
+
+  private func publishCover(_ track: Track) {
+    coverRevision &+= 1
+    let store = ArtworkStore.shared
+    store.artworkUpdates.send((id: track.id, url: store.url(for: track)))
+    AudioPlayer.shared.reserveArtworkChanged(for: track)
+  }
+
+  private func removeCover(_ file: ReserveFile) {
+    try? FileManager.default.removeItem(at: file.coverURL(in: folder))
+    coverRetries[file.id] = nil
+    if covers.removeValue(forKey: file.id) != nil { publishCover(file.track) }
+  }
+
+  private func prepareCover(_ file: ReserveFile) async {
+    let track = file.track
+    let artwork = ArtworkStore.shared
+    let stored = LibraryStore.shared.tracksById[track.id]?.artworkURL ?? ""
+    if artwork.remoteURL(for: track).isEmpty && stored.isEmpty { await artwork.ensure(track) }
+    guard canFill, !Task.isCancelled else { return }
+    let urls = [artwork.remoteURL(for: track), stored, track.artworkURL] + NowPlayingArt.thumbnailCandidates(videoId: track.videoId)
+    let path = file.coverURL(in: folder)
+    guard let art = await ReserveCover.fetch(urls, to: path) else {
+      if !Task.isCancelled { coverRetries[file.id] = Date().addingTimeInterval(180) }
+      return
+    }
+    guard !Task.isCancelled, canFill, files.contains(file) else {
+      if !files.contains(file) { try? FileManager.default.removeItem(at: path) }
+      return
+    }
+    covers[file.id] = art
+    publishCover(track)
   }
 
   func url(for track: Track) -> URL? {
@@ -150,7 +283,10 @@ final class OfflineReserve: ObservableObject {
   private func replace(with next: [ReserveFile]) {
     guard files != next else { return }
     let keep = Set(next.map(\.id))
-    for file in files where !keep.contains(file.id) { try? FileManager.default.removeItem(at: file.url(in: folder)) }
+    for file in files where !keep.contains(file.id) {
+      removeCover(file)
+      try? FileManager.default.removeItem(at: file.url(in: folder))
+    }
     files = next
     try? JSONEncoder().encode(next).write(to: index, options: .atomic)
   }
@@ -167,7 +303,11 @@ final class OfflineReserve: ObservableObject {
   }
 
   func refresh() {
-    guard enabled, started else { return }
+    guard enabled, started, restoring == nil else { return }
+    for file in files {
+      if let image = covers[file.id],
+         (try? image.local.resourceValues(forKeys: [.fileSizeKey]).fileSize) != Int(image.bytes) { removeCover(file) }
+    }
     let store = LibraryStore.shared
     replace(with: files.filter { $0.valid(in: folder) && !store.isDownloaded($0.track) && !MusicStyle.hidden($0.track) })
     guard canFill else { stopFilling(); return }
@@ -183,12 +323,20 @@ final class OfflineReserve: ObservableObject {
     let fm = FileManager.default
     try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
     retryAfter = retryAfter.filter { $0.value > Date() }
+    coverRetries = coverRetries.filter { $0.value > Date() }
     var attempted = Set<String>()
     while canFill, !Task.isCancelled {
       let targets = picks()
       let ordered = targets.compactMap { t in files.first { ReservePolicy.same($0.track, t) } }
       let old = files.filter { !ordered.contains($0) }
       replace(with: ordered + old)
+      // Inclui a migração das músicas prontas do build 66. Nunca transfere
+      // o áudio uma segunda vez por falta de uma imagem.
+      if let missing = ordered.first(where: { covers[$0.id] == nil && coverRetries[$0.id] == nil }) {
+        preparing = true
+        await prepareCover(missing)
+        continue
+      }
       guard let track = targets.first(where: {
         !attempted.contains($0.id) && retryAfter[$0.id] == nil && url(for: $0) == nil
       }) else {
@@ -212,7 +360,7 @@ final class OfflineReserve: ObservableObject {
       }
       var next = files
       next.insert(result, at: min(rank, next.count))
-      while next.count > ReservePolicy.limit || next.reduce(Int64(0), { $0 + $1.bytes }) > ReservePolicy.budget {
+      while next.count > ReservePolicy.limit || next.reduce(Int64(0), { $0 + $1.bytes + (covers[$1.id]?.bytes ?? ReserveCover.limit) }) > ReservePolicy.budget {
         next.removeLast()
       }
       if !next.contains(result) {

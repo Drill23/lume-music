@@ -570,6 +570,13 @@ actor ImagePipeline {
     let session = self.session
     // Decodificação/downsampling em tarefa destacada: não serializa todas as capas no actor.
     let task = Task.detached(priority: .userInitiated) { () -> UIImage? in
+      if u.isFileURL {
+        let folder = URL.cachesDirectory.appendingPathComponent("LumeOfflineReserve", isDirectory: true)
+        guard u.standardizedFileURL.deletingLastPathComponent().path == folder.path,
+              u.pathExtension == "jpg", UUID(uuidString: u.deletingPathExtension().lastPathComponent) != nil,
+              let bytes = try? Data(contentsOf: u) else { return nil }
+        return Self.downsample(bytes, maxPixel: maxPixel)
+      }
       guard let (data, _) = try? await session.data(from: u) else { return nil }
       return Self.downsample(data, maxPixel: maxPixel)
     }

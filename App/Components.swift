@@ -38,6 +38,10 @@ final class ArtworkStore: ObservableObject {
   private var missingArtists: Set<String> = []
 
   func url(for t: Track) -> String {
+    OfflineReserve.shared.cover(for: t)?.local.absoluteString ?? remoteURL(for: t)
+  }
+
+  func remoteURL(for t: Track) -> String {
     if let u = upgraded[t.id] { return u }
     if let stored = LibraryStore.shared.tracksById[t.id]?.artworkURL, !ArtworkResolver.needsUpgrade(stored) { return stored }
     return t.artworkURL
@@ -51,7 +55,7 @@ final class ArtworkStore: ObservableObject {
     if let cover = await ArtworkResolver.shared.albumCover(title: t.title, artist: LibraryStore.mainArtist(t.artist), album: t.album) {
       upgraded[t.id] = cover
       LibraryStore.shared.updateArtwork(cover, for: t.id)
-      artworkUpdates.send((id: t.id, url: cover))
+      artworkUpdates.send((id: t.id, url: url(for: t)))
     }
   }
 

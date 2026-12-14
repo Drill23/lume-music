@@ -1644,6 +1644,14 @@ final class AudioPlayer: ObservableObject {
   /// Capa → paleta → arte da tela de bloqueio → capa animada. Ordem da imagem para o sistema:
   /// arte resolvida (ArtworkStore) → `artworkURL` da faixa → miniatura do vídeo (recortada quadrada) → arte padrão do Lume.
   /// Na troca de faixa a capa nova que já estiver em cache (ou a padrão) entra NA HORA; a real substitui quando chegar.
+  func reserveArtworkChanged(for changed: Track) {
+    guard let track = currentTrack, ReservePolicy.same(track, changed) else { return }
+    let art = ArtworkStore.shared.url(for: track)
+    guard art != currentArtwork else { return }
+    currentArtwork = art
+    beginArtworkPipeline(for: track)
+  }
+
   private func beginArtworkPipeline(for track: Track) {
     artTask?.cancel()
     lockArtTask?.cancel()

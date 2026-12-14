@@ -99,6 +99,10 @@ struct StudioView: UIViewRepresentable {
       p.$queue.combineLatest(p.$currentIndex)
         .sink { [weak self] _ in self?.queueDirty = true }
         .store(in: &subscriptions)
+      OfflineReserve.shared.$coverRevision.dropFirst().sink { [weak self] _ in
+        self?.queueDirty = true
+        self?.oldQueue = ""
+      }.store(in: &subscriptions)
       p.$lyrics.sink { [weak self] _ in self?.lyricsDirty = true }.store(in: &subscriptions)
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { owner.classic() }
@@ -208,7 +212,7 @@ struct StudioView: UIViewRepresentable {
         data["title"] = t.title
         data["artist"] = t.artist
         data["album"] = t.album
-        data["art"] = p.currentArtwork.isEmpty ? t.artworkURL : p.currentArtwork
+        data["art"] = OfflineReserve.shared.cover(for: t)?.web ?? (p.currentArtwork.isEmpty ? t.artworkURL : p.currentArtwork)
         data["source"] = t.sourceService
         data["local"] = store.isDownloaded(t) || t.id.hasPrefix("device_")
         data["live"] = t.sourceService == "Radio"
@@ -221,7 +225,7 @@ struct StudioView: UIViewRepresentable {
           oldQueue = signature
           queueRev += 1
           data["queueRev"] = queueRev
-          data["queue"] = q.map { i,tr -> [Any] in [i,tr.title,tr.artist,tr.artworkURL] }
+          data["queue"] = q.map { i,tr -> [Any] in [i,tr.title,tr.artist,OfflineReserve.shared.cover(for: tr)?.thumbnail ?? tr.artworkURL] }
         }
       }
       if lyricsDirty {
