@@ -291,7 +291,10 @@ private class StudioBridge(val web: WebView,val tv: Boolean,val close: () -> Uni
     var oldQueue = ""
     var queueRev = 0
     private var coverRevision = -1L
-    var lyricKey: Int? = null
+    private var lastLyrics: com.adriano.lumemusic.data.LyricsBundle? = null
+    private var lastOffset = Double.NaN
+    private var lastQueue: List<com.adriano.lumemusic.data.Track>? = null
+    private var lastIndex = -1
     var ticks = 0
     var pending = false
     private var requestedFrame = false
@@ -326,7 +329,11 @@ private class StudioBridge(val web: WebView,val tv: Boolean,val close: () -> Uni
                 "repeat" -> p.repeatMode = p.repeatMode.next
                 "love" -> p.currentTrack?.let { store.toggleFavorite(it) }
                 "seek" -> a.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { p.seek(it.coerceIn(0.0,max(0.0,PlaybackClock.duration))) }
-                "jump" -> p.jumpToQueueIndex(i)
+                "jump" -> {
+                    if (lastQueue === p.queue && lastIndex == p.currentIndex && i > lastIndex && i <= lastIndex + 40)
+                        p.jumpToQueueIndex(i)
+                    else oldQueue = ""
+                }
                 "remove", "move" -> {
                     val args = a.split(",")
                     if (args.size != 3) return@post
@@ -372,6 +379,7 @@ private class StudioBridge(val web: WebView,val tv: Boolean,val close: () -> Uni
             .put("lowPower",eco).put("time",PlaybackClock.currentTime.takeIf { it.isFinite() } ?: 0.0)
             .put("duration",PlaybackClock.duration.takeIf { it.isFinite() && it>0 } ?: 0.0)
             .put("buffer",PlayerHolder.player.bufferedPosition.coerceAtLeast(0)/1000.0)
+            .put("queueLoading",p.radioLoading)
             .put("playing",p.isPlaying).put("loading",p.isLoading).put("liked",t.id in store.favoriteIds)
             .put("shuffle",p.shuffleEnabled).put("repeat",p.repeatMode != RepeatMode.OFF)
             .put("eq",JSONArray(store.effectiveEQGains)).put("xf",store.crossfadeSeconds)
@@ -380,24 +388,27 @@ private class StudioBridge(val web: WebView,val tv: Boolean,val close: () -> Uni
         val next = t.id+"|"+p.currentArtwork
         if (key != next) {
             if (key.isEmpty()) data.put("prefs",prefs.getString("view",""))
-            key=next; ticks=0; lyricKey=null
+            key=next; ticks=0; lastOffset=Double.NaN
             data.put("tv",tv).put("id",t.id).put("title",t.title).put("artist",t.artist).put("album",t.album)
                 .put("source",t.sourceService).put("art",OfflineReserve.cover(t)?.web ?: p.currentArtwork.ifEmpty { t.artworkURL })
                 .put("local",t.deviceAudio || store.isDownloaded(t)).put("live",t.sourceService=="Radio")
         }
         if (ticks++ % 5 == 0) {
-            val q = (p.currentIndex+1).coerceAtLeast(0) until min(p.currentIndex+41,p.queue.size)
-            val signature = p.currentIndex.toString()+q.joinToString("|") { p.queue[it].id }
-            if (oldQueue != signature || coverRevision != OfflineReserve.coverRevision) {
+            if (lastQueue !== p.queue || lastIndex != p.currentIndex || oldQueue.isEmpty() || coverRevision != OfflineReserve.coverRevision) {
+                lastQueue = p.queue
+                lastIndex = p.currentIndex
+                val q = (p.currentIndex+1).coerceAtLeast(0) until min(p.currentIndex+41,p.queue.size)
+                val signature = p.currentIndex.toString()+q.joinToString("|") { p.queue[it].id }
                 coverRevision = OfflineReserve.coverRevision
                 oldQueue = signature
                 data.put("queueRev", ++queueRev)
                 data.put("queue", JSONArray(q.map { i -> p.queue[i].let { JSONArray(listOf(i,it.title,it.artist,OfflineReserve.cover(it)?.thumbnail ?: it.artworkURL)) } }))
             }
             val l = p.lyrics
-            if (lyricKey != l.hashCode()) {
-                lyricKey = l.hashCode()
-                val delta = store.lyricsOffset(t.id)
+            val delta = store.lyricsOffset(t.id)
+            if (lastLyrics !== l || delta != lastOffset) {
+                lastLyrics = l
+                lastOffset = delta
                 data.put("lines",JSONArray(l?.lines.orEmpty().map { JSONArray(listOf(it.time-delta,it.text,it.translated.orEmpty())) })).put("synced",l?.synced==true)
             }
         }

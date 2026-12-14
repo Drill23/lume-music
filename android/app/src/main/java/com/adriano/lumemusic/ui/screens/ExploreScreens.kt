@@ -1,6 +1,7 @@
 package com.adriano.lumemusic.ui.screens
 
 import com.adriano.lumemusic.audio.QueueLogic
+import com.adriano.lumemusic.data.MusicStyle
 import com.adriano.lumemusic.i18n.L
 import com.adriano.lumemusic.i18n.N
 import com.adriano.lumemusic.ui.Chrome
@@ -531,7 +532,7 @@ fun GenreHubScreen(genre: MusicGenre, bottomInset: Dp) {
     com.adriano.lumemusic.ui.RegisterScrollTop(listState)
     Box(Modifier.fillMaxSize()) {
         val h = remember(hub, sertanejoSub) { androidx.compose.runtime.derivedStateOf { hub?.let { b ->
-            b.copy(topSongs = b.topSongs.filter { com.adriano.lumemusic.data.MusicStyle.visibleInChart(it, genre.id, sertanejoSub) })
+            b.copy(topSongs = b.topSongs.mapNotNull { MusicStyle.chartTrack(it, genre.id, sertanejoSub) })
         } } }.value
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottomInset), verticalArrangement = Arrangement.spacedBy(26.dp)) {
             item {
@@ -568,12 +569,12 @@ fun GenreHubScreen(genre: MusicGenre, bottomInset: Dp) {
                     if (loadingUnheard && unheardItems.isEmpty()) {
                         ExploreSkeleton()
                     } else if (unheardItems.isNotEmpty()) {
-                        val trs = unheardItems.map { it.track }
+                        val trs = unheardItems.mapNotNull { MusicStyle.chartTrack(it.track, genre.id, sertanejoSub) }
                         PlayShuffleRow(trs, L("Inéditas · {0}", if (isSertanejo && sertanejoSub != com.adriano.lumemusic.data.SertanejoSubgenre.ALL) sertanejoSub.label() else L(genre.title)))
-                        unheardItems.take(10).forEach { itItem ->
+                        trs.take(10).forEach { tr ->
                             Column {
-                                TrackRow(itItem.track, queue = trs, source = QueueLogic.QueueSource.GENRE_CHART)
-                                Text(itItem.reason, style = Theme.font(11.5f, FontWeight.Medium, Theme.accent), modifier = Modifier.padding(start = 82.dp, bottom = 3.dp))
+                                TrackRow(tr, queue = trs, source = QueueLogic.QueueSource.GENRE_CHART)
+                                Text(unheardItems.first { it.track.id == tr.id }.reason, style = Theme.font(11.5f, FontWeight.Medium, Theme.accent), modifier = Modifier.padding(start = 82.dp, bottom = 3.dp))
                             }
                         }
                     }

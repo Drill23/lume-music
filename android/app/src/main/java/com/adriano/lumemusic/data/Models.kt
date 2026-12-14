@@ -17,6 +17,7 @@ data class Track(
     val animatedArtworkURL: String? = null,
     val sourceService: String = "Lume",
     val isExplicit: Boolean = false,
+    val radioGenre: String? = null,
 ) {
     val deviceAudio: Boolean get() = id.startsWith("device_") || sourceService == "Aparelho"
     val searchQuery: String get() = if (artist.isEmpty()) title else "$title $artist"

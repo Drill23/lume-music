@@ -109,7 +109,7 @@ object AudioPlayer {
     private var radioMetadataJob: Job? = null
     @Volatile private var lastExoMetaAtMs = 0L
     private var radioJobGen = 0
-    private var radioFetching = false
+    private var fetchingGeneration: Int? = null
     /** A música que a pessoa escolheu para começar (modo "única + rádio"): ancora o estilo da rádio. Null = fila de lista (a âncora vira a última da lista). */
     private var radioAnchor: Track? = null
     /** A rádio está buscando faixas agora (a Fila mostra "Buscando músicas parecidas…"). */
@@ -554,13 +554,15 @@ object AudioPlayer {
     fun play(track: Track, list: List<Track>? = null, context: String? = null, reserve: Boolean = false) {
         if (MusicStyle.hidden(track)) { errorToast = L("Artista bloqueado"); return }
         reserveQueue = reserve
-        if (!list.isNullOrEmpty()) radioAnchor = null   // lista em ordem: quando acabar, a âncora é a última faixa dela
+        radioAnchor = track.takeIf { it.radioGenre != null }
         if (context != null) contextTitle = context else if (list == null || list.size == 1) contextTitle = ""
         LibraryStore.register(track)
         if (!list.isNullOrEmpty()) {
             LibraryStore.registerAll(list)
             // sem repetidas (por id e por título|artista); a faixa escolhida sempre fica
-            val clean = QueueLogic.dedupe(if (list.any { it.id == track.id }) list else listOf(track) + list, track).filterNot(MusicStyle::hidden)
+            val chart = !reserve && !localOnly && track.radioGenre != null
+            val clean = QueueLogic.dedupe(if (list.any { it.id == track.id }) list else listOf(track) + list, track)
+                .filter { !MusicStyle.hidden(it) && (!chart || it.radioGenre == track.radioGenre) }
             originalQueue = clean
             if (shuffleState) {
                 queue = QueueLogic.shuffledFresh(clean, track)
@@ -976,6 +978,7 @@ object AudioPlayer {
         fadeJob?.cancel(); fadeJob = null
         if (origin != QueueLogic.Origin.AUTO || !auxCrossfading) cancelDualDeckCrossfade()
         radioJob?.cancel(); radioJob = null
+        radioLoading = false
         radioMetadataJob?.cancel(); radioMetadataJob = null
         liveRadioNowPlaying = null
         lastExoMetaAtMs = 0L
@@ -1093,7 +1096,7 @@ object AudioPlayer {
         }
         saveSession()
         if (track.sourceService != "Radio" && track.sourceService != "Podcast") {
-            if (!track.deviceAudio && autoplayRadio && !localOnly && !reserveQueue && queue.size - currentIndex <= 3) {
+            if (!track.deviceAudio && autoplayRadio && !localOnly && !reserveQueue && repeatMode == RepeatMode.OFF && queue.size - currentIndex - 1 <= 8) {
                 val gen = playGeneration
                 radioJobGen = gen
                 radioJob = scope.launch { appendRadio(track, gen) }
@@ -1392,29 +1395,54 @@ object AudioPlayer {
     }
 
     private suspend fun appendRadio(track: Track, gen: Int = playGeneration) {
-        if (gen != playGeneration || localOnly || reserveQueue) return
-        if (radioFetching) return
-        radioFetching = true
+        if (gen != playGeneration || localOnly || reserveQueue || !autoplayRadio || repeatMode != RepeatMode.OFF) return
+        if (fetchingGeneration == gen) return
+        fetchingGeneration = gen
         radioLoading = true
         try {
-            // Nada que já tocou nesta sessão, nas últimas 200 dos recentes ou que já está na fila.
-            val exclude = HashSet<String>(playedKeys)
-            for (t in LibraryStore.recentTracks.take(200)) exclude.add(QueueLogic.key(t))
-            for (t in queue) exclude.add(QueueLogic.key(t))
-            val recent = history.recent(8).filter { it.id != track.id }
-            val tail = queue.takeLast(3).map { QueueLogic.primaryArtistKey(it.artist) }
-            // artistas da parada do país da pessoa: desempate a favor deles
-            val chartKeys = HashSet<String>()
-            com.adriano.lumemusic.ui.AppModel.feed?.topArtists?.forEach { chartKeys.add(QueueLogic.primaryArtistKey(it.name)) }
-            com.adriano.lumemusic.ui.HomeStore.homeList?.songs?.forEach { chartKeys.add(QueueLogic.primaryArtistKey(it.artist)) }
-            // âncora = a música escolhida (modo única) ou, numa lista que acabou, a última faixa dela
             val anchor = radioAnchor ?: queue.lastOrNull() ?: track
             radioAnchor = anchor
-            val more = SmartRadio.nextBatch(track, anchor, recent, exclude, tail, { youtubeMix(track) }, chartKeys)
-            // Se o usuário já trocou de música/fila enquanto a rádio buscava, as sugestões desta faixa não entram na fila nova.
-            if (gen != playGeneration || localOnly || reserveQueue) return
-            val fresh = QueueLogic.freshOnly(queue, MusicStyle.follow(anchor, more))
-            if (fresh.isNotEmpty()) { LibraryStore.registerAll(fresh); queue = queue + fresh }   // entram no fim, na ordem coerente (sem embaralhar)
-        } finally { radioFetching = false; radioLoading = false }
+            val style = MusicStyle.station(anchor)
+            val more = if (style != null) {
+                val snapshot = queue
+                val index = currentIndex
+                val recent = LibraryStore.recentTracks.take(60)
+                kotlinx.coroutines.withContext(Dispatchers.Default) {
+                    SmartRadio.stationBatch(style, anchor, snapshot, index, recent)
+                }
+            } else {
+                val exclude = HashSet<String>(playedKeys.toList().takeLast(100))
+                for (t in LibraryStore.recentTracks.take(60)) exclude.add(QueueLogic.key(t))
+                for (t in queue.takeLast(110)) exclude.add(QueueLogic.key(t))
+                val recent = history.recent(8).filter { it.id != track.id }
+                val tail = queue.takeLast(3).map { QueueLogic.primaryArtistKey(it.artist) }
+                // artistas da parada do país da pessoa: desempate a favor deles
+                val chartKeys = HashSet<String>()
+                com.adriano.lumemusic.ui.AppModel.feed?.topArtists?.forEach { chartKeys.add(QueueLogic.primaryArtistKey(it.name)) }
+                com.adriano.lumemusic.ui.HomeStore.homeList?.songs?.forEach { chartKeys.add(QueueLogic.primaryArtistKey(it.artist)) }
+                val candidates = SmartRadio.nextBatch(track, anchor, recent, exclude, tail, { youtubeMix(track) }, chartKeys)
+                MusicStyle.follow(anchor, candidates)
+            }
+            if (gen != playGeneration || localOnly || reserveQueue || !autoplayRadio || repeatMode != RepeatMode.OFF) return
+            val fresh = SmartRadio.freshAudio(queue.drop(currentIndex.coerceAtLeast(0)), more)
+            if (fresh.isEmpty()) return
+            val ids = fresh.mapTo(hashSetOf()) { it.id }
+            val trim = maxOf(currentIndex - 96, queue.take(currentIndex).indexOfLast { it.id in ids } + 1)
+            if (trim > 0) {
+                val retired = queue.take(trim).mapTo(hashSetOf()) { it.id }
+                originalQueue = originalQueue.filterNot { it.id in retired }
+                currentIndex -= trim
+            }
+            LibraryStore.registerAll(fresh)
+            queue = queue.drop(trim) + fresh
+            originalQueue = originalQueue + fresh
+            saveSession()
+            scheduleNextTrackPrefetch()
+        } finally {
+            if (fetchingGeneration == gen) {
+                fetchingGeneration = null
+                radioLoading = false
+            }
+        }
     }
 }

@@ -2,6 +2,7 @@ package com.adriano.lumemusic.engine
 
 import com.adriano.lumemusic.audio.QueueLogic
 import com.adriano.lumemusic.data.Track
+import com.adriano.lumemusic.data.MusicStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -178,6 +179,37 @@ object RadioLogic {
  * parecidos com o que a pessoa está ouvindo (API pública de catálogo, a mesma das sugestões do Tocando agora).
  */
 object SmartRadio {
+    private val cursor = mutableMapOf<String, Int>()
+
+    suspend fun stationBatch(style: String, anchor: Track, queue: List<Track>, index: Int, recent: List<Track>): List<Track> = coroutineScope {
+        val artists = synchronized(cursor) {
+            val offset = cursor[style] ?: kotlin.random.Random.nextInt(1000)
+            MusicStyle.artists(style, offset).also { cursor[style] = offset + it.size }
+        }
+        val hits = artists.map { artist -> async { MusicEngine.searchSongs(artist, 20) } }.awaitAll().flatten()
+        stationPage(style, anchor, hits.shuffled(), queue, index, recent)
+    }
+
+    fun freshAudio(queue: List<Track>, extra: List<Track>): List<Track> {
+        val audio = queue.mapNotNullTo(hashSetOf()) { it.videoId }
+        return QueueLogic.freshOnly(queue, extra.filterNot(MusicStyle::hidden)).filter { it.videoId == null || audio.add(it.videoId) }
+    }
+
+    fun stationPage(style: String, anchor: Track, hits: List<Track>, queue: List<Track>, index: Int, recent: List<Track>): List<Track> {
+        val clean = hits.filter {
+            it.title.isNotBlank() && it.artist.isNotBlank() && MusicStyle.genre(it) == style &&
+                !RadioLogic.isUnwanted(it.title, anchor.title)
+        }
+        val pool = freshAudio(queue + recent, clean).ifEmpty { freshAudio(queue, clean) }.ifEmpty {
+            // Recycle only verified, played tracks if all new results were exhausted.
+            val past = queue.take(index.coerceAtLeast(0)).filter { MusicStyle.station(it) == style }
+            freshAudio(queue.drop(index.coerceAtLeast(0)), past.take(30))
+        }
+        val tail = queue.takeLast(3).map { QueueLogic.primaryArtistKey(it.artist) }
+        return RadioLogic.interleave(pool.map { RadioCandidate(it, null, RadioSource.MIX) }, anchor, tail, RadioLogic.BATCH)
+            .map { it.track }.ifEmpty { pool.take(1) }
+    }
+
     private const val RELATED_TTL = 6 * 3_600_000L
     private const val LIST_TTL = 20 * 60_000L
 

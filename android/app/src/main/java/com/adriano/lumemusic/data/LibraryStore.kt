@@ -381,7 +381,7 @@ object LibraryStore {
     fun register(track: Track) {
         val existing = tracksById[track.id]
         if (existing == null) {
-            tracksById = tracksById + (track.id to track)
+            tracksById = tracksById + (track.id to track.copy(radioGenre = null))
             return
         }
         var e = existing
@@ -401,7 +401,7 @@ object LibraryStore {
         val m = tracksById.toMutableMap()
         for (t in tracks) {
             val ex = m[t.id]
-            if (ex == null) m[t.id] = t
+            if (ex == null) m[t.id] = t.copy(radioGenre = null)
             else {
                 var e = ex
                 if (e.videoId == null && t.videoId != null) e = e.copy(videoId = t.videoId)

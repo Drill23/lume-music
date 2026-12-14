@@ -6,7 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import java.text.Normalizer
 import kotlinx.serialization.json.Json
 
-/** Same artist, genre and energy vocabulary as iPhone and Windows. No audio analysis or radio changes. */
+/** Same artist, genre and energy vocabulary as iPhone and Windows. */
 object MusicStyle {
     private var rules = emptyMap<String, Map<String, List<String>>>()
     private val spaces = Regex("[^\\p{L}\\p{N}\\p{M}]+")
@@ -47,6 +47,23 @@ object MusicStyle {
         if (genres.size > 1) return "conflict"
         return genres.firstOrNull()
     }
+    // Only a validated genre chart can classify a song with an unknown artist.
+    fun chartTrack(t: Track, id: String, sub: SertanejoSubgenre): Track? {
+        if (!visibleInChart(t, id, sub)) return null
+        val style = genre(t)
+        return when {
+            id == "sertanejo" -> if (style == null || style.startsWith("sertanejo_")) t.copy(radioGenre = style) else null
+            id !in rules["artists"].orEmpty() -> t
+            style == null || style == id -> t.copy(radioGenre = id)
+            else -> null
+        }
+    }
+    fun station(t: Track): String? = (t.radioGenre ?: genre(t))?.takeIf { it in rules["artists"].orEmpty() }
+    fun artists(style: String, offset: Int): List<String> {
+        val names = rules["artists"]?.get(style).orEmpty().filter { it.length > 2 }
+        return List(minOf(5, names.size)) { names[(offset + it) % names.size] }
+    }
+
     fun energy(t: Track): Int {
         val tags = matches("energy",t.title+" "+t.album)
         return when { "soft" in tags -> -1; "up" in tags -> 1; else -> 0 }

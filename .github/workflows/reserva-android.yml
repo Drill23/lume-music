@@ -1,7 +1,7 @@
 name: Testar reserva no emulador Android
 on:
   push:
-    branches: [test/capas-8.0.4-67]
+    branches: [test/radio-8.0.4-68]
     paths: ['android/**', 'scripts/ci/ReserveDeviceTest.kt', '.github/workflows/reserva-android.yml']
 permissions:
   contents: read
