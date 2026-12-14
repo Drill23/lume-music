@@ -1,0 +1,40 @@
+name: Lume Android celular 8.0.4
+on:
+  push:
+    branches: [test/offline-8.0.4]
+    paths: ['android/**', '.github/workflows/android-804.yml']
+permissions:
+  contents: read
+jobs:
+  celular:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: APK isolado para teste
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          sed -i 's/>Lume Music<\//>Lume Music Teste<\//' app/src/main/res/values/strings.xml
+          ./gradlew --no-daemon assembleDebug
+          apk=$(find app/build/outputs/apk/debug -name '*.apk' | head -1)
+          bin=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$bin/apksigner" verify --verbose "$apk"
+          "$bin/aapt" dump badging "$apk" | grep -E '^package:|^application-label:|^native-code:'
+          sha256sum "$apk" | tee app/build/outputs/apk/debug/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lume-Android
+          path: |
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/apk/debug/SHA256.txt
+          retention-days: 1
+      - name: Testes Android
+        working-directory: android
+        run: ./gradlew --no-daemon testDebugUnitTest

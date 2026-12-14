@@ -191,10 +191,36 @@ object MusicEngine {
         if (track.deviceAudio) return null
         track.videoId?.takeIf { it.length == 11 }?.let { return it }
         videoIdCache[track.id]?.let { return it }
-        val hits = searchSongs(track.searchQuery, 5)
-        val best = hits.firstOrNull { it.videoId != null }?.videoId
+        val hits = searchSongs(track.searchQuery, 12)
+        var best = matchingVideoId(track, hits)
+        if (best == null) {
+            val query = (DiscText.searchTitle(track.title) + " " + com.adriano.lumemusic.data.LibraryStore.mainArtist(track.artist)).trim()
+            if (query.isNotEmpty() && query != track.searchQuery) best = matchingVideoId(track, searchSongs(query, 12))
+        }
+        if (best == null && (track.artist.isEmpty() || track.sourceService in listOf("Lista", "Arquivo"))) {
+            best = hits.firstOrNull()?.videoId
+        }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         if (best != null) { trimMap(videoIdCache); videoIdCache[track.id] = best }
         return best
+    }
+
+    // Mesma proteção do iPhone 8.0.3. Mantém números no título, inclusive Resenha 011 e 062.
+    internal fun matchingVideoId(track: Track, hits: List<Track>): String? {
+        val title = com.adriano.lumemusic.audio.QueueLogic.baseTitle(track.title)
+        var winner: String? = null
+        var score = -1
+        for (hit in hits) {
+            val vid = hit.videoId?.takeIf { it.length == 11 } ?: continue
+            val exact = track.title.equals(hit.title, ignoreCase = true)
+            if (!exact && (title.isEmpty() || title != com.adriano.lumemusic.audio.QueueLogic.baseTitle(hit.title))) continue
+            val artist = DiscText.artistMatches(track.artist, hit.artist)
+            val length = track.duration > 0 && hit.duration > 0 && kotlin.math.abs(track.duration - hit.duration) <= 4
+            if (!artist && track.artist.isNotEmpty() && !length) continue
+            val candidate = (if (artist) 4 else 0) + (if (length) 2 else 0) + (if (exact) 1 else 0)
+            if (candidate > score) { score = candidate; winner = vid }
+        }
+        return winner
     }
 
     fun invalidateStream(videoId: String) { streamCache.remove(videoId) }

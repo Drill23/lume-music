@@ -286,13 +286,18 @@ object DownloadManager {
         refreshCounts()
     }
 
-    private suspend fun fetchToFile(url: String, headers: Map<String, String>, part: File, onProgress: (Double) -> Unit): Pair<Long, String?> {
+    internal suspend fun fetchToFile(url: String, headers: Map<String, String>, part: File, reserveNetwork: android.net.Network? = null, onProgress: (Double) -> Unit): Pair<Long, String?> {
         val rb = Request.Builder().url(url)
         for ((k, v) in headers) rb.header(k, v)
         // Sem cabeçalho Range o YouTube estrangula o áudio puro (itag 140); com "bytes=0-" vem em velocidade total.
         rb.header("Range", "bytes=0-")
         val client = DiscNet.client.newBuilder()
-            .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS).callTimeout(0, java.util.concurrent.TimeUnit.SECONDS).build()
+            .apply {
+                // Um socket desta rede não migra para dados móveis quando o Wi-Fi cai.
+                if (reserveNetwork != null) socketFactory(reserveNetwork.socketFactory)
+            }
+            .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .callTimeout(if (reserveNetwork != null) 150L else 0L, java.util.concurrent.TimeUnit.SECONDS).build()
         val call = client.newCall(rb.build())
         val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) call.cancel() }
         try {
@@ -301,6 +306,7 @@ object DownloadManager {
                 val body = resp.body ?: throw java.io.IOException(L("sem corpo"))
                 val contentType = resp.header("Content-Type")
                 val total = body.contentLength()
+                if (reserveNetwork != null && total > ReservePolicy.FILE_LIMIT) throw java.io.IOException("limit")
                 var written = 0L
                 var lastReport = 0L
                 part.outputStream().use { out ->
@@ -310,12 +316,16 @@ object DownloadManager {
                             coroutineContext.ensureActive()
                             val n = input.read(buf)
                             if (n < 0) break
+                            if (reserveNetwork != null && written + n > ReservePolicy.FILE_LIMIT) throw java.io.IOException("limit")
                             out.write(buf, 0, n)
                             written += n
                             val now = System.nanoTime()
                             if (total > 0 && now - lastReport > 150_000_000L) { lastReport = now; onProgress(written.toDouble() / total) }
                         }
                     }
+                }
+                if (reserveNetwork != null && !ReservePolicy.complete(resp.code, resp.header("Content-Range"), written, total)) {
+                    throw java.io.IOException("partial")
                 }
                 if (total > 0 && written < (total * 95L) / 100L) { part.delete(); throw java.io.IOException(L("incompleto")) }
                 return written to contentType

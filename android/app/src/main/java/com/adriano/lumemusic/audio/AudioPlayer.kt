@@ -24,6 +24,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.adriano.lumemusic.data.ArtworkStore
 import com.adriano.lumemusic.data.LibraryStore
+import com.adriano.lumemusic.data.OfflineReserve
 import com.adriano.lumemusic.data.LyricsBundle
 import com.adriano.lumemusic.data.RepeatMode
 import com.adriano.lumemusic.data.SleepTimerOption
@@ -124,6 +125,10 @@ object AudioPlayer {
     private var auxPrewarmedTrackId: String? = null
     /** ID resolvido em LibraryStore quando a faixa atual está tocando de arquivo local offline. */
     private var playingLocalTrackId: String? = null
+    private var playingReserve: File? = null
+    private var reserveQueue = false
+    private val localOnly get() = LibraryStore.offlineMode || OfflineReserve.disconnected
+    private fun availableLocally(t: Track) = t.deviceAudio || LibraryStore.isDownloaded(t) || OfflineReserve.file(t) != null
     private var auxCrossfading = false
     private var started = false
 
@@ -341,7 +346,7 @@ object AudioPlayer {
             p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
             p.currentMediaItem?.mediaId == current.id && !auxCrossfading &&
             current.sourceService != "Podcast" && current.sourceService != "Radio" &&
-            !current.deviceAudio && playingLocalTrackId == null && !LibraryStore.offlineMode
+            !current.deviceAudio && playingLocalTrackId == null && playingReserve == null && !localOnly
         val now = SystemClock.elapsedRealtime()
         val stuckAtZero = startup.stalled(now, p.currentPosition, activeSong &&
             (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_BUFFERING))
@@ -519,7 +524,12 @@ object AudioPlayer {
      */
     fun playSingle(track: Track, fallbackList: List<Track>? = null, context: String? = null) {
         if (MusicStyle.hidden(track)) { errorToast = L("Artista bloqueado"); return }
-        if (track.deviceAudio || !autoplayRadio || LibraryStore.offlineMode) { play(track, fallbackList, context); return }
+        reserveQueue = false
+        if (track.deviceAudio || !autoplayRadio || localOnly) {
+            val localList = if (OfflineReserve.enabled && localOnly) fallbackList?.filter(::availableLocally) else fallbackList
+            play(track, localList, context)
+            return
+        }
         LibraryStore.register(track)
         contextTitle = context ?: ("Parecidas com " + track.title)   // chave em português, traduzida na tela (contextLabel)
         radioAnchor = track
@@ -532,8 +542,9 @@ object AudioPlayer {
         if (source.continuesList) play(track, queue, context) else playSingle(track, queue, context)
     }
 
-    fun play(track: Track, list: List<Track>? = null, context: String? = null) {
+    fun play(track: Track, list: List<Track>? = null, context: String? = null, reserve: Boolean = false) {
         if (MusicStyle.hidden(track)) { errorToast = L("Artista bloqueado"); return }
+        reserveQueue = reserve
         if (!list.isNullOrEmpty()) radioAnchor = null   // lista em ordem: quando acabar, a âncora é a última faixa dela
         if (context != null) contextTitle = context else if (list == null || list.size == 1) contextTitle = ""
         LibraryStore.register(track)
@@ -627,7 +638,7 @@ object AudioPlayer {
                 return
             }
             val longPause = pausedAtMs > 0 && SystemClock.elapsedRealtime() - pausedAtMs > LONG_PAUSE_MS
-            if (longPause && cur != null && player.playbackState != Player.STATE_ENDED && !LibraryStore.isDownloaded(cur)) {
+            if (longPause && cur != null && player.playbackState != Player.STATE_ENDED && !availableLocally(cur)) {
                 // Pausada há mais de 5 min: o endereço do áudio pode ter expirado; reabre no mesmo ponto (usa o cache se ainda vale).
                 beginPlayback(cur, posMs)
                 pausedAtMs = 0L
@@ -670,7 +681,7 @@ object AudioPlayer {
             } else currentIndex = 0
             startCurrentTrack(origin)
         }
-        else if (autoplayRadio) {
+        else if (autoplayRadio && !reserveQueue && !localOnly) {
             val cur = currentTrack
             if (cur != null && !cur.deviceAudio && cur.sourceService != "Podcast" && cur.sourceService != "Radio") {
                 // Um avanço pendente por vez (crossfade + fim natural da faixa não podem disparar dois), e só vale
@@ -870,14 +881,16 @@ object AudioPlayer {
         val resolvedDlId = if (liveRadioUrl == null) LibraryStore.resolvedDownloadedId(track) else null
         val localFile = resolvedDlId?.let { LibraryStore.localAudioFile(it) }
         val local = localFile != null && localFile.exists() && localFile.length() > 4096L
+        val cached = if (local) null else OfflineReserve.file(track)
         val uri = when {
             track.deviceAudio -> StreamResolver.uriFor(track)
             liveRadioUrl != null -> android.net.Uri.parse(liveRadioUrl)
             local -> File(localFile!!.path).toUri()
+            cached != null -> cached.toUri()
             podcastUrl != null -> android.net.Uri.parse(podcastUrl)
             else -> StreamResolver.uriFor(track)
         }
-        return MediaItem.Builder().setMediaId(track.id).setUri(uri).setTag(if (!local && !track.deviceAudio && liveRadioUrl == null && podcastUrl == null) "online-song" else "other").setMediaMetadata(buildMetadata(track)).build()
+        return MediaItem.Builder().setMediaId(track.id).setUri(uri).setTag(if (!local && cached == null && !track.deviceAudio && liveRadioUrl == null && podcastUrl == null) "online-song" else "other").setMediaMetadata(buildMetadata(track)).build()
     }
 
     /** Atualiza apenas metadados/capa mantendo a URI atual do ExoPlayer (nunca reinicia a música se ela acabou de ser baixada). */
@@ -982,15 +995,19 @@ object AudioPlayer {
         if (resolvedDlId != null && !hasLocalFile) {
             LibraryStore.removeDownload(resolvedDlId)
         }
+        playingReserve = if (hasLocalFile) null else OfflineReserve.file(track)
         if (track.deviceAudio) {
             currentBitrateLabel = L("Arquivo do aparelho")
         } else if (hasLocalFile) {
             playingLocalTrackId = resolvedDlId
             currentBitrateLabel = if (track.sourceService == "Podcast") L("Offline · Podcast") else L("Offline · AAC")
+        } else if (playingReserve != null) {
+            currentBitrateLabel = L("Reserva offline")
         } else {
-            if (LibraryStore.offlineMode) {
+            if (localOnly) {
                 isLoading = false; isPlaying = false
-                errorToast = L("Modo offline ativo. Baixe “{0}” para ouvir sem internet.", track.title)
+                errorToast = if (OfflineReserve.enabled) L("Esta faixa está fora da reserva e dos downloads.")
+                    else L("Modo offline ativo. Baixe “{0}” para ouvir sem internet.", track.title)
                 player.stop()
                 player.clearMediaItems()
                 return
@@ -1058,7 +1075,7 @@ object AudioPlayer {
         }
         saveSession()
         if (track.sourceService != "Radio" && track.sourceService != "Podcast") {
-            if (!track.deviceAudio && autoplayRadio && queue.size - currentIndex <= 3) {
+            if (!track.deviceAudio && autoplayRadio && !localOnly && !reserveQueue && queue.size - currentIndex <= 3) {
                 val gen = playGeneration
                 radioJobGen = gen
                 radioJob = scope.launch { appendRadio(track, gen) }
@@ -1129,7 +1146,9 @@ object AudioPlayer {
     private fun beginPlayback(track: Track, positionMs: Long) {
         startup.reset()
         bufferingSince = 0L
-        player.setMediaItem(buildItem(track), positionMs)
+        val item = buildItem(track)
+        playingReserve = if (playingLocalTrackId == null && item.localConfiguration?.uri?.scheme == "file") OfflineReserve.file(track) else null
+        player.setMediaItem(item, positionMs)
         player.playbackParameters = PlaybackParameters(playbackRate, if (abs(varispeed - 1f) < 0.001f) 1f else varispeed)
         val base = baseVolume()
         fadeJob?.cancel(); fadeJob = null
@@ -1162,11 +1181,17 @@ object AudioPlayer {
         val tries = errorRetries[track.id] ?: 0
         // Auto-cura offline: se o arquivo local falhou no ExoPlayer, remove o download corrompido
         // e cai automaticamente para o stream online (quando não está em modo offline).
+        playingReserve?.let { bad ->
+            playingReserve = null
+            OfflineReserve.discard(bad)
+            if (localOnly) { failPlayback(); return }
+            currentBitrateLabel = "AAC"
+        }
         val badLocalId = playingLocalTrackId
         if (badLocalId != null) {
             playingLocalTrackId = null
             LibraryStore.removeDownload(badLocalId)
-            if (!LibraryStore.offlineMode && tries < QueueLogic.MAX_EARLY_END_RETRIES) {
+            if (!localOnly && tries < QueueLogic.MAX_EARLY_END_RETRIES) {
                 errorRetries[track.id] = tries + 1
                 val pos = maxOf(player.currentPosition, (PlaybackClock.currentTime * 1000).toLong()).coerceAtLeast(0L)
                 beginPlayback(track, pos)
@@ -1178,7 +1203,7 @@ object AudioPlayer {
             saveSession()
             return
         }
-        if (!LibraryStore.isDownloaded(track) && tries < QueueLogic.MAX_EARLY_END_RETRIES) {
+        if ((!localOnly || OfflineReserve.file(track) != null) && !LibraryStore.isDownloaded(track) && tries < QueueLogic.MAX_EARLY_END_RETRIES) {
             // Continua da POSIÇÃO atual com o stream resolvido de novo; nunca pula para a próxima por erro.
             errorRetries[track.id] = tries + 1
             track.videoId?.let { MusicEngine.reportStreamFailed(it) }
@@ -1211,7 +1236,7 @@ object AudioPlayer {
             if (track.sourceService == "Podcast") {
                 val finalDur = maxOf(durSec, posSec, 20.0)
                 com.adriano.lumemusic.ui.screens.PodcastStore.recordProgress(track.id, finalDur, finalDur, forceSave = true)
-            } else if (track.sourceService != "Radio" && QueueLogic.endedTooEarly(posSec, durSec)) {
+            } else if (playingReserve == null && track.sourceService != "Radio" && QueueLogic.endedTooEarly(posSec, durSec)) {
                 // "Fim da faixa" antes da hora (stream que expirou/caiu): não avança; resolve de novo e continua do ponto (até 2 vezes).
                 val n = earlyEndRetries[track.id] ?: 0
                 if (n < QueueLogic.MAX_EARLY_END_RETRIES && !LibraryStore.isDownloaded(track)) {
@@ -1302,13 +1327,13 @@ object AudioPlayer {
     private fun scheduleNextTrackPrefetch() {
         prefetchJob?.cancel()
         val nextIdx = currentIndex + 1
-        if (nextIdx >= queue.size || LibraryStore.offlineMode) return
+        if (nextIdx >= queue.size || localOnly || reserveQueue) return
         val next = queue[nextIdx]
         prefetchJob = scope.launch(Dispatchers.IO) {
             delay(3500)
             if (next.deviceAudio || next.sourceService in listOf("Radio", "Podcast")) return@launch
             ArtworkStore.ensure(next)
-            if (!LibraryStore.isDownloaded(next)) {
+            if (!availableLocally(next) && !localOnly) {
                 MusicEngine.resolveVideoId(next)?.let { vid ->
                     launch(Dispatchers.Main) { LibraryStore.updateVideoId(vid, next.id) }
                     MusicEngine.resolveStream(vid)?.loudnessDb?.let { LoudnessStore.put(next.id, it) }
@@ -1349,7 +1374,7 @@ object AudioPlayer {
     }
 
     private suspend fun appendRadio(track: Track, gen: Int = playGeneration) {
-        if (gen != playGeneration) return
+        if (gen != playGeneration || localOnly || reserveQueue) return
         if (radioFetching) return
         radioFetching = true
         radioLoading = true
@@ -1369,7 +1394,7 @@ object AudioPlayer {
             radioAnchor = anchor
             val more = SmartRadio.nextBatch(track, anchor, recent, exclude, tail, { youtubeMix(track) }, chartKeys)
             // Se o usuário já trocou de música/fila enquanto a rádio buscava, as sugestões desta faixa não entram na fila nova.
-            if (gen != playGeneration) return
+            if (gen != playGeneration || localOnly || reserveQueue) return
             val fresh = QueueLogic.freshOnly(queue, MusicStyle.follow(anchor, more))
             if (fresh.isNotEmpty()) { LibraryStore.registerAll(fresh); queue = queue + fresh }   // entram no fim, na ordem coerente (sem embaralhar)
         } finally { radioFetching = false; radioLoading = false }

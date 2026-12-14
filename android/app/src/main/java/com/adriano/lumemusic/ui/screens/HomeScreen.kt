@@ -110,6 +110,7 @@ fun HomeScreen(bottomInset: Dp) {
             ) {
                 item { Header() }
                 item { Pills(onMixes = { showMixes = true }) }
+                if (com.adriano.lumemusic.data.OfflineReserve.enabled) item { ReserveCard() }
                 item { ContinueSection() }
                 item { NowMix(onMixes = { showMixes = true }) }
                 item { ChartsShowcase() }

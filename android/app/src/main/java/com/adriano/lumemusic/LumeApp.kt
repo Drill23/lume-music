@@ -28,6 +28,9 @@ class LumeApp : Application(), SingletonImageLoader.Factory {
         com.adriano.lumemusic.ui.AppModel.loadPrefs(this)
         LibraryStore.init(this)
         DownloadManager.init(this)
+        if (!com.adriano.lumemusic.link.LumeLink.isTvDevice(this)) {
+            com.adriano.lumemusic.data.OfflineReserve.init(this)
+        }
         com.adriano.lumemusic.ui.HomeStore.init(this)
         Access.init(this)
         AudioPlayer.init(this)

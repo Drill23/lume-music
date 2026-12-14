@@ -263,6 +263,7 @@ fun LibraryScreen(bottomInset: Dp) {
                         }
                     }
                 }
+                if (com.adriano.lumemusic.data.OfflineReserve.enabled) item { ReserveCard() }
                 item {
                     val totalPlays = remember(store.playCounts) { store.playCounts.values.sum() }
                     val totalMinutes = remember(totalPlays, store.totalListeningSeconds) {

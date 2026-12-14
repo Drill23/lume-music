@@ -435,7 +435,11 @@ fun SettingsScreen(bottomInset: Dp) {
 
             // ARMAZENAMENTO & OFFLINE
             SettingsGroup(L("Armazenamento & Offline")) {
-                SettingsToggleRow("airplane.circle", SettingsTint.sky, L("Modo Offline"), L("Toca apenas músicas baixadas"), s.offlineMode) { s.offlineMode = it }
+                SettingsToggleRow("airplane.circle", SettingsTint.sky, L("Modo Offline"), L("Toca apenas músicas disponíveis no aparelho"), s.offlineMode) { s.offlineMode = it }
+                SettingsDivider()
+                SettingsToggleRow("waveform", SettingsTint.mint, L("Reserva offline"),
+                    L("Guarda até 20 músicas no Wi-Fi (200 MB). Desativar limpa só a reserva."),
+                    com.adriano.lumemusic.data.OfflineReserve.enabled) { com.adriano.lumemusic.data.OfflineReserve.toggle(it) }
                 SettingsDivider()
                 SettingsToggleRow("heart.circle", SettingsTint.pink, L("Baixar curtidas automaticamente"), null, s.autoDownloadFavorites) { s.autoDownloadFavorites = it }
                 SettingsDivider()
