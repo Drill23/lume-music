@@ -1,0 +1,33 @@
+name: Lume iPhone 8.0.3
+on:
+  push:
+    branches: [build/ios-8.0.3]
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Xcode e simulador
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate -q
+      - name: Testes no iPhone
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import sys,json;print(next(i["udid"] for devices in json.load(sys.stdin)["devices"].values() for i in devices if i["name"].startswith("iPhone")))')
+          xcodebuild test -scheme LumeMusic -project LumeMusic.xcodeproj -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -quiet
+      - name: IPA
+        if: always()
+        run: bash scripts/build-ipa.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lume-iPhone
+          path: outputs/*/ios/*
+          retention-days: 3
