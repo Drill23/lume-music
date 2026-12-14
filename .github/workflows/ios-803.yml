@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   iphone:
-    runs-on: macos-26
+    runs-on: ${{ matrix.task == 'IPA' && 'macos-26-intel' || 'macos-26' }}
     strategy:
       fail-fast: false
       matrix:
@@ -20,20 +20,19 @@ jobs:
         run: |
           xcodebuild -version
           xcrun simctl list devices available
-          command -v xcodegen || brew install xcodegen
+          command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           xcodegen generate -q
       - name: Preparar simulador
         if: matrix.task == 'Testes'
         run: |
           udid=$(xcrun simctl list devices available -j | python3 -c 'import sys,json;print(next(i["udid"] for devices in json.load(sys.stdin)["devices"].values() for i in devices if i["name"].startswith("iPhone")))')
           echo "UDID=$udid" >> "$GITHUB_ENV"
-          xcrun simctl boot "$udid" || true
       - name: Compilar testes
         if: matrix.task == 'Testes'
-        run: xcodebuild build-for-testing -scheme LumeMusic -project LumeMusic.xcodeproj -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/sim -quiet
+        run: xcodebuild build-for-testing -scheme LumeMusic -project LumeMusic.xcodeproj -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO -quiet
       - name: Testes no iPhone
         if: matrix.task == 'Testes'
-        run: xcodebuild test-without-building -scheme LumeMusic -project LumeMusic.xcodeproj -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/sim -parallel-testing-enabled NO
+        run: xcodebuild test-without-building -scheme LumeMusic -project LumeMusic.xcodeproj -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO
       - name: IPA
         if: matrix.task == 'IPA'
         run: bash scripts/build-ipa.sh
