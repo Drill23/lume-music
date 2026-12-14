@@ -1,0 +1,37 @@
+name: Simular troca rápida, fim da faixa e rádio no iPhone
+on:
+  push:
+    branches: [test/ios-radio-803]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Simulador
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import sys,json;print(next(i["udid"] for devices in json.load(sys.stdin)["devices"].values() for i in devices if i["name"].startswith("iPhone")))')
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid" || true
+          command -v xcodegen || brew install xcodegen
+      - name: Preparar respostas locais e três áudios distintos apenas na cópia do simulador
+        run: |
+          sed -i '' '/let cfg = URLSessionConfiguration.default/a\
+              cfg.protocolClasses = [RadioFixtures.self] + (cfg.protocolClasses ?? [])
+          ' App/MusicEngine.swift App/ArtworkResolver.swift
+          python3 - <<'PY'
+          import math, struct, wave
+          for i in [1,2,3]:
+            with wave.open('App/radio%d.wav'%i, 'wb') as wav:
+              wav.setparams((1,2,22050,0,'NONE','not compressed'))
+              wav.writeframes(b''.join(struct.pack('<h',round(1300*math.sin(2*math.pi*220*i*x/22050))) for x in range(22050*(4 if i==1 else 15))))
+          PY
+          xcodegen generate -q
+      - name: Compilar
+        run: xcodebuild build-for-testing -project LumeMusic.xcodeproj -scheme LumeMusic -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/sim -quiet
+      - name: Testar
+        run: xcodebuild test-without-building -project LumeMusic.xcodeproj -scheme LumeMusic -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/sim -only-testing:LumeMusicTests/RadioIntegrationTests -parallel-testing-enabled NO
