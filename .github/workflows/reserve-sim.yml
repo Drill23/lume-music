@@ -1,0 +1,55 @@
+name: Teste de reprodução da reserva no simulador
+on:
+  push:
+    branches: [test/reserva-sim-804]
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: XcodeGen 2.49.1
+        run: |
+          xcodebuild -version
+          cd "$RUNNER_TEMP"
+          curl -fLsS --retry 2 --max-time 90 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Gerar amostras e apontar a fonte de teste para o servidor local do simulador
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import math, struct, wave, subprocess
+          for i in [1,2]:
+            with wave.open('/tmp/sample.wav', 'wb') as wav:
+              wav.setparams((1,2,44100,0,'NONE','not compressed'))
+              wav.writeframes(b''.join(struct.pack('<h',round(2500*math.sin(2*math.pi*330*i*x/44100))) for x in range(44100*(5 if i==1 else 14))))
+            subprocess.run(['afconvert','-f','m4af','-d','aac','-b','128000','/tmp/sample.wav','reserve000%d.m4a'%i],check=True)
+          p=Path('App/MusicEngine.swift')
+          s=p.read_text()
+          start=s.index('    if let cached = streamCache[videoId]',s.index('  func resolveStream(videoId:'))
+          s=s[:start]+'''    if videoId.hasPrefix("reserve") {
+                return ResolvedStream(url:URL(string:"http://127.0.0.1:8964/" + videoId + ".m4a")!,headers:[:],bitrate:128000,expiresAt:Date().addingTimeInterval(900),audioOnly:true)
+              }
+          '''+s[start:]
+          p.write_text(s)
+          p=Path('App/OfflineReserve.swift')
+          s=p.read_text().replace('let allowed = !lost && path.usesInterfaceType(.wifi) && !path.isExpensive && !path.isConstrained','let allowed = true')
+          p.write_text(s)
+          PY
+          ls -l *.m4a
+          xcodegen generate -q
+      - name: Teste com o AVPlayer e duas faixas distintas
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import sys,json;print(next(i["udid"] for devices in json.load(sys.stdin)["devices"].values() for i in devices if i["name"].startswith("iPhone")))')
+          mkdir -p "$RUNNER_TEMP/audio"
+          cp reserve*.m4a "$RUNNER_TEMP/audio/"
+          python3 -u -m http.server --bind 127.0.0.1 8964 --directory "$RUNNER_TEMP/audio" &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          xcodebuild test -scheme LumeMusic -project LumeMusic.xcodeproj -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:LumeMusicTests/ReservePlaybackTests | grep -E '(error:|warning:|Test Case|Test Suite|[0-9]+ tests|Reserva pronta|Sem rede|Avanço automático|Remoção do cache|TEST )'
