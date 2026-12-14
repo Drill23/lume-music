@@ -16,8 +16,7 @@ jobs:
         run: |
           udid=$(xcrun simctl list devices available -j | python3 -c 'import sys,json;print(next(i["udid"] for devices in json.load(sys.stdin)["devices"].values() for i in devices if i["name"].startswith("iPhone")))')
           echo "UDID=$udid" >> "$GITHUB_ENV"
-          xcrun simctl boot "$udid" || true
-          command -v xcodegen || brew install xcodegen
+          command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
       - name: Preparar respostas locais e três áudios distintos apenas na cópia do simulador
         run: |
           sed -i '' '/let cfg = URLSessionConfiguration.default/a\
