@@ -403,8 +403,15 @@ extension LumeMusicTests {
     XCTAssertEqual(MusicStyle.station(univ), "sertanejo_univ")
     XCTAssertEqual(MusicStyle.station(viola), "sertanejo_modao")
     let names = ["Alicia Keys","Usher","SZA","Sade","Frank Ocean","Daniel Caesar"]
-    var queue = [seed]
-    for n in 0..<36 {
+    let chart = (0..<87).compactMap { i in
+      MusicStyle.chartTrack(Track(title: "Faixa " + String(i), artist: "Nome " + String(i % 20)), "rnb", .all)
+    }
+    let start = SmartRadio.opening(seed, chart: [seed, pagode, viola] + chart)
+    XCTAssertEqual(start.first, seed)
+    XCTAssertEqual(Set(start.map(\.artist)).count, 9)
+    XCTAssertTrue(start.allSatisfy { $0.radioGenre == "rnb" })
+    var queue = start
+    for n in 0..<40 {
       var hits = [pagode, viola, univ, funk, queue.last!, Track(title: "Teste", artist: "???")]
       for i in 0..<18 {
         hits.append(Track(videoId: "record\(n)-\(i)", title: "Canção \(n)-\(i)", artist: names[i % names.count]))

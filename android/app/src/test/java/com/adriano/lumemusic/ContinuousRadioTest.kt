@@ -29,7 +29,12 @@ class ContinuousRadioTest {
     @Test fun refillsPastThreeHundredWithoutChangingStyle() {
         val seed = requireNotNull(MusicStyle.chartTrack(alicia, "rnb", SertanejoSubgenre.ALL))
         val names = listOf("Alicia Keys", "Usher", "SZA", "Sade", "Frank Ocean", "Daniel Caesar")
-        var queue = listOf(seed)
+        val chart = List(87) { i -> newTrack(title = "Faixa $i", artist = "Nome ${i%20}") }
+            .mapNotNull { MusicStyle.chartTrack(it, "rnb", SertanejoSubgenre.ALL) }
+        var queue = SmartRadio.opening(seed, chart + listOf(seed, pagode, viola))
+        assertEquals(seed, queue.first())
+        assertEquals(9, queue.map { it.artist }.distinct().size)
+        assertTrue(queue.all { it.radioGenre == "rnb" })
         val seen = mutableSetOf<String>()
         repeat(40) { n ->
             val hits = listOf(pagode, viola, univ, funk, queue.last(), newTrack(title="X",artist="???")) +

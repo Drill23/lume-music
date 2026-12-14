@@ -47,6 +47,22 @@ actor SmartRadio {
 
   // A page is a refill, not the length of the station. Rotate the catalog independently
   // of the current song and keep new matches ahead of any previously played songs.
+  // Direct taps start a station immediately. The explicit play-all button keeps the chart order.
+  static func opening(_ seed: Track, chart: [Track]) -> [Track] {
+    guard let style = seed.radioGenre else { return [seed] }
+    var artists = Set([MusicStyle.key(seed.artist)])
+    var audio = Set([seed.videoId].compactMap { $0 })
+    var out = [seed]
+    for t in chart.shuffled() where t.radioGenre == style && t.id != seed.id {
+      if let vid = t.videoId, audio.contains(vid) { continue }
+      guard artists.insert(MusicStyle.key(t.artist)).inserted else { continue }
+      if let vid = t.videoId { audio.insert(vid) }
+      out.append(t)
+      if out.count == 9 { break }
+    }
+    return out
+  }
+
   private var cursor: [String: Int] = [:]
   func stationBatch(_ style: String, anchor: Track, queue: [Track], index: Int, recent: [Track]) async -> [Track] {
     let offset = cursor[style] ?? Int.random(in: 0..<1000)
@@ -64,12 +80,21 @@ actor SmartRadio {
       return all
     }
     guard !Task.isCancelled else { return [] }
-    return Self.stationPage(style, anchor: anchor, hits: hits.shuffled(), queue: queue, index: index, recent: recent)
+    // Keep drawing from the validated chart as well, including artists outside the local vocabulary.
+    var candidates = hits
+    let id = style.hasPrefix("sertanejo_") ? "sertanejo" : style
+    if let genre = MusicGenre.all.first(where: { $0.id == id }) {
+      var chart = await ChartsService.shared.cachedGenreSongs(genre) ?? []
+      if chart.isEmpty && hits.isEmpty { chart = await ChartsService.shared.genreSongs(genre) }
+      candidates += chart.compactMap { MusicStyle.chartTrack($0, id, .all) }.filter { $0.radioGenre == style }
+    }
+    guard !Task.isCancelled else { return [] }
+    return Self.stationPage(style, anchor: anchor, hits: candidates.shuffled(), queue: queue, index: index, recent: recent)
   }
 
   static func stationPage(_ style: String, anchor: Track, hits: [Track], queue: [Track], index: Int, recent: [Track]) -> [Track] {
     let clean = hits.filter {
-      !$0.title.isEmpty && !$0.artist.isEmpty && MusicStyle.genre($0) == style
+      !$0.title.isEmpty && !$0.artist.isEmpty && MusicStyle.station($0) == style
         && (!hasBadWord($0.title) || hasBadWord(anchor.title))
     }
     var pool = fresh(clean, excluding: queue + recent)

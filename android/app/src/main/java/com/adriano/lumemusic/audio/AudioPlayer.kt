@@ -548,7 +548,9 @@ object AudioPlayer {
 
     /** Escolhe o modo pela origem do toque: listas coerentes seguem a lista; as misturadas viram "única + rádio". */
     fun playFrom(track: Track, queue: List<Track>?, source: QueueLogic.QueueSource, context: String? = null) {
-        if (source.continuesList) play(track, queue, context) else playSingle(track, queue, context)
+        if (track.radioGenre != null && !queue.isNullOrEmpty() && autoplayRadio && repeatMode == RepeatMode.OFF && !localOnly && !track.deviceAudio) {
+            play(track, SmartRadio.opening(track, queue), context)
+        } else if (source.continuesList) play(track, queue, context) else playSingle(track, queue, context)
     }
 
     fun play(track: Track, list: List<Track>? = null, context: String? = null, reserve: Boolean = false) {

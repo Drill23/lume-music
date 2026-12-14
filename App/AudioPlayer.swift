@@ -586,7 +586,13 @@ final class AudioPlayer: ObservableObject {
   /// ordem da lista; nas demais (paradas, busca, histórico, curtidas…) a fila é só a música tocada + rádio parecida com ela.
   func playFromList(_ track: Track, queue list: [Track]?, continuesList: Bool, context: String? = nil) {
     guard let list else { play(track); return }
-    if continuesList { play(track, in: list, context: context) } else { playSingle(track, fallbackList: list, context: context) }
+    if track.radioGenre != nil, autoplayRadio, repeatMode == .off, !localOnly, !track.deviceAudio {
+      play(track, in: SmartRadio.opening(track, chart: list), context: context)
+    } else if continuesList {
+      play(track, in: list, context: context)
+    } else {
+      playSingle(track, fallbackList: list, context: context)
+    }
   }
 
   func playNextInQueue(_ track: Track) {

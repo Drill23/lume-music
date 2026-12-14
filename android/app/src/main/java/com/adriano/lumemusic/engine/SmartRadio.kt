@@ -3,6 +3,8 @@ package com.adriano.lumemusic.engine
 import com.adriano.lumemusic.audio.QueueLogic
 import com.adriano.lumemusic.data.Track
 import com.adriano.lumemusic.data.MusicStyle
+import com.adriano.lumemusic.data.MusicGenre
+import com.adriano.lumemusic.data.SertanejoSubgenre
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -179,6 +181,22 @@ object RadioLogic {
  * parecidos com o que a pessoa está ouvindo (API pública de catálogo, a mesma das sugestões do Tocando agora).
  */
 object SmartRadio {
+    // Direct taps start a station. Explicit play-all keeps the original chart order.
+    fun opening(seed: Track, chart: List<Track>): List<Track> {
+        val style = seed.radioGenre ?: return listOf(seed)
+        val artists = hashSetOf(MusicStyle.key(seed.artist))
+        val audio = listOfNotNull(seed.videoId).toMutableSet()
+        val out = mutableListOf(seed)
+        for (t in chart.shuffled()) {
+            if (t.radioGenre != style || t.id == seed.id || (t.videoId != null && t.videoId in audio)) continue
+            if (!artists.add(MusicStyle.key(t.artist))) continue
+            t.videoId?.let { audio.add(it) }
+            out.add(t)
+            if (out.size == 9) break
+        }
+        return out
+    }
+
     private val cursor = mutableMapOf<String, Int>()
 
     suspend fun stationBatch(style: String, anchor: Track, queue: List<Track>, index: Int, recent: List<Track>): List<Track> = coroutineScope {
@@ -187,7 +205,14 @@ object SmartRadio {
             MusicStyle.artists(style, offset).also { cursor[style] = offset + it.size }
         }
         val hits = artists.map { artist -> async { MusicEngine.searchSongs(artist, 20) } }.awaitAll().flatten()
-        stationPage(style, anchor, hits.shuffled(), queue, index, recent)
+        val id = if (style.startsWith("sertanejo_")) "sertanejo" else style
+        val genre = MusicGenre.all.firstOrNull { it.id == id }
+        val chart = if (genre == null) emptyList() else {
+            val cached = ChartsService.cachedGenreSongs(genre).orEmpty()
+            if (cached.isEmpty() && hits.isEmpty()) ChartsService.genreSongs(genre) else cached
+        }
+        val matches = chart.mapNotNull { MusicStyle.chartTrack(it, id, SertanejoSubgenre.ALL) }.filter { it.radioGenre == style }
+        stationPage(style, anchor, (hits + matches).shuffled(), queue, index, recent)
     }
 
     fun freshAudio(queue: List<Track>, extra: List<Track>): List<Track> {
@@ -197,7 +222,7 @@ object SmartRadio {
 
     fun stationPage(style: String, anchor: Track, hits: List<Track>, queue: List<Track>, index: Int, recent: List<Track>): List<Track> {
         val clean = hits.filter {
-            it.title.isNotBlank() && it.artist.isNotBlank() && MusicStyle.genre(it) == style &&
+            it.title.isNotBlank() && it.artist.isNotBlank() && MusicStyle.station(it) == style &&
                 !RadioLogic.isUnwanted(it.title, anchor.title)
         }
         val pool = freshAudio(queue + recent, clean).ifEmpty { freshAudio(queue, clean) }.ifEmpty {
