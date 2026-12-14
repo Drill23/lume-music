@@ -524,14 +524,14 @@ struct GenreHubView: View {
       if loadingUnheard && unheardItems.isEmpty {
         SkeletonTrackRows(count: 4).padding(.horizontal, 20)
       } else if !unheardItems.isEmpty {
-        let unheardTracks = unheardItems.map(\.track)
+        let unheardTracks = unheardItems.compactMap { MusicStyle.chartTrack($0.track, genre.id, sertanejoSub) }
         PlayShuffleBar(tracks: unheardTracks, context: L("Inéditas · {0}", isSertanejo && sertanejoSub != .all ? sertanejoSub.title : L(genre.title)))
           .padding(.horizontal, 20)
         VStack(spacing: 2) {
-          ForEach(unheardItems.prefix(10)) { item in
+          ForEach(unheardTracks.prefix(10)) { tr in
             VStack(alignment: .leading, spacing: 1) {
-              TrackRow(track: item.track, queue: unheardTracks, continuesList: true)
-              Text(item.reason)
+              TrackRow(track: tr, queue: unheardTracks, continuesList: true)
+              Text(unheardItems.first(where: { $0.id == tr.id })?.reason ?? "")
                 .font(Theme.font(11, .medium))
                 .foregroundStyle(Theme.accent)
                 .padding(.leading, 62)
@@ -577,10 +577,7 @@ struct GenreHubView: View {
 
   @ViewBuilder
   private func content(_ b: GenreHubBundle) -> some View {
-    // The genre feed was verified at ingestion. Only a narrower subgenre needs inference.
-    let filteredTopSongs = b.topSongs.filter {
-      sertanejoSub == .all ? !MusicStyle.hidden($0) : MusicStyle.allows($0, genre.id, sertanejoSub)
-    }
+    let filteredTopSongs = b.topSongs.compactMap { MusicStyle.chartTrack($0, genre.id, sertanejoSub) }
 
     if !filteredTopSongs.isEmpty {
       HStack(spacing: 10) {

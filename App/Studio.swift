@@ -88,6 +88,7 @@ struct StudioView: UIViewRepresentable {
     var timer: Timer?
     private var key = "", oldQueue = ""
     private var queueRev = 0
+    private var visibleCovers: [String?] = []
     private var queueDirty = true, lyricsDirty = true
     private var subscriptions = Set<AnyCancellable>()
     private let p = AudioPlayer.shared, store = LibraryStore.shared
@@ -101,7 +102,6 @@ struct StudioView: UIViewRepresentable {
         .store(in: &subscriptions)
       OfflineReserve.shared.$coverRevision.dropFirst().sink { [weak self] _ in
         self?.queueDirty = true
-        self?.oldQueue = ""
       }.store(in: &subscriptions)
       p.$lyrics.sink { [weak self] _ in self?.lyricsDirty = true }.store(in: &subscriptions)
     }
@@ -220,12 +220,14 @@ struct StudioView: UIViewRepresentable {
       if queueDirty {
         queueDirty = false
         let signature = queueSignature
-        if signature != oldQueue {
-          let q = p.queue.enumerated().dropFirst(max(0,p.currentIndex+1)).prefix(40)
+        let q = p.queue.enumerated().dropFirst(max(0,p.currentIndex+1)).prefix(40)
+        let covers = q.map { OfflineReserve.shared.cover(for: $0.element)?.thumbnail }
+        if signature != oldQueue || covers != visibleCovers {
+          visibleCovers = covers
           oldQueue = signature
           queueRev += 1
           data["queueRev"] = queueRev
-          data["queue"] = q.map { i,tr -> [Any] in [i,tr.title,tr.artist,OfflineReserve.shared.cover(for: tr)?.thumbnail ?? tr.artworkURL] }
+          data["queue"] = zip(q, covers).map { row, cover -> [Any] in [row.offset,row.element.title,row.element.artist,cover ?? row.element.artworkURL] }
         }
       }
       if lyricsDirty {

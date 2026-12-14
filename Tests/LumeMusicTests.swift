@@ -385,3 +385,39 @@ extension LumeMusicTests {
     XCTAssertFalse(restored.valid(in: folder))
   }
 }
+
+extension LumeMusicTests {
+  func testContinuousStation() throws {
+    let alicia = Track(title: "If I Ain't Got You", artist: "Alicia Keys")
+    let seed = try XCTUnwrap(MusicStyle.chartTrack(alicia, "rnb", .all))
+    XCTAssertEqual(MusicStyle.station(seed), "rnb")
+    let pagode = Track(title: "Teste", artist: "Ferrugem")
+    let viola = Track(title: "Modão", artist: "Tião Carreiro")
+    let univ = Track(title: "Teste", artist: "Jorge & Mateus")
+    let funk = Track(title: "Baile funk", artist: "MC Livinho")
+    XCTAssertNil(MusicStyle.chartTrack(pagode, "rnb", .all))
+    XCTAssertNil(MusicStyle.chartTrack(alicia, "pagode", .all))
+    XCTAssertNil(MusicStyle.chartTrack(univ, "sertanejo", .modao))
+    XCTAssertNil(MusicStyle.chartTrack(viola, "sertanejo", .universitario))
+    XCTAssertNil(MusicStyle.chartTrack(funk, "sertanejo", .universitario))
+    XCTAssertEqual(MusicStyle.station(univ), "sertanejo_univ")
+    XCTAssertEqual(MusicStyle.station(viola), "sertanejo_modao")
+    let names = ["Alicia Keys","Usher","SZA","Sade","Frank Ocean","Daniel Caesar"]
+    var queue = [seed]
+    for n in 0..<36 {
+      var hits = [pagode, viola, univ, funk, queue.last!, Track(title: "Teste", artist: "???")]
+      for i in 0..<18 {
+        hits.append(Track(videoId: "record\(n)-\(i)", title: "Canção \(n)-\(i)", artist: names[i % names.count]))
+      }
+      let next = SmartRadio.stationPage("rnb", anchor: seed, hits: hits + hits, queue: queue, index: queue.count-1, recent: [])
+      XCTAssertGreaterThanOrEqual(next.count, 8)
+      XCTAssertTrue(next.allSatisfy { MusicStyle.genre($0) == "rnb" })
+      XCTAssertEqual(Set(next.compactMap(\.videoId)).count, next.count)
+      XCTAssertFalse(zip([queue.last!] + next,next).contains { $0.artist == $1.artist })
+      queue = Array((queue + next).suffix(100))
+    }
+    let fallback = SmartRadio.stationPage("rnb", anchor: seed, hits: [pagode], queue: queue, index: queue.count-2, recent: [])
+    XCTAssertFalse(fallback.isEmpty)
+    XCTAssertFalse(fallback.contains { queue.suffix(2).contains($0) })
+  }
+}

@@ -1,7 +1,7 @@
 name: Lume iPhone 8.0.4
 on:
   push:
-    branches: [test/capas-8.0.4-67]
+    branches: [test/radio-8.0.4-68]
     paths: ['scripts/ci/CoverPlaybackTests.swift', 'App/**', 'Tests/**', 'project.yml', 'Shared/**', '.github/workflows/ios-804.yml']
 permissions:
   contents: read

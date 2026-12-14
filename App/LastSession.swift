@@ -18,6 +18,7 @@ struct LastSession: Codable, Equatable {
   var originalQueue: [Track]
   var repeatMode: RepeatMode?
   var savedAt: Date
+  var radioAnchor: Track? = nil
 
   static let maxQueue = 150
 }

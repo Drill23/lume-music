@@ -12,6 +12,7 @@ struct Track: Identifiable, Codable, Hashable {
   var animatedArtworkURL: String?
   var sourceService: String
   var isExplicit: Bool
+  var radioGenre: String? = nil
 
   init(
     id: String? = nil,

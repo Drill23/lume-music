@@ -264,7 +264,9 @@ final class LibraryStore: ObservableObject {
       if existing.album.isEmpty, !track.album.isEmpty { existing.album = track.album; changed = true }
       if changed { tracksById[track.id] = existing }
     } else {
-      tracksById[track.id] = track
+      var saved = track
+      saved.radioGenre = nil
+      tracksById[track.id] = saved
     }
   }
 

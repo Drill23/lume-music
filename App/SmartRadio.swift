@@ -45,6 +45,45 @@ actor SmartRadio {
     "backing track", "reverb"
   ]
 
+  // A page is a refill, not the length of the station. Rotate the catalog independently
+  // of the current song and keep new matches ahead of any previously played songs.
+  private var cursor: [String: Int] = [:]
+  func stationBatch(_ style: String, anchor: Track, queue: [Track], index: Int, recent: [Track]) async -> [Track] {
+    let offset = cursor[style] ?? Int.random(in: 0..<1000)
+    let artists = MusicStyle.artists(style, offset: offset)
+    cursor[style] = offset + artists.count
+    let hits = await withTaskGroup(of: [Track].self) { group in
+      for artist in artists {
+        group.addTask {
+          guard !Task.isCancelled else { return [] }
+          return await MusicEngine.shared.searchSongs(query: artist, limit: 20)
+        }
+      }
+      var all: [Track] = []
+      for await page in group { all += page }
+      return all
+    }
+    guard !Task.isCancelled else { return [] }
+    return Self.stationPage(style, anchor: anchor, hits: hits.shuffled(), queue: queue, index: index, recent: recent)
+  }
+
+  static func stationPage(_ style: String, anchor: Track, hits: [Track], queue: [Track], index: Int, recent: [Track]) -> [Track] {
+    let clean = hits.filter {
+      !$0.title.isEmpty && !$0.artist.isEmpty && MusicStyle.genre($0) == style
+        && (!hasBadWord($0.title) || hasBadWord(anchor.title))
+    }
+    var pool = fresh(clean, excluding: queue + recent)
+    if pool.isEmpty { pool = fresh(clean, excluding: queue) }
+    if pool.isEmpty {
+      // Only reuse verified songs, oldest first. Never recycle the current or upcoming audio.
+      let past = queue.prefix(max(0, index)).filter { MusicStyle.station($0) == style }
+      pool = fresh(Array(past.prefix(30)), excluding: Array(queue.dropFirst(max(0,index))))
+    }
+    let items = pool.map { ($0, primaryArtistKey(for: $0.artist)) }
+    let tail = queue.suffix(3).map { primaryArtistKey(for: $0.artist) }
+    return interleave(items, seedKey: primaryArtistKey(for: anchor.artist), tailArtists: tail, limit: 15)
+  }
+
   // MARK: API
 
   /// Os cálculos sobre o histórico e o catálogo não precisam ocupar a thread da interface.

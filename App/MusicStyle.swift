@@ -25,13 +25,48 @@ enum MusicStyle {
       words.contains(where: { text.contains(" " + $0 + " ") }) ? id : nil
     })
   }
+  private static let classifications: NSCache<NSString, NSString> = {
+    let cache = NSCache<NSString, NSString>()
+    cache.countLimit = 1024
+    return cache
+  }()
   static func genre(_ t: Track) -> String? {
+    let id = "\(t.artist)\u{0}\(t.title)\u{0}\(t.album)" as NSString
+    if let value = classifications.object(forKey: id) { return value.length == 0 ? nil : value as String }
     var tags = matches("markers", t.title + " " + t.album)
     if tags.contains("kpop") { tags.remove("pop") }
     if tags.contains("sertanejo_modao") { tags.remove("sertanejo_univ") }
     tags.formUnion(matches("artists", t.artist))
-    return tags.count > 1 ? "conflict" : tags.first
+    let value = tags.count > 1 ? "conflict" : tags.first
+    classifications.setObject((value ?? "") as NSString, forKey: id)
+    return value
   }
+  // The validated chart can classify an unfamiliar artist. Free search results cannot.
+  static func chartTrack(_ t: Track, _ id: String, _ sub: SertanejoSubgenre) -> Track? {
+    guard !hidden(t) else { return nil }
+    var result = t
+    let style = genre(t)
+    if id == "sertanejo" {
+      if sub != .all && style != (sub == .modao ? "sertanejo_modao" : "sertanejo_univ") { return nil }
+      guard style == nil || style?.hasPrefix("sertanejo_") == true else { return nil }
+      result.radioGenre = style
+    } else if rules["artists"]?[id] != nil {
+      guard style == nil || style == id else { return nil }
+      result.radioGenre = id
+    }
+    return result
+  }
+
+  static func station(_ track: Track) -> String? {
+    guard let id = track.radioGenre ?? genre(track), rules["artists"]?[id] != nil else { return nil }
+    return id
+  }
+
+  static func artists(_ id: String, offset: Int) -> [String] {
+    let names = (rules["artists"]?[id] ?? []).filter { $0.count > 2 }
+    return (0..<min(5,names.count)).map { names[(offset + $0) % names.count] }
+  }
+
   static func energy(_ t: Track) -> Int {
     let tags = matches("energy", t.title + " " + t.album)
     return tags.contains("soft") ? -1 : tags.contains("up") ? 1 : 0
