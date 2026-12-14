@@ -7,6 +7,46 @@ import WebKit
 @testable import LumeMusic
 final class LumeMusicTests: XCTestCase {
 
+  func testHomeAndSearchQueueIdentity() async throws {
+    let artist = "DG e Batidão Stronda"
+    let seed = Track(videoId: "start000011", title: "Resenha 011 (feat. DLIMA7)", artist: artist + ", MC Livinho")
+    let titles = ["Carro de Malandro", "Patricinha", "Preta do Cabelo Cacheado", "Resenha 062", "Mãe Solteira (part. MC G15)"]
+    let suggestions = titles.map { Track(title: $0, artist: artist, sourceService: "Deezer") }
+    let hits = titles.enumerated().map { i, name in
+      Track(videoId: "match00000" + String(i), title: DiscText.searchTitle(name), artist: artist)
+    }
+    var played = Set<String>()
+    for (i, suggestion) in suggestions.enumerated() {
+      XCTAssertNil(MusicEngine.matchingVideoId(for: suggestion, in: [seed]))
+      let id = try XCTUnwrap(MusicEngine.matchingVideoId(for: suggestion, in: [seed] + hits))
+      XCTAssertEqual(id, hits[i].videoId)
+      XCTAssertTrue(played.insert(id).inserted)
+    }
+    let home = try XCTUnwrap(ChartParsers.appleSongs([["name": seed.title, "artistName": seed.artist]], label: "Apple").first)
+    XCTAssertNil(home.videoId)
+    let resolved = MusicEngine.matchingVideoId(for: home, in: hits + [seed])
+    let fromSearch = await MusicEngine.shared.resolveVideoId(for: seed)
+    XCTAssertEqual(resolved, fromSearch)
+    let duplicate = Track(id: "other", videoId: seed.videoId, title: "Outro nome", artist: artist)
+    XCTAssertEqual(SmartRadio.fresh([seed, duplicate] + hits + suggestions, excluding: [seed]), hits)
+  }
+
+  func testMissingGenreDoesNotEraseRelatedQueue() {
+    let seed = Track(title: "Resenha 011", artist: "DG e Batidão Stronda")
+    let related = Track(title: "Outra", artist: "MC Livinho")
+    let same = Track(title: "Patricinha", artist: seed.artist)
+    let blocked = MusicStyle.blocked
+    defer { MusicStyle.blocked = blocked }
+    MusicStyle.blocked = []
+    XCTAssertEqual(MusicStyle.follow(seed, [related]), [related])
+    XCTAssertEqual(MusicStyle.follow(seed, [related, same]), [same])
+    let key = SmartRadio.primaryArtistKey(for: seed.artist)
+    XCTAssertEqual(SmartRadio.interleave([(same, key)], seedKey: key, tailArtists: [key], limit: 5), [same])
+    MusicStyle.blocked = [MusicStyle.key(related.artist)]
+    XCTAssertTrue(MusicStyle.follow(seed, [related]).isEmpty)
+    XCTAssertTrue(SmartRadio.fresh([related], excluding: [seed]).isEmpty)
+  }
+
   @MainActor func testRecognizedReinstallPreservesIdentity() throws {
     let domain = "Lume.reinstall.tests." + UUID().uuidString
     let prefs = try XCTUnwrap(UserDefaults(suiteName: domain))
@@ -55,6 +95,19 @@ final class LumeMusicTests: XCTestCase {
       return XCTFail("Studio did not initialize")
     }
     bridge.timer?.invalidate()
+    let upNext = try await web.evaluateJavaScript("""
+      window.lume({id:'start',title:'Resenha 011',artist:'Test',queue:[],queueLoading:true});
+      queue();
+      const loading = $('content').textContent.includes(tr('Carregando…'));
+      window.lume({queueLoading:false,queue:[[1,'Carro de Malandro','Test',''],[2,'Patricinha','Test','']]});
+      const names = Array.from(document.querySelectorAll('.songName strong'), b => b.textContent);
+      window.lume({queue:[],queueLoading:true});
+      window.lume({queueLoading:false});
+      const empty = $('content').textContent.includes(tr('Fila vazia'));
+      hide();
+      loading && names.join('|') === 'Carro de Malandro|Patricinha' && empty
+      """) as? Bool
+    XCTAssertEqual(upNext, true)
     for mode in [15,16,17,18,19,20,0,1,3,13] {
       let js = """
       window.lume({id:'fixture',title:'Lume',artist:'Test',time:0,duration:180,playing:false,

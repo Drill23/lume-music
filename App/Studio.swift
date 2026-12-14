@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import WebKit
 
@@ -85,11 +86,20 @@ struct StudioView: UIViewRepresentable {
     var useLight = false
     weak var web: WKWebView?
     var timer: Timer?
-    private var key = "", oldQueue = "", lyricKey = ""
-    private var ticks = 0, queueRev = 0
+    private var key = "", oldQueue = ""
+    private var queueRev = 0
+    private var queueDirty = true, lyricsDirty = true
+    private var subscriptions = Set<AnyCancellable>()
     private let p = AudioPlayer.shared, store = LibraryStore.shared
     private var pending = false
-    init(_ owner: StudioView) { self.owner = owner }
+    init(_ owner: StudioView) {
+      self.owner = owner
+      // Envie a fila e a letra no próximo quadro, sem recalcular as duas a cada 600 ms.
+      p.$queue.combineLatest(p.$currentIndex)
+        .sink { [weak self] _ in self?.queueDirty = true }
+        .store(in: &subscriptions)
+      p.$lyrics.sink { [weak self] _ in self?.lyricsDirty = true }.store(in: &subscriptions)
+    }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { owner.classic() }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
       decisionHandler(action.request.url?.absoluteString == "about:blank" ? .allow : .cancel)
@@ -103,6 +113,7 @@ struct StudioView: UIViewRepresentable {
         (web as? StudioWebView)?.refreshInsets()
         timer?.invalidate()
         key = ""
+        oldQueue = ""
         refresh()
         let t = Timer(timeInterval: ProcessInfo.processInfo.isLowPowerModeEnabled ? 0.24 : 0.12, repeats: true) { [weak self] _ in
           Task { @MainActor in self?.refresh() }
@@ -133,15 +144,17 @@ struct StudioView: UIViewRepresentable {
       case "random": p.shuffleEnabled.toggle()
       case "repeat": p.repeatMode = p.repeatMode.next
       case "seek": if let s = Double(a), s.isFinite { p.seek(to: max(0,min(s,p.duration))) }
-      case "jump": if p.queue.indices.contains(i) { p.jumpToQueueIndex(i) }
+      case "jump":
+        // Um toque só vale para a linha que ainda corresponde à fila exibida.
+        guard i > p.currentIndex, i <= p.currentIndex + 40, p.queue.indices.contains(i),
+              queueSignature == oldQueue else { queueDirty = true; return }
+        p.jumpToQueueIndex(i)
       case "remove", "move":
         let args = a.split(separator: ",", omittingEmptySubsequences: false)
         guard args.count == 3, let from = Int(args[0]), let to = Int(args[1]), let rev = Int(args[2]) else { return }
-        let visible = p.queue.dropFirst(max(0,p.currentIndex+1)).prefix(40)
-        let snapshot = String(p.currentIndex) + visible.map { $0.id }.joined(separator: "|")
-        let valid = rev == queueRev && snapshot == oldQueue
+        let valid = rev == queueRev && queueSignature == oldQueue
         oldQueue = ""
-        ticks = 0
+        queueDirty = true
         guard valid, from > p.currentIndex, to > p.currentIndex,
               p.queue.indices.contains(from), p.queue.indices.contains(to),
               from <= p.currentIndex + 40, to <= p.currentIndex + 40 else { return }
@@ -165,7 +178,10 @@ struct StudioView: UIViewRepresentable {
         vc.present(share, animated:true)
       default: return
       }
-      ticks = 0
+    }
+    private var queueSignature: String {
+      let visible = p.queue.dropFirst(max(0,p.currentIndex+1)).prefix(40)
+      return String(p.currentIndex) + ":" + visible.map { $0.id }.joined(separator: "|")
     }
     func refresh() {
       guard let web, !pending, UIApplication.shared.applicationState == .active, let t = p.currentTrack else { return }
@@ -175,6 +191,7 @@ struct StudioView: UIViewRepresentable {
         "reduced":UIAccessibility.isReduceMotionEnabled,
         "opaque":UIAccessibility.isReduceTransparencyEnabled || UIAccessibility.isDarkerSystemColorsEnabled,
         "lowPower":ProcessInfo.processInfo.isLowPowerModeEnabled || ProcessInfo.processInfo.thermalState.rawValue >= 2,"buffer":p.studioBuffer,
+        "queueLoading":p.radioLoading || (p.isLoading && p.autoplayRadio && !store.offlineMode && !t.deviceAudio && !["Podcast","Radio"].contains(t.sourceService)),
         "playing":p.isPlaying,"loading":p.isLoading,"liked":store.isFavorite(t.id),"shuffle":p.shuffleEnabled,
         "repeat":p.repeatMode != .off,"eq":store.effectiveEQGains,"xf":store.crossfadeSeconds,
         "sleep":p.sleepTimerOption.rawValue,"quality":p.currentBitrateLabel]
@@ -184,8 +201,8 @@ struct StudioView: UIViewRepresentable {
       if key != next {
         if key.isEmpty { data["prefs"] = UserDefaults.standard.string(forKey:"studio8") ?? "" }
         key = next
-        ticks = 0
-        lyricKey = ""
+        queueDirty = true
+        lyricsDirty = true
         data["id"] = t.id
         data["title"] = t.title
         data["artist"] = t.artist
@@ -195,25 +212,24 @@ struct StudioView: UIViewRepresentable {
         data["local"] = store.isDownloaded(t) || t.id.hasPrefix("device_")
         data["live"] = t.sourceService == "Radio"
       }
-      if ticks % 5 == 0 {
-        let q = p.queue.enumerated().dropFirst(max(0,p.currentIndex+1)).prefix(40)
-        let signature = String(p.currentIndex) + q.map { $0.element.id }.joined(separator:"|")
+      if queueDirty {
+        queueDirty = false
+        let signature = queueSignature
         if signature != oldQueue {
+          let q = p.queue.enumerated().dropFirst(max(0,p.currentIndex+1)).prefix(40)
           oldQueue = signature
           queueRev += 1
           data["queueRev"] = queueRev
           data["queue"] = q.map { i,tr -> [Any] in [i,tr.title,tr.artist,tr.artworkURL] }
         }
-        let l = p.lyrics
-        let stamp = String(l?.lines.hashValue ?? 0)
-        if stamp != lyricKey {
-          lyricKey = stamp
-          let delta = store.lyricsOffset(for:t.id)
-          data["lines"] = (l?.lines ?? []).map { x -> [Any] in [x.time-delta,x.text,x.translated ?? ""] }
-          data["synced"] = l?.synced ?? false
-        }
       }
-      ticks += 1
+      if lyricsDirty {
+        lyricsDirty = false
+        let l = p.lyrics
+        let delta = store.lyricsOffset(for:t.id)
+        data["lines"] = (l?.lines ?? []).map { x -> [Any] in [x.time-delta,x.text,x.translated ?? ""] }
+        data["synced"] = l?.synced ?? false
+      }
       guard let d = try? JSONSerialization.data(withJSONObject:data), let json = String(data:d,encoding:.utf8) else { return }
       pending = true
       web.evaluateJavaScript("window.lume("+json+")") { [weak self] _,error in

@@ -47,13 +47,45 @@ actor SmartRadio {
 
   // MARK: API
 
+  /// Os cálculos sobre o histórico e o catálogo não precisam ocupar a thread da interface.
+  func recommendations(seed: Track, anchor: Track?, queue: [Track], history: [Track],
+                       recent: [Track], localArtists: [String]) async -> [Track] {
+    var current = seed
+    // Reprodução de um download, pré-carga ou avanço antes de terminar a resolução.
+    if current.videoId == nil { current.videoId = await MusicEngine.shared.resolveVideoId(for: seed) }
+    guard !Task.isCancelled else { return [] }
+    var exclude = Set([Self.key(for: current)])
+    for list in [history, recent, queue] {
+      for t in list { exclude.insert(Self.key(for: t)) }
+    }
+    let tail = queue.suffix(3).map { Self.primaryArtistKey(for: $0.artist) }
+    let batch = await nextBatch(seed: current, anchor: anchor, recent: Array(history.suffix(8).reversed()),
+                                exclude: exclude, tailArtists: tail, localArtists: localArtists)
+    guard !Task.isCancelled else { return [] }
+    return MusicStyle.follow(anchor ?? current, batch)
+  }
+
+  nonisolated static func fresh(_ tracks: [Track], excluding queue: [Track]) -> [Track] {
+    var ids = Set(queue.map(\.id))
+    var keys = Set(queue.map { key(for: $0) })
+    var audio = Set(queue.compactMap(\.videoId))
+    return tracks.filter { track in
+      let k = key(for: track)
+      guard !MusicStyle.hidden(track), !ids.contains(track.id), k.isEmpty || !keys.contains(k) else { return false }
+      if let vid = track.videoId, !audio.insert(vid).inserted { return false }
+      ids.insert(track.id)
+      keys.insert(k)
+      return true
+    }
+  }
+
   /// Próximo lote (até `limit` faixas) coerente com o que a pessoa está ouvindo.
   /// - seed: faixa ATUAL (6 pontos) · anchor: a música que ela escolheu para começar (5 pontos; só muda quando ela escolhe outra)
   /// - recent: últimas tocadas (mais recente primeiro): só viram semente (2 pontos) se forem RELACIONADAS à atual/âncora
   /// - exclude: chaves `título|artista` normalizadas já tocadas/na fila (ver `SmartRadio.key(for:)`)
   /// - tailArtists: chaves dos últimos artistas no fim da fila para nunca repetir na emenda entre lotes
   /// - localArtists: artistas da parada do país; só desempatam DENTRO do conjunto permitido (+1).
-  func nextBatch(seed: Track, anchor: Track? = nil, recent: [Track], exclude: Set<String>, tailArtists: [String] = [], localArtists: [String] = [], limit: Int = 15) async -> [Track] {
+  private func nextBatch(seed: Track, anchor: Track? = nil, recent: [Track], exclude: Set<String>, tailArtists: [String] = [], localArtists: [String] = [], limit: Int = 15) async -> [Track] {
     let svc = SuggestionsService.shared
     let seedMain = LibraryStore.mainArtist(seed.artist)
     guard !seedMain.isEmpty else { return await youtubeOnly(seed: seed, exclude: exclude, tailArtists: tailArtists, limit: limit) }
@@ -215,6 +247,8 @@ actor SmartRadio {
     }
 
     // Filtros: só artistas do conjunto permitido; fora dele, apenas a radio do Deezer (mesmo estilo) quando sobram < 6.
+    // Se os dois catálogos trouxeram a mesma faixa, preserve o áudio já identificado.
+    let knownAudio = Dictionary(grouping: mix, by: Self.key(for:))
     var seenKeys = exclude
     var pool: [(c: Candidate, pts: Int?, order: Int)] = []
     for (i, c) in cands.enumerated() {
@@ -245,7 +279,15 @@ actor SmartRadio {
     }
     let seedKey = Self.artistKey(id: coreIds[0], name: seedMain)
     let anchorKey: String? = anchorTrack != nil ? Self.artistKey(id: coreIds.count > 1 ? coreIds[1] : nil, name: anchorMain) : nil
-    return Self.interleave(accepted.map { ($0.c.track, $0.c.artistKey) }, seedKey: seedKey, anchorKey: anchorKey, tailArtists: tailArtists, limit: limit)
+    let picked = Self.interleave(accepted.map { ($0.c.track, $0.c.artistKey) }, seedKey: seedKey,
+                                 anchorKey: anchorKey, tailArtists: tailArtists, limit: limit)
+    return picked.map { t in
+      var result = t
+      if result.videoId == nil, let hits = knownAudio[Self.key(for: t)] {
+        result.videoId = MusicEngine.matchingVideoId(for: t, in: hits)
+      }
+      return result
+    }
   }
 
   // MARK: Chaves de repetição
@@ -274,7 +316,7 @@ actor SmartRadio {
 
   // MARK: Intercalação (nunca o mesmo artista em sequência · máx. 2 por artista · semente/âncora no máx. 1 a cada 4)
 
-  private static func interleave(_ items: [(Track, String)], seedKey: String, anchorKey: String? = nil, tailArtists: [String] = [], limit: Int) -> [Track] {
+  static func interleave(_ items: [(Track, String)], seedKey: String, anchorKey: String? = nil, tailArtists: [String] = [], limit: Int) -> [Track] {
     var rest = items
     var out: [Track] = []
     var window: [String] = tailArtists
@@ -299,6 +341,10 @@ actor SmartRadio {
       out.append(it.0)
       window.append(it.1)
       perArtist[it.1, default: 0] += 1
+    }
+    // Se só há faixas do mesmo artista, a regra de espaçamento não deve esvaziar a fila.
+    if out.isEmpty, limit > 0, let first = items.first(where: { !MusicStyle.hidden($0.0) }) {
+      return [first.0]
     }
     return out
   }
