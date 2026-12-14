@@ -29,6 +29,10 @@ internal object ReservePolicy {
         return if (status == 200) range == null else status == 206 && range?.lowercase() == "bytes 0-${bytes-1}/$bytes"
     }
 
+    /** Só depois do fim medido pelo decodificador, com folga para a entrega do STATE_ENDED. */
+    fun exceededEnd(positionMs: Long, durationMs: Long): Boolean =
+        durationMs > 0L && positionMs > durationMs && positionMs - durationMs > 750L
+
     fun insert(current: List<ReserveFile>, entry: ReserveFile, rank: Int): List<ReserveFile> {
         val next = current.toMutableList()
         next.add(rank.coerceAtMost(next.size), entry)

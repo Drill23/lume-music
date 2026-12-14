@@ -25,6 +25,7 @@ import android.util.Log
 import com.adriano.lumemusic.data.ArtworkStore
 import com.adriano.lumemusic.data.LibraryStore
 import com.adriano.lumemusic.data.OfflineReserve
+import com.adriano.lumemusic.data.ReservePolicy
 import com.adriano.lumemusic.data.LyricsBundle
 import com.adriano.lumemusic.data.RepeatMode
 import com.adriano.lumemusic.data.SleepTimerOption
@@ -342,6 +343,14 @@ object AudioPlayer {
             }
         }
         val current = currentTrack
+        // Alguns dispositivos deixam o relógio do áudio local avançar após o fim
+        // sem sinalizar STATE_ENDED. Nunca usar a duração estimada do catálogo.
+        if (playingReserve != null && !auxCrossfading && p.isPlaying &&
+            p.currentMediaItem?.mediaId == current?.id && ReservePolicy.exceededEnd(p.currentPosition, d)) {
+            p.pause()
+            onEnded()
+            return
+        }
         val activeSong = current != null && p.playWhenReady &&
             p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
             p.currentMediaItem?.mediaId == current.id && !auxCrossfading &&

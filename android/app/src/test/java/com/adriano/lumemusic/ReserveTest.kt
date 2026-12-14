@@ -49,6 +49,15 @@ class ReserveTest {
         assertFalse(restored.valid(dir))
     }
 
+    @Test fun lateEndOnlyAfterMeasuredDurationAndGrace() {
+        assertFalse(ReservePolicy.exceededEnd(31_400, -1))
+        assertFalse(ReservePolicy.exceededEnd(31_400, 0))
+        assertFalse(ReservePolicy.exceededEnd(5_000, 5_023))
+        assertFalse(ReservePolicy.exceededEnd(5_773, 5_023))
+        assertTrue(ReservePolicy.exceededEnd(5_774, 5_023))
+        assertTrue(ReservePolicy.exceededEnd(31_400, 5_023))
+    }
+
     @Test fun capBothBytesAndSongs() {
         for (size in listOf(65536L, ReservePolicy.FILE_LIMIT)) {
             var files = emptyList<ReserveFile>()
