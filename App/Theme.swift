@@ -572,9 +572,10 @@ actor ImagePipeline {
     let task = Task.detached(priority: .userInitiated) { () -> UIImage? in
       if u.isFileURL {
         let folder = URL.cachesDirectory.appendingPathComponent("LumeOfflineReserve", isDirectory: true)
-        guard u.standardizedFileURL.deletingLastPathComponent().path == folder.path,
-              u.pathExtension == "jpg", UUID(uuidString: u.deletingPathExtension().lastPathComponent) != nil,
-              let bytes = try? Data(contentsOf: u) else { return nil }
+        guard let id = UUID(uuidString: u.deletingPathExtension().lastPathComponent) else { return nil }
+        let local = folder.appendingPathComponent(id.uuidString).appendingPathExtension("jpg")
+        guard local.path == u.path, let size = ReserveCover.diskSize(local), size <= ReserveCover.limit,
+              let bytes = try? Data(contentsOf: local) else { return nil }
         return Self.downsample(bytes, maxPixel: maxPixel)
       }
       guard let (data, _) = try? await session.data(from: u) else { return nil }

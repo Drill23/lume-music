@@ -56,9 +56,16 @@ struct ReserveCover {
   let thumbnail: String
   let bytes: Int64
 
+  // URL.resourceValues pode devolver o tamanho anterior depois de o iOS liberar o cache.
+  static func diskSize(_ path: URL) -> Int64? {
+    guard let info = try? FileManager.default.attributesOfItem(atPath: path.path),
+          info[.type] as? FileAttributeType == .typeRegular else { return nil }
+    return (info[.size] as? NSNumber)?.int64Value
+  }
+
   static func load(_ path: URL) -> ReserveCover? {
-    guard let size = try? path.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-          size > 0, size <= limit, let data = try? Data(contentsOf: path),
+    guard let size = diskSize(path),
+          size > 0, size <= limit, let data = try? Data(contentsOf: path), data.count == size,
           data.starts(with: [0xff,0xd8]), data.suffix(2) == Data([0xff,0xd9]),
           let thumb = ImagePipeline.downsample(data, maxPixel: 120)?.jpegData(compressionQuality: 0.76) else { return nil }
     let prefix = "data:image/jpeg;base64,"
@@ -305,8 +312,9 @@ final class OfflineReserve: ObservableObject {
   func refresh() {
     guard enabled, started, restoring == nil else { return }
     for file in files {
-      if let image = covers[file.id],
-         (try? image.local.resourceValues(forKeys: [.fileSizeKey]).fileSize) != Int(image.bytes) { removeCover(file) }
+      if let image = covers[file.id], ReserveCover.diskSize(image.local) != image.bytes {
+        removeCover(file)
+      }
     }
     let store = LibraryStore.shared
     replace(with: files.filter { $0.valid(in: folder) && !store.isDownloaded($0.track) && !MusicStyle.hidden($0.track) })
