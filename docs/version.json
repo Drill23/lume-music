@@ -1,35 +1,35 @@
 {
-  "versionName": "8.0.4",
-  "build": 68,
+  "versionName": "8.0.5",
+  "build": 69,
   "mandatory": false,
-  "notes": "Lume Music 8.0.4 (build 68) para iPhone e Android de teste. Fila contínua com mais artistas do gênero escolhido, correções nas recomendações da tela inicial, reserva offline opcional com capas e melhorias de fluidez no player.",
+  "notes": "O Radar busca novas faixas mesmo após encontrar repetidas. O player tenta retomar a música do ponto em que a conexão parou.",
   "android": {
-    "build": 64,
-    "versionName": "8.0.2",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.2/Lume-Music-Android.apk",
-    "notes": "Lume Music 8.0.2 (build 64) • Dez Palcos, letras sincronizadas, nova fila e ajustes de desempenho. No celular, novas boas-vindas, teclado do PIN e recuperação do código vitalício por e-mail.",
+    "build": 69,
+    "versionName": "8.0.5",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.5/Lume-Music-Android.apk",
+    "notes": "Android 8.0.5 · O Radar busca novas faixas mesmo após encontrar repetidas. O player tenta retomar a música do ponto em que a conexão parou.",
     "mandatory": false
   },
   "ios": {
-    "build": 68,
-    "versionName": "8.0.4",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.4/Lume-Music-iPhone.ipa",
-    "notes": "Fila contínua com mais artistas do gênero escolhido, correções nas recomendações da tela inicial, reserva offline opcional com capas e melhorias de fluidez no player.",
+    "build": 69,
+    "versionName": "8.0.5",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.5/Lume-Music-iPhone.ipa",
+    "notes": "iPhone 8.0.5 · O Radar busca novas faixas mesmo após encontrar repetidas. O player tenta retomar a música do ponto em que a conexão parou.",
     "mandatory": false
   },
   "windows": {
-    "build": 64,
-    "versionName": "8.0.2",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.2/Lume-Music-Windows-Instalador.exe",
-    "notes": "Lume Music 8.0.2 (build 64) • Dez Palcos, letras sincronizadas, nova fila e ajustes de desempenho.",
+    "build": 69,
+    "versionName": "8.0.5",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.5/Lume-Music-Windows-Instalador.exe",
+    "notes": "Windows 8.0.5 · O Radar busca novas faixas mesmo após encontrar repetidas. O player tenta retomar a música do ponto em que a conexão parou.",
     "mandatory": false
   },
   "firestick": {
-    "versionName": "8.0.2",
-    "build": 64,
+    "versionName": "8.0.5",
+    "build": 69,
     "mandatory": false,
-    "notes": "Lume Music 8.0.2 (build 64) • Dez Palcos, letras sincronizadas, nova fila e ajustes de desempenho.",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.2/Lume-Music-FireStick.apk"
+    "notes": "Android TV e Fire TV Stick 8.0.5 · O Radar busca novas faixas mesmo após encontrar repetidas. O player tenta retomar a música do ponto em que a conexão parou.",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.5/Lume-Music-FireStick.apk"
   },
   "androidTest": {
     "versionName": "8.0.4",

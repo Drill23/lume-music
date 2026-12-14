@@ -15,12 +15,12 @@ export default {async fetch(req,env){
  if(isTV)return new Response(null,{status:302,headers:{Location:'/downloads/Lume-Music-FireStick.apk','Cache-Control':'no-store'}});
  if(p==='/version.json'){
    // Wait for GitHub to serve the official installer before offering automatic updates.
-   const key=new Request(u.origin+'/version.json?build=68');
+   const key=new Request(u.origin+'/version.json?build=69');
    const cached=await caches.default.match(key);
    if(cached)return cached;
    let ok=false;
    try{
-    const r=await fetch('https://github.com/Drill23/lume-music/releases/download/v8.0.4/Lume-Music-iPhone.ipa',{method:'HEAD',redirect:'manual',headers:{'User-Agent':'Lume-Music-Site'},signal:AbortSignal.timeout(3500)});
+    const r=await fetch('https://github.com/Drill23/lume-music/releases/download/v8.0.5/Lume-Music-iPhone.ipa',{method:'HEAD',redirect:'manual',headers:{'User-Agent':'Lume-Music-Site'},signal:AbortSignal.timeout(3500)});
     ok=r.status===200||[301,302,303,307,308].includes(r.status)&&/^https:\/\/(?:release-assets|objects)\.githubusercontent\.com\//i.test(r.headers.get('location')||'')
    }catch{}
    if(!ok)return new Response(null,{status:503,headers:{...priv,'Retry-After':'45'}});

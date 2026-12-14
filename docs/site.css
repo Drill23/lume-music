@@ -1,4 +1,4 @@
-/* Lume Music 8.0.2 — visual "Cinema" (Claude, 12/2026). Só transform/opacity nas animações. */
+/* Lume Music 8.0.5 — visual "Cinema" (Claude, 12/2026). Só transform/opacity nas animações. */
 @font-face{font-family:Inter;src:url(fonts/inter.woff2) format("woff2");font-weight:100 900;font-display:swap}
 :root{--fundo:#050507;--tinta:#f5f5f7;--suave:#a1a1aa;--linha:#ffffff1f;--prisma:linear-gradient(92deg,#ffc6a4 0%,#ff8fb8 34%,#b9a2ff 66%,#8fd6ff 100%);--raio:28px;--ease:cubic-bezier(.22,.8,.2,1);color-scheme:dark}
 *{box-sizing:border-box}
