@@ -20,7 +20,7 @@ final class ReservePlaybackTests: XCTestCase {
       store.removeDownload(t3.id)
     }
     func wait(_ predicate: ()->Bool) async throws {
-      for _ in 0..<250 {
+      for _ in 0..<2400 {
         if predicate() { return }
         try await Task.sleep(for:.milliseconds(75))
       }

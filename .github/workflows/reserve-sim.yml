@@ -52,4 +52,6 @@ jobs:
           python3 -u -m http.server --bind 127.0.0.1 8964 --directory "$RUNNER_TEMP/audio" &
           server=$!
           trap 'kill "$server" || true' EXIT
-          xcodebuild test -scheme LumeMusic -project LumeMusic.xcodeproj -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:LumeMusicTests/ReservePlaybackTests | grep -E '(error:|warning:|Test Case|Test Suite|[0-9]+ tests|Reserva pronta|Sem rede|Avanço automático|Remoção do cache|TEST )'
+          set -eo pipefail
+          xcodebuild test -scheme LumeMusic -project LumeMusic.xcodeproj -destination "platform=iOS Simulator,id=$udid" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:LumeMusicTests/ReservePlaybackTests | tee /tmp/reserva-teste.log | grep -E '(error:|Test Case|Test Suite|[0-9]+ tests|Reserva pronta|Sem rede|Avanço automático|Remoção do cache|TEST )'
+          grep -F 'testOfflinePlayback]' /tmp/reserva-teste.log | grep 'passed'
