@@ -1,0 +1,49 @@
+name: Conferir a fonte de áudio Android nas duas versões
+on:
+  push:
+    branches: [test/offline-8.0.4]
+    paths: ['.github/workflows/stream-check-804.yml']
+permissions:
+  contents: read
+jobs:
+  consulta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 6
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Conferir Android da versão anterior e da nova no mesmo ambiente
+        run: |
+          base=13c4435af657e9dac29fa66979b1d7670549bfb6
+          git rev-parse --verify "$base^{commit}"
+          for ref in "$base" HEAD; do
+            echo "== $ref =="
+            git restore --source="$ref" --worktree -- android
+            cd android
+            sed -i 's|mavenCentral()|maven("https://maven-central.storage-download.googleapis.com/maven2/")|' settings.gradle.kts
+            chmod +x gradlew
+            if [ "$ref" = HEAD ]; then
+              ./gradlew --console plain testDebugUnitTest --tests '*.ReserveTest' --tests '*.StreamSelfHealingTest' > /tmp/streamcheck 2>&1 || tail -24 /tmp/streamcheck
+            else
+              ./gradlew --console plain testDebugUnitTest --tests '*.StreamSelfHealingTest' > /tmp/streamcheck 2>&1 || tail -24 /tmp/streamcheck
+            fi
+            python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          tests=list(Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
+          assert tests
+          for path in tests:
+              root=ET.parse(path)
+              for t in root.findall('testcase'):
+                  failure=t.find('failure')
+                  msg=failure.get('message','').split('https:')[0][:200] if failure is not None else 'OK'
+                  print(path.stem,t.get('name'),msg)
+          PY
+            cd ..
+          done
