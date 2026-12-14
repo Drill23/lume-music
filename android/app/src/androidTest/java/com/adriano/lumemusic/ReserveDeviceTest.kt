@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import com.adriano.lumemusic.audio.AudioPlayer
 import com.adriano.lumemusic.audio.PlaybackClock
+import com.adriano.lumemusic.audio.PlayerHolder
 import com.adriano.lumemusic.data.*
 import java.io.File
 import kotlinx.coroutines.*
@@ -22,7 +23,14 @@ class ReserveDeviceTest {
         val t3 = newTrack(videoId = "reserve0003", title = "Manual", artist = "C")
         fun step(message: String) { Log.i("ReserveTest", message) }
         suspend fun until(condition: () -> Boolean) {
-            repeat(300) { if (condition()) return; delay(100) }
+            repeat(300) {
+                if (condition()) return
+                if (it % 25 == 0) {
+                    val engine = PlayerHolder.player
+                    step("Posição ${engine.currentPosition} / ${engine.duration}, tocando=${engine.isPlaying}, estado=${engine.playbackState}, origem=${engine.currentMediaItem?.localConfiguration?.uri?.scheme}, índice=${p.currentIndex}")
+                }
+                delay(100)
+            }
             error("Timeout ${r.status} ${r.summary} ${p.currentTrack?.title} ${p.errorToast} ${PlaybackClock.currentTime}")
         }
         runBlocking(Dispatchers.Main) {
@@ -47,6 +55,7 @@ class ReserveDeviceTest {
             until {p.currentTrack?.id == t1.id && PlaybackClock.currentTime > 0.05}
             step("Primeira música em modo offline ${p.currentBitrateLabel} ${PlaybackClock.currentTime}")
             until {p.currentTrack?.id == t2.id && PlaybackClock.currentTime > 0.05}
+            assertEquals("file",PlayerHolder.player.currentMediaItem?.localConfiguration?.uri?.scheme)
             assertEquals(1,p.currentIndex)
             assertEquals(2,p.queue.size)
             step("Avanço automático em modo offline ${p.currentTrack?.title} ${p.currentBitrateLabel} ${PlaybackClock.currentTime}")
