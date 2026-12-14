@@ -182,6 +182,24 @@ final class AudioPlayer: ObservableObject {
   private var currentLoudnessDb: Double?
   /// ID resolvido em `LibraryStore` quando a faixa atual está tocando de arquivo local offline.
   private var playingLocalTrackId: String?
+  private var reserveQueue = false
+  private var localOnly: Bool {
+    LibraryStore.shared.offlineMode || OfflineReserve.shared.disconnected
+  }
+
+  private func availableLocally(_ track: Track) -> Bool {
+    track.deviceAudio || LibraryStore.shared.isDownloaded(track) || OfflineReserve.shared.url(for: track) != nil
+  }
+
+  private func recoverReserve(_ track: Track, item: AVPlayerItem) -> Bool {
+    guard let url = (item.asset as? AVURLAsset)?.url, url.isFileURL,
+          playingLocalTrackId == nil, !track.deviceAudio else { return false }
+    OfflineReserve.shared.discard(url)
+    if !localOnly, retriedTrackIds.insert(track.id).inserted {
+      startCurrentTrack(resumeAt: livePosition())
+    } else { failPlayback() }
+    return true
+  }
   private var skipSilenceOn = AudioPrefs.skipSilenceEnabled
   private var skipEndFired = false
   private var introSilenceDone = false
@@ -326,7 +344,18 @@ final class AudioPlayer: ObservableObject {
           return
         }
       }
-      guard !store.offlineMode else { return }
+      if let local = OfflineReserve.shared.url(for: next) {
+        let asset = AVURLAsset(url: local)
+        guard (try? await asset.load(.isPlayable)) == true, !Task.isCancelled,
+              let self, self.nextTrackCandidate()?.id == targetId else { return }
+        self.standbyTrackId = targetId
+        self.standbyAsset = asset
+        self.standbyFallbackURL = nil
+        self.standbyBitrateLabel = L("Reserva offline")
+        self.standbyLoudnessDb = LoudnessStore.shared.db(for: next.videoId, targetId)
+        return
+      }
+      guard !store.offlineMode, !OfflineReserve.shared.disconnected else { return }
       guard let vid = await MusicEngine.shared.resolveVideoId(for: next), !Task.isCancelled else { return }
       await MainActor.run { LibraryStore.shared.updateVideoId(vid, for: targetId) }
       guard let resolved = await MusicEngine.shared.resolveStream(videoId: vid), !Task.isCancelled else { return }
@@ -493,10 +522,11 @@ final class AudioPlayer: ObservableObject {
     ArtworkStore.shared.url(for: t)
   }
 
-  func play(_ track: Track, in list: [Track]? = nil, context: String? = nil) {
+  func play(_ track: Track, in list: [Track]? = nil, context: String? = nil, reserve: Bool = false) {
     if MusicStyle.hidden(track) { errorToast = L("Artista bloqueado"); return }
     cancelFadeOut()
     shouldFadeInNext = false
+    reserveQueue = reserve
     if let context { contextTitle = context } else if list == nil || list?.count == 1 { contextTitle = "" }
     let store = LibraryStore.shared
     store.register(track)
@@ -531,8 +561,10 @@ final class AudioPlayer: ObservableObject {
   /// Sem internet (modo offline) não há rádio: cai no comportamento de lista com `fallbackList`.
   func playSingle(_ track: Track, fallbackList: [Track]? = nil, context: String? = nil) {
     if MusicStyle.hidden(track) { errorToast = L("Artista bloqueado"); return }
-    if track.deviceAudio || LibraryStore.shared.offlineMode {
-      play(track, in: fallbackList, context: context)
+    reserveQueue = false
+    if track.deviceAudio || localOnly {
+      let localList = OfflineReserve.shared.enabled && localOnly ? fallbackList?.filter(availableLocally) : fallbackList
+      play(track, in: localList, context: context)
       return
     }
     cancelFadeOut()
@@ -660,7 +692,7 @@ final class AudioPlayer: ObservableObject {
       let long = pausedAt.map { Date().timeIntervalSince($0) > 300 } ?? false
       let failed = player.currentItem?.status == .failed
       if let tr = currentTrack {
-        if (failed || long) && (tr.deviceAudio || LibraryStore.shared.isDownloaded(tr)) {
+        if (failed || long) && availableLocally(tr) {
           startCurrentTrack(resumeAt: livePosition())
           return
         }
@@ -722,7 +754,7 @@ final class AudioPlayer: ObservableObject {
         currentIndex = 0
       }
       startCurrentTrack()
-    } else if autoplayRadio, let cur = currentTrack, !cur.deviceAudio, cur.sourceService != "Podcast", cur.sourceService != "Radio" {
+    } else if autoplayRadio, !localOnly, !reserveQueue, let cur = currentTrack, !cur.deviceAudio, cur.sourceService != "Podcast", cur.sourceService != "Radio" {
       let gen = playGen
       Task {
         await appendRadio(for: cur, expectedGen: gen)
@@ -1029,7 +1061,8 @@ final class AudioPlayer: ObservableObject {
 
     // 3. Resolve playable audio (standby pre-warmed deck -> offline local .m4a -> live radio -> live AAC stream)
     self.playingLocalTrackId = nil
-    if standbyTrackId == track.id, let warmAsset = standbyAsset, resumeAt == 0 {
+    if standbyTrackId == track.id, let warmAsset = standbyAsset, resumeAt == 0,
+       track.deviceAudio || (warmAsset.url.isFileURL ? FileManager.default.fileExists(atPath: warmAsset.url.path) : !localOnly) {
       let warmFallback = standbyFallbackURL
       let warmBitrate = standbyBitrateLabel ?? "AAC"
       let warmLoudness = standbyLoudnessDb
@@ -1089,14 +1122,27 @@ final class AudioPlayer: ObservableObject {
         }
       }
 
-      if store.offlineMode {
+      if let url = OfflineReserve.shared.url(for: track) {
+        self.currentBitrateLabel = L("Reserva offline")
+        self.currentLoudnessDb = LoudnessStore.shared.db(for: track.videoId, track.id)
+        self.beginAVPlayback(asset: AVURLAsset(url: url), track: track, resumeAt: resumeAt)
+        if !self.localOnly && !self.reserveQueue {
+          if self.autoplayRadio && self.queue.count - self.currentIndex - 1 <= 3 {
+            Task { await self.appendRadio(for: track, expectedGen: gen) }
+          }
+          self.scheduleNextTrackPrefetch()
+        }
+        return
+      }
+
+      if self.localOnly {
         self.shouldFadeInNext = false
         self.cancelFadeOut()
         self.cleanupPlayerObservers()
         self.player = nil
         self.isLoading = false
         self.isPlaying = false
-        self.errorToast = L("Modo offline ativo. Baixe “{0}” para ouvir sem internet.", track.title)
+        self.errorToast = OfflineReserve.shared.enabled ? L("Esta faixa está fora da reserva e dos downloads.") : L("Modo offline ativo. Baixe “{0}” para ouvir sem internet.", track.title)
         return
       }
 
@@ -1185,7 +1231,7 @@ final class AudioPlayer: ObservableObject {
   private func scheduleNextTrackPrefetch() {
     prefetchTask?.cancel()
     let nextIdx = currentIndex + 1
-    guard nextIdx < queue.count, !LibraryStore.shared.offlineMode else { return }
+    guard nextIdx < queue.count, !localOnly, !reserveQueue else { return }
     let nextTrack = queue[nextIdx]
     guard !nextTrack.deviceAudio, !["Radio","Podcast"].contains(nextTrack.sourceService) else { return }
     prefetchTask = Task {
@@ -1194,7 +1240,7 @@ final class AudioPlayer: ObservableObject {
       await ArtworkStore.shared.ensure(nextTrack)
       let art = await MainActor.run { ArtworkStore.shared.url(for: nextTrack) }
       if !art.isEmpty { _ = await ImagePipeline.shared.image(art, maxPixel: 700) }
-      if !LibraryStore.shared.isDownloaded(nextTrack) {
+      if !self.availableLocally(nextTrack) && !self.localOnly {
         if let vid = await MusicEngine.shared.resolveVideoId(for: nextTrack) {
           await MainActor.run { LibraryStore.shared.updateVideoId(vid, for: nextTrack.id) }
           _ = await MusicEngine.shared.resolveStream(videoId: vid)
@@ -1266,6 +1312,7 @@ final class AudioPlayer: ObservableObject {
           guard let self else { return }
           // Item velho (já trocado por outra faixa/stream): ignora, senão a retentativa tocaria por cima.
           guard self.playGen == gen, self.player?.currentItem === it else { return }
+          if self.recoverReserve(track, item: it) { return }
           if self.tryProgressiveFallback(track: track) { return }
           // Auto-cura offline: se um arquivo local corrompido falhou no AVPlayer, remove o download quebrado
           // e cai automaticamente para o stream online (quando não está em modo offline).
@@ -1321,6 +1368,7 @@ final class AudioPlayer: ObservableObject {
     ) { [weak self] _ in
       Task { @MainActor [weak self] in
         guard let self, self.playGen == gen, self.player?.currentItem === item else { return }
+        if self.recoverReserve(track, item: item) { return }
         if self.tryProgressiveFallback(track: track) { return }
         if let badLocalId = self.playingLocalTrackId, self.currentTrack?.id == track.id {
           self.playingLocalTrackId = nil
@@ -1796,7 +1844,7 @@ final class AudioPlayer: ObservableObject {
 
   /// Pede (e espera) o próximo lote da rádio. Uma busca de cada vez: se já há uma em andamento, só espera por ela.
   private func appendRadio(for track: Track, expectedGen: Int) async {
-    guard expectedGen == playGen, autoplayRadio, !LibraryStore.shared.offlineMode,
+    guard expectedGen == playGen, autoplayRadio, !localOnly, !reserveQueue,
           !track.deviceAudio, !["Radio", "Podcast"].contains(track.sourceService) else { return }
     if let running = radioInFlight {
       await running.value
@@ -1818,7 +1866,7 @@ final class AudioPlayer: ObservableObject {
     let more = await SmartRadio.shared.recommendations(
       seed: track, anchor: radioAnchor, queue: queue, history: playHistory,
       recent: sessionHistory + store.recentTracks, localArtists: (AppModel.shared.feed?.topArtists ?? []).map(\.name))
-    guard playGen == expectedGen, !Task.isCancelled, autoplayRadio, !store.offlineMode else { return }
+    guard playGen == expectedGen, !Task.isCancelled, autoplayRadio, !localOnly, !reserveQueue else { return }
     // Uma faixa pode ter sido enfileirada ou bloqueada durante a consulta.
     let fresh = SmartRadio.fresh(more, excluding: queue)
     for t in fresh { LibraryStore.shared.register(t) }
@@ -2096,7 +2144,13 @@ extension AudioPlayer {
   /// Invalida o stream, resolve de novo e recomeça de `position`. false = não deu (o chamador mostra o erro).
   @discardableResult
   fileprivate func reconnectStream(track: Track, at position: Double, gen: Int) async -> Bool {
-    guard let vid = track.videoId ?? currentTrack?.videoId, vid.count == 11 else { return false }
+    if let local = OfflineReserve.shared.url(for: track), playGen == gen {
+      pendingFallbackURL = nil
+      currentBitrateLabel = L("Reserva offline")
+      beginAVPlayback(asset: AVURLAsset(url: local), track: track, resumeAt: position)
+      return true
+    }
+    guard !localOnly, let vid = track.videoId ?? currentTrack?.videoId, vid.count == 11 else { return false }
     await MusicEngine.shared.reportStreamFailed(videoId: vid)
     guard let fresh = await MusicEngine.shared.resolveStream(videoId: vid) else { return false }
     guard !Task.isCancelled, playGen == gen, currentTrack?.id == track.id else { return true }
@@ -2125,7 +2179,7 @@ extension AudioPlayer {
     // Podcasts (MP3 VBR / inserção dinâmica de anúncios) frequentemente têm duração estimada diferente da real:
     // nunca tratar o fim natural de um episódio como erro de stream do YouTube.
     guard track.sourceService != "Podcast", track.sourceService != "Radio" else { return false }
-    guard !LibraryStore.shared.isDownloaded(track) else { return false }
+    guard !LibraryStore.shared.isDownloaded(track), (item.asset as? AVURLAsset)?.url.isFileURL != true else { return false }
     let pos = livePosition()
     var d = effectiveDuration(item) ?? 0
     if !(d.isFinite && d > 30) { d = track.duration }

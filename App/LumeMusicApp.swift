@@ -58,6 +58,7 @@ struct LumeMusicApp: App {
       .animation(.easeInOut(duration: 0.3), value: needsCode)
       .task {
         LumeExtras.start()
+        OfflineReserve.shared.start()
         AudioRouteManager.shared.start()
         LumeTextures.shared.prewarmInBackground()
         access.startMonitoring()
@@ -69,6 +70,7 @@ struct LumeMusicApp: App {
       .onChange(of: scenePhase) { _, phase in
         PerfGovernor.shared.syncScenePhase(phase)
         if phase == .active {
+          OfflineReserve.shared.refresh()
           Task { await UpdateService.shared.checkWhenActive() }
           Task {
             await access.checkIfDue()

@@ -23,6 +23,7 @@ struct HomeView: View {
       VStack(alignment: .leading, spacing: FeedLayout.sectionGap) {
         header
         pills
+        ReserveCard()
         continueSection
         nowMix
         chartsShowcase

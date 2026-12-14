@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0233F565A4DB2FE234D536CD /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4DB2A8B415C1F9799E01C2C0 /* Assets.xcassets */; };
+		B169D5682046312151DB706E /* OfflineReserve.swift in Sources */ = {isa = PBXBuildFile; fileRef = 391A53519539BF0844A52331 /* OfflineReserve.swift */; };
 		0441E9383DB5890A4E5C1301 /* SmartRadio.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCA1D4BDF5D8D0FE198A4503 /* SmartRadio.swift */; };
 		05F6B8CD6D7D1CFFB399907D /* CoverFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB9320A46E83B96A2F07243E /* CoverFlowView.swift */; };
 		090976F58BC038FC39469BB2 /* ChartsAndGenresViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 691EF3669009EEA366A4B981 /* ChartsAndGenresViews.swift */; };
@@ -214,6 +215,7 @@
 		C354C314B83BD08537B803CD /* ListenBrainzService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenBrainzService.swift; sourceTree = "<group>"; };
 		C58C07F3219CE189B07F16A7 /* DiscoveryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoveryService.swift; sourceTree = "<group>"; };
 		C8032D913162206C37BECFAE /* MomentMixes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MomentMixes.swift; sourceTree = "<group>"; };
+		391A53519539BF0844A52331 /* OfflineReserve.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineReserve.swift; sourceTree = "<group>"; };
 		CCA1D4BDF5D8D0FE198A4503 /* SmartRadio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmartRadio.swift; sourceTree = "<group>"; };
 		CDEAC04BA95A85808E1C7F2B /* palcos */ = {isa = PBXFileReference; lastKnownFileType = folder; name = palcos; path = windows/web/palcos; sourceTree = SOURCE_ROOT; };
 		CE6814F9CA563E50E06013F7 /* PurchaseService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PurchaseService.swift; sourceTree = "<group>"; };
@@ -367,6 +369,7 @@
 				8500AFCDF5DBA9809F156BAE /* SettingsBackupSection.swift */,
 				0AC3C9B495B2EBFB70A74EBB /* SettingsScrobbleSection.swift */,
 				31F7A44E4BAD812A89F923E7 /* SettingsView.swift */,
+				391A53519539BF0844A52331 /* OfflineReserve.swift */,
 				CCA1D4BDF5D8D0FE198A4503 /* SmartRadio.swift */,
 				02625F22D4999748DFDB8887 /* SoundFX.swift */,
 				0D34CA7EFF50F6C037109211 /* StageKit.swift */,
@@ -628,6 +631,7 @@
 				4D2DDFB10A6117321AC10303 /* SettingsBackupSection.swift in Sources */,
 				A3647F8D1990AFC4E9CBA6CD /* SettingsScrobbleSection.swift in Sources */,
 				47A8B14C00335513B1D5449A /* SettingsView.swift in Sources */,
+				B169D5682046312151DB706E /* OfflineReserve.swift in Sources */,
 				0441E9383DB5890A4E5C1301 /* SmartRadio.swift in Sources */,
 				78B6D85DCCC7184692E6A409 /* SoundFX.swift in Sources */,
 				B410F33101C6495CC67C85ED /* StageKit.swift in Sources */,
@@ -743,14 +747,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = App/LumeMusic.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 65;
+				CURRENT_PROJECT_VERSION = 66;
 				INFOPLIST_FILE = Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 8.0.3;
+				MARKETING_VERSION = 8.0.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.adriano.lumemusic.ios;
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) LUME_APP";
@@ -828,7 +832,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = LumeWidget/LumeWidget.entitlements;
-				CURRENT_PROJECT_VERSION = 65;
+				CURRENT_PROJECT_VERSION = 66;
 				INFOPLIST_FILE = LumeWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -836,7 +840,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 8.0.3;
+				MARKETING_VERSION = 8.0.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.adriano.lumemusic.ios.LumeWidget;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;
@@ -867,14 +871,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = App/LumeMusic.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 65;
+				CURRENT_PROJECT_VERSION = 66;
 				INFOPLIST_FILE = Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 8.0.3;
+				MARKETING_VERSION = 8.0.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.adriano.lumemusic.ios;
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) LUME_APP";
@@ -886,7 +890,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = LumeWidget/LumeWidget.entitlements;
-				CURRENT_PROJECT_VERSION = 65;
+				CURRENT_PROJECT_VERSION = 66;
 				INFOPLIST_FILE = LumeWidget/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -894,7 +898,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 8.0.3;
+				MARKETING_VERSION = 8.0.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.adriano.lumemusic.ios.LumeWidget;
 				SDKROOT = iphoneos;
 				SKIP_INSTALL = YES;

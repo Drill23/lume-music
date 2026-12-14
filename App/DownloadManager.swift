@@ -379,12 +379,13 @@ final class DownloadManager: ObservableObject {
 
 /// Bridges URLSessionDownloadTask into Swift concurrency with native kernel-speed disk I/O
 /// and immediate task cancellation.
-private final class NativeFileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+final class NativeFileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
   struct DownloadResult: Sendable {
     let bytes: Int64
     let mimeType: String?
   }
 
+  private var reserve = false
   private let destination: URL
   private let onProgress: (Double) -> Void
   private let lock = NSLock()
@@ -422,9 +423,11 @@ private final class NativeFileDownloader: NSObject, URLSessionDownloadDelegate, 
   static func download(
     request: URLRequest,
     destination: URL,
+    reserve: Bool = false,
     onProgress: @escaping (Double) -> Void
   ) async throws -> DownloadResult {
     let delegate = NativeFileDownloader(destination: destination, onProgress: onProgress)
+    delegate.reserve = reserve
     return try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { cont in
         delegate.lock.lock()
@@ -459,6 +462,10 @@ private final class NativeFileDownloader: NSObject, URLSessionDownloadDelegate, 
     totalBytesWritten: Int64,
     totalBytesExpectedToWrite: Int64
   ) {
+    if reserve {
+      if max(totalBytesWritten, totalBytesExpectedToWrite) > ReservePolicy.fileLimit { downloadTask.cancel() }
+      return
+    }
     guard totalBytesExpectedToWrite > 0 else { return }
     let fraction = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
     let now = CFAbsoluteTimeGetCurrent()
@@ -495,6 +502,13 @@ private final class NativeFileDownloader: NSObject, URLSessionDownloadDelegate, 
       let attrs = try FileManager.default.attributesOfItem(atPath: location.path)
       let size = (attrs[.size] as? Int64) ?? 0
       let expected = downloadTask.countOfBytesExpectedToReceive
+      if reserve {
+        guard let http = downloadTask.response as? HTTPURLResponse,
+              ReservePolicy.complete(status: http.statusCode, range: http.value(forHTTPHeaderField: "Content-Range"), bytes: size, expected: expected) else {
+          cont?.resume(throwing: URLError(.badServerResponse))
+          return
+        }
+      }
       if expected > 0 && size < (expected * 95) / 100 {
         cont?.resume(throwing: URLError(.networkConnectionLost))
         return

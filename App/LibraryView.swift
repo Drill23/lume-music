@@ -52,6 +52,7 @@ struct LibraryView: View {
         LibraryDownloadBanner()
         if filterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && category == nil {
           shortcuts
+          ReserveCard()
           replayBanner
         }
         contentForFilter

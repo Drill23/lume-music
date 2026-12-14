@@ -339,3 +339,49 @@ final class LumeMusicTests: XCTestCase {
     print("Lume assertions: \(passed)")
   }
 }
+
+extension LumeMusicTests {
+  func testReserveBalancesFrequencyAndRecency() {
+    let songs = (0..<45).map { Track(id: "t\($0)", title: "Melodia \($0)", artist: "Lume \($0)") }
+    var counts = Dictionary(uniqueKeysWithValues: songs.suffix(35).map { ($0.id, 6) })
+    counts["t18"] = 15
+    counts["t44"] = 50
+    counts["t9"] = 5
+    let picks = ReservePolicy.picks(songs, counts: counts)
+    XCTAssertEqual(picks.count, 20)
+    XCTAssertEqual(picks.first?.id, "t18")
+    XCTAssertEqual(picks.suffix(6).map(\.id), songs.prefix(6).map(\.id))
+    XCTAssertFalse(picks.contains(songs[44]))
+    XCTAssertEqual(ReservePolicy.picks([songs[0]], counts: [:]), [songs[0]])
+  }
+
+  func testReserveSkipsOtherSourcesAndProtectsTrackIdentity() {
+    let song = Track(videoId: "video000001", title: "Carro de Malandro", artist: "DG e Batidão Stronda")
+    let alias = Track(id: "chart", title: song.title, artist: song.artist)
+    let other = Track(videoId: "video000002", title: "Patricinha", artist: song.artist)
+    let skip = [Track(id: "files_test", title: "Local", artist: "Local"),
+                Track(title: "Estação", artist: "Ao vivo", sourceService: "Radio"),
+                Track(title: "Episódio", artist: "Série", sourceService: "Podcast")]
+    XCTAssertTrue(ReservePolicy.same(song, alias))
+    XCTAssertFalse(ReservePolicy.same(song, other))
+    XCTAssertEqual(ReservePolicy.picks(skip + [song, alias, other], counts: [:]), [song, other])
+  }
+
+  func testReserveRejectsPartialFilesAndSystemEviction() throws {
+    XCTAssertTrue(ReservePolicy.complete(status: 206, range: "bytes 0-65535/65536", bytes: 65536, expected: 65536))
+    XCTAssertFalse(ReservePolicy.complete(status: 206, range: "bytes 0-65535/70000", bytes: 65536, expected: 65536))
+    XCTAssertFalse(ReservePolicy.complete(status: 200, range: nil, bytes: 65535, expected: 65536))
+    XCTAssertFalse(ReservePolicy.complete(status: 200, range: nil, bytes: ReservePolicy.fileLimit + 1, expected: -1))
+    let folder = FileManager.default.temporaryDirectory
+    let f = ReserveFile(track: Track(title: "Luz", artist: "Teste"), id: UUID(), ext: "m4a", bytes: 65536)
+    let file = f.url(in: folder)
+    defer { try? FileManager.default.removeItem(at: file) }
+    try Data(count: 65536).write(to: file)
+    let restored = try JSONDecoder().decode(ReserveFile.self, from: JSONEncoder().encode(f))
+    XCTAssertTrue(restored.valid(in: folder))
+    try Data(count: 45000).write(to: file)
+    XCTAssertFalse(restored.valid(in: folder))
+    try FileManager.default.removeItem(at: file)
+    XCTAssertFalse(restored.valid(in: folder))
+  }
+}

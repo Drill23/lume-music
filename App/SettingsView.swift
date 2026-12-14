@@ -321,6 +321,7 @@ struct SettingsView: View {
         Toggle(isOn: $store.offlineMode) {
           SettingsLabel(L("Modo Offline"), "airplane.circle", SettingsTint.sky)
         }
+        ReserveSetting()
         Toggle(isOn: $store.autoDownloadFavorites) {
           SettingsLabel(L("Baixar curtidas automaticamente"), "heart.circle", SettingsTint.pink)
         }
