@@ -20,7 +20,13 @@ object MusicStyle {
         settings = context.getSharedPreferences("musicStyle", Context.MODE_PRIVATE)
         blocked.value = settings?.getStringSet("blocked", null)?.map(ArtistAliases::key)?.toSet().orEmpty()
     }
-    internal fun load(json: String) { rules = Json.decodeFromString(json) }
+    private val classifications = object : LinkedHashMap<String, String>(128, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 1024
+    }
+    internal fun load(json: String) {
+        rules = Json.decodeFromString(json)
+        synchronized(classifications) { classifications.clear() }
+    }
     fun blocked(name: String) = key(name) in blocked.value
     fun toggle(name: String) {
         val artist = key(name)
@@ -39,13 +45,16 @@ object MusicStyle {
         return rules[group].orEmpty().filterValues { words -> words.any { text.contains(" $it ") } }.keys
     }
     fun genre(t: Track): String? {
+        val id = t.artist + "\u0000" + t.title + "\u0000" + t.album
+        synchronized(classifications) { classifications[id]?.let { return it.ifEmpty { null } } }
         val artists = matches("artists",t.artist)
         val tags = matches("markers",t.title+" "+t.album).toMutableSet()
         if ("kpop" in tags) tags.remove("pop")
         if ("sertanejo_modao" in tags) tags.remove("sertanejo_univ")
         val genres = artists + tags
-        if (genres.size > 1) return "conflict"
-        return genres.firstOrNull()
+        val result = if (genres.size > 1) "conflict" else genres.firstOrNull()
+        synchronized(classifications) { classifications[id] = result.orEmpty() }
+        return result
     }
     // Only a validated genre chart can classify a song with an unknown artist.
     fun chartTrack(t: Track, id: String, sub: SertanejoSubgenre): Track? {
@@ -59,6 +68,11 @@ object MusicStyle {
         }
     }
     fun station(t: Track): String? = (t.radioGenre ?: genre(t))?.takeIf { it in rules["artists"].orEmpty() }
+    fun radarArtists(style: String, offset: Int): List<String> {
+        val names = rules["radar"]?.get(style).orEmpty()
+        if (names.isEmpty()) return artists(style, offset)
+        return List(minOf(5, names.size)) { names[(offset + it) % names.size] }
+    }
     fun artists(style: String, offset: Int): List<String> {
         val names = rules["artists"]?.get(style).orEmpty().filter { it.length > 2 }
         return List(minOf(5, names.size)) { names[(offset + it) % names.size] }

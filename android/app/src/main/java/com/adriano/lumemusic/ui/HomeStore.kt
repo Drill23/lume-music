@@ -178,6 +178,13 @@ object HomeStore {
             b.await()?.let { lists[homePlace.id] = it }
             c.await()?.let { AppModel.setFeedIfEmpty(it) }
         }
+        // TV has a single chart and its own Radar. Avoid building the phone's
+        // genre mixes and preloading five additional charts while navigating.
+        if (appCtx?.let { com.adriano.lumemusic.link.LumeLink.isTvDevice(it) } == true) {
+            revalidate(homePlace)
+            refreshFeedIfNeeded()
+            return
+        }
         reloadGenreMixesFromCache()
 
         // 2) Revalidação em segundo plano: paradas do país do usuário + selecionado + feed + mixes.

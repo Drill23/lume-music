@@ -7,6 +7,38 @@ import WebKit
 @testable import LumeMusic
 final class LumeMusicTests: XCTestCase {
 
+  @MainActor func testLiveRadarRotation() async throws {
+    guard ProcessInfo.processInfo.environment["LUME_LIVE_TEST"] == "1" else { throw XCTSkip("Opt-in network test") }
+    let previous = RegionService.manual
+    defer { RegionService.manual = previous }
+    RegionService.manual = "br"
+    let dna = LumeDNAEngine.shared
+    var prior = Set<String>()
+    for key in ["all","funk_br","sertanejo_univ"] {
+      let chip = try XCTUnwrap(dna.discoveryFilterChips().first { $0.id == key })
+      for seed in 0...2 {
+        let start = Date()
+        let tracks = await dna.discoverForYou(filter: chip, seedOffset: seed, limit: 25).map(\.track)
+        print("RADAR \(key) \(seed) tracks=\(tracks.count) time=\(Date().timeIntervalSince(start))")
+        XCTAssertGreaterThanOrEqual(tracks.count, 12)
+        for track in tracks {
+          XCTAssertTrue(prior.insert(LumeDNAEngine.fingerprint(for: track)).inserted)
+          if key != "all" { XCTAssertEqual(track.radioGenre, key) }
+        }
+        dna.markShownInRound(tracks)
+      }
+    }
+    let t = Track(title: "Tiro Certo (Ao Vivo)", artist: "Zé Felipe", duration: 178)
+    guard let id = await MusicEngine.shared.resolveVideoId(for: t),
+          let stream = await MusicEngine.shared.resolveStream(videoId: id) else { return XCTFail("No audio") }
+    var request = URLRequest(url: stream.url)
+    request.allHTTPHeaderFields = stream.headers
+    request.setValue("bytes=224000-256767", forHTTPHeaderField: "Range")
+    let (data, response) = try await URLSession.shared.data(for: request)
+    XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 206)
+    XCTAssertEqual(data.count, 32768)
+  }
+
   func testHomeAndSearchQueueIdentity() async throws {
     let artist = "DG e Batidão Stronda"
     let seed = Track(videoId: "start000011", title: "Resenha 011 (feat. DLIMA7)", artist: artist + ", MC Livinho")

@@ -1,8 +1,8 @@
-// Lume Music · Computador 8.0.5 — interface "Prisma" (Claude), motor HyperCore (Gemini)
+// Lume Music · Computador 8.0.6 — interface "Prisma" (Claude), motor HyperCore (Gemini)
 'use strict';
 
-const APP_VERSION = '8.0.5';
-const APP_BUILD = 69;
+const APP_VERSION = '8.0.6';
+const APP_BUILD = 70;
 const tr = (...args) => LocaleUI.tr(...args);
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -795,7 +795,7 @@ async function dna(filter, seed, style, skip=[]) {
   const excluded=new Set([...skip,...S.acc.recentIds,S.cur?.id]);
   const played=new Set(S.acc.playedFingerprints);
   const fresh=x=>x.track && !excluded.has(x.track.id) && !S.acc.playCounts[x.track.id] && !played.has(fpOf(x.track)) && !blockedSong(x.track);
-  if (!S.cache[k]?.some(fresh) || skip.length) {
+  if (!S.cache[k] || S.cache[k].filter(fresh).length<12 || skip.length) {
     const omit=skip.map(id=>'&skip='+encodeURIComponent(id)).join('');
     S.cache[k]=await getJSON(`/api/dna?${qs}${omit}`, []) || [];
   }
@@ -944,7 +944,7 @@ VIEWS.foryou = async (el, p, c) => {
   $$('#dnaChips .chip').forEach(b => b.onclick = () => { S.dnaStyle = ''; S.dnaFilter = b.dataset.f; render(false); });
   const spin=$('#dnaSpin');
   spin.disabled=true;
-  spin.onclick = () => { S.dnaPrevious = { filter:S.dnaFilter,style:S.dnaStyle,ids:list.map(t=>t.id) }; S.dnaSeed++; render(false); };
+  spin.onclick = () => { S.dnaPrevious = { filter:S.dnaFilter,style:S.dnaStyle,ids:[...skip,...list.map(t=>t.id)].slice(-240) }; S.dnaSeed++; render(false); };
   const applyStyle = () => { S.dnaStyle = ($('#dnaStyleIn').value || '').trim(); S.dnaSeed = 0; render(false); };
   $('#dnaStyleGo').onclick = applyStyle;
   $('#dnaStyleIn').onkeydown = (e) => { if (e.key === 'Enter') applyStyle(); };
@@ -1002,9 +1002,11 @@ VIEWS.genre = async (el, p, c) => {
     + `<section class="section"><div class="sec-head"><div><h2 class="sec-title">${esc(tr('Inéditas · {0}',g.title))}</h2><div class="sec-sub">${tr("Músicas que ainda não tocaram na sua conta")}</div></div></div><div id="gNew">${skelRows(6)}</div></section>
        <section class="section"><div class="sec-head"><div><h2 class="sec-title">${esc(tr('Mais tocadas em {0}',g.title))}</h2></div></div><div id="gTop">${skelRows(8)}</div></section>`;
   $$('[data-sub]').forEach(b => b.onclick = () => go('genre', { id: g.id, sub: b.dataset.sub }, true));
-  $('#gSpin').onclick = () => { if (S.cache[key]) S.cache[key].at = 0; S.dnaSeed++; render(false); };
+  let visibleIds=[];
+  $('#gSpin').onclick = () => { S.genrePrevious={filter,ids:[...skip,...visibleIds].slice(-240)}; if (S.cache[key]) S.cache[key].at = 0; S.dnaSeed++; render(false); };
   const filter = g.id === 'sertanejo' ? (sub === 'modao' ? 'sertanejo_modao' : sub === 'universitario' ? 'sertanejo_univ' : 'sertanejo') : g.id;
-  const pending = g.query ? Promise.resolve([]) : dna(filter, S.dnaSeed);
+  const skip=S.genrePrevious?.filter===filter ? S.genrePrevious.ids : [];
+  const pending = g.query ? Promise.resolve([]) : dna(filter, S.dnaSeed,'',skip);
   const key = 'genre4_' + region() + '_' + g.id + '_' + sub;
   const saved = S.cache[key];
   let top = saved ? saved.tracks.filter(t => !blockedSong(t)) : [];
@@ -1027,6 +1029,7 @@ VIEWS.genre = async (el, p, c) => {
   if (!c.alive()) return;
   if (!d || !d.length) $('#gNew').closest('section').hidden = true;
   const fresh = (d || []).slice(0, 10).map(x => x.track);
+  visibleIds=fresh.map(t=>t.id);
   const known = new Set(fresh.map(fpOf));
   $('#gNew').innerHTML = trackList(fresh, 'Inéditas · ' + g.title, { reasons: (d || []).map(x => x.reason), empty: '', emptyTitle: tr('Sem músicas por aqui') });
   bindPlayBtns(fresh.concat(top.filter(t => !known.has(fpOf(t)))), g.title);

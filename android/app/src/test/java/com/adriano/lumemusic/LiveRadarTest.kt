@@ -18,18 +18,27 @@ class LiveRadarTest {
         try {
             runBlocking {
                 MusicStyle.load(File("../../windows/style/genres.json").readText())
-                val chip = LumeDNAEngine.discoveryFilterChips().first()
-                var prev = emptySet<String>()
-                repeat(3) { round ->
+                val filters = listOf(
+                    LumeDNAEngine.discoveryFilterChips().first(),
+                    DNAFilterChip("funk_br", "Funk", "", "funk_br"),
+                    DNAFilterChip("sertanejo_univ","Sertanejo","","sertanejo", SertanejoSubgenre.UNIVERSITARIO)
+                )
+                val prior = hashSetOf<String>()
+                for (chip in filters) repeat(3) { round ->
                     val start = System.nanoTime()
                     val list = LumeDNAEngine.discoverForYou(chip,round,25).map { it.track }
-                    println("Round $round: ${list.size} tracks in ${(System.nanoTime()-start)/1000000} ms")
-                    assertTrue(list.isNotEmpty())
-                    val ids = list.map { LumeDNAEngine.fingerprint(it) }.toSet()
-                    assertEquals(list.size, ids.size)
-                    assertTrue(prev.intersect(ids).isEmpty())
+                    val artists = list.map { it.artist }.distinct().size
+                    println("$chip round $round: " + list.size + " tracks, $artists artists, ms=" + (System.nanoTime()-start)/1000000)
+                    assertTrue(list.size >= 12)
+                    for (t in list) {
+                        assertTrue(prior.add(LumeDNAEngine.fingerprint(t)))
+                        chip.genreId?.let { id ->
+                            assertEquals(chip.id, t.radioGenre)
+                            assertTrue(MusicStyle.allows(t, id, chip.sertanejoSub) ||
+                                (id == "funk_br" && t.radioGenre == id && MusicStyle.genre(t) == null))
+                        }
+                    }
                     LumeDNAEngine.markShownInRound(list)
-                    prev = ids
                 }
                 val t = Track("sample",title="Tiro Certo (Ao Vivo)",artist="Zé Felipe",duration=178.0)
                 val start = System.nanoTime()

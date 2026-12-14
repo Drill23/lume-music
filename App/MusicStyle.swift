@@ -62,6 +62,11 @@ enum MusicStyle {
     return id
   }
 
+  static func radarArtists(_ id: String, offset: Int) -> [String] {
+    guard let names = rules["radar"]?[id], !names.isEmpty else { return artists(id, offset: offset) }
+    return (0..<min(5, names.count)).map { names[(offset + $0) % names.count] }
+  }
+
   static func artists(_ id: String, offset: Int) -> [String] {
     let names = (rules["artists"]?[id] ?? []).filter { $0.count > 2 }
     return (0..<min(5,names.count)).map { names[(offset + $0) % names.count] }

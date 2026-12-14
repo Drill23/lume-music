@@ -154,10 +154,12 @@ object AudioPlayer {
     /** Faixas que realmente começaram a tocar (a mais recente por último). */
     val playHistory: List<Track> get() = history.snapshot()
 
+    private var television = false
     fun init(application: Application) {
         if (started) return
         started = true
         app = application
+        television = com.adriano.lumemusic.link.LumeLink.isTvDevice(application)
         PlayerHolder.init(application)
         AudioPrefs.init(application)
         LoudnessStore.init(application)
@@ -883,8 +885,8 @@ object AudioPlayer {
         val bytes = lockArtBytes?.takeIf { lockArtTrackId == track.id }
             ?: baseArtBytes?.takeIf { baseArtTrackId == track.id }
             ?: PlayerArtwork.cachedBytes(track, currentArtwork)
-            ?: PlayerArtwork.defaultBytes(track)
-        md.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            ?: if (television) null else PlayerArtwork.defaultBytes(track)
+        if (bytes != null) md.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
         return md.build()
     }
 
@@ -931,6 +933,7 @@ object AudioPlayer {
         if (baseArtTrackId == track.id && baseArtUrl == url && baseArtBytes != null) return
         artBytesJob?.cancel()
         artBytesJob = scope.launch {
+            if (television) delay(650)
             val bytes = PlayerArtwork.load(app, track, url)
             if (currentTrack?.id != track.id) return@launch
             baseArtBytes = bytes; baseArtTrackId = track.id; baseArtUrl = url
@@ -944,6 +947,7 @@ object AudioPlayer {
     /** Desenhada uma vez por faixa+estilo, fora da thread principal; nunca atrasa o início da música. */
     private fun scheduleLockArtwork(track: Track) {
         lockArtJob?.cancel()
+        if (television) return
         val style = LibraryStore.resolvedLockArtStyle
         // sem capa resolvida, a composição usa a capa da faixa ou a miniatura do vídeo (a padrão fica como base)
         val cover = currentArtwork.ifEmpty { ArtworkStore.url(track) }.ifEmpty { track.artworkURL }
@@ -1003,7 +1007,7 @@ object AudioPlayer {
         errorRetries.remove(track.id); earlyEndRetries.remove(track.id)
         currentArtwork = ArtworkStore.url(track)
         // Ao trocar de faixa já coloca a capa em memória da nova (ou a padrão); nunca fica a da faixa antiga nem vazia.
-        baseArtBytes = PlayerArtwork.cachedBytes(track, currentArtwork) ?: PlayerArtwork.defaultBytes(track)
+        baseArtBytes = PlayerArtwork.cachedBytes(track, currentArtwork) ?: if (television) null else PlayerArtwork.defaultBytes(track)
         baseArtTrackId = track.id; baseArtUrl = "\u0000"   // sentinela: força carregar a imagem real (mesmo sem URL, usa a miniatura do vídeo)
         loadBaseArtwork(track)
         currentLoudnessDb = LoudnessStore.get(track.id)   // do cache/download; o stream atualiza ao resolver
@@ -1040,6 +1044,7 @@ object AudioPlayer {
 
         // 1. Capa real + paleta ambiente + capa animada
         artJob = scope.launch {
+            if (television) delay(900)
             ArtworkStore.ensure(track)
             if (currentTrack?.id != track.id) return@launch
             val art = ArtworkStore.url(track)
@@ -1051,7 +1056,7 @@ object AudioPlayer {
             }
             // arte composta (vinil/K7) também quando a capa só existe como miniatura do vídeo
             scheduleLockArtwork(track)
-            if (LibraryStore.animatedArtEnabled && track.animatedArtworkURL == null) {
+            if (!television && LibraryStore.animatedArtEnabled && track.animatedArtworkURL == null) {
                 val anim = MusicEngine.fetchAnimatedArtwork(track.title, track.artist, track.album)
                 if (anim != null) {
                     LibraryStore.updateAnimatedArt(anim, track.id)
@@ -1064,7 +1069,8 @@ object AudioPlayer {
         if (track.sourceService != "Radio") {
         lyricsJob = scope.launch {
             isLoadingLyrics = true
-            var fetched = LyricsService.fetchLyrics(track)
+            if (television) delay(750)
+            var fetched = kotlinx.coroutines.withContext(Dispatchers.Default) { LyricsService.fetchLyrics(track) }
             if (fetched == null && track.videoId == null && !track.deviceAudio) {
                 for (i in 0 until 16) {
                     if (currentTrack?.id != track.id) return@launch
@@ -1335,7 +1341,7 @@ object AudioPlayer {
         currentArtwork = ArtworkStore.url(track)
         currentAnimatedArtURL = track.animatedArtworkURL
         isPlaying = false; isLoading = false
-        baseArtBytes = PlayerArtwork.cachedBytes(track, currentArtwork) ?: PlayerArtwork.defaultBytes(track)
+        baseArtBytes = PlayerArtwork.cachedBytes(track, currentArtwork) ?: if (television) null else PlayerArtwork.defaultBytes(track)
         baseArtTrackId = track.id; baseArtUrl = ""
         scope.launch {
             ArtworkStore.ensure(track)

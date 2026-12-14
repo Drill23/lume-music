@@ -267,13 +267,13 @@ fun TvFocusState.dimAlpha(): State<Float> = animateFloatAsState(if (focused) 1f 
  * O contorno é desenhado por cima da arte, sem alterar os limites usados pelo controle.
  */
 fun Modifier.tvFocusVisual(shape: Shape, state: TvFocusState): Modifier = composed {
-    val ring = animateFloatAsState(if (state.focused) 1f else 0f, tween(180), label = "tvRing")
+    val ring = if (state.focused) 1f else 0f
     val acc = LocalTvAccent.current
     val sweep = acc.ring
     val glow = acc.glow
     this
         .drawWithContent {
-            val r = ring.value
+            val r = ring
             val outline = if (r > 0.01f) shape.createOutline(size, layoutDirection, this) else null
             if (outline != null) {
                 for (i in 1..2) drawOutline(outline, color = lerp(Color.White, glow, 0.4f), alpha = r * 0.14f / i, style = Stroke(width = (6.dp * i).toPx()))
@@ -310,7 +310,7 @@ fun Modifier.tvFocusTarget(state: TvFocusState, focusRequester: FocusRequester? 
 
 /** Foco inicial no primeiro item da tela (sem quebrar se o elemento ainda não existir). */
 @Composable
-fun rememberInitialFocus(key: Any? = Unit, delayMs: Long = 140): FocusRequester {
+fun rememberInitialFocus(key: Any? = Unit, delayMs: Long = 32): FocusRequester {
     val fr = remember { FocusRequester() }
     LaunchedEffect(key) {
         delay(delayMs)
@@ -374,7 +374,7 @@ fun TvButton(
     onClick: () -> Unit,
 ) {
     val st = rememberTvFocusState()
-    val dim by st.dimAlpha()
+    val dim = if (st.focused) 1f else 0.88f
     val shape = RoundedCornerShape(50)
     val acc = LocalTvAccent.current
     Box(
@@ -410,7 +410,7 @@ fun TvIconButton(
     onClick: () -> Unit,
 ) {
     val st = rememberTvFocusState()
-    val dim by st.dimAlpha()
+    val dim = if (st.focused) 1f else 0.88f
     Box(
         modifier
             .size(size)
@@ -435,7 +435,7 @@ fun TvChip(
     onClick: () -> Unit,
 ) {
     val st = rememberTvFocusState()
-    val dim by st.dimAlpha()
+    val dim = if (st.focused) 1f else 0.88f
     val shape = RoundedCornerShape(14.dp)
     val showLabel = !compact || selected
     Row(
@@ -482,10 +482,10 @@ fun TvPoster(
     onClick: () -> Unit,
 ) {
     val st = rememberTvFocusState()
-    val dim by st.dimAlpha()
+    val dim = if (st.focused) 1f else 0.88f
     val acc = LocalTvAccent.current
     val px = with(LocalDensity.current) { cover.roundToPx() }
-    val badge by animateFloatAsState(if (st.focused) 1f else 0f, tween(160), label = "tvPlayBadge")
+    val badge = if (st.focused) 1f else 0f
     Column(
         modifier
             .width(cover + 16.dp)
@@ -528,7 +528,7 @@ fun TvTrackRow(
     focusRequester: FocusRequester? = null,
 ) {
     val st = rememberTvFocusState()
-    val dim by st.dimAlpha()
+    val dim = if (st.focused) 1f else 0.88f
     val shape = RoundedCornerShape(24.dp)
     Row(
         modifier
@@ -781,7 +781,7 @@ internal fun TvRail(
     onOpenChange: (Boolean) -> Unit = {},
 ) {
     var hasFocus by remember { mutableStateOf(false) }
-    val width by animateDpAsState(if (hasFocus) TvDims.railExpanded else TvDims.railCollapsed, tween(170), label = "railW")
+    val width = if (hasFocus) TvDims.railExpanded else TvDims.railCollapsed
     val frac = ((width - TvDims.railCollapsed) / (TvDims.railExpanded - TvDims.railCollapsed)).coerceIn(0f, 1f)
     val user = LibraryStore.userName.trim()
     val first = user.substringBefore(" ")

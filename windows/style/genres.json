@@ -43,7 +43,16 @@
       "mandela",
       "dennis dj",
       "pedro sampaio",
-      "dj arana"
+      "dj arana",
+      "dj lucas beat",
+      "dj marcao 019",
+      "dj zinho sp",
+      "dj montanha o bravo",
+      "dj guuga",
+      "dj oreia",
+      "dj nk3",
+      "dj dennis",
+      "dj gordao do pc"
     ],
     "pagode": [
       "menos e mais",
@@ -606,6 +615,48 @@
       "verao",
       "treino",
       "energia"
+    ]
+  },
+  "radar": {
+    "funk_br": [
+      "MC Hariel",
+      "MC Ryan SP",
+      "MC IG",
+      "MC Livinho",
+      "MC Kevin",
+      "DJ Arana",
+      "MC Cabelinho",
+      "MC Pedrinho",
+      "MC Don Juan",
+      "MC Marcinho",
+      "MC Paiva ZS",
+      "DJ Lucas Beat",
+      "MC Tuto",
+      "Matuê",
+      "MC Neguinho do Kaxeta",
+      "MC PH",
+      "MC GW",
+      "MC Menor JP",
+      "MC Daniel",
+      "MC Davi",
+      "MC Poze do Rodo",
+      "Orochi",
+      "MC Marks",
+      "MC Kevin o Chris"
+    ],
+    "sertanejo_modao": [
+      "Chitãozinho e Xororó",
+      "Bruno e Marrone",
+      "Zezé Di Camargo e Luciano",
+      "Leandro e Leonardo",
+      "Trio Parada Dura",
+      "Milionário e José Rico",
+      "Tião Carreiro e Pardinho",
+      "Sérgio Reis",
+      "Almir Sater",
+      "Gian e Giovani",
+      "Eduardo Costa",
+      "João Paulo e Daniel"
     ]
   }
 }

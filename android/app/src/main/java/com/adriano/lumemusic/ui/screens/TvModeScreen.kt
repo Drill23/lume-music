@@ -206,17 +206,9 @@ private fun TvRootContent(onExitTvMode: (() -> Unit)?) {
     BackHandler(enabled = mode == TvMode.PAIR && !pairFirst) { mode = TvMode.SHELL }
 
     Box(Modifier.fillMaxSize().onPreviewKeyEvent { handleMediaKey(it) }) {
-        TvAurora()
-        AnimatedContent(
-            targetState = mode,
-            modifier = Modifier.fillMaxSize(),
-            transitionSpec = {
-                (fadeIn(tween(420, delayMillis = 80)) + scaleIn(tween(420), initialScale = 0.94f)) togetherWith
-                    (fadeOut(tween(240)) + scaleOut(tween(240), targetScale = 1.04f))
-            },
-            label = "tvMode",
-        ) { m ->
-            when (m) {
+        if (mode != TvMode.NOW_PLAYING) TvAurora()
+        // Dispose the previous surface immediately, including any Radar work.
+        when (mode) {
                 TvMode.PAIR -> TvPairScreen(
                     first = pairFirst,
                     onPaired = { p ->
@@ -245,7 +237,6 @@ private fun TvRootContent(onExitTvMode: (() -> Unit)?) {
                     onBack = { mode = TvMode.SHELL },
                     onOpenArtist = { name -> mode = TvMode.SHELL; detail = TvDetail.Artist(name, null) },
                 )
-            }
         }
         TvToastHost(Modifier.align(Alignment.BottomCenter))
         TvUpdateDialog()
@@ -309,21 +300,12 @@ private fun TvShell(
     val (badge, prism) = rememberAccessBadge()
     val contentFocus = remember { FocusRequester() }
     var railOpen by remember { mutableStateOf(false) }
-    val scrim by animateFloatAsState(if (railOpen) 0.62f else 0f, tween(170), label = "railScrim")
     Box(Modifier.fillMaxSize()) {
-        AnimatedContent(
-            targetState = TvPage(section, detail),
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(start = TvDims.railCollapsed + TvDims.gap, end = TvDims.overscanH, top = TvDims.overscanV, bottom = TvDims.overscanV)
-                .focusRequester(contentFocus)
-                .focusRestorer()
-                .focusGroup(),
-            transitionSpec = {
-                (fadeIn(tween(280)) + slideInHorizontally(tween(280)) { it / 20 }) togetherWith fadeOut(tween(180))
-            },
-            label = "tvPage",
-        ) { page ->
+        val page = TvPage(section, detail)
+        Box(Modifier.fillMaxSize()
+            .padding(start = TvDims.railCollapsed + TvDims.gap, end = TvDims.overscanH, top = TvDims.overscanV, bottom = TvDims.overscanV)
+            .focusRequester(contentFocus)
+            .focusGroup()) {
             when (val d = page.detail) {
                 is TvDetail.Chart -> TvChartPage(d.code, nav)
                 is TvDetail.Picker -> TvLocalePicker(d.language, nav)
@@ -343,7 +325,7 @@ private fun TvShell(
                 }
             }
         }
-        if (scrim > 0.01f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = scrim }.background(Color.Black))
+        if (railOpen) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.62f)))
         TvRail(
             current = section,
             badgeText = badge,
@@ -522,6 +504,7 @@ private fun TvHomePage(nav: TvNav, pendingNp: androidx.compose.runtime.MutableSt
     var dna by remember { mutableStateOf(TvCache.dna) }
     LaunchedEffect(Unit) {
         if (TvCache.dna.isEmpty()) guarded {
+            delay(1100)
             val list = withContext(tvDiscoveryDispatcher) {
                 val chips = LumeDNAEngine.discoveryFilterChips()
                 LumeDNAEngine.discoverForYou(chips.first(), 0, 16).map { it.track }.distinctBy { it.id }
@@ -738,7 +721,10 @@ private fun TvHero(track: Track?, recents: List<Track>, top: List<Track>, nav: T
 @Composable
 private fun TvForYouPage(nav: TvNav) {
     val m = LocalTvMetrics.current
-    val chips = remember { LumeDNAEngine.discoveryFilterChips() }
+    val chips by androidx.compose.runtime.produceState(initialValue = emptyList<com.adriano.lumemusic.data.DNAFilterChip>()) {
+        value = withContext(tvDiscoveryDispatcher) { LumeDNAEngine.discoveryFilterChips() }
+    }
+    if (chips.isEmpty()) { TvLoading(L("Buscando músicas inéditas para você…")); return }
     var selectedId by remember { mutableStateOf(chips.first().id) }
     var seed by remember { mutableIntStateOf(0) }
     var items by remember(selectedId) { mutableStateOf<List<DNADiscoveryItem>>(emptyList()) }
@@ -756,7 +742,7 @@ private fun TvForYouPage(nav: TvNav) {
     }
     val focus = rememberInitialFocus()
     val nm = LibraryStore.userName.trim().substringBefore(" ")
-    val tracks = items.map { it.track }
+    val tracks = remember(items) { items.map { it.track } }
     val cur = AudioPlayer.currentTrack?.id
 
     LazyVerticalGrid(
@@ -777,6 +763,8 @@ private fun TvForYouPage(nav: TvNav) {
                     )
                     TvButton(L("Tocar inéditas"), icon = "play.fill", primary = true, focusRequester = focus) {
                         if (tracks.isNotEmpty()) nav.play(tracks.first(), tracks, L("Lume DNA"))
+                        else if (loading) AppModel.showToast(L("Buscando músicas inéditas para você…"))
+                        else seed++
                     }
                     TvButton(L("Girar radar"), icon = "arrow.clockwise") {
                         if (!loading) { LumeDNAEngine.markShownInRound(tracks); items = emptyList(); seed++ }

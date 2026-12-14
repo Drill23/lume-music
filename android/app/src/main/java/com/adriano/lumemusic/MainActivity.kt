@@ -45,7 +45,9 @@ class MainActivity : ComponentActivity() {
                         delay(com.adriano.lumemusic.access.AccessConfig.CHECK_INTERVAL_MS)
                     }
                 }
+                // On TV the visible Home shelf owns feed loading after pairing.
                 LaunchedEffect(Unit) {
+                    if (com.adriano.lumemusic.link.LumeLink.isTvDevice(this@MainActivity) || debugTv()) return@LaunchedEffect
                     com.adriano.lumemusic.engine.guarded {
                         com.adriano.lumemusic.ui.AppModel.loadFeed()
                         com.adriano.lumemusic.ui.AppModel.refreshArtistReleases()
@@ -77,7 +79,7 @@ class MainActivity : ComponentActivity() {
                         } else {
                             RootScreen()
                         }
-                        if (savedInstanceState == null) com.adriano.lumemusic.ui.screens.StudioIntro()
+                        if (!isTv && savedInstanceState == null) com.adriano.lumemusic.ui.screens.StudioIntro()
                         }
                     }
                 }

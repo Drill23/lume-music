@@ -101,3 +101,41 @@ func TestLiveRadarAndResume(t *testing.T) {
 		now = time.Now()
 	}
 }
+
+func TestLiveGenreRadar(t *testing.T) {
+	if os.Getenv("LUME_LIVE_TEST") != "1" {
+		t.Skip()
+	}
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	a := newApp()
+	m := http.NewServeMux()
+	a.registerAppRoutes(m)
+	for _, filter := range []string{"funk_br", "sertanejo_univ"} {
+		args := url.Values{"filter": {filter}, "country": {"br"}, "lang": {"pt"}}
+		seen := map[string]bool{}
+		for _, seed := range []string{"0", "1", "2"} {
+			now := time.Now()
+			args.Set("seed", seed)
+			w := httptest.NewRecorder()
+			m.ServeHTTP(w, httptest.NewRequest("GET", "/api/dna?"+args.Encode(), nil))
+			var items []struct{ Track Track }
+			if err := json.Unmarshal(w.Body.Bytes(), &items); err != nil {
+				t.Fatal(err)
+			}
+			artists := map[string]bool{}
+			for _, item := range items {
+				tr := item.Track
+				if seen[tr.ID] || !(matchesGenre(tr, filter) || (filter == "funk_br" && musicGenre(tr) == "" && tr.SourceService == "Top BR")) {
+					t.Fatal("song", tr.Title, tr.Artist)
+				}
+				seen[tr.ID] = true
+				args.Add("skip", tr.ID)
+				artists[mainArtist(tr.Artist)] = true
+			}
+			t.Log(filter, seed, len(items), len(artists), time.Since(now))
+			if len(items) < 12 {
+				t.Fail()
+			}
+		}
+	}
+}

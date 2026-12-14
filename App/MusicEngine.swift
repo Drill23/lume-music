@@ -824,8 +824,10 @@ actor MusicEngine {
     guard !title.isEmpty else { return nil }
 
     let subRuns = runsOfColumn(cols.count > 1 ? cols[1] : nil)
-    let cleanParts = subRuns.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-      .filter { !$0.isEmpty && $0 != "•" && $0 != "·" && !$0.lowercased().hasPrefix("música") && !$0.lowercased().hasPrefix("song") && !$0.lowercased().hasPrefix("vídeo") && !$0.lowercased().hasPrefix("video") }
+    let joined = subRuns.joined()
+    let parts = joined.contains("•") || joined.contains("·") ? joined.components(separatedBy: CharacterSet(charactersIn: "•·")) : subRuns
+    let cleanParts = parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { $0.contains(where: { $0.isLetter || $0.isNumber }) && !["música","song","vídeo","video"].contains($0.lowercased()) }
 
     var artist = ""
     var album = ""

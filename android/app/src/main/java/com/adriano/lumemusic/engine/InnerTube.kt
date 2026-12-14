@@ -130,8 +130,10 @@ object InnerTube {
         if (title.isEmpty()) return null
 
         val subRuns = runsOfColumn(cols.getOrNull(1))
-        val clean = subRuns.map { it.trim() }.filter { p ->
-            p.isNotEmpty() && p != "•" && p != "·" && noiseWords.none { p.lowercase().startsWith(it) }
+        val parts = if (subRuns.any { it.contains('•') || it.contains('·') })
+            subRuns.joinToString("").split('•', '·') else subRuns
+        val clean = parts.map { it.trim() }.filter { p ->
+            p.isNotEmpty() && p.any { it.isLetterOrDigit() } && p.lowercase() !in noiseWords
         }
         var artist = ""
         var album = ""

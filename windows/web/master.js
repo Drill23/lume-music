@@ -2,7 +2,7 @@
 (() => {
   const splash=document.createElement('div');
   splash.id='lumeIntro';
-  splash.innerHTML='<div class="soundprint"><i></i><i></i><i></i><img src="/sigil.png?build=69" alt=""></div><strong>Lume Music</strong>';
+  splash.innerHTML='<div class="soundprint"><i></i><i></i><i></i><img src="/sigil.png?build=70" alt=""></div><strong>Lume Music</strong>';
   splash.onclick=()=>splash.remove();
   if(LS.get('intro8',true)&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
     document.body.append(splash);setTimeout(()=>splash.remove(),1450)
@@ -40,7 +40,7 @@
     secondary=popup;
     popup.document.title='Lume Music';
     const v=popup.document.createElement('iframe');
-    v.style='border:0;position:fixed;inset:0;width:100%;height:100%';v.src='/studio.html?build=69';
+    v.style='border:0;position:fixed;inset:0;width:100%;height:100%';v.src='/studio.html?build=70';
     popup.document.body.replaceChildren(v);
     popup.addEventListener('message',receive);
     v.onload=()=>{previous=null;refresh();v.contentWindow.focus()}
@@ -87,7 +87,7 @@
   window.openStudio=()=>{
     stop();previous=null;
     frame=document.createElement('iframe');frame.title='Lume Music • Tocando agora';frame.id='lumeStudio';
-    frame.src='/studio.html?build=69';document.body.append(frame);
+    frame.src='/studio.html?build=70';document.body.append(frame);
     const created=frame;
     frame.onload=()=>{
       if(frame!==created)return;

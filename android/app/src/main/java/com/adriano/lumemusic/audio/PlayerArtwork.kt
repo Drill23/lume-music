@@ -73,7 +73,7 @@ object PlayerArtwork {
             val bytes = try { fetch(ctx, url, cropVideoBars = url.contains("ytimg.com")) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
             if (bytes != null) { synchronized(cache) { cache[key(track, url)] = bytes }; return bytes }
         }
-        return defaultBytes(track)
+        return withContext(Dispatchers.Default) { defaultBytes(track) }
     }
 
     private suspend fun fetch(ctx: Context, url: String, cropVideoBars: Boolean): ByteArray? {

@@ -653,41 +653,42 @@ final class LumeDNAEngine: ObservableObject {
 
   // MARK: - Descoberta Inédita dentro de UM gênero (com suporte a Modão vs Universitário)
 
-  func discoverUnheard(for genre: MusicGenre, subgenre: SertanejoSubgenre = .all, seedOffset: Int = 0, limit: Int = 24) async -> [DNADiscoveryItem] {
-    let cacheKey = "genre|\(genre.id)|\(subgenre.rawValue)|\(seedOffset)"
+  func discoverUnheard(for genre: MusicGenre, subgenre: SertanejoSubgenre = .all, seedOffset: Int = 0, limit: Int = 24, mixing: Bool = false) async -> [DNADiscoveryItem] {
+    let cacheKey = "genre|\(mixing)|\(limit)|\(genre.id)|\(subgenre.rawValue)|\(seedOffset)"
     if let hit = cache[cacheKey], Date().timeIntervalSince(hit.at) < 180 {
       let fresh = hit.items.filter { !hasPlayed($0.track) && !MusicStyle.hidden($0.track) }
-      if fresh.count >= min(4, limit) { return Array(fresh.prefix(limit)) }
+      if fresh.count >= min(12, limit) { return Array(fresh.prefix(limit)) }
     }
 
     let style = genre.id == "sertanejo" ? (subgenre == .modao || (subgenre == .all && seedOffset % 2 == 1) ? "sertanejo_modao" : "sertanejo_univ") : genre.id
-    let artists = MusicStyle.artists(style, offset: seedOffset * 2)
+    let names = MusicStyle.radarArtists(style, offset: seedOffset * 3)
+    let count = mixing ? 2 : 3
     let deep = Self.deepQueries(for: genre.id, sertanejoSub: subgenre, offset: seedOffset)
-    let queries = Array(artists.prefix(2)) + deep.prefix(artists.isEmpty ? 3 : 1)
+    let queries = Array(names.prefix(count)) + deep.prefix(max(0, count - names.count))
 
-    // Coleta profunda em paralelo: buscas temáticas + playlists editoriais Deezer + catálogo do gênero
+    // Never let a short home preview populate the full Radar. Read the validated
+    // genre chart in parallel with direct artist searches. Prefer playable hits.
     var pool: [Track] = []
     await withTaskGroup(of: [Track]?.self) { group in
-      group.addTask { try? await Task.sleep(for: .seconds(5)); return nil }
-      var pending = queries.count + 1
-      for q in queries {
-        group.addTask { await MusicEngine.shared.searchSongs(query: q, limit: 22) }
-      }
-      // Também busca faixas mais profundas (além do Top 15) de playlists editoriais do estilo
-      let plQuery = (genre.id == "sertanejo" && subgenre == .modao)
-        ? "modao sertanejo raiz"
-        : (genre.id == "sertanejo" && subgenre == .universitario)
-          ? "sertanejo universitario"
-          : genre.playlistQuery
-      group.addTask {
-        let pls = await SearchService.shared.playlists(plQuery, limit: 4)
-        var out: [Track] = []
-        for pl in pls.prefix(2) {
-          let trs = await CatalogExplorerService.shared.playlistTracks(deezerId: pl.deezerId)
-          // Pega também faixas do meio/fundo da playlist (não só o Top 10 batido!)
-          out.append(contentsOf: trs.dropFirst(min(10, trs.count / 3)).prefix(25))
+      group.addTask { try? await Task.sleep(for: .milliseconds(2800)); return nil }
+      var pending = queries.count
+      // Use separate catalogs so the next spin can still find unheard tracks
+      // when the playback provider is slow and the genre chart is exhausted.
+      for (index, q) in queries.enumerated() {
+        group.addTask {
+          if index == 0 { return await MusicEngine.shared.searchSongs(query: q, limit: 16) }
+          let url = "https://api.deezer.com/search?q=\(DiscNet.enc(q))&limit=24"
+          guard let json = await DiscNet.json(url, timeout: 3) as? [String: Any],
+                let songs = json["data"] as? [[String: Any]] else { return [] }
+          return songs.compactMap { DiscoveryService.deezerTrack($0, fallbackArtist: q) }
         }
-        return out
+      }
+      if !mixing {
+        pending += 1
+        group.addTask {
+          let songs = await ChartsService.shared.genreSongs(genre)
+          return songs.compactMap { MusicStyle.chartTrack($0, genre.id, subgenre) }
+        }
       }
       for await batch in group {
         guard let batch else { break }
@@ -697,14 +698,22 @@ final class LumeDNAEngine: ObservableObject {
       }
       group.cancelAll()
     }
+    guard !Task.isCancelled else { return [] }
+    pool = pool.filter { $0.videoId != nil } + pool.filter { $0.videoId == nil }
 
-    let items = rankAndFilterUnheard(
+    let ranked = rankAndFilterUnheard(
       candidates: pool,
       genre: genre,
       subgenre: subgenre,
       seedOffset: seedOffset,
       limit: limit
     )
+    // The queue filters by station, so give search and chart hits the same classification.
+    let items = mixing ? ranked : ranked.map { item in
+      var track = item.track
+      track.radioGenre = MusicStyle.station(track)
+      return DNADiscoveryItem(track: track, genreId: item.genreId, badge: item.badge, reason: item.reason)
+    }
     if !items.isEmpty {
       cache[cacheKey] = (items, Date())
     }
@@ -728,7 +737,7 @@ final class LumeDNAEngine: ObservableObject {
           ? (seedOffset % 2 == 0 ? .universitario : .modao)
           : .all
         group.addTask {
-          await self.discoverUnheard(for: g, subgenre: sub, seedOffset: seedOffset + idx, limit: 10)
+          await self.discoverUnheard(for: g, subgenre: sub, seedOffset: seedOffset + idx, limit: 10, mixing: true)
         }
       }
       for art in seedArtists {
@@ -821,7 +830,7 @@ final class LumeDNAEngine: ObservableObject {
 
     var seenFp = Set<String>()
     var artistCounts: [String: Int] = [:]
-    var scored: [(item: DNADiscoveryItem, score: Double)] = []
+    var scored: [(item: DNADiscoveryItem, score: Double, layer: Int, energy: Int)] = []
 
     for (i, tr) in candidates.enumerated() {
       guard !tr.title.isEmpty, !tr.artist.isEmpty else { continue }
@@ -834,11 +843,11 @@ final class LumeDNAEngine: ObservableObject {
       if hasPlayed(tr) { continue }
 
       let fp = Self.fingerprint(for: tr)
-      guard seenFp.insert(fp).inserted else { continue }
 
       // TRAVA RIGOROSA DE ESTILO (Lume GenreLock): impede vazamento entre gêneros!
       let lock = Self.checkGenreLock(track: tr, targetGenreId: genre.id, subgenre: subgenre)
-      guard lock.allowed else { continue }
+      let chartFunk = genre.id == "funk_br" && tr.radioGenre == genre.id && MusicStyle.genre(tr) == nil && !MusicStyle.hidden(tr)
+      guard lock.allowed || chartFunk, seenFp.insert(fp).inserted else { continue }
 
       var badge = L(genre.title)
       if genre.id == "sertanejo" {
@@ -846,29 +855,30 @@ final class LumeDNAEngine: ObservableObject {
       }
 
       let mainArt = Self.normalizeText(LibraryStore.mainArtist(tr.artist))
-      // Máximo 2 músicas por artista para garantir descoberta variada
-      if (artistCounts[mainArt] ?? 0) >= 2 { continue }
+      // Prioritize two per artist, then use deeper tracks when a source is missing.
+      let layer = (artistCounts[mainArt] ?? 0) / 2
       artistCounts[mainArt, default: 0] += 1
 
       // Pontuação personalizada (exatidão do gênero + afinidade de artista + frescor)
-      var score = lock.exactMatch ? 5.0 : 1.0
+      var score = (tr.videoId == nil ? 0.0 : 1.5) + (lock.exactMatch ? 5.0 : 1.0)
       var reason = L("Inédita · Trava {0}", badge)
       if favArtists.contains(mainArt) {
         score += 3.5
         reason = L("Inédita de {0} · {1}", LibraryStore.mainArtist(tr.artist), badge)
       }
       // Pequeno jitter determinístico baseado no seedOffset para renovar a ordem ao girar o radar
-      let hashVal = abs(fp.hashValue &+ seedOffset &* 31 &+ i) % 100
+      let hashVal = (fp.hashValue &+ seedOffset &* 31 &+ i).magnitude % 100
       score += Double(hashVal) / 100.0
 
-      scored.append((DNADiscoveryItem(track: tr, genreId: genre.id, badge: badge, reason: reason), score))
+      scored.append((DNADiscoveryItem(track: tr, genreId: genre.id, badge: badge, reason: reason), score, layer, MusicStyle.energy(tr)))
     }
 
-    let mood = scored.max { $0.score < $1.score }.map { MusicStyle.energy($0.item.track) } ?? 0
+    let mood = scored.max { $0.score < $1.score }?.energy ?? 0
     return scored
       .sorted {
-        let a = abs(MusicStyle.energy($0.item.track) - mood)
-        let b = abs(MusicStyle.energy($1.item.track) - mood)
+        if $0.layer != $1.layer { return $0.layer < $1.layer }
+        let a = abs($0.energy - mood)
+        let b = abs($1.energy - mood)
         return a == b ? $0.score > $1.score : a < b
       }
       .prefix(limit)

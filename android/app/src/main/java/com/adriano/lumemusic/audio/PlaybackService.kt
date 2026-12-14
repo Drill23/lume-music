@@ -208,8 +208,10 @@ class PlaybackService : MediaLibraryService() {
         )
         session = MediaLibrarySession.Builder(this, SessionPlayer(PlayerHolder.player), callback).setSessionActivity(open).build()
         setMediaNotificationProvider(DefaultMediaNotificationProvider(this).also { it.setSmallIcon(R.drawable.ic_stat_lume) })
-        observeForCar()
-        observeForWidget()
+        if (!com.adriano.lumemusic.link.LumeLink.isTvDevice(this)) {
+            observeForCar()
+            observeForWidget()
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session

@@ -1,6 +1,8 @@
 package com.adriano.lumemusic.engine
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlinx.serialization.json.Json
@@ -124,11 +126,11 @@ object DiscNet {
         val req = try { build(url, timeout, headers).get().build() } catch (_: Exception) { return null }
         var left = retries
         var body = execute(req, timeout)
-        var parsed = body?.let { parse(it) }
+        var parsed = body?.let { parseResponse(it) }
         while (parsed == null && left > 0) {
             left--
             body = execute(req, timeout)
-            parsed = body?.let { parse(it) }
+            parsed = body?.let { parseResponse(it) }
         }
         return parsed
     }
@@ -140,13 +142,16 @@ object DiscNet {
                 .header("Content-Type", "application/json")
                 .build()
         } catch (_: Exception) { return null }
-        return execute(req, timeout)?.let { parse(it) }
+        return execute(req, timeout)?.let { parseResponse(it) }
     }
 
     suspend fun text(url: String, timeout: Long = 7, headers: Map<String, String> = emptyMap()): String? {
         val req = try { build(url, timeout, headers).get().build() } catch (_: Exception) { return null }
         return execute(req, timeout)
     }
+
+    // Compose callers must not decode the response on the UI thread.
+    private suspend fun parseResponse(s: String) = withContext(Dispatchers.Default) { parse(s) }
 
     fun parse(s: String): JsonElement? = try { LumeJson.parseToJsonElement(s) } catch (_: Exception) { null }
 }

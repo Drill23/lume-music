@@ -95,6 +95,18 @@ object PlayerHolder {
         object : DefaultRenderersFactory(app) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context)
+                    .apply {
+                        // An encoded network queue cannot cover a pause in PCM delivery
+                        // while a TV is decoding art or initializing the first screen.
+                        if (com.adriano.lumemusic.link.LumeLink.isTvDevice(app)) {
+                            setAudioTrackBufferSizeProvider(
+                                androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider.Builder()
+                                    .setMinPcmBufferDurationUs(750_000)
+                                    .setMaxPcmBufferDurationUs(1_000_000)
+                                    .build()
+                            )
+                        }
+                    }
                     .setEnableFloatOutput(false)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioProcessors(arrayOf(processor))

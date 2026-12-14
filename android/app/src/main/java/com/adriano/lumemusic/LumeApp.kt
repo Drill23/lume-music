@@ -43,6 +43,6 @@ class LumeApp : Application(), SingletonImageLoader.Factory {
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { DiscNet.client })) }
             .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.22).build() }
             .diskCache { DiskCache.Builder().directory(cacheDir.resolve("img").toOkioPath()).maxSizeBytes(400L * 1024 * 1024).build() }
-            .crossfade(220)
+            .crossfade(if (com.adriano.lumemusic.link.LumeLink.isTvDevice(context)) 0 else 220)
             .build()
 }

@@ -522,11 +522,18 @@ internal fun TvNowPlayingScreen(nav: TvNav, onBack: () -> Unit, onOpenArtist: (S
         }
         return
     }
+    // No browser process, JS bridge or rendering timeout on the normal TV path.
+    var studio by remember { mutableStateOf(false) }
     var classic by remember { mutableStateOf(false) }
-    if (!classic) {
-        StudioPlayer(true,onBack,{ classic=true })
+    if (studio) {
+        StudioPlayer(true, { studio = false }, { studio = false; classic = true })
         return
     }
+    if (!classic) {
+        TvAlbumPlayer(tr, nav, onBack, onOpenArtist, { studio = true }, { classic = true })
+        return
+    }
+    BackHandler { classic = false }
     val art = AudioPlayer.currentArtwork.ifBlank { tr.artworkURL }
     var stage by remember { mutableStateOf(AppModel.playerStyle) }
     var showQueue by remember { mutableStateOf(false) }
@@ -754,7 +761,7 @@ private fun TvNextUp(modifier: Modifier) {
 
 /** Fila de reprodução: painel à direita, fundo opaco com sombra; foco começa na faixa atual; Voltar fecha. */
 @Composable
-private fun TvQueuePanel(onClose: () -> Unit) {
+internal fun TvQueuePanel(onClose: () -> Unit) {
     val queue = AudioPlayer.queue
     val cur = AudioPlayer.currentIndex
     val state = rememberLazyListState()

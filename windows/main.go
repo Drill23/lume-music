@@ -42,8 +42,8 @@ var webFS embed.FS
 var embeddedCACerts []byte
 
 const (
-	appVersion            = "8.0.5"
-	appBuild              = 69
+	appVersion            = "8.0.6"
+	appBuild              = 70
 	panelAPIBase          = "https://lume-music-painel.adriano-s-almeida.chatgpt.site"
 	streamConfigBuiltDate = "2026-12-09T00:00:00Z"
 )
@@ -655,8 +655,15 @@ func stableTrackID(title, artist string) string {
 // ---------- Music Search & Anti-403 Stream Resolver ----------
 
 func (a *App) searchITunes(query string, limit int, country string) []Track {
+	return a.searchITunesContext(context.Background(), query, limit, country)
+}
+func (a *App) searchITunesContext(ctx context.Context, query string, limit int, country string) []Track {
 	u := fmt.Sprintf("https://itunes.apple.com/search?term=%s&entity=song&limit=%d&country=%s", url.QueryEscape(query), limit, country)
-	resp, err := a.httpClient.Get(u)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := a.httpClient.Do(req)
 	if err != nil {
 		return nil
 	}
@@ -1220,6 +1227,10 @@ func (a *App) resolveFormatContext(ctx context.Context, videoID string, forceFre
 // ---------- Apple Charts, Deezer, Lyrics, Radios & Podcasts ----------
 
 func (a *App) fetchAppleChart(country string, genreID int, limit int) []Track {
+	return a.fetchAppleChartContext(context.Background(), country, genreID, limit)
+}
+
+func (a *App) fetchAppleChartContext(ctx context.Context, country string, genreID int, limit int) []Track {
 	if country == "world" {
 		return a.countryChart(country)
 	}
@@ -1227,7 +1238,11 @@ func (a *App) fetchAppleChart(country string, genreID int, limit int) []Track {
 	if genreID > 0 {
 		u = fmt.Sprintf("https://itunes.apple.com/%s/rss/topsongs/limit=%d/genre=%d/json", country, limit, genreID)
 	}
-	resp, err := a.httpClient.Get(u)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := a.httpClient.Do(req)
 	if err != nil {
 		return nil
 	}
@@ -1684,42 +1699,85 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		if style == "latin" {
 			style = "latina"
 		}
+		// An artist marker such as "mc" is not a useful search. Rotate full names
+		// independently of the vocabulary used for classifying the results.
+		chartID := 0
 		if customStyle == "" {
-			if names := vocabulary["artists"][style]; len(names) > 0 {
-				queries = append([]string{names[(seed*2)%len(names)], names[(seed*2+1)%len(names)]}, queries...)
+			names := vocabulary["radar"][style]
+			if len(names) == 0 {
+				for _, name := range vocabulary["artists"][style] {
+					if len(name) > 2 {
+						names = append(names, name)
+					}
+				}
+			}
+			if len(names) > 0 {
+				direct := []string{}
+				for n := 0; n < 3 && n < len(names); n++ {
+					direct = append(direct, names[(seed*3+n)%len(names)])
+				}
+				queries = append(direct, queries...)
+			}
+			switch style {
+			case "funk_br":
+				chartID = 1229
+			case "sertanejo", "sertanejo_modao", "sertanejo_univ":
+				chartID = 1228
 			}
 		}
-		// Preserve partial results when one provider is slow.
 		if len(queries) > 4 {
 			queries = queries[:4]
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 		defer cancel()
+		type source struct {
+			tracks     []Track
+			genreChart bool
+		}
 		pending := len(queries)
-		batches := make(chan []Track, pending+1)
+		batches := make(chan source, pending+2)
 		if locality != "" {
 			pending++
-			go func() { batches <- a.countryChartContext(ctx, locality) }()
+			go func() { batches <- source{tracks: a.countryChartContext(ctx, locality)} }()
 		}
-		for _, q := range queries {
-			go func(term string) { batches <- a.searchRegionalContext(ctx, term, 24, country, lang) }(q)
+		if chartID != 0 {
+			pending++
+			go func() { batches <- source{tracks: a.fetchAppleChartContext(ctx, "br", chartID, 200), genreChart: true} }()
 		}
-		var pool []Track
+		for index, q := range queries {
+			go func(n int, term string) {
+				if chartID != 0 && (n == 1 || n == 2) {
+					batches <- source{tracks: a.searchITunesContext(ctx, term, 24, "br")}
+				} else {
+					batches <- source{tracks: a.searchRegionalContext(ctx, term, 20, country, lang)}
+				}
+			}(index, q)
+		}
+		var pool, chart []Track
 	collect:
 		for i := 0; i < pending; i++ {
 			select {
 			case batch := <-batches:
-				pool = append(pool, batch...)
+				if batch.genreChart {
+					chart = batch.tracks
+				} else {
+					pool = append(pool, batch.tracks...)
+				}
 			case <-ctx.Done():
 				break collect
 			}
 		}
+		// Deduplication must prefer hits with a video ID. Only the verified Baile
+		// Funk feed may classify unfamiliar performers, never general search.
+		chartStart := len(pool)
+		pool = append(pool, chart...)
 
 		seen := map[string]bool{}
 		artCount := map[string]int{}
 		type scored struct {
-			item  dnaItem
-			score float64
+			item          dnaItem
+			score         float64
+			layer, energy int
 		}
 		var ranked []scored
 		for idx, tr := range pool {
@@ -1730,7 +1788,6 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			if excluded[tr.ID] || tr.Title == "" || tr.Artist == "" || playedSet[fp] || seen[fp] {
 				continue
 			}
-			seen[fp] = true
 
 			badge := "Mix Lume DNA"
 			exactGenre := false
@@ -1741,7 +1798,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 					continue
 				}
 			} else if filter != "all" {
-				if !matchesGenre(tr, filter) {
+				if !matchesGenre(tr, filter) && !(chartID == 1229 && idx >= chartStart && musicGenre(tr) == "") {
 					continue
 				}
 				exactGenre = true
@@ -1753,12 +1810,14 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 				badge = "Modão & Raiz"
 			}
 			ma := normalizeText(mainArtist(tr.Artist))
-			if artCount[ma] >= 2 {
-				continue
-			}
+			seen[fp] = true
+			layer := artCount[ma] / 2
 			artCount[ma]++
 
 			sc := 1.0 + math.Mod(float64(len(fp)*17+seed*31+idx*7), 100.0)/100.0
+			if tr.VideoID != "" {
+				sc += 1.5
+			}
 			if exactGenre {
 				sc += 4.0
 			}
@@ -1770,13 +1829,17 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 				sc += 3.5
 				reason = fmt.Sprintf("Inédita de %s · %s", mainArtist(tr.Artist), badge)
 			}
-			ranked = append(ranked, scored{item: dnaItem{Track: tr, Badge: badge, Reason: reason}, score: sc})
+			ranked = append(ranked, scored{item: dnaItem{Track: tr, Badge: badge, Reason: reason}, score: sc, layer: layer, energy: energy(tr)})
 		}
 		sort.Slice(ranked, func(i, j int) bool { return ranked[i].score > ranked[j].score })
-		if len(ranked) > 1 && (filter != "all" || customStyle != "") {
-			mood := energy(ranked[0].item.Track)
+		if len(ranked) > 1 {
+			mood := ranked[0].energy
 			sort.SliceStable(ranked, func(i, j int) bool {
-				return distance(energy(ranked[i].item.Track), mood) < distance(energy(ranked[j].item.Track), mood)
+				x, y := ranked[i], ranked[j]
+				if x.layer != y.layer {
+					return x.layer < y.layer
+				}
+				return (filter != "all" || customStyle != "") && distance(x.energy, mood) < distance(y.energy, mood)
 			})
 		}
 		out := make([]dnaItem, 0, 24)

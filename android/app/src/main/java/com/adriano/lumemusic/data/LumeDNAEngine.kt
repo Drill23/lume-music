@@ -8,6 +8,13 @@ import com.adriano.lumemusic.engine.RegionService
 import com.adriano.lumemusic.engine.SearchService
 import com.adriano.lumemusic.i18n.L
 import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.adriano.lumemusic.engine.ChartsService
+import com.adriano.lumemusic.engine.DiscNet
+import com.adriano.lumemusic.engine.DiscoveryService
+import com.adriano.lumemusic.engine.get
+import com.adriano.lumemusic.engine.objs
 import kotlinx.coroutines.withTimeoutOrNull
 import com.adriano.lumemusic.engine.safely
 import kotlinx.coroutines.awaitAll
@@ -131,11 +138,12 @@ object LumeDNAEngine {
             .edit().putStringSet(KEY_FINGERPRINTS, copy).apply()
     }
 
-    fun hasPlayed(track: Track): Boolean {
+    fun hasPlayed(track: Track): Boolean = hasPlayed(track, fingerprint(track))
+
+    private fun hasPlayed(track: Track, fp: String): Boolean {
         if ((LibraryStore.playCounts[track.id] ?: 0) > 0) return true
         if (track.id in LibraryStore.recentIds) return true
         if (AudioPlayer.currentTrack?.id == track.id) return true
-        val fp = fingerprint(track)
         synchronized(persisted) { if (fp in persisted) return true }
         synchronized(sessionSkipped) { if (fp in sessionSkipped) return true }
         return false
@@ -518,14 +526,15 @@ object LumeDNAEngine {
         subgenre: SertanejoSubgenre = SertanejoSubgenre.ALL,
         seedOffset: Int = 0,
         limit: Int = 24,
+        mixing: Boolean = false,
     ): List<DNADiscoveryItem> {
-        val key = "genre|${genre.id}|${subgenre.raw}|$seedOffset"
+        val key = "genre|$mixing|$limit|${genre.id}|${subgenre.raw}|$seedOffset"
         val now = System.currentTimeMillis()
         synchronized(cache) {
             cache[key]?.let { (items, at) ->
                 if (now - at < 180_000L) {
                     val fresh = items.filter { !hasPlayed(it.track) && !MusicStyle.hidden(it.track) }
-                    if (fresh.size >= minOf(4, limit)) return fresh.take(limit)
+                    if (fresh.size >= minOf(12, limit)) return fresh.take(limit)
                 }
             }
         }
@@ -536,36 +545,44 @@ object LumeDNAEngine {
             "latin" -> "latina"
             else -> genre.id
         }
-        val artists = MusicStyle.artists(style, seedOffset * 2).take(2)
-        val queries = artists + deepQueries(genre.id, subgenre, seedOffset).take(3 - artists.size)
-        val plQuery = when {
-            genre.id == "sertanejo" && subgenre == SertanejoSubgenre.MODAO -> "modao sertanejo raiz"
-            genre.id == "sertanejo" && subgenre == SertanejoSubgenre.UNIVERSITARIO -> "sertanejo universitario"
-            else -> genre.playlistQuery
-        }
-
+        // Keep home previews separate from the larger single-genre pool.
+        val count = if (mixing) 2 else 3
+        val artists = MusicStyle.radarArtists(style, seedOffset * 3).take(count)
+        val queries = artists + deepQueries(genre.id, subgenre, seedOffset).take(count - artists.size)
         val pool = coroutineScope {
-            val jobs = queries.map { q -> async { safely(emptyList()) { withTimeoutOrNull(5_000) { MusicEngine.searchSongs(q, 22) }.orEmpty() } } } +
-                async {
-                    safely(emptyList()) { withTimeoutOrNull(4_000) {
-                        val pls = SearchService.playlists(plQuery, 4)
-                        val out = mutableListOf<Track>()
-                        for (pl in pls.take(2)) {
-                            val trs = CatalogExplorerService.playlistTracks(pl.deezerId)
-                            out += trs.drop(minOf(10, trs.size / 3)).take(25)
-                        }
-                        out
-                    }.orEmpty() }
+            // A slow provider must not exhaust the chart on the third spin.
+            // Use separate catalogs, saving capacity on the playback host.
+            val jobs = queries.distinct().mapIndexed { index, q -> async {
+                safely(emptyList()) {
+                    withTimeoutOrNull(2_800) {
+                        if (index == 0) MusicEngine.searchSongs(q, 16)
+                        else DiscNet.json("https://api.deezer.com/search?q=" + DiscNet.enc(q) + "&limit=24", 3)
+                            .get("data").objs().mapNotNull { DiscoveryService.deezerTrack(it, q) }
+                    }.orEmpty()
                 }
+            } }.toMutableList()
+            if (!mixing) jobs += async {
+                safely(emptyList()) {
+                    withTimeoutOrNull(2_800) { ChartsService.genreSongs(genre) }.orEmpty()
+                        .mapNotNull { MusicStyle.chartTrack(it, genre.id, subgenre) }
+                }
+            }
             jobs.awaitAll().flatten()
         }
-
-        val result = rankAndFilter(pool, genre, subgenre, seedOffset, limit)
+        // Prefer an existing playback ID over a duplicate with only catalog metadata.
+        val ranked = rankAndFilter(pool.sortedBy { it.videoId == null }, genre, subgenre, seedOffset, limit)
+        // Search and chart tracks must enter the same station queue. The mix has no station lock.
+        val result = if (mixing) ranked else ranked.map { item ->
+            item.copy(track = item.track.copy(radioGenre = MusicStyle.station(item.track)))
+        }
         if (result.isNotEmpty()) synchronized(cache) { cache[key] = result to now }
         return result
     }
 
-    suspend fun discoverForYou(filter: DNAFilterChip, seedOffset: Int = 0, limit: Int = 28): List<DNADiscoveryItem> {
+    suspend fun discoverForYou(filter: DNAFilterChip, seedOffset: Int = 0, limit: Int = 28): List<DNADiscoveryItem> =
+        withContext(Dispatchers.Default) { discover(filter, seedOffset, limit) }
+
+    private suspend fun discover(filter: DNAFilterChip, seedOffset: Int, limit: Int): List<DNADiscoveryItem> {
         val gid = filter.genreId
         if (gid != null) {
             val genre = MusicGenre.all.firstOrNull { it.id == gid } ?: return emptyList()
@@ -578,7 +595,7 @@ object LumeDNAEngine {
                 val sub = if (g.id == "sertanejo") {
                     if (seedOffset % 2 == 0) SertanejoSubgenre.UNIVERSITARIO else SertanejoSubgenre.MODAO
                 } else SertanejoSubgenre.ALL
-                async { discoverUnheard(g, sub, seedOffset + idx, 10) }
+                async { discoverUnheard(g, sub, seedOffset + idx, 10, mixing = true) }
             }
             val artistJobs = seedArtists.map { art ->
                 async {
@@ -660,20 +677,22 @@ object LumeDNAEngine {
 
         val seenFp = HashSet<String>()
         val artistCounts = HashMap<String, Int>()
-        val scored = mutableListOf<Pair<DNADiscoveryItem, Double>>()
+        data class Pick(val item: DNADiscoveryItem, val score: Double, val layer: Int, val energy: Int)
+        val scored = mutableListOf<Pick>()
 
         candidates.forEachIndexed { i, tr ->
             if (tr.title.isBlank() || tr.artist.isBlank()) return@forEachIndexed
             if (tr.duration > 720.0) return@forEachIndexed
             val lowTitle = normalizeText(tr.title)
             if (lowTitle.contains("1 hora") || lowTitle.contains("playlist") || lowTitle.contains("megamix") || lowTitle.contains("top 50")) return@forEachIndexed
-            if (hasPlayed(tr)) return@forEachIndexed
-
             val fp = fingerprint(tr)
-            if (!seenFp.add(fp)) return@forEachIndexed
+            if (fp in seenFp || hasPlayed(tr, fp)) return@forEachIndexed
 
             val (allowed, exactMatch) = checkGenreLock(tr, genre.id, subgenre)
-            if (!allowed) return@forEachIndexed
+            val chartFunk = genre.id == "funk_br" && tr.radioGenre == genre.id &&
+                MusicStyle.genre(tr) == null && !MusicStyle.hidden(tr)
+            if (!allowed && !chartFunk) return@forEachIndexed
+            seenFp.add(fp)
 
             var badge = L(genre.title)
             if (genre.id == "sertanejo") {
@@ -682,10 +701,10 @@ object LumeDNAEngine {
 
             val mainArt = normalizeText(LibraryStore.mainArtist(tr.artist))
             val curArtCount = artistCounts[mainArt] ?: 0
-            if (curArtCount >= 2) return@forEachIndexed
+            // Prioritize two per artist, then fill from deeper tracks.
             artistCounts[mainArt] = curArtCount + 1
 
-            var score = if (exactMatch) 5.0 else 1.0
+            var score = (if (exactMatch) 5.0 else 1.0) + (if (tr.videoId != null) 1.5 else 0.0)
             var reason = L("Inédita · Trava {0}", badge)
             if (mainArt in favArtists) {
                 score += 3.5
@@ -693,11 +712,11 @@ object LumeDNAEngine {
             }
             val jitter = abs(fp.hashCode() + seedOffset * 31 + i) % 100
             score += jitter / 100.0
-            scored += DNADiscoveryItem(tr, genre.id, badge, reason) to score
+            scored += Pick(DNADiscoveryItem(tr, genre.id, badge, reason), score, curArtCount / 2, MusicStyle.energy(tr))
         }
 
-        val ranked = scored.sortedByDescending { it.second }.map { it.first }
-        val mood = ranked.firstOrNull()?.let { MusicStyle.energy(it.track) } ?: 0
-        return ranked.sortedBy { abs(MusicStyle.energy(it.track) - mood) }.take(limit)
+        val mood = scored.maxByOrNull { it.score }?.energy ?: 0
+        return scored.sortedWith(compareBy<Pick> { it.layer }.thenBy { abs(it.energy - mood) }
+            .thenByDescending { it.score }).take(limit).map { it.item }
     }
 }
