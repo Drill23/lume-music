@@ -1,0 +1,59 @@
+name: Testar reserva no emulador Android
+on:
+  push:
+    branches: [test/reserva-android-sim-804]
+permissions:
+  contents: read
+jobs:
+  playback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: android
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Preparar o aplicativo só para o emulador
+        run: |
+          chmod +x gradlew
+          sed -i 's|mavenCentral()|maven("https://maven-central.storage-download.googleapis.com/maven2/")|' settings.gradle.kts
+          sed -i '/defaultConfig {/a\        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+          /dependencies {/a\    androidTestImplementation("androidx.test:runner:1.6.2")\n    androidTestImplementation("junit:junit:4.13.2")
+          ' app/build.gradle.kts
+          src=app/src/main/java/com/adriano/lumemusic
+          sed -i '/suspend fun resolveStream(videoId: String): ResolvedStream? {/a\        if (videoId.startsWith("reserve")) return ResolvedStream("http://10.0.2.2:8965/$videoId.m4a", emptyMap(), 128000, Long.MAX_VALUE, 140)' "$src/engine/MusicEngine.kt"
+          ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+      - name: Criar duas músicas de teste
+        run: |
+          mkdir tones
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          ffmpeg -v error -f lavfi -i 'sine=frequency=330:duration=5' -c:a aac -b:a 128k tones/reserve0001.m4a
+          ffmpeg -v error -f lavfi -i 'sine=frequency=660:duration=14' -c:a aac -b:a 128k tones/reserve0002.m4a
+          ls -lh tones
+      - name: Testar em um Android de celular
+        run: |
+          if [[ -e /dev/kvm && ! -w /dev/kvm ]]; then
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+          fi
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          img='system-images;android-34;google_apis;x86_64'
+          sdkmanager --install emulator "$img" >/dev/null
+          echo no | avdmanager create avd --name teste --package "$img" --device pixel_6 --force
+          python3 -u -m http.server 8965 --bind 127.0.0.1 --directory tones &
+          pid=$!
+          emulator -avd teste -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -no-metrics > /tmp/emu.log 2>&1 &
+          trap 'tail -12 /tmp/emu.log; adb logcat -d -s ReserveTest LumeAudio AndroidRuntime | tail -50; adb emu kill || true; kill "$pid" || true' EXIT
+          timeout 210 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 3; done'
+          adb shell input keyevent 82
+          adb install -t app/build/outputs/apk/debug/*.apk
+          adb install -t app/build/outputs/apk/androidTest/debug/*.apk
+          adb shell am instrument -w -r com.adriano.lumemusic.debug.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/results
+          grep -E 'OK \(1 test\)' /tmp/results
