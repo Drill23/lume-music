@@ -1,35 +1,35 @@
 {
-  "versionName": "8.0.5",
-  "build": 69,
+  "versionName": "8.0.6",
+  "build": 70,
   "mandatory": false,
-  "notes": "O Radar busca novas faixas mesmo após encontrar repetidas. O player tenta retomar a música do ponto em que a conexão parou.",
+  "notes": "O Radar busca faixas de mais artistas do estilo escolhido e evita repetir as músicas dos giros anteriores.",
   "android": {
-    "build": 69,
-    "versionName": "8.0.5",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.5/Lume-Music-Android.apk",
-    "notes": "Android 8.0.5 · O Radar busca novas faixas mesmo após encontrar repetidas. O player tenta retomar a música do ponto em que a conexão parou.",
+    "build": 70,
+    "versionName": "8.0.6",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.6/Lume-Music-Android.apk",
+    "notes": "Android 8.0.6 · O Radar busca faixas de mais artistas do estilo escolhido e evita repetir as músicas dos giros anteriores.",
     "mandatory": false
   },
   "ios": {
-    "build": 69,
-    "versionName": "8.0.5",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.5/Lume-Music-iPhone.ipa",
-    "notes": "iPhone 8.0.5 · O Radar busca novas faixas mesmo após encontrar repetidas. O player tenta retomar a música do ponto em que a conexão parou.",
+    "build": 70,
+    "versionName": "8.0.6",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.6/Lume-Music-iPhone.ipa",
+    "notes": "iPhone 8.0.6 · O Radar busca faixas de mais artistas do estilo escolhido e evita repetir as músicas dos giros anteriores.",
     "mandatory": false
   },
   "windows": {
-    "build": 69,
-    "versionName": "8.0.5",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.5/Lume-Music-Windows-Instalador.exe",
-    "notes": "Windows 8.0.5 · O Radar busca novas faixas mesmo após encontrar repetidas. O player tenta retomar a música do ponto em que a conexão parou.",
+    "build": 70,
+    "versionName": "8.0.6",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.6/Lume-Music-Windows-Instalador.exe",
+    "notes": "Windows 8.0.6 · O Radar busca faixas de mais artistas do estilo escolhido e evita repetir as músicas dos giros anteriores.",
     "mandatory": false
   },
   "firestick": {
-    "versionName": "8.0.5",
-    "build": 69,
+    "versionName": "8.0.6",
+    "build": 70,
     "mandatory": false,
-    "notes": "Android TV e Fire TV Stick 8.0.5 · O Radar busca novas faixas mesmo após encontrar repetidas. O player tenta retomar a música do ponto em que a conexão parou.",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.5/Lume-Music-FireStick.apk"
+    "notes": "Android TV e Fire TV Stick 8.0.6 · Player claro com vinil e controles diretos. Ajustes de som, navegação e músicas inéditas no Funk e no Sertanejo.",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.6/Lume-Music-FireStick.apk"
   },
   "androidTest": {
     "versionName": "8.0.4",
