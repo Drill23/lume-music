@@ -46,14 +46,27 @@ jobs:
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           img='system-images;android-34;google_apis;x86_64'
           sdkmanager --install emulator "$img" >/dev/null
-          echo no | avdmanager create avd --name teste --package "$img" --device pixel_6 --force
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name teste --package "$img" --device pixel_6 --path "$ANDROID_AVD_HOME/teste.avd" --force
+          test -e "$ANDROID_AVD_HOME/teste.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/teste.avd\ntarget=android-34\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/teste.ini"
+          emulator -list-avds | grep -w teste
           python3 -u -m http.server 8965 --bind 127.0.0.1 --directory tones &
           pid=$!
           emulator -avd teste -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -no-metrics > /tmp/emu.log 2>&1 &
-          trap 'tail -12 /tmp/emu.log; adb logcat -d -s ReserveTest LumeAudio AndroidRuntime | tail -50; adb emu kill || true; kill "$pid" || true' EXIT
+          emu=$!
+          trap 'tail -22 /tmp/emu.log; timeout 7 adb logcat -d -s ReserveTest LumeAudio AndroidRuntime | tail -55 || true; timeout 5 adb emu kill || true; kill "$pid" || true' EXIT
+          sleep 5
+          kill -0 "$emu"
           timeout 210 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 3; done'
           adb shell input keyevent 82
+          adb shell svc wifi enable
+          sleep 8
+          adb shell cmd netpolicy set metered-network AndroidWifi false || true
+          adb shell dumpsys connectivity | grep -m 2 -E 'Transports: WIFI|Active default' || true
           adb install -t app/build/outputs/apk/debug/*.apk
           adb install -t app/build/outputs/apk/androidTest/debug/*.apk
-          adb shell am instrument -w -r com.adriano.lumemusic.debug.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/results
+          timeout 120 adb shell am instrument -w -r com.adriano.lumemusic.debug.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/results
           grep -E 'OK \(1 test\)' /tmp/results
