@@ -1,7 +1,7 @@
 name: Lume Android celular 8.0.4
 on:
   push:
-    branches: [test/offline-8.0.4]
+    branches: [test/capas-8.0.4-67]
     paths: ['android/**', '.github/workflows/android-804.yml']
 permissions:
   contents: read
@@ -22,7 +22,8 @@ jobs:
         run: |
           chmod +x gradlew
           sed -i 's|mavenCentral()|maven("https://maven-central.storage-download.googleapis.com/maven2/")|' settings.gradle.kts
-          sed -i 's/>Lume Music<\//>Lume Music Teste<\//' app/src/main/res/values/strings.xml
+          sed -i 's/>Lume Music<\//>Lume Music Teste 67<\//' app/src/main/res/values/strings.xml
+          sed -i 's/applicationIdSuffix = ".debug"/applicationIdSuffix = ".debug67"/' app/build.gradle.kts
           ./gradlew --no-daemon assembleDebug
           apk=$(find app/build/outputs/apk/debug -name '*.apk' | head -1)
           bin=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)

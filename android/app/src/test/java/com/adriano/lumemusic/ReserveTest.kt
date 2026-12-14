@@ -68,6 +68,17 @@ class ReserveTest {
         }
     }
 
+    @Test fun coverStorageAndNamesDoNotCollide() {
+        val folder = File("reserve")
+        val entries = songs.take(5).map { ReserveFile(it, UUID.randomUUID().toString()+".mp4", ReservePolicy.FILE_LIMIT) }
+        val first = entries.first()
+        assertNotEquals(first.coverPath(folder), first.path(folder))
+        assertEquals(5, entries.map { it.coverPath(folder).name }.distinct().size)
+        val capped = ReservePolicy.insert(entries.drop(1), first, 0) { ReserveCover.LIMIT }
+        assertEquals(4, capped.size)
+        assertEquals(first, capped.first())
+    }
+
     @Test fun homeAndReserveFindDistinctRecordings() {
         val seed = newTrack(videoId = "start000011", title = "Resenha 011 (feat. DLIMA7)", artist = "DG e Batidão Stronda, MC Livinho")
         val titles = listOf("Carro de Malandro", "Patricinha", "Preta do Cabelo Cacheado", "Resenha 062", "Mãe Solteira (part. MC G15)")

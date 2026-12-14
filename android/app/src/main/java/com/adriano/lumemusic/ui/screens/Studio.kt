@@ -290,6 +290,7 @@ private class StudioBridge(val web: WebView,val tv: Boolean,val close: () -> Uni
     var key = ""
     var oldQueue = ""
     var queueRev = 0
+    private var coverRevision = -1L
     var lyricKey: Int? = null
     var ticks = 0
     var pending = false
@@ -381,16 +382,17 @@ private class StudioBridge(val web: WebView,val tv: Boolean,val close: () -> Uni
             if (key.isEmpty()) data.put("prefs",prefs.getString("view",""))
             key=next; ticks=0; lyricKey=null
             data.put("tv",tv).put("id",t.id).put("title",t.title).put("artist",t.artist).put("album",t.album)
-                .put("source",t.sourceService).put("art",p.currentArtwork.ifEmpty { t.artworkURL })
+                .put("source",t.sourceService).put("art",OfflineReserve.cover(t)?.web ?: p.currentArtwork.ifEmpty { t.artworkURL })
                 .put("local",t.deviceAudio || store.isDownloaded(t)).put("live",t.sourceService=="Radio")
         }
         if (ticks++ % 5 == 0) {
             val q = (p.currentIndex+1).coerceAtLeast(0) until min(p.currentIndex+41,p.queue.size)
             val signature = p.currentIndex.toString()+q.joinToString("|") { p.queue[it].id }
-            if (oldQueue != signature) {
+            if (oldQueue != signature || coverRevision != OfflineReserve.coverRevision) {
+                coverRevision = OfflineReserve.coverRevision
                 oldQueue = signature
                 data.put("queueRev", ++queueRev)
-                data.put("queue", JSONArray(q.map { i -> p.queue[i].let { JSONArray(listOf(i,it.title,it.artist,it.artworkURL)) } }))
+                data.put("queue", JSONArray(q.map { i -> p.queue[i].let { JSONArray(listOf(i,it.title,it.artist,OfflineReserve.cover(it)?.thumbnail ?: it.artworkURL)) } }))
             }
             val l = p.lyrics
             if (lyricKey != l.hashCode()) {

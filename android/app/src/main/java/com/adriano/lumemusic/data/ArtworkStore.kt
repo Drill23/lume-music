@@ -13,7 +13,9 @@ object ArtworkStore {
     private val pendingArtists = HashSet<String>()
     private val missingArtists = HashSet<String>()
 
-    fun url(t: Track): String {
+    fun url(t: Track): String = OfflineReserve.cover(t)?.local ?: remoteUrl(t)
+
+    internal fun remoteUrl(t: Track): String {
         upgraded[t.id]?.let { return it }
         val stored = LibraryStore.tracksById[t.id]?.artworkURL
         if (stored != null && !ArtworkResolver.needsUpgrade(stored)) return stored
@@ -21,7 +23,7 @@ object ArtworkStore {
     }
 
     suspend fun ensure(t: Track) {
-        if (t.sourceService == "Radio") return
+        if (t.sourceService == "Radio" || OfflineReserve.cover(t) != null) return
         if (upgraded[t.id] != null || !ArtworkResolver.needsUpgrade(url(t))) return
         synchronized(pending) { if (!pending.add(t.id)) return }
         try {

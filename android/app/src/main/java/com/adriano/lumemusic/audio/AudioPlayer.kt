@@ -913,6 +913,15 @@ object AudioPlayer {
     }
 
     /** Carrega a capa como imagem (resolvida → capa da faixa → miniatura do vídeo → padrão) e troca no sistema quando chegar. */
+    internal fun reserveArtworkChanged() {
+        val track = currentTrack ?: return
+        val url = ArtworkStore.url(track)
+        if (url == currentArtwork) return
+        currentArtwork = url
+        loadBaseArtwork(track)
+        scheduleLockArtwork(track)
+    }
+
     private fun loadBaseArtwork(track: Track) {
         val url = currentArtwork
         if (baseArtTrackId == track.id && baseArtUrl == url && baseArtBytes != null) return

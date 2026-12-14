@@ -7,6 +7,8 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import androidx.compose.runtime.*
 import com.adriano.lumemusic.engine.MusicEngine
+import com.adriano.lumemusic.audio.AudioPlayer
+import com.adriano.lumemusic.audio.PlayerArtwork
 import com.adriano.lumemusic.i18n.L
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
@@ -25,6 +27,10 @@ object OfflineReserve {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val disk = Dispatchers.IO.limitedParallelism(1)
     private val retryAfter = mutableMapOf<String, Long>()
+    private val coverRetries = mutableMapOf<String, Long>()
+    private val covers = mutableStateMapOf<String, ReserveCover>()
+    var coverRevision = 0L
+        private set
     private var watcher: Job? = null
     private var worker: Job? = null
     private var loaded = false
@@ -76,6 +82,9 @@ object OfflineReserve {
             wifi = null
             loaded = false
             files = emptyList()
+            covers.clear()
+            coverRetries.clear()
+            coversChanged()
             retryAfter.clear()
             scope.launch(disk) { folder.deleteRecursively() }
             return
@@ -83,13 +92,16 @@ object OfflineReserve {
         runCatching { manager.registerDefaultNetworkCallback(networkCallback) }
         checkNetwork()
         watcher = scope.launch {
-            files = withContext(disk) {
+            val (audio, images) = withContext(disk) {
                 val restored = runCatching { Json.decodeFromString<List<ReserveFile>>(index.readText()) }
                     .getOrDefault(emptyList()).filter { it.valid(folder) }
-                val keep = restored.map { it.name }.toSet() + index.name
+                val keep = restored.flatMap { listOf(it.name, it.coverPath(folder).name) }.toSet() + index.name
                 folder.listFiles()?.filterNot { it.name in keep }?.forEach { it.deleteRecursively() }
-                restored
+                restored to restored.mapNotNull { f -> ReserveCover.load(f.coverPath(folder))?.let { f.name to it } }.toMap()
             }
+            files = audio
+            covers.putAll(images)
+            if (images.isNotEmpty()) coversChanged()
             loaded = true
             launch {
                 snapshotFlow { Triple(LibraryStore.recentIds, LibraryStore.playCounts, LibraryStore.downloadedIds) }
@@ -112,6 +124,38 @@ object OfflineReserve {
         if (wifi != allowed) { cancelFill(); wifi = allowed; refresh() }
     }
 
+    internal fun cover(track: Track): ReserveCover? {
+        if (!enabled || covers.isEmpty() || track.deviceAudio || track.sourceService == "Podcast" || track.sourceService == "Radio") return null
+        val match = files.firstOrNull { f ->
+            val song = f.track
+            if (!song.videoId.isNullOrEmpty() && !track.videoId.isNullOrEmpty()) song.videoId == track.videoId
+            else song.id == track.id || (song.title.equals(track.title, true) && song.artist.equals(track.artist, true))
+        }
+        return match?.let { covers[it.name] }
+    }
+
+    private fun coversChanged() {
+        coverRevision++
+        AudioPlayer.reserveArtworkChanged()
+    }
+
+    private suspend fun loadCover(f: ReserveFile, network: Network) {
+        val track = f.track
+        val stored = LibraryStore.tracksById[track.id]?.artworkURL.orEmpty()
+        if (ArtworkStore.remoteUrl(track).isEmpty() && stored.isEmpty()) ArtworkStore.ensure(track)
+        currentCoroutineContext().ensureActive()
+        if (wifi != network || LibraryStore.offlineMode) return
+        val urls = listOf(ArtworkStore.remoteUrl(track), stored) + PlayerArtwork.candidates(track, "")
+        val image = withContext(Dispatchers.IO) { ReserveCover.fetch(urls, f.coverPath(folder), network) }
+        if (image == null) {
+            coverRetries[f.name] = System.currentTimeMillis() + 180_000
+            return
+        }
+        if (f !in files) { image.file.delete(); return }
+        covers[f.name] = image
+        coversChanged()
+    }
+
     fun file(track: Track): File? {
         if (!enabled || track.deviceAudio || track.sourceService == "Radio" || track.sourceService == "Podcast") return null
         val match = files.firstOrNull { ReservePolicy.same(it.track, track) } ?: return null
@@ -126,8 +170,12 @@ object OfflineReserve {
         if (next == files) return
         val removed = files - next.toSet()
         files = next
+        if (removed.isNotEmpty()) {
+            removed.forEach { covers.remove(it.name); coverRetries.remove(it.name) }
+            coversChanged()
+        }
         scope.launch(disk) {
-            removed.forEach { it.path(folder).delete() }
+            removed.forEach { it.path(folder).delete(); it.coverPath(folder).delete() }
             runCatching {
                 folder.mkdirs()
                 val tmp = File(folder, "index.tmp")
@@ -151,6 +199,11 @@ object OfflineReserve {
         if (!enabled || !loaded) return
         replace(files.filter { !LibraryStore.isDownloaded(it.track) && !MusicStyle.hidden(it.track) && it.valid(folder) })
         if (LibraryStore.recentIds.isEmpty()) replace(emptyList())
+        val lost = covers.filterValues { it.file.length() != it.bytes }.keys
+        if (lost.isNotEmpty()) {
+            lost.forEach { covers.remove(it); coverRetries.remove(it) }
+            coversChanged()
+        }
         val network = wifi
         if (network == null || LibraryStore.offlineMode) { cancelFill(); return }
         if (worker?.isActive == true) return
@@ -161,12 +214,20 @@ object OfflineReserve {
 
     private suspend fun fill(network: Network) {
         retryAfter.entries.removeAll { it.value <= System.currentTimeMillis() }
+        coverRetries.entries.removeAll { it.value <= System.currentTimeMillis() }
         val attempted = hashSetOf<String>()
         while (enabled && wifi == network && !LibraryStore.offlineMode) {
             currentCoroutineContext().ensureActive()
             val targets = picks()
             val ordered = targets.mapNotNull { t -> files.firstOrNull { ReservePolicy.same(t, it.track) } }.distinct()
             replace(ordered + (files - ordered.toSet()))
+            // Também repara a reserva de builds anteriores sem baixar áudios já prontos.
+            val missing = ordered.firstOrNull { it.name !in covers && it.name !in coverRetries }
+            if (missing != null) {
+                preparing = true
+                loadCover(missing, network)
+                continue
+            }
             val track = targets.firstOrNull { it.id !in attempted && it.id !in retryAfter && file(it) == null } ?: break
             attempted.add(track.id)
             if (app.cacheDir.usableSpace < 150L * 1024 * 1024) break
@@ -179,7 +240,7 @@ object OfflineReserve {
                     retryAfter[track.id] = System.currentTimeMillis() + 900_000
                     continue
                 }
-                val next = ReservePolicy.insert(files, entry, rank)
+                val next = ReservePolicy.insert(files, entry, rank) { covers[it.name]?.bytes ?: ReserveCover.LIMIT }
                 if (entry in next && entry.path(work).renameTo(entry.path(folder))) replace(next)
                 else retryAfter[track.id] = System.currentTimeMillis() + 3_600_000
             } finally {

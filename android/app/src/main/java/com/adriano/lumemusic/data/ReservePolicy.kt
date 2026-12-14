@@ -33,10 +33,10 @@ internal object ReservePolicy {
     fun exceededEnd(positionMs: Long, durationMs: Long): Boolean =
         durationMs > 0L && positionMs > durationMs && positionMs - durationMs > 750L
 
-    fun insert(current: List<ReserveFile>, entry: ReserveFile, rank: Int): List<ReserveFile> {
+    fun insert(current: List<ReserveFile>, entry: ReserveFile, rank: Int, coverBytes: (ReserveFile) -> Long = { 0L }): List<ReserveFile> {
         val next = current.toMutableList()
         next.add(rank.coerceAtMost(next.size), entry)
-        while (next.size > LIMIT || next.sumOf { it.bytes } > BUDGET) next.removeAt(next.lastIndex)
+        while (next.size > LIMIT || next.sumOf { it.bytes + coverBytes(it) } > BUDGET) next.removeAt(next.lastIndex)
         return next
     }
 }
