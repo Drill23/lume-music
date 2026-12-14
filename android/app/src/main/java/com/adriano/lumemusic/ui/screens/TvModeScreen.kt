@@ -741,7 +741,7 @@ private fun TvForYouPage(nav: TvNav) {
     val chips = remember { LumeDNAEngine.discoveryFilterChips() }
     var selectedId by remember { mutableStateOf(chips.first().id) }
     var seed by remember { mutableIntStateOf(0) }
-    var items by remember { mutableStateOf<List<DNADiscoveryItem>>(emptyList()) }
+    var items by remember(selectedId) { mutableStateOf<List<DNADiscoveryItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     val chip = chips.firstOrNull { it.id == selectedId } ?: chips.first()
     LaunchedEffect(selectedId, seed) {
@@ -779,7 +779,7 @@ private fun TvForYouPage(nav: TvNav) {
                         if (tracks.isNotEmpty()) nav.play(tracks.first(), tracks, L("Lume DNA"))
                     }
                     TvButton(L("Girar radar"), icon = "arrow.clockwise") {
-                        LumeDNAEngine.markShownInRound(tracks); seed++
+                        if (!loading) { LumeDNAEngine.markShownInRound(tracks); items = emptyList(); seed++ }
                     }
                 }
                 TvChipRow(chips, key = { it.id }) { c -> TvChip(c.title, c.id == selectedId, icon = c.icon) { selectedId = c.id } }
@@ -787,7 +787,7 @@ private fun TvForYouPage(nav: TvNav) {
         }
         if (loading && items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "load") { TvLoading(L("Buscando músicas inéditas para você…")) }
         else if (items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
-            TvEmpty("sparkles", L("Nada novo por enquanto"), L("Toque em Girar radar para procurar de novo."))
+            TvEmpty("sparkles", L("Não foi possível buscar inéditas agora"), L("Confira a conexão ou gire o radar para tentar de novo."))
         }
         items(items, key = { it.track.id }) { it0 ->
             TvPoster(it0.track.artworkURL, it0.track.title, it0.track.artist, m.gridCover, playing = cur == it0.track.id, onClick = { nav.play(it0.track, tracks, L("Feito para você")) })

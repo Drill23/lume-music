@@ -1,10 +1,8 @@
 package com.adriano.lumemusic.engine
 
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.withContext
-import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -102,20 +100,23 @@ object DiscNet {
     private fun clientFor(timeout: Long): OkHttpClient =
         if (timeout == 7L) client else client.newBuilder().callTimeout(timeout + 6, TimeUnit.SECONDS).readTimeout(timeout, TimeUnit.SECONDS).build()
 
-    private suspend fun execute(req: Request, timeout: Long): String? = withContext(Dispatchers.IO) {
-        val call = clientFor(timeout).newCall(req)
-        val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { if (it != null) call.cancel() }
-        try {
-            call.execute().use { r ->
-                if (!r.isSuccessful) null else r.body?.string()
-            }
-        } catch (e: CancellationException) {
-            call.cancel()
-            throw e
-        } catch (_: Exception) {
-            null
-        } finally {
-            cancelHandle?.dispose()
+    // Job completion runs too late to stop a blocking execute(). Cancel the socket as soon
+    // as the user changes tracks or a deadline expires. Consume and close the body here.
+    internal suspend fun <T> read(call: okhttp3.Call, consume: (okhttp3.Response) -> T): T? =
+        suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) { cont.resume(null) }
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    val value = try { response.use(consume) } catch (_: Exception) { null }
+                    cont.resume(value)
+                }
+            })
+        }
+
+    private suspend fun execute(req: Request, timeout: Long): String? {
+        return read(clientFor(timeout).newCall(req)) { r ->
+            if (r.isSuccessful) r.body?.string() else null
         }
     }
 

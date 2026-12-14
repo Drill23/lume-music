@@ -65,13 +65,16 @@ func (b *songBuffer) stream(w http.ResponseWriter, r *http.Request, resp *http.R
 	}
 	data := make([]byte, int(resp.ContentLength))
 	mime := w.Header().Get("Content-Type")
-	ready := make(chan int, 1+len(data)/(64<<10))
+	ready := make(chan int, 2+len(data)/(64<<10))
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
 		defer close(ready)
 		for pos := 0; pos < len(data); {
 			end := pos + (64 << 10)
+			if pos == 0 {
+				end = 4096
+			}
 			if end > len(data) {
 				end = len(data)
 			}

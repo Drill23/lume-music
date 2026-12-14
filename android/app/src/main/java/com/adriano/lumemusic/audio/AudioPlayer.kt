@@ -357,9 +357,9 @@ object AudioPlayer {
             current.sourceService != "Podcast" && current.sourceService != "Radio" &&
             !current.deviceAudio && playingLocalTrackId == null && playingReserve == null && !localOnly
         val now = SystemClock.elapsedRealtime()
-        val stuckAtZero = startup.stalled(now, p.currentPosition, activeSong &&
+        val clockFrozen = startup.stalled(now, p.currentPosition, activeSong &&
             (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_BUFFERING))
-        if (current != null && activeSong && (stuckAtZero ||
+        if (current != null && activeSong && (clockFrozen ||
             (bufferingSince > 0 && p.playbackState == Player.STATE_BUFFERING && now - bufferingSince > 15_000L))) {
             bufferingSince = 0L
             if (stalledOnce) {
@@ -1101,7 +1101,10 @@ object AudioPlayer {
             if (!track.deviceAudio && autoplayRadio && !localOnly && !reserveQueue && repeatMode == RepeatMode.OFF && queue.size - currentIndex - 1 <= 8) {
                 val gen = playGeneration
                 radioJobGen = gen
-                radioJob = scope.launch { appendRadio(track, gen) }
+                radioJob = scope.launch {
+                    while (playGeneration == gen && (isLoading || !player.isPlaying)) delay(500)
+                    if (playGeneration == gen) appendRadio(track, gen)
+                }
             }
             scheduleNextTrackPrefetch()
         }
@@ -1354,6 +1357,8 @@ object AudioPlayer {
         val next = queue[nextIdx]
         prefetchJob = scope.launch(Dispatchers.IO) {
             delay(3500)
+            // Never compete with a stalled track for network or CPU.
+            while (kotlinx.coroutines.withContext(Dispatchers.Main) { isLoading || !player.isPlaying || player.totalBufferedDuration < 6000 }) delay(1500)
             if (next.deviceAudio || next.sourceService in listOf("Radio", "Podcast")) return@launch
             ArtworkStore.ensure(next)
             if (!availableLocally(next) && !localOnly) {

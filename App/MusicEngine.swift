@@ -605,42 +605,44 @@ actor MusicEngine {
       Task { _ = await self.refreshRemoteStreamConfig(force: false) }
     }
 
-    var triedKeys = Set<String>()
-    for profile in orderedClients() {
-      if Task.isCancelled { return nil }
-      let key = "\(profile.clientName)|\(profile.clientVersion)"
-      triedKeys.insert(key)
-      if let resolved = await requestPlayerStream(
-        videoId: videoId,
-        client: profile.clientPayload(),
-        userAgent: profile.userAgent
-      ) {
-        streamClientByVideoId[videoId] = profile.id
-        recordWinnerClient(profile.id)
-        streamCache[videoId] = resolved
-        return resolved
-      }
-    }
-
-    // Auto-cura imediata: se TODOS os clientes atuais falharam, baixa o stream-config.json mais novo do robô e tenta na hora!
-    if await refreshRemoteStreamConfig(force: true) {
-      for profile in orderedClients() {
-      if Task.isCancelled { return nil }
-        let key = "\(profile.clientName)|\(profile.clientVersion)"
-        if triedKeys.contains(key) { continue }
-        if let resolved = await requestPlayerStream(
-          videoId: videoId,
-          client: profile.clientPayload(),
-          userAgent: profile.userAgent
-        ) {
-          streamClientByVideoId[videoId] = profile.id
-          recordWinnerClient(profile.id)
-          streamCache[videoId] = resolved
-          return resolved
+    // Two concurrent attempts at most. A stalled server must not block every other source.
+    let profiles = orderedClients()
+    typealias Match = (String, ResolvedStream)
+    let match = await withTaskGroup(of: Match?.self, returning: Match?.self) { group in
+      let clock = ContinuousClock()
+      let deadline = clock.now.advanced(by: .seconds(10))
+      group.addTask { try? await clock.sleep(until: deadline); return nil }
+      var next = 0, pending = 0
+      while !Task.isCancelled && clock.now < deadline {
+        while next < profiles.count && pending < 2 {
+          let profile = profiles[next]
+          let delayBackup = next == 1 && pending == 1
+          next += 1
+          pending += 1
+          group.addTask {
+            if delayBackup { try? await Task.sleep(for: .milliseconds(800)) }
+            guard !Task.isCancelled, let stream = await self.requestPlayerStream(
+              videoId: videoId, client: profile.clientPayload(), userAgent: profile.userAgent
+            ) else { return nil }
+            return (profile.id, stream)
+          }
         }
+        guard pending > 0, let result = await group.next() else { break }
+        if let result { group.cancelAll(); return result }
+        pending -= 1
       }
+      group.cancelAll()
+      return nil
     }
-    return nil
+    guard !Task.isCancelled else { return nil }
+    guard let (id, stream) = match else {
+      Task { _ = await self.refreshRemoteStreamConfig(force: true) }
+      return nil
+    }
+    streamClientByVideoId[videoId] = id
+    recordWinnerClient(id)
+    streamCache[videoId] = stream
+    return stream
   }
 
   private func requestPlayerStream(videoId: String, client: [String: Any], userAgent: String) async -> ResolvedStream? {
@@ -702,9 +704,9 @@ actor MusicEngine {
       }
 
       // 1. Progressive formats (itag 18 MP4/AAC-LC) — toca a faixa inteira no AVPlayer sem PO-token.
-      // Só descarta se o servidor rejeitar explicitamente (401/403/404/410); timeout em 4G lento não bloqueia o play.
+      // Só reutiliza uma URL após confirmação do conteúdo.
       if let fmt = preferredProgressive, let streamURL = progressiveURL,
-         await probeStream(url: streamURL, userAgent: userAgent) != .blocked {
+         await probeStream(url: streamURL, userAgent: userAgent) == .accessible {
         let br = max(96000, (fmt["bitrate"] as? Int) ?? 128000)
         StreamDurationStore.shared.record(seconds: approxSeconds(fmt) > 1 ? approxSeconds(fmt) : lengthSec + 0.5, videoId: videoId)
         return ResolvedStream(url: streamURL, headers: ["User-Agent": userAgent], bitrate: br, expiresAt: Date().addingTimeInterval(40 * 60), loudnessDb: loudness)
@@ -712,7 +714,7 @@ actor MusicEngine {
 
       // 2. HLS manifest if provided
       if let hls = sd["hlsManifestUrl"] as? String, let hlsURL = URL(string: hls),
-         await probeStream(url: hlsURL, userAgent: userAgent, range: "bytes=0-1023") != .blocked {
+         await probeStream(url: hlsURL, userAgent: userAgent, range: "bytes=0-1023") == .accessible {
         return ResolvedStream(url: hlsURL, headers: ["User-Agent": userAgent], bitrate: 128000, expiresAt: Date().addingTimeInterval(25 * 60), loudnessDb: loudness)
       }
     } catch {}
@@ -722,6 +724,7 @@ actor MusicEngine {
   private enum StreamProbeResult { case accessible, blocked, networkError }
 
   private func probeStream(url: URL, userAgent: String, range: String = "bytes=1100000-1101023") async -> StreamProbeResult {
+    guard !Task.isCancelled else { return .blocked }
     var req = URLRequest(url: url, timeoutInterval: 4)
     req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
     // Testa além de 1 MB: sem PO token, o itag 140 libera o byte 0 mas devolve 403 após ~1 MB.

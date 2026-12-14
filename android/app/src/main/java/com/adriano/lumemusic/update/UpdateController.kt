@@ -50,9 +50,8 @@ object UpdateController {
     private var polling = false
     fun configure(context: Context) {
         tv = com.adriano.lumemusic.link.LumeLink.isTvDevice(context)
-        fire = tv && ("armeabi-v7a" in Build.SUPPORTED_ABIS) &&
-            (context.packageManager.hasSystemFeature("amazon.hardware.fire_tv") ||
-              (Build.MANUFACTURER.equals("Amazon",true) && Build.MODEL.startsWith("AFT",true)))
+        // The FireStick asset now covers all Android TV ABIs.
+        fire = tv
     }
 
     private fun svc(): UpdateService = service ?: UpdateService(
@@ -90,7 +89,7 @@ object UpdateController {
                 UpdateFetchResult.Error -> return
                 UpdateFetchResult.UpToDate -> clearOffer()
                 is UpdateFetchResult.Available -> {
-                    val info = if (tv) TvReleases.route(result.info,fire) ?: return else result.info
+                    val info = TvReleases.route(result.info,fire) ?: return
                     if (s.isPostponed(info)) return
                     val old = available
                     if (old?.build == info.build && old.url == info.url && old.mandatory == info.mandatory) return
@@ -113,7 +112,7 @@ object UpdateController {
                 ) else panel
                 when (res) {
                     is UpdateFetchResult.Available -> {
-                        val info = localizeNotes(res.info)
+                        val info = localizeNotes(TvReleases.route(res.info,fire) ?: run { onResult(UpdateCheckOutcome.Offline); return@launch })
                         if (phase == UpdatePhase.Downloading) return@launch
                         manualOffer = tv && context != null
                         present(info)

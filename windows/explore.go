@@ -117,6 +117,9 @@ func requestLocale(r *http.Request) (country, lang string) {
 
 // Global is a worldwide chart. Never relabel a single country's chart as global.
 func (a *App) countryChart(country string) []Track {
+	return a.countryChartContext(context.Background(), country)
+}
+func (a *App) countryChartContext(parent context.Context, country string) []Track {
 	global := country == "world"
 	if !global && !storeCode.MatchString(country) {
 		return []Track{}
@@ -125,7 +128,7 @@ func (a *App) countryChart(country string) []Track {
 	if global {
 		u = "https://api.deezer.com/playlist/3155776842/tracks?limit=50"
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
@@ -171,7 +174,7 @@ func (a *App) countryChart(country string) []Track {
 			}
 		}
 	}
-	if len(out) == 0 && !global {
+	if len(out) == 0 && !global && ctx.Err() == nil {
 		return a.fetchAppleChart(country, 0, 50)
 	}
 	return out

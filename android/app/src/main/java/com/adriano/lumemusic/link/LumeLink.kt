@@ -215,6 +215,7 @@ object LumeLink {
 
     /** Detecta se estamos rodando em Android TV / Google TV / Amazon Fire TV Stick. */
     fun isTvDevice(context: Context): Boolean {
+        if (com.adriano.lumemusic.BuildConfig.TV_EDITION) return true
         val uiMode = (context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)?.currentModeType
         if (uiMode == Configuration.UI_MODE_TYPE_TELEVISION) return true
         val pm = context.packageManager

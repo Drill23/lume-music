@@ -8,6 +8,8 @@ import com.adriano.lumemusic.engine.RegionService
 import com.adriano.lumemusic.engine.SearchService
 import com.adriano.lumemusic.i18n.L
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
+import com.adriano.lumemusic.engine.safely
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import java.text.Normalizer
@@ -61,7 +63,7 @@ object LumeDNAEngine {
 
     private var appCtx: Context? = null
     private val persisted = LinkedHashSet<String>()
-    private val sessionSkipped = HashSet<String>()
+    private val sessionSkipped = LinkedHashSet<String>()
     private val cache = LinkedHashMap<String, Pair<List<DNADiscoveryItem>, Long>>()
 
     private val reMarks = Regex("(?<=[a-zA-Z])[\\u0300-\\u036f]+")
@@ -142,7 +144,7 @@ object LumeDNAEngine {
     fun markShownInRound(tracks: List<Track>) {
         synchronized(sessionSkipped) {
             for (t in tracks) sessionSkipped.add(fingerprint(t))
-            if (sessionSkipped.size > 240) sessionSkipped.clear()
+            while (sessionSkipped.size > 240) sessionSkipped.remove(sessionSkipped.first())
         }
     }
 
@@ -464,7 +466,10 @@ object LumeDNAEngine {
         val now = System.currentTimeMillis()
         synchronized(cache) {
             cache[key]?.let { (items, at) ->
-                if (now - at < 180_000L) return items.filter { !hasPlayed(it.track) }
+                if (now - at < 180_000L) {
+                    val fresh = items.filter { !hasPlayed(it.track) && !MusicStyle.hidden(it.track) }
+                    if (fresh.size >= minOf(4, limit)) return fresh.take(limit)
+                }
             }
         }
         val variants = listOf(
@@ -476,9 +481,9 @@ object LumeDNAEngine {
         val start = abs(seedOffset) % variants.size
         val queries = (0 until 3).map { variants[(start + it) % variants.size] }
         val pool = coroutineScope {
-            val jobs = queries.map { q -> async { runCatching { MusicEngine.searchSongs(q, 22) }.getOrDefault(emptyList()) } } +
+            val jobs = queries.map { q -> async { safely(emptyList()) { withTimeoutOrNull(5_000) { MusicEngine.searchSongs(q, 22) }.orEmpty() } } } +
                 async {
-                    runCatching {
+                    safely(emptyList()) { withTimeoutOrNull(4_000) {
                         val pls = SearchService.playlists(style, 3)
                         val out = mutableListOf<Track>()
                         for (pl in pls.take(2)) {
@@ -486,7 +491,7 @@ object LumeDNAEngine {
                             out += trs.drop(minOf(6, trs.size / 4)).take(25)
                         }
                         out
-                    }.getOrDefault(emptyList())
+                    }.orEmpty() }
                 }
             jobs.awaitAll().flatten()
         }
@@ -518,11 +523,21 @@ object LumeDNAEngine {
         val now = System.currentTimeMillis()
         synchronized(cache) {
             cache[key]?.let { (items, at) ->
-                if (now - at < 180_000L) return items.filter { !hasPlayed(it.track) }
+                if (now - at < 180_000L) {
+                    val fresh = items.filter { !hasPlayed(it.track) && !MusicStyle.hidden(it.track) }
+                    if (fresh.size >= minOf(4, limit)) return fresh.take(limit)
+                }
             }
         }
 
-        val queries = deepQueries(genre.id, subgenre, seedOffset)
+        val style = when (genre.id) {
+            "sertanejo" -> if (subgenre == SertanejoSubgenre.MODAO || (subgenre == SertanejoSubgenre.ALL && seedOffset % 2 == 1)) "sertanejo_modao" else "sertanejo_univ"
+            "electronic" -> "eletronica"
+            "latin" -> "latina"
+            else -> genre.id
+        }
+        val artists = MusicStyle.artists(style, seedOffset * 2).take(2)
+        val queries = artists + deepQueries(genre.id, subgenre, seedOffset).take(3 - artists.size)
         val plQuery = when {
             genre.id == "sertanejo" && subgenre == SertanejoSubgenre.MODAO -> "modao sertanejo raiz"
             genre.id == "sertanejo" && subgenre == SertanejoSubgenre.UNIVERSITARIO -> "sertanejo universitario"
@@ -530,9 +545,9 @@ object LumeDNAEngine {
         }
 
         val pool = coroutineScope {
-            val jobs = queries.map { q -> async { runCatching { MusicEngine.searchSongs(q, 22) }.getOrDefault(emptyList()) } } +
+            val jobs = queries.map { q -> async { safely(emptyList()) { withTimeoutOrNull(5_000) { MusicEngine.searchSongs(q, 22) }.orEmpty() } } } +
                 async {
-                    runCatching {
+                    safely(emptyList()) { withTimeoutOrNull(4_000) {
                         val pls = SearchService.playlists(plQuery, 4)
                         val out = mutableListOf<Track>()
                         for (pl in pls.take(2)) {
@@ -540,7 +555,7 @@ object LumeDNAEngine {
                             out += trs.drop(minOf(10, trs.size / 3)).take(25)
                         }
                         out
-                    }.getOrDefault(emptyList())
+                    }.orEmpty() }
                 }
             jobs.awaitAll().flatten()
         }
@@ -568,12 +583,12 @@ object LumeDNAEngine {
             val artistJobs = seedArtists.map { art ->
                 async {
                     val qs = listOf("musicas parecidas com $art", "$art melhores musicas lado b")
-                    val pool = qs.flatMap { q -> runCatching { MusicEngine.searchSongs(q, 14) }.getOrDefault(emptyList()) }
+                    val pool = safely(emptyList()) { withTimeoutOrNull(5_000) { MusicEngine.searchSongs(qs[seedOffset % qs.size], 14) }.orEmpty() }
                     val seen = HashSet<String>()
                     val out = mutableListOf<DNADiscoveryItem>()
                     for (tr in pool) {
                         if (tr.duration > 720.0 || tr.title.isBlank() || tr.artist.isBlank()) continue
-                        if (hasPlayed(tr)) continue
+                        if (hasPlayed(tr) || MusicStyle.hidden(tr)) continue
                         if (seen.add(fingerprint(tr))) {
                             out += DNADiscoveryItem(tr, "affinity", art, L("Inédita · Porque você ouve {0}", art))
                             if (out.size >= 8) break
@@ -584,22 +599,39 @@ object LumeDNAEngine {
             }
             (genreJobs + artistJobs).awaitAll().filter { it.isNotEmpty() }
         }
+        val merged = mergeUnheard(buckets, limit).toMutableList()
+        // Only the unrestricted mix can fall back to the regional chart.
+        if (merged.size < minOf(6, limit)) {
+            val country = ChartCountry.all.firstOrNull { it.code == RegionService.current }
+            val tracks = country?.let {
+                CatalogExplorerService.cachedCountryChart(it)?.topSongs
+                    ?: withTimeoutOrNull(3500) { CatalogExplorerService.countryChartFast(it)?.topSongs }
+            }.orEmpty()
+            val seen = merged.mapTo(HashSet()) { fingerprint(it.track) }
+            for (t in tracks) {
+                if (merged.size >= limit) break
+                if (t.title.isBlank() || t.artist.isBlank() || t.duration > 720 || MusicStyle.hidden(t) || hasPlayed(t)) continue
+                if (seen.add(fingerprint(t))) merged += DNADiscoveryItem(t, "mix", filter.title, L("Inédita · Mix {0}", filter.title))
+            }
+        }
+        return merged
+    }
+
+    internal fun mergeUnheard(buckets: List<List<DNADiscoveryItem>>, limit: Int): List<DNADiscoveryItem> {
         val merged = mutableListOf<DNADiscoveryItem>()
         val seenFp = HashSet<String>()
         var idx = 0
-        while (merged.size < limit) {
-            var any = false
+        val rows = buckets.maxOfOrNull { it.size } ?: 0
+        while (merged.size < limit && idx < rows) {
             for (b in buckets) {
                 if (idx < b.size) {
                     val item = b[idx]
                     if (!hasPlayed(item.track) && seenFp.add(fingerprint(item.track))) {
                         merged += item
-                        any = true
                         if (merged.size >= limit) break
                     }
                 }
             }
-            if (!any) break
             idx++
         }
         return merged

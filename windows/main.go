@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -41,8 +42,8 @@ var webFS embed.FS
 var embeddedCACerts []byte
 
 const (
-	appVersion            = "8.0.2"
-	appBuild              = 64
+	appVersion            = "8.0.5"
+	appBuild              = 69
 	panelAPIBase          = "https://lume-music-painel.adriano-s-almeida.chatgpt.site"
 	streamConfigBuiltDate = "2026-12-09T00:00:00Z"
 )
@@ -704,6 +705,9 @@ func (a *App) searchYTMusic(query string, limit int) []Track {
 	return a.searchRegional(query, limit, "br", "pt")
 }
 func (a *App) searchRegional(query string, limit int, country, lang string) []Track {
+	return a.searchRegionalContext(context.Background(), query, limit, country, lang)
+}
+func (a *App) searchRegionalContext(ctx context.Context, query string, limit int, country, lang string) []Track {
 	payload := map[string]any{
 		"query":  query,
 		"params": "EgWKAQIIAWoMEAMQBBAJEAoQBRAV",
@@ -717,7 +721,7 @@ func (a *App) searchRegional(query string, limit int, country, lang string) []Tr
 		},
 	}
 	b, _ := json.Marshal(payload)
-	req, _ := http.NewRequest("POST", "https://music.youtube.com/youtubei/v1/search?prettyPrint=false", bytes.NewReader(b))
+	req, _ := http.NewRequestWithContext(ctx, "POST", "https://music.youtube.com/youtubei/v1/search?prettyPrint=false", bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 	req.Header.Set("Origin", "https://music.youtube.com")
@@ -893,6 +897,9 @@ func matchingID(items []Track, title, artist, failed string) string {
 }
 
 func (a *App) resolveVideoID(title, artist string) string {
+	return a.resolveVideoIDContext(context.Background(), title, artist)
+}
+func (a *App) resolveVideoIDContext(ctx context.Context, title, artist string) string {
 	key := trackFingerprint(title, artist)
 	a.mu.RLock()
 	if hit, ok := a.videoIDCache[key]; ok {
@@ -902,7 +909,7 @@ func (a *App) resolveVideoID(title, artist string) string {
 	a.mu.RUnlock()
 
 	q := strings.TrimSpace(title + " " + mainArtist(artist))
-	if res := a.searchYTMusic(q, 5); len(res) > 0 && res[0].VideoID != "" {
+	if res := a.searchRegionalContext(ctx, q, 5, "br", "pt"); len(res) > 0 && res[0].VideoID != "" {
 		a.mu.Lock()
 		a.videoIDCache[key] = res[0].VideoID
 		a.mu.Unlock()
@@ -968,7 +975,10 @@ func (a *App) reportStreamFailed(videoID, clientID string) {
 // probeStreamURL valida que o stream abre com Range: bytes=0- (sem 403 imediato)
 // e, para formatos adaptativos, também além de 1 MB (evita bloqueio 403 sem PO token).
 func (a *App) probeStreamURL(rawURL, userAgent string, isProgressive bool) bool {
-	req0, err := http.NewRequest("GET", rawURL, nil)
+	return a.probeStreamURLContext(context.Background(), rawURL, userAgent, isProgressive)
+}
+func (a *App) probeStreamURLContext(ctx context.Context, rawURL, userAgent string, isProgressive bool) bool {
+	req0, err := http.NewRequestWithContext(ctx, "GET", rawURL, nil)
 	if err != nil {
 		return false
 	}
@@ -994,7 +1004,7 @@ func (a *App) probeStreamURL(rawURL, userAgent string, isProgressive bool) bool 
 	}
 
 	// Para formatos adaptativos (itag 140/251), valida também além de 1 MB (416 = faixa curta < 1 MB).
-	req1, err := http.NewRequest("GET", rawURL, nil)
+	req1, err := http.NewRequestWithContext(ctx, "GET", rawURL, nil)
 	if err != nil {
 		return false
 	}
@@ -1009,7 +1019,7 @@ func (a *App) probeStreamURL(rawURL, userAgent string, isProgressive bool) bool 
 	return st1 == 200 || st1 == 206 || st1 == 416
 }
 
-func (a *App) tryClientStream(videoID string, c StreamClient, webm bool) *ResolvedStream {
+func (a *App) tryClientStream(ctx context.Context, videoID string, c StreamClient, webm bool) *ResolvedStream {
 	clientMap := map[string]any{
 		"clientName":    c.ClientName,
 		"clientVersion": c.ClientVersion,
@@ -1039,7 +1049,7 @@ func (a *App) tryClientStream(videoID string, c StreamClient, webm bool) *Resolv
 		"context":        map[string]any{"client": clientMap},
 	}
 	raw, _ := json.Marshal(bodyMap)
-	req, _ := http.NewRequest("POST", "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false", bytes.NewReader(raw))
+	req, _ := http.NewRequestWithContext(ctx, "POST", "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false", bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", c.UserAgent)
 	resp, err := a.httpClient.Do(req)
@@ -1139,7 +1149,7 @@ func (a *App) tryClientStream(videoID string, c StreamClient, webm bool) *Resolv
 			continue
 		}
 		isProg := !cand.AudioOnly
-		if a.probeStreamURL(cand.URL, c.UserAgent, isProg) {
+		if a.probeStreamURLContext(ctx, cand.URL, c.UserAgent, isProg) {
 			return cand
 		}
 	}
@@ -1150,6 +1160,9 @@ func (a *App) resolveStream(videoID string, forceFresh bool) (*ResolvedStream, e
 	return a.resolveFormat(videoID, forceFresh, false)
 }
 func (a *App) resolveFormat(videoID string, forceFresh, webm bool) (*ResolvedStream, error) {
+	return a.resolveFormatContext(context.Background(), videoID, forceFresh, webm)
+}
+func (a *App) resolveFormatContext(ctx context.Context, videoID string, forceFresh, webm bool) (*ResolvedStream, error) {
 	if !forceFresh {
 		a.mu.RLock()
 		if hit, ok := a.streamCache[videoID]; ok && time.Now().Before(hit.ExpiresAt) && (!webm || hit.MimeType == "audio/webm") {
@@ -1159,34 +1172,48 @@ func (a *App) resolveFormat(videoID string, forceFresh, webm bool) (*ResolvedStr
 		a.mu.RUnlock()
 	}
 
-	tried := map[string]bool{}
-	for _, c := range a.orderedClients() {
-		tried[c.ClientName+"|"+c.ClientVersion] = true
-		if rs := a.tryClientStream(videoID, c, webm); rs != nil {
-			a.recordWinnerClient(c.ID)
+	ctx, cancel := context.WithTimeout(ctx, 9*time.Second)
+	defer cancel()
+	clients := a.orderedClients()
+	results := make(chan *ResolvedStream, 2)
+	// The fast path uses only one request. A second worker starts if the first is slow.
+	for lane := 0; lane < 2; lane++ {
+		go func(start int) {
+			if start == 1 {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(800 * time.Millisecond):
+				}
+			}
+			for i := start; i < len(clients) && ctx.Err() == nil; i += 2 {
+				if rs := a.tryClientStream(ctx, videoID, clients[i], webm); rs != nil {
+					results <- rs
+					return
+				}
+			}
+			results <- nil
+		}(lane)
+	}
+	for remaining := 2; remaining > 0; remaining-- {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case rs := <-results:
+			if rs == nil {
+				continue
+			}
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			a.recordWinnerClient(rs.ClientID)
 			a.mu.Lock()
 			a.streamCache[videoID] = *rs
 			a.mu.Unlock()
 			return rs, nil
 		}
 	}
-
-	// Auto-cura imediata: se todos falharam, baixa o stream-config.json mais novo e tenta clientes novos.
-	if a.refreshRemoteStreamConfig(true) {
-		for _, c := range a.orderedClients() {
-			if tried[c.ClientName+"|"+c.ClientVersion] {
-				continue
-			}
-			if rs := a.tryClientStream(videoID, c, webm); rs != nil {
-				a.recordWinnerClient(c.ID)
-				a.mu.Lock()
-				a.streamCache[videoID] = *rs
-				a.mu.Unlock()
-				return rs, nil
-			}
-		}
-	}
-
+	go a.refreshRemoteStreamConfig(true)
 	return nil, fmt.Errorf("não foi possível resolver o stream de áudio")
 }
 
@@ -1463,6 +1490,10 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 
 		a.mu.RLock()
 		playedSet := map[string]bool{}
+		excluded := map[string]bool{}
+		for _, id := range r.URL.Query()["skip"] {
+			excluded[id] = true
+		}
 		for _, fp := range a.state.PlayedFingerprints {
 			playedSet[fp] = true
 		}
@@ -1629,29 +1660,59 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			Badge  string `json:"badge"`
 			Reason string `json:"reason"`
 		}
-		pool := []Track{}
 		country, lang := requestLocale(r)
+		locality := ""
 		if filter == "all" && customStyle == "" && r.URL.Query().Get("country") != "" {
-			locality := country
+			locality = country
 			if r.URL.Query().Get("country") == "world" {
 				locality = "world"
 			}
-			pool = a.countryChart(locality)
 			if country != "br" {
 				queries = nil
 				for i := 0; i < len(rankedArts) && i < 2; i++ {
 					queries = append(queries, rankedArts[(seed+i)%len(rankedArts)].display)
 				}
-				if len(pool) == 0 && len(queries) == 0 {
+				if len(queries) == 0 {
 					queries = []string{"top hits " + strings.ToUpper(country)}
 				}
 			}
 		}
-		for i, q := range queries {
-			if i >= 4 {
-				break
+		style := filter
+		if style == "electronic" {
+			style = "eletronica"
+		}
+		if style == "latin" {
+			style = "latina"
+		}
+		if customStyle == "" {
+			if names := vocabulary["artists"][style]; len(names) > 0 {
+				queries = append([]string{names[(seed*2)%len(names)], names[(seed*2+1)%len(names)]}, queries...)
 			}
-			pool = append(pool, a.searchRegional(q, 18, country, lang)...)
+		}
+		// Preserve partial results when one provider is slow.
+		if len(queries) > 4 {
+			queries = queries[:4]
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		pending := len(queries)
+		batches := make(chan []Track, pending+1)
+		if locality != "" {
+			pending++
+			go func() { batches <- a.countryChartContext(ctx, locality) }()
+		}
+		for _, q := range queries {
+			go func(term string) { batches <- a.searchRegionalContext(ctx, term, 24, country, lang) }(q)
+		}
+		var pool []Track
+	collect:
+		for i := 0; i < pending; i++ {
+			select {
+			case batch := <-batches:
+				pool = append(pool, batch...)
+			case <-ctx.Done():
+				break collect
+			}
 		}
 
 		seen := map[string]bool{}
@@ -1666,7 +1727,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 				continue
 			}
 			fp := trackFingerprint(tr.Title, tr.Artist)
-			if playedSet[fp] || seen[fp] {
+			if excluded[tr.ID] || tr.Title == "" || tr.Artist == "" || playedSet[fp] || seen[fp] {
 				continue
 			}
 			seen[fp] = true
@@ -1764,9 +1825,12 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		if !forceRetry && a.songs.serve(w, r, songKey(r)) {
 			return
 		}
+		// Budget covers identification and retries, never the subsequent playback.
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
 		// 3) Resolve videoId se não veio preenchido
 		if len(vid) != 11 && title != "" {
-			vid = a.resolveVideoID(title, artist)
+			vid = a.resolveVideoIDContext(ctx, title, artist)
 		}
 		if vid == "" {
 			http.Error(w, "videoId não encontrado", 404)
@@ -1776,13 +1840,13 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			a.reportStreamFailed(vid, "")
 		}
 		webm := r.URL.Query().Get("fmt") == "webm"
-		rs, err := a.resolveFormat(vid, forceRetry, webm)
+		rs, err := a.resolveFormatContext(ctx, vid, forceRetry, webm)
 		if err != nil && forceRetry && r.Context().Err() == nil && normalizeText(title) != "" && normalizeText(artist) != "" {
 			// A paired playlist may have a dead media ID. Only retry the same title AND artist.
-			matches := a.searchYTMusic(title+" "+mainArtist(artist), 5)
+			matches := a.searchRegionalContext(ctx, title+" "+mainArtist(artist), 5, "br", "pt")
 			if replacement := matchingID(matches, title, artist, vid); replacement != "" {
 				vid = replacement
-				rs, err = a.resolveFormat(vid, false, webm)
+				rs, err = a.resolveFormatContext(ctx, vid, false, webm)
 				if err == nil {
 					a.mu.Lock()
 					a.videoIDCache[trackFingerprint(title, artist)] = vid
@@ -2188,6 +2252,8 @@ func (a *App) proxyResolvedStream(w http.ResponseWriter, r *http.Request, videoI
 		}
 		if rng := r.Header.Get("Range"); rng != "" {
 			req.Header.Set("Range", rng)
+		} else if method == http.MethodGet {
+			req.Header.Set("Range", "bytes=0-")
 		}
 		resp, err := a.streamClient.Do(req)
 		if err != nil {
@@ -2196,7 +2262,7 @@ func (a *App) proxyResolvedStream(w http.ResponseWriter, r *http.Request, videoI
 			}
 			if attempt < 1 && r.Context().Err() == nil {
 				a.reportStreamFailed(videoID, cur.ClientID)
-				if nextRS, rerr := a.resolveFormat(videoID, true, r.URL.Query().Get("fmt") == "webm"); rerr == nil {
+				if nextRS, rerr := a.resolveFormatContext(r.Context(), videoID, true, r.URL.Query().Get("fmt") == "webm"); rerr == nil {
 					cur = nextRS
 					continue
 				}
@@ -2208,7 +2274,7 @@ func (a *App) proxyResolvedStream(w http.ResponseWriter, r *http.Request, videoI
 			resp.Body.Close()
 			if attempt < 1 && r.Context().Err() == nil {
 				a.reportStreamFailed(videoID, cur.ClientID)
-				if nextRS, rerr := a.resolveFormat(videoID, true, r.URL.Query().Get("fmt") == "webm"); rerr == nil {
+				if nextRS, rerr := a.resolveFormatContext(r.Context(), videoID, true, r.URL.Query().Get("fmt") == "webm"); rerr == nil {
 					cur = nextRS
 					continue
 				}

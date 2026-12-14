@@ -36,6 +36,7 @@ rm -f "$APP/i18n/strings.pt.json" "$APP/i18n/README.md"
 
 has_group() { codesign -d --entitlements :- "$1" 2>/dev/null | grep -q "group.com.adriano.lumemusic"; }
 echo "==> Assinando ad-hoc com entitlements (primeiro a extensão, depois o app)"
+xattr -cr "$APP"
 codesign -f -s - --entitlements LumeWidget/LumeWidget.entitlements "$APPEX"
 codesign -f -s - --entitlements App/LumeMusic.entitlements "$APP"
 has_group "$APPEX" || { echo "Entitlements ausentes na extensão" >&2; exit 1; }

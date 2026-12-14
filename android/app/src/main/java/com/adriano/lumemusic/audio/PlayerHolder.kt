@@ -46,11 +46,15 @@ object StreamResolver {
     fun resolve(trackId: String): ResolvedTarget {
         val t = tracks[trackId] ?: throw IOException(L("Faixa desconhecida"))
         lastError = null; lastErrorFor = trackId
-        return runBlocking {
+        return try { runBlocking {
+            kotlinx.coroutines.withTimeoutOrNull(11_000L) {
             val vid = MusicEngine.resolveVideoId(t) ?: run { lastError = L("Áudio não encontrado para {0}.", t.title); lastErrorFor = trackId; throw IOException(lastError) }
             val rs = MusicEngine.resolveStream(vid) ?: run { lastError = L("Não foi possível conectar ao stream de áudio."); lastErrorFor = trackId; throw IOException(lastError) }
             onResolved?.invoke(trackId, vid, rs.bitrate, rs.itag, rs.loudnessDb)
             ResolvedTarget(rs.url, rs.headers)
+            } ?: throw IOException(L("Não foi possível conectar ao stream de áudio."))
+        } } catch (e: InterruptedException) {
+            throw java.io.InterruptedIOException("Playback cancelled").apply { initCause(e) }
         }
     }
 }
@@ -62,6 +66,14 @@ object PlayerHolder {
     // Leave live radio, podcasts and local media on Media3's normal loading policy.
     private class TrackBuffer(private val memoryLimit: Int) : androidx.media3.exoplayer.DefaultLoadControl() {
         private val window = androidx.media3.common.Timeline.Window()
+        override fun shouldStartPlayback(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean {
+            if (!parameters.timeline.isEmpty &&
+                parameters.timeline.getWindow(0, window).mediaItem.localConfiguration?.tag == "online-song") {
+                // Build a stronger cushion after an underrun. Media3 handles fully buffered short tracks.
+                return parameters.bufferedDurationUs >= (if (parameters.rebuffering) 6_000_000L else 2_000_000L)
+            }
+            return super.shouldStartPlayback(parameters)
+        }
         override fun shouldContinueLoading(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean {
             if (!parameters.timeline.isEmpty &&
                 parameters.timeline.getWindow(0, window).mediaItem.localConfiguration?.tag == "online-song") {

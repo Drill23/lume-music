@@ -1427,16 +1427,28 @@ final class AudioPlayer: ObservableObject {
     startupCheck?.cancel()
     if isMusic && !track.deviceAudio && !asset.url.isFileURL {
       startupCheck = Task { @MainActor [weak self, weak p] in
-        try? await Task.sleep(for: .seconds(15))
-        guard !Task.isCancelled, let self, let p, self.playGen == gen, self.player === p,
-              p.timeControlStatus == .waitingToPlayAtSpecifiedRate,
-              !(p.currentTime().seconds > (resumeAt ?? 0) + 0.2) else { return }
-        p.pause()
-        if self.retriedTrackIds.insert(track.id).inserted {
-          let ok = await self.reconnectStream(track: track, at: resumeAt ?? 0, gen: gen)
-          if ok || self.playGen != gen || Task.isCancelled { return }
+        var last = resumeAt ?? 0
+        var waiting = 0
+        while !Task.isCancelled {
+          do { try await Task.sleep(for: .seconds(1)) } catch { return }
+          guard let self, let p, self.playGen == gen, self.player === p, p.currentItem === item else { return }
+          let current = p.currentTime().seconds
+          let position = current.isFinite && current >= 0 ? current : last
+          if p.timeControlStatus != .waitingToPlayAtSpecifiedRate || abs(position - last) > 0.05 {
+            last = position
+            waiting = 0
+            continue
+          }
+          waiting += 1
+          if waiting < 10 { continue }
+          p.pause()
+          if self.retriedTrackIds.insert(track.id).inserted {
+            let ok = await self.reconnectStream(track: track, at: position, gen: gen)
+            if ok || self.playGen != gen || Task.isCancelled { return }
+          }
+          self.failPlayback()
+          return
         }
-        self.failPlayback()
       }
     }
     isPlaying = true

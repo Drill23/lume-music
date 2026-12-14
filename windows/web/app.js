@@ -1,8 +1,8 @@
-// Lume Music · Computador 8.0.2 — interface "Prisma" (Claude), motor HyperCore (Gemini)
+// Lume Music · Computador 8.0.5 — interface "Prisma" (Claude), motor HyperCore (Gemini)
 'use strict';
 
-const APP_VERSION = '8.0.2';
-const APP_BUILD = 64;
+const APP_VERSION = '8.0.5';
+const APP_BUILD = 69;
 const tr = (...args) => LocaleUI.tr(...args);
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -325,7 +325,8 @@ function watchStart(el,gen){
   const at=el.currentTime;
   loadTimer=setTimeout(()=>{
     if(gen!==S.playGen||el!==activeDeck()||!S.wantPlay||el.ended)return;
-    if(el.currentTime<=at+.05||el.readyState<2)recover(el,gen)
+    if(el.currentTime<=at+.05||el.readyState<2) return recover(el,gen);
+    if(!isLive(S.cur) && S.cur.sourceService!=='Podcast') watchStart(el,gen);
   },12000);
 }
 function recover(el, gen, blocked = false) {
@@ -788,11 +789,17 @@ async function chart(cc) {
   }
   return (S.cache[key] ? S.cache[key].tracks : []).filter(t=>!blockedSong(t));
 }
-async function dna(filter, seed, style) {
+async function dna(filter, seed, style, skip=[]) {
   const qs = style ? `style=${encodeURIComponent(style)}&seed=${seed}` : `filter=${encodeURIComponent(filter)}&seed=${seed}`;
   const k = 'dna_' + region() + '_' + Math.floor(Date.now()/3600000) + '_' + (style ? 'st_' + style : filter) + '_' + seed;
-  if (!S.cache[k] || !S.cache[k].length) S.cache[k] = await getJSON(`/api/dna?${qs}`, []) || [];
-  return S.cache[k].filter(x=>x.track && !blockedSong(x.track)).map(x=>LocaleUI.code==='pt-BR'?x:{...x,reason:tr('Inéditas · {0}',mainArtist(x.track.artist))});
+  const excluded=new Set([...skip,...S.acc.recentIds,S.cur?.id]);
+  const played=new Set(S.acc.playedFingerprints);
+  const fresh=x=>x.track && !excluded.has(x.track.id) && !S.acc.playCounts[x.track.id] && !played.has(fpOf(x.track)) && !blockedSong(x.track);
+  if (!S.cache[k]?.some(fresh) || skip.length) {
+    const omit=skip.map(id=>'&skip='+encodeURIComponent(id)).join('');
+    S.cache[k]=await getJSON(`/api/dna?${qs}${omit}`, []) || [];
+  }
+  return S.cache[k].filter(fresh).map(x=>LocaleUI.code==='pt-BR'?x:{...x,reason:tr('Inéditas · {0}',mainArtist(x.track.artist))});
 }
 function artistArt(name) {
   const custom=customArt("artist:"+artistKey(name)); if(custom)return custom;
@@ -935,12 +942,17 @@ VIEWS.foryou = async (el, p, c) => {
         <div class="dna-field${S.dnaStyle ? ' has' : ''}">${ic('search')}<input id="dnaStyleIn" placeholder="Ex.: Reggae Roots, Blues, Lo-Fi, Samba-enredo…" value="${esc(S.dnaStyle || '')}" spellcheck="false">${S.dnaStyle ? `<button class="dna-clear" id="dnaStyleClear" title="Limpar">${ic('close')}</button>` : ''}<button class="btn btn-prism" id="dnaStyleGo">Explorar</button></div>
       </div><div id="dnaList">${skelRows(10)}</div>`;
   $$('#dnaChips .chip').forEach(b => b.onclick = () => { S.dnaStyle = ''; S.dnaFilter = b.dataset.f; render(false); });
-  $('#dnaSpin').onclick = () => { S.dnaSeed++; render(false); };
+  const spin=$('#dnaSpin');
+  spin.disabled=true;
+  spin.onclick = () => { S.dnaPrevious = { filter:S.dnaFilter,style:S.dnaStyle,ids:list.map(t=>t.id) }; S.dnaSeed++; render(false); };
   const applyStyle = () => { S.dnaStyle = ($('#dnaStyleIn').value || '').trim(); S.dnaSeed = 0; render(false); };
   $('#dnaStyleGo').onclick = applyStyle;
   $('#dnaStyleIn').onkeydown = (e) => { if (e.key === 'Enter') applyStyle(); };
   if ($('#dnaStyleClear')) $('#dnaStyleClear').onclick = () => { S.dnaStyle = ''; S.dnaSeed = 0; render(false); };
-  const items = await dna(S.dnaFilter, S.dnaSeed, S.dnaStyle);
+  const prev=S.dnaPrevious;
+  const skip=prev && prev.filter===S.dnaFilter && prev.style===S.dnaStyle ? prev.ids : [];
+  const items = await dna(S.dnaFilter, S.dnaSeed, S.dnaStyle, skip);
+  spin.disabled=false;
   if (!c.alive()) return;
   const list = items.map(x => x.track).filter(Boolean);
   $('#dnaList').innerHTML = trackList(list, S.dnaStyle ? `Lume DNA · ${S.dnaStyle}` : `${forYouLabel()} · ${curLabel}`, { reasons: items.map(x => x.reason), empty: 'Gire o radar ou escolha outro estilo.', emptyTitle: 'Radar sem novidades neste estilo' });

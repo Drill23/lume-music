@@ -66,6 +66,7 @@ final class LumeDNAEngine: ObservableObject {
   @Published private(set) var playedCount: Int = 0
   private var persistedFingerprints: Set<String> = []
   private var sessionSkippedFingerprints: Set<String> = []
+  private var shownOrder: [String] = []
   private var cache: [String: (items: [DNADiscoveryItem], at: Date)] = [:]
   private var cachedChipsKey: String = ""
   private var cachedChips: [DNAFilterChip] = []
@@ -182,12 +183,16 @@ final class LumeDNAEngine: ObservableObject {
 
   /// Marca temporariamente faixas já exibidas na rodada anterior para o botão "Girar Radar" trazer novidades reais.
   func markShownInRound(_ tracks: [Track]) {
-    for t in tracks { sessionSkippedFingerprints.insert(Self.fingerprint(for: t)) }
-    if sessionSkippedFingerprints.count > 240 { sessionSkippedFingerprints.removeAll() }
+    for track in tracks {
+      let key = Self.fingerprint(for: track)
+      if sessionSkippedFingerprints.insert(key).inserted { shownOrder.append(key) }
+    }
+    while shownOrder.count > 240 { sessionSkippedFingerprints.remove(shownOrder.removeFirst()) }
   }
 
   func resetRoundMemory() {
     sessionSkippedFingerprints.removeAll()
+    shownOrder.removeAll()
     cache.removeAll()
   }
 
@@ -593,7 +598,8 @@ final class LumeDNAEngine: ObservableObject {
     guard !style.isEmpty else { return [] }
     let cacheKey = "custom|\(Self.normalizeText(style))|\(seedOffset)"
     if let hit = cache[cacheKey], Date().timeIntervalSince(hit.at) < 180 {
-      return hit.items.filter { !hasPlayed($0.track) }
+      let fresh = hit.items.filter { !hasPlayed($0.track) && !MusicStyle.hidden($0.track) }
+      if fresh.count >= min(4, limit) { return Array(fresh.prefix(limit)) }
     }
     let variants = [
       "\(style) melhores musicas descobertas",
@@ -604,7 +610,9 @@ final class LumeDNAEngine: ObservableObject {
     let start = abs(seedOffset) % variants.count
     let queries = (0..<3).map { variants[(start + $0) % variants.count] }
     var pool: [Track] = []
-    await withTaskGroup(of: [Track].self) { group in
+    await withTaskGroup(of: [Track]?.self) { group in
+      group.addTask { try? await Task.sleep(for: .seconds(5)); return nil }
+      var pending = queries.count + 1
       for q in queries {
         group.addTask { await MusicEngine.shared.searchSongs(query: q, limit: 22) }
       }
@@ -617,7 +625,13 @@ final class LumeDNAEngine: ObservableObject {
         }
         return out
       }
-      for await batch in group { pool.append(contentsOf: batch) }
+      for await batch in group {
+        guard let batch else { break }
+        pool.append(contentsOf: batch)
+        pending -= 1
+        if pending == 0 { break }
+      }
+      group.cancelAll()
     }
     let syntheticGenre = MusicGenre(
       id: "custom_\(Self.normalizeText(style))",
@@ -642,14 +656,20 @@ final class LumeDNAEngine: ObservableObject {
   func discoverUnheard(for genre: MusicGenre, subgenre: SertanejoSubgenre = .all, seedOffset: Int = 0, limit: Int = 24) async -> [DNADiscoveryItem] {
     let cacheKey = "genre|\(genre.id)|\(subgenre.rawValue)|\(seedOffset)"
     if let hit = cache[cacheKey], Date().timeIntervalSince(hit.at) < 180 {
-      return hit.items.filter { !hasPlayed($0.track) }
+      let fresh = hit.items.filter { !hasPlayed($0.track) && !MusicStyle.hidden($0.track) }
+      if fresh.count >= min(4, limit) { return Array(fresh.prefix(limit)) }
     }
 
-    let queries = Self.deepQueries(for: genre.id, sertanejoSub: subgenre, offset: seedOffset)
+    let style = genre.id == "sertanejo" ? (subgenre == .modao || (subgenre == .all && seedOffset % 2 == 1) ? "sertanejo_modao" : "sertanejo_univ") : genre.id
+    let artists = MusicStyle.artists(style, offset: seedOffset * 2)
+    let deep = Self.deepQueries(for: genre.id, sertanejoSub: subgenre, offset: seedOffset)
+    let queries = Array(artists.prefix(2)) + deep.prefix(artists.isEmpty ? 3 : 1)
 
     // Coleta profunda em paralelo: buscas temáticas + playlists editoriais Deezer + catálogo do gênero
     var pool: [Track] = []
-    await withTaskGroup(of: [Track].self) { group in
+    await withTaskGroup(of: [Track]?.self) { group in
+      group.addTask { try? await Task.sleep(for: .seconds(5)); return nil }
+      var pending = queries.count + 1
       for q in queries {
         group.addTask { await MusicEngine.shared.searchSongs(query: q, limit: 22) }
       }
@@ -669,7 +689,13 @@ final class LumeDNAEngine: ObservableObject {
         }
         return out
       }
-      for await batch in group { pool.append(contentsOf: batch) }
+      for await batch in group {
+        guard let batch else { break }
+        pool.append(contentsOf: batch)
+        pending -= 1
+        if pending == 0 { break }
+      }
+      group.cancelAll()
     }
 
     let items = rankAndFilterUnheard(
@@ -712,12 +738,11 @@ final class LumeDNAEngine: ObservableObject {
             "\(art) melhores musicas lado b"
           ]
           var pool: [Track] = []
-          for q in queries {
-            pool.append(contentsOf: await MusicEngine.shared.searchSongs(query: q, limit: 14))
-          }
+          pool = await MusicEngine.shared.searchSongs(query: queries[seedOffset % queries.count], limit: 14)
           var seen = Set<String>()
           var out: [DNADiscoveryItem] = []
           for tr in pool where tr.duration <= 720 && !tr.title.isEmpty && !tr.artist.isEmpty {
+            if MusicStyle.hidden(tr) { continue }
             if await self.hasPlayed(tr) { continue }
             let fp = Self.fingerprint(for: tr)
             if seen.insert(fp).inserted {
@@ -740,19 +765,29 @@ final class LumeDNAEngine: ObservableObject {
     var merged: [DNADiscoveryItem] = []
     var seenFp = Set<String>()
     var idx = 0
-    while merged.count < limit {
-      var anyAdded = false
+    let rows = buckets.map { $0.count }.max() ?? 0
+    while idx < rows && merged.count < limit {
       for b in buckets where idx < b.count {
         let item = b[idx]
         let fp = Self.fingerprint(for: item.track)
         if !hasPlayed(item.track), seenFp.insert(fp).inserted {
           merged.append(item)
-          anyAdded = true
           if merged.count >= limit { break }
         }
       }
-      if !anyAdded { break }
       idx += 1
+    }
+    // Only the unrestricted mix may draw from the regional chart.
+    if merged.count < min(6, limit), !Task.isCancelled,
+       let country = ChartCountry.all.first(where: { $0.code == RegionService.current }),
+       let chart = await CatalogExplorerService.shared.countryChartFast(for: country) {
+      for tr in chart.topSongs where merged.count < limit {
+        if tr.title.isEmpty || tr.artist.isEmpty || tr.duration > 720 || MusicStyle.hidden(tr) || hasPlayed(tr) { continue }
+        if seenFp.insert(Self.fingerprint(for: tr)).inserted {
+          merged.append(DNADiscoveryItem(track: tr, genreId: "mix", badge: country.localizedName,
+            reason: L("Inédita · Mix {0}", country.localizedName)))
+        }
+      }
     }
     return merged
   }

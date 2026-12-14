@@ -10,6 +10,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -458,40 +461,43 @@ object MusicEngine {
             bgScope.launch { runCatching { refreshRemoteStreamConfig(false) } }
         }
 
-        val tried = HashSet<String>()
-        for (profile in orderedClients()) {
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            tried.add("${profile.clientName}|${profile.clientVersion}")
-            requestPlayerStream(videoId, profile.clientPayload(), profile.userAgent)?.let {
-                streamClientByVideoId[videoId] = profile.id
-                recordWinnerClient(profile.id)
-                trimMap(streamCache); streamCache[videoId] = it
-                return it
-            }
-        }
-
-        // Auto-cura imediata: se todos os clientes em cache falharam, baixa o stream-config.json mais recente do robô e tenta na hora!
-        if (refreshRemoteStreamConfig(force = true)) {
-            for (profile in orderedClients()) {
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                val k = "${profile.clientName}|${profile.clientVersion}"
-                if (k in tried) continue
-                requestPlayerStream(videoId, profile.clientPayload(), profile.userAgent)?.let {
-                    streamClientByVideoId[videoId] = profile.id
-                    recordWinnerClient(profile.id)
-                    trimMap(streamCache); streamCache[videoId] = it
-                    return it
+        val profiles = orderedClients()
+        val match = withTimeoutOrNull(9_000L) {
+            coroutineScope {
+                val results = Channel<Pair<StreamClientProfile, ResolvedStream>>(1)
+                // At most two outstanding attempts. Give the last working source a head start.
+                val workers = (0..1).map { lane ->
+                    launch(Dispatchers.IO) {
+                        if (lane == 1) delay(800)
+                        for (i in lane until profiles.size step 2) {
+                            ensureActive()
+                            val profile = profiles[i]
+                            val stream = requestPlayerStream(videoId, profile.clientPayload(), profile.userAgent) ?: continue
+                            results.trySend(profile to stream)
+                            break
+                        }
+                    }
                 }
+                val closer = launch { workers.forEach { it.join() }; results.close() }
+                val hit = results.receiveCatching().getOrNull()
+                workers.forEach { it.cancel() }
+                closer.cancel()
+                hit
             }
         }
-        return null
+        if (match == null) {
+            bgScope.launch { runCatching { refreshRemoteStreamConfig(true) } }
+            return null
+        }
+        val (profile, stream) = match
+        streamClientByVideoId[videoId] = profile.id
+        recordWinnerClient(profile.id)
+        trimMap(streamCache)
+        streamCache[videoId] = stream
+        return stream
     }
 
-    /**
-     * Política igual à do iOS (27/11/2026): MP4 progressivo (itag 18) é o PRIMÁRIO — toca a faixa inteira e aceita
-     * seek/reconexão em qualquer Range. O áudio puro (itag 140) responde 403 a qualquer Range depois de ~1 MB sem
-     * PO token (testado com curl), então só é usado quando não há progressivo.
-     */
+    // Keep the progressive candidate available when an audio-only URL fails validation.
     fun pickProgressive(playerJson: kotlinx.serialization.json.JsonElement): Triple<String, Int, Int>? {
         val sd = playerJson["streamingData"] ?: return null
         val combined = sd["formats"].objs()
@@ -535,15 +541,16 @@ object MusicEngine {
                 .header("User-Agent", userAgent)
                 .header("Range", "bytes=1100000-1101023")
                 .build()
-            probeClient.newCall(req).execute().use { resp ->
+            DiscNet.read(probeClient.newCall(req)) { resp ->
                 when (resp.code) {
                     200, 206 -> if (resp.header("Content-Type").orEmpty().let { it.startsWith("text/") || it.contains("json") } || resp.body?.source()?.request(1L) != true) ProbeResult.BLOCKED else ProbeResult.ACCESSIBLE
                     416 -> ProbeResult.ACCESSIBLE
                     401, 403, 404, 410 -> ProbeResult.BLOCKED
                     else -> ProbeResult.NETWORK_ERROR
                 }
-            }
-        } catch (_: Throwable) { ProbeResult.NETWORK_ERROR }
+            } ?: ProbeResult.NETWORK_ERROR
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { ProbeResult.NETWORK_ERROR }
     }
 
     private suspend fun requestPlayerStream(videoId: String, client: Map<String, Any>, userAgent: String): ResolvedStream? {
@@ -555,14 +562,17 @@ object MusicEngine {
             "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false", body, 8,
             mapOf("User-Agent" to userAgent),
         ) ?: return null
-        val picked = pickProgressive(json) ?: return null
-        val probe = probeStream(picked.first, userAgent)
-        // Não guarda no cache uma tentativa sem confirmação de mídia.
-        // Adaptativo (itag 140): exige confirmação positiva além de 1 MB para evitar 403 sem PO token.
-        val ok = probe == ProbeResult.ACCESSIBLE
-        if (!ok) return null
-        return ResolvedStream(picked.first, mapOf("User-Agent" to userAgent), picked.second,
-            System.currentTimeMillis() + 40 * 60_000L, picked.third, parseLoudnessDb(json))
+        if (json["videoDetails"]["videoId"].str()?.let { it != videoId } == true) return null
+        val progressive = pickProgressive(json)
+        val audio = json["streamingData"]["adaptiveFormats"].objs().firstOrNull {
+            it["itag"].int() == 140 && it["url"].str() != null
+        }?.let { Triple(it["url"].str()!!, it["bitrate"].int() ?: 128000, 140) }
+        for (picked in listOfNotNull(audio, progressive).distinctBy { it.first }) {
+            if (probeStream(picked.first, userAgent) != ProbeResult.ACCESSIBLE) continue
+            return ResolvedStream(picked.first, mapOf("User-Agent" to userAgent), picked.second,
+                System.currentTimeMillis() + 40 * 60_000L, picked.third, parseLoudnessDb(json))
+        }
+        return null
     }
 
     // ---------------- Capa animada (Apple Music .m3u8) ----------------

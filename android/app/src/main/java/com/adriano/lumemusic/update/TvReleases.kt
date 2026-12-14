@@ -22,11 +22,14 @@ object TvReleases {
         val file = info.url.substringAfterLast('/')
         if (file != APK && file != FIRE) return null
         if (info.url != link(info.versionName,file) && info.url != ROOT+"latest/download/"+file) return null
-        return info.copy(url = link(info.versionName,if (fire) FIRE else APK))
+        val mixed = listOf("](", "iPhone", ".ipa", ".exe", "Windows", "SideStore").any { info.notes.contains(it, ignoreCase = true) }
+        val notes = if (mixed) "Lume Music " + info.versionName + (if (fire) " · Android TV / Fire TV" else " · Android") else info.notes
+        return info.copy(url = link(info.versionName,if (fire) FIRE else APK), notes = notes)
     }
 
     private fun site(o: JsonObject, fire: Boolean): UpdateInfo? {
-        val d = (if (fire) o["firestick"] as? JsonObject else null) ?: o["android"] as? JsonObject ?: return null
+        val d = o[if (fire) "firestick" else "android"] as? JsonObject ?: return null
+        if (d.str("url").substringAfterLast('/') != (if (fire) FIRE else APK)) return null
         val build = d.str("build").toIntOrNull()?.takeIf { it > 0 } ?: return null
         return route(UpdateInfo(build,d.str("versionName"),d.str("url"),d.str("notes"),false),fire)
     }
@@ -53,7 +56,8 @@ object TvReleases {
         val source = (panel as? UpdateFetchResult.Available)?.info?.let { route(it,fire) }
         val a = siteJob.await()
         val b = ghJob.await()
-        val best = listOfNotNull(source,a,b).filter {
+        // A GitHub tag alone does not prove the binary was rebuilt. Prefer the matching manifest.
+        val best = listOfNotNull(a,source,b?.takeIf { a == null && source == null }).filter {
             UpdateService.compareVersions(it.versionName,version) >= 0 &&
                 (it.build == 0 || it.build > current) && UpdateService.isNewer(it,current,version)
         }.maxWithOrNull { x,y ->

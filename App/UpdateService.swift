@@ -120,11 +120,17 @@ final class UpdateService: ObservableObject {
 
   private func parsePanel(_ json: [String: Any]) -> UpdateOffer? {
     guard (json["ok"] as? Bool) == true, (json["available"] as? Bool) == true,
-          let url = json["url"] as? String, url.hasPrefix("https://") else { return nil }
+          let url = json["url"] as? String, let asset = URL(string: url),
+          asset.scheme == "https", asset.lastPathComponent == "Lume-Music-iPhone.ipa",
+          ["github.com", "lume-music-enq.pages.dev"].contains(asset.host?.lowercased() ?? ""),
+          (json["platform"] as? String ?? "ios") == "ios" else { return nil }
     let build = num(json["build"])
     let version = (json["versionName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
     let versionName = (version?.isEmpty == false) ? version! : (build > 0 ? "\(build)" : "nova")
-    let notes = ((json["notes"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    var notes = ((json["notes"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    if notes.contains("](") || notes.lowercased().contains(".apk") || notes.lowercased().contains(".exe") {
+      notes = "Lume Music " + versionName + " · iPhone"
+    }
     return UpdateOffer(build: build, versionName: versionName, url: url, notes: notes, mandatory: (json["mandatory"] as? Bool) ?? false)
   }
 
