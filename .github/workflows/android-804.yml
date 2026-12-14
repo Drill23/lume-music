@@ -21,6 +21,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
+          sed -i 's|mavenCentral()|maven("https://maven-central.storage-download.googleapis.com/maven2/")|' settings.gradle.kts
           sed -i 's/>Lume Music<\//>Lume Music Teste<\//' app/src/main/res/values/strings.xml
           ./gradlew --no-daemon assembleDebug
           apk=$(find app/build/outputs/apk/debug -name '*.apk' | head -1)

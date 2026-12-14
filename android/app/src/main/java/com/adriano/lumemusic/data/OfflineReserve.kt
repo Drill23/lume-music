@@ -21,7 +21,7 @@ object OfflineReserve {
     private val folder by lazy { File(app.cacheDir, "LumeOfflineReserve") }
     private val index get() = File(folder, "index.json")
     private val prefs by lazy { app.getSharedPreferences("lume_offline_reserve", Context.MODE_PRIVATE) }
-    private val manager by lazy { app.getSystemService(ConnectivityManager::class.java) }
+    private val manager by lazy { requireNotNull(app.getSystemService(ConnectivityManager::class.java)) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val disk = Dispatchers.IO.limitedParallelism(1)
     private val retryAfter = mutableMapOf<String, Long>()
