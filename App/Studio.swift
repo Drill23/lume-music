@@ -94,6 +94,7 @@ struct StudioView: UIViewRepresentable {
     private var pending = false
     init(_ owner: StudioView) {
       self.owner = owner
+      super.init()
       // Envie a fila e a letra no próximo quadro, sem recalcular as duas a cada 600 ms.
       p.$queue.combineLatest(p.$currentIndex)
         .sink { [weak self] _ in self?.queueDirty = true }
