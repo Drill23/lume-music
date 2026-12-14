@@ -42,6 +42,10 @@ jobs:
             (cd "$dir" && sha256sum -c SHA256.txt)
           done
 
+          # Pages limits assets to 25 MiB. Verify the separate test APK above,
+          # then serve it from the GitHub release linked on the download page.
+          rm -f docs/downloads/Lume-Music-Android-Teste-68.apk
+
       - name: Deploy docs to Cloudflare Pages
         if: steps.check.outputs.enabled == 'true'
         uses: cloudflare/wrangler-action@v3

@@ -1,8 +1,10 @@
-# Lume Music 6.3.1
+# Lume Music
 
 **Site:** https://lume-music-enq.pages.dev/ (espelho: https://drill23.github.io/lume-music/)
 
-**Baixar:** [Android (APK)](https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk) · [iPhone (IPA para LiveContainer/SideStore)](https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa)
+**Downloads** · [iPhone 8.0.4 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.0.4/Lume-Music-iPhone.ipa) · [Android 8.0.2 (APK oficial)](https://lume-music-enq.pages.dev/downloads/Lume-Music-Android.apk) · [Android 8.0.4 (APK de teste)](https://github.com/Drill23/lume-music/releases/download/v8.0.4/Lume-Music-Android-Teste-68.apk)
+
+O APK de teste instala **Lume Music Teste 68** separadamente. Mantenha o aplicativo original instalado para preservar os dados locais.
 
 Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass) e **Android** (Kotlin + Jetpack Compose + Media3, pasta `android/`), com os mesmos palcos analógicos, visualizadores em tempo real e experiência unificada nas duas plataformas.
 

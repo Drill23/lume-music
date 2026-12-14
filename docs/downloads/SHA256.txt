@@ -1,3 +1,4 @@
+294736a89957f59aaa2a4796b343013802022abd294e9f6e0114ffc5448a51bb  Lume-Music-Android-Teste-68.apk
 b85ea32e3f192b118af7b918c0c86c9839b213e6572277acd5b6fb38131a70ad  Lume-Music-Android.apk
 950029b1fd88c405a83ecefdcd94433e9851ace82393c957b49d76d0bb1cc422  Lume-Music-FireStick.apk
 8bfe5522574ba9f4e0391c4ddbe9edf8d2f9425be088a353aee4d33480cfda97  Lume-Music-Windows-32bit-Legacy.zip
@@ -5,4 +6,4 @@ b85ea32e3f192b118af7b918c0c86c9839b213e6572277acd5b6fb38131a70ad  Lume-Music-And
 127bbbb13572b961e26cb23fa2d4d4655364ec7ed194463a83f28b24996dd01a  Lume-Music-Windows-64bit-Legacy.zip
 000e67367741e19e6fc6d9ed7eace903d15b1b9d40295b181d7c883e8b68c51d  Lume-Music-Windows-64bit-Portatil.zip
 4b18b1d21b9e3a2ae18680d564f1d703b8de757430eed5c39abe03dfa78b79b0  Lume-Music-Windows-Instalador.exe
-c95529ec88b79c530228ecd0f1b85d2ed126b2bd7910999c425688754f68852f  Lume-Music-iPhone.ipa
+0291798fc50edec1f9e96f418031b6fbf65e0a042e19e8a5de62d27ee1768d98  Lume-Music-iPhone.ipa

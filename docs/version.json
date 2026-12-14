@@ -1,8 +1,8 @@
 {
-  "versionName": "8.0.2",
-  "build": 64,
+  "versionName": "8.0.4",
+  "build": 68,
   "mandatory": false,
-  "notes": "Lume Music 8.0.2 (build 64) • Dez Palcos, letras sincronizadas, nova fila e ajustes de desempenho. No celular, novas boas-vindas, teclado do PIN e recuperação do código vitalício por e-mail.",
+  "notes": "Lume Music 8.0.4 (build 68) para iPhone e Android de teste. Fila contínua com mais artistas do gênero escolhido, correções nas recomendações da tela inicial, reserva offline opcional com capas e melhorias de fluidez no player.",
   "android": {
     "build": 64,
     "versionName": "8.0.2",
@@ -11,10 +11,10 @@
     "mandatory": false
   },
   "ios": {
-    "build": 64,
-    "versionName": "8.0.2",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.2/Lume-Music-iPhone.ipa",
-    "notes": "Lume Music 8.0.2 (build 64) • Dez Palcos, letras sincronizadas, nova fila e ajustes de desempenho. No celular, novas boas-vindas, teclado do PIN e recuperação do código vitalício por e-mail.",
+    "build": 68,
+    "versionName": "8.0.4",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.4/Lume-Music-iPhone.ipa",
+    "notes": "Fila contínua com mais artistas do gênero escolhido, correções nas recomendações da tela inicial, reserva offline opcional com capas e melhorias de fluidez no player.",
     "mandatory": false
   },
   "windows": {
@@ -30,5 +30,12 @@
     "mandatory": false,
     "notes": "Lume Music 8.0.2 (build 64) • Dez Palcos, letras sincronizadas, nova fila e ajustes de desempenho.",
     "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.2/Lume-Music-FireStick.apk"
+  },
+  "androidTest": {
+    "versionName": "8.0.4",
+    "build": 68,
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.4/Lume-Music-Android-Teste-68.apk",
+    "mandatory": false,
+    "notes": "APK de teste · Instala outro app. Mantenha o original. Fila contínua com mais artistas do gênero escolhido, correções nas recomendações da tela inicial, reserva offline opcional com capas e melhorias de fluidez no player."
   }
 }
