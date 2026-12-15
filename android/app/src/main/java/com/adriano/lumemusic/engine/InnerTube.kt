@@ -218,6 +218,37 @@ object InnerTube {
         return null
     }
 
+    /** Extrai o token de continuação APENAS dos containers da playlist (nunca shelves de sugestões). */
+    fun extractPlaylistContinuation(root: JsonElement): String? {
+        val allowedKeys = setOf(
+            "musicPlaylistShelfRenderer", "musicPlaylistShelfContinuation",
+            "appendContinuationItemsAction", "continuationItems", "continuationContents",
+            "onResponseReceivedActions", "twoColumnBrowseResultsRenderer",
+            "singleColumnBrowseResultsRenderer", "secondaryContents",
+            "tabs", "tabRenderer", "content", "sectionListRenderer",
+            "contents", "continuations",
+        )
+        fun walk(n: JsonElement): String? = when (n) {
+            is JsonObject -> {
+                n["continuationItemRenderer"]["continuationEndpoint"]["continuationCommand"]["token"].str()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: n["nextContinuationData"]["continuation"].str()?.takeIf { it.isNotEmpty() }
+                    ?: run {
+                        for ((k, v) in n) {
+                            if (k in allowedKeys) walk(v)?.let { return it }
+                        }
+                        null
+                    }
+            }
+            is JsonArray -> {
+                for (x in n) walk(x)?.let { return it }
+                null
+            }
+            else -> null
+        }
+        return walk(root)
+    }
+
     /** Faixa de uma lista de reprodução/charts do YTM (título, artista na 2ª coluna). */
     fun ytmChartTrack(r: JsonObject): Track? {
         val videoId = r["playlistItemData"]["videoId"].str() ?: return null

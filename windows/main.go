@@ -42,8 +42,8 @@ var webFS embed.FS
 var embeddedCACerts []byte
 
 const (
-	appVersion            = "8.0.6"
-	appBuild              = 74
+	appVersion            = "8.0.7"
+	appBuild              = 75
 	panelAPIBase          = "https://lume-music-painel.adriano-s-almeida.chatgpt.site"
 	streamConfigBuiltDate = "2026-12-09T00:00:00Z"
 )
@@ -1534,7 +1534,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		}
 		if r.Method == http.MethodPost {
 			var incoming AccountState
-			if err := json.NewDecoder(io.LimitReader(r.Body, 8*1024*1024)).Decode(&incoming); err != nil {
+			if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024*1024)).Decode(&incoming); err != nil {
 				http.Error(w, err.Error(), 400)
 				return
 			}
@@ -2346,6 +2346,9 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		_ = json.NewDecoder(resp.Body).Decode(&parsed)
 		writeJSON(w, parsed.Results)
 	})
+
+	// Importação ilimitada de playlists (Spotify, YouTube Music, Deezer, Apple Music, Amazon, Tidal, CSV/M3U/TXT)
+	mux.HandleFunc("/api/import", a.handleImport)
 }
 
 type PodcastEpisodeTrack struct {

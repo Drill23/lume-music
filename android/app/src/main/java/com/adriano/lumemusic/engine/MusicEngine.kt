@@ -180,11 +180,43 @@ object MusicEngine {
         return InnerTube.extractPanelVideoTracks(json).filter { it.videoId != videoId }.take(limit)
     }
 
-    suspend fun fetchYTMPlaylist(listId: String): Pair<String, List<Track>> {
+    suspend fun fetchYTMPlaylist(listId: String, onProgress: ((String) -> Unit)? = null): Pair<String, List<Track>> {
         val browseId = if (listId.startsWith("VL")) listId else "VL$listId"
-        val json = ytPost("browse", ytBody("browseId" to browseId)) ?: return "YouTube Music" to emptyList()
-        val tracks = InnerTube.extractResponsiveListTracks(json, "YouTube Music")
-        val title = InnerTube.extractFirstTitle(json) ?: L("Playlist Importada")
+        val firstJson = ytPost("browse", ytBody("browseId" to browseId)) ?: return "YouTube Music" to emptyList()
+        val title = InnerTube.extractFirstTitle(firstJson) ?: L("Playlist Importada")
+        val tracks = mutableListOf<Track>()
+        val seenVideoIds = HashSet<String>()
+        fun appendUnique(list: List<Track>): Int {
+            var added = 0
+            for (t in list) {
+                val key = t.videoId ?: t.id
+                if (seenVideoIds.add(key)) {
+                    tracks.add(t)
+                    added++
+                }
+            }
+            return added
+        }
+        appendUnique(InnerTube.extractResponsiveListTracks(firstJson, "YouTube Music"))
+        onProgress?.invoke(L("{0} · {1} músicas", title, tracks.size))
+
+        var nextToken = InnerTube.extractPlaylistContinuation(firstJson)
+        val seenTokens = HashSet<String>()
+        var pages = 1
+        while (!nextToken.isNullOrEmpty() && seenTokens.add(nextToken) && pages < 200) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            var contJson = ytPost("browse", ytBody("continuation" to nextToken))
+            if (contJson == null) {
+                kotlinx.coroutines.delay(350)
+                contJson = ytPost("browse", ytBody("continuation" to nextToken))
+            }
+            if (contJson == null) break
+            val added = appendUnique(InnerTube.extractResponsiveListTracks(contJson, "YouTube Music"))
+            onProgress?.invoke(L("{0} · {1} músicas", title, tracks.size))
+            nextToken = InnerTube.extractPlaylistContinuation(contJson)
+            pages++
+            if (added == 0 && nextToken == null) break
+        }
         return title to tracks
     }
 

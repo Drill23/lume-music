@@ -495,4 +495,86 @@ extension LumeMusicTests {
     XCTAssertFalse(fallback.isEmpty)
     XCTAssertFalse(fallback.contains { queue.suffix(2).contains($0) })
   }
+
+  func testUnlimitedSpotifyAndYTMImportParsers() {
+    // 1. Pathfinder Spotify pagination parser (suporta >100 / milhares de faixas sem carimbar capa da playlist)
+    let page: [String: Any] = [
+      "data": [
+        "playlistV2": [
+          "name": "Mega Playlist 5000",
+          "images": ["items": [["sources": [["url": "https://mosaic.scdn.co/640/abc"]]]]],
+          "content": [
+            "totalCount": 5295,
+            "items": [
+              [
+                "itemV2": [
+                  "data": [
+                    "__typename": "Track",
+                    "uri": "spotify:track:7dS5EaCoMnN7DzlpT6aRn2",
+                    "name": "Take Me To Church",
+                    "trackDuration": ["totalMilliseconds": 241688],
+                    "contentRating": ["label": "EXPLICIT"],
+                    "albumOfTrack": ["name": "Hozier (Deluxe)"],
+                    "artists": ["items": [["profile": ["name": "Hozier"]]]]
+                  ]
+                ]
+              ],
+              [
+                "itemV2": [
+                  "data": [
+                    "__typename": "LocalTrack",
+                    "name": ""
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ]
+    ]
+    let parsed = ImportService.parseSpotifyPathfinderPlaylistPage(page)
+    XCTAssertEqual(parsed.name, "Mega Playlist 5000")
+    XCTAssertEqual(parsed.totalCount, 5295)
+    XCTAssertEqual(parsed.rawCount, 2)
+    XCTAssertEqual(parsed.tracks.count, 1)
+    XCTAssertEqual(parsed.tracks[0].id, "sp_7dS5EaCoMnN7DzlpT6aRn2")
+    XCTAssertEqual(parsed.tracks[0].title, "Take Me To Church")
+    XCTAssertEqual(parsed.tracks[0].artist, "Hozier")
+    XCTAssertEqual(parsed.tracks[0].album, "Hozier (Deluxe)")
+    XCTAssertEqual(parsed.tracks[0].artworkURL, "")
+    XCTAssertTrue(parsed.tracks[0].isExplicit)
+
+    // 2. YouTube Music continuation token extractor (escopado à playlist)
+    let ytmJson: [String: Any] = [
+      "contents": [
+        "twoColumnBrowseResultsRenderer": [
+          "secondaryContents": [
+            "sectionListRenderer": [
+              "contents": [
+                [
+                  "musicPlaylistShelfRenderer": [
+                    "contents": [
+                      [
+                        "continuationItemRenderer": [
+                          "continuationEndpoint": [
+                            "continuationCommand": ["token": "CONT_TOKEN_PAGE_2"]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ]
+    ]
+    XCTAssertEqual(MusicEngine.extractPlaylistContinuation(from: ytmJson), "CONT_TOKEN_PAGE_2")
+
+    // 3. Multi-link extractor (HTTP + spotify: URI)
+    let links = ImportService.extractLinks(in: "https://open.spotify.com/playlist/4rnleEAOdmFAbRcNCgZMpY\nspotify:playlist:37i9dQZF1DXcBWIGoYBM5M")
+    XCTAssertEqual(links.count, 2)
+    XCTAssertEqual(links[1], "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")
+  }
 }

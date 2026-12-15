@@ -306,26 +306,95 @@ actor MusicEngine {
     } catch { return [] }
   }
 
-  func fetchYTMPlaylist(listId: String) async -> (name: String, tracks: [Track]) {
+  func fetchYTMPlaylist(listId: String, progress: ImportProgressHandler? = nil) async -> (name: String, tracks: [Track]) {
     let browseId = listId.hasPrefix("VL") ? listId : "VL\(listId)"
     guard let url = URL(string: "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false") else { return ("Playlist", []) }
-    let payload: [String: Any] = [
-      "browseId": browseId,
-      "context": YTContext.context
+    func postBrowse(_ payload: [String: Any]) async -> [String: Any]? {
+      var req = URLRequest(url: url)
+      req.httpMethod = "POST"
+      req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      req.setValue(Self.webUserAgent, forHTTPHeaderField: "User-Agent")
+      req.setValue("https://music.youtube.com", forHTTPHeaderField: "Origin")
+      req.timeoutInterval = 18
+      req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+      guard let (data, _) = try? await session.data(for: req),
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+      return json
+    }
+
+    guard let firstJson = await postBrowse(["browseId": browseId, "context": YTContext.context]) else {
+      return ("YouTube Music", [])
+    }
+    let title = Self.extractFirstTitle(from: firstJson) ?? L("Playlist Importada")
+    var tracks: [Track] = []
+    var seenVideoIds = Set<String>()
+    func appendUnique(_ list: [Track]) -> Int {
+      var added = 0
+      for t in list {
+        let key = t.videoId ?? t.id
+        if seenVideoIds.insert(key).inserted {
+          tracks.append(t)
+          added += 1
+        }
+      }
+      return added
+    }
+
+    _ = appendUnique(Self.extractResponsiveListTracks(from: firstJson, source: "YouTube Music"))
+    progress?(ImportProgress(phase: title, done: tracks.count, total: 0))
+
+    var nextToken = Self.extractPlaylistContinuation(from: firstJson)
+    var seenTokens = Set<String>()
+    var page = 1
+    while let token = nextToken, !token.isEmpty, seenTokens.insert(token).inserted, page < 200, !Task.isCancelled {
+      var nextJson = await postBrowse(["continuation": token, "context": YTContext.context])
+      if nextJson == nil && !Task.isCancelled {
+        try? await Task.sleep(for: .milliseconds(350))
+        nextJson = await postBrowse(["continuation": token, "context": YTContext.context])
+      }
+      guard let contJson = nextJson else { break }
+      let added = appendUnique(Self.extractResponsiveListTracks(from: contJson, source: "YouTube Music"))
+      progress?(ImportProgress(phase: title, done: tracks.count, total: 0))
+      nextToken = Self.extractPlaylistContinuation(from: contJson)
+      page += 1
+      if added == 0 && nextToken == nil { break }
+    }
+    return (title, tracks)
+  }
+
+  /// Extrai o próximo token de paginação APENAS dos containers da playlist (nunca de shelves de recomendação).
+  static func extractPlaylistContinuation(from obj: Any) -> String? {
+    let allowedKeys: Set<String> = [
+      "musicPlaylistShelfRenderer", "musicPlaylistShelfContinuation",
+      "appendContinuationItemsAction", "continuationItems", "continuationContents",
+      "onResponseReceivedActions", "twoColumnBrowseResultsRenderer",
+      "singleColumnBrowseResultsRenderer", "secondaryContents",
+      "tabs", "tabRenderer", "content", "sectionListRenderer",
+      "contents", "continuations"
     ]
-    var req = URLRequest(url: url)
-    req.httpMethod = "POST"
-    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    req.setValue(Self.webUserAgent, forHTTPHeaderField: "User-Agent")
-    req.setValue("https://music.youtube.com", forHTTPHeaderField: "Origin")
-    req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-    do {
-      let (data, _) = try await session.data(for: req)
-      guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return ("YouTube Music", []) }
-      let tracks = Self.extractResponsiveListTracks(from: json, source: "YouTube Music")
-      let title = Self.extractFirstTitle(from: json) ?? L("Playlist Importada")
-      return (title, tracks)
-    } catch { return ("YouTube Music", []) }
+    func walk(_ node: Any) -> String? {
+      if let dict = node as? [String: Any] {
+        if let cir = dict["continuationItemRenderer"] as? [String: Any],
+           let ep = cir["continuationEndpoint"] as? [String: Any],
+           let cmd = ep["continuationCommand"] as? [String: Any],
+           let tok = cmd["token"] as? String, !tok.isEmpty {
+          return tok
+        }
+        if let ncd = dict["nextContinuationData"] as? [String: Any],
+           let tok = ncd["continuation"] as? String, !tok.isEmpty {
+          return tok
+        }
+        for (k, v) in dict where allowedKeys.contains(k) {
+          if let found = walk(v) { return found }
+        }
+      } else if let arr = node as? [Any] {
+        for item in arr {
+          if let found = walk(item) { return found }
+        }
+      }
+      return nil
+    }
+    return walk(obj)
   }
 
   // MARK: - VideoId + Direct Playable Audio Stream Resolver (IOS Client)

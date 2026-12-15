@@ -157,8 +157,8 @@ final class ImportCoordinator: ObservableObject {
   func runLink(_ text: String, alsoFavorite: Bool = false) {
     let service = ImportService.serviceName(forLink: text) ?? N("link")
     start(service: service) { [weak self] progress in
-      let res = try await ImportService.shared.importFromURL(text, progress: progress)
-      return await self?.commit([res], service: res.sourceBadge, alsoFavorite: alsoFavorite) ?? ImportSummary(service: service, items: [])
+      let packs = try await ImportService.shared.importMultipleURLs(text, progress: progress)
+      return await self?.commit(packs, service: packs.first?.sourceBadge ?? service, alsoFavorite: alsoFavorite) ?? ImportSummary(service: service, items: [])
     }
   }
 

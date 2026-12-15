@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lume Music</title>
-<link rel="icon" type="image/png" href="/favicon.png?build=74">
-<link rel="stylesheet" href="/styles.css?build=74">
+<link rel="icon" type="image/png" href="/favicon.png?build=75">
+<link rel="stylesheet" href="/styles.css?build=75">
 </head>
 <body class="booting">
 
@@ -81,7 +81,7 @@
   <div class="gate-card">
     <div class="gate-left">
       <div class="gate-brand">
-        <img src="/favicon.png?build=74" alt="" class="gate-logo">
+        <img src="/favicon.png?build=75" alt="" class="gate-logo">
         <div>
           <div class="gate-brand-name">Lume Music</div>
           <div class="gate-brand-sub">para computador</div>
@@ -120,7 +120,7 @@
 <div class="shell" id="shell">
   <aside class="sidebar">
     <div class="brand">
-      <img src="/favicon.png?build=74" alt="" class="brand-logo">
+      <img src="/favicon.png?build=75" alt="" class="brand-logo">
       <div class="brand-text"><div class="brand-name">Lume Music</div><div class="brand-sub">Computador</div></div>
       <button id="foldRail" class="rail-toggle" aria-controls="nav" aria-expanded="true" title="Menu lateral (Ctrl+Alt+B)" aria-label="Menu lateral"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="5"/><path d="M9 4v16m8-11-3 3 3 3"/></svg></button>
     </div>
@@ -143,7 +143,10 @@
     <div class="side-block">
       <div class="side-head">
         <span>Suas playlists</span>
-        <button class="icon-btn xs" id="btnNewPlaylistSide" title="Nova playlist"><svg class="ic"><use href="#i-plus"/></svg></button>
+        <div style="display:flex;gap:4px">
+          <button class="icon-btn xs" id="btnImportSide" title="Importar playlists (Spotify, YouTube, Deezer, CSV…)"><svg class="ic"><use href="#i-link"/></svg></button>
+          <button class="icon-btn xs" id="btnNewPlaylistSide" title="Nova playlist"><svg class="ic"><use href="#i-plus"/></svg></button>
+        </div>
       </div>
       <div class="side-playlists" id="sidePlaylists"></div>
     </div>
@@ -300,6 +303,32 @@
   </div>
 </div>
 
+<!-- Importar playlists (sem limite de músicas) -->
+<div class="modal hidden" id="importModal" role="dialog" aria-label="Importar playlists">
+  <div class="modal-card imp-card">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title">Importar playlists</div>
+        <div class="modal-sub">Spotify, YouTube Music, Deezer, Apple Music, Amazon, Tidal ou CSV/M3U — <strong>sem limite de músicas</strong></div>
+      </div>
+      <button class="icon-btn" id="impClose" title="Fechar"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+    <textarea class="input imp-area" id="impInput" rows="5" placeholder="Cole 1 ou vários links de playlist (um por linha), conteúdo CSV ou lista no formato Artista - Música…"></textarea>
+    <div class="imp-row">
+      <label class="imp-check"><input type="checkbox" id="impFav"><span>Salvar também em Músicas Curtidas</span></label>
+      <label class="btn btn-ghost btn-sm imp-file-btn">
+        <svg class="ic"><use href="#i-download"/></svg>Escolher arquivo (CSV, M3U, TXT)
+        <input type="file" id="impFile" accept=".csv,.tsv,.m3u,.m3u8,.txt,text/csv,text/plain" hidden>
+      </label>
+    </div>
+    <div class="upd-status hidden" id="impStatus"></div>
+    <div class="dlg-actions">
+      <button class="btn btn-ghost" id="impCancel">Cancelar</button>
+      <button class="btn btn-prism" id="impRun"><svg class="ic"><use href="#i-link"/></svg>Importar agora</button>
+    </div>
+  </div>
+</div>
+
 <!-- Diálogo genérico (nome, playlist, confirmar) -->
 <div class="modal hidden" id="dlg" role="dialog">
   <div class="modal-card dlg-card">
@@ -336,10 +365,10 @@
 <audio id="deckA" crossorigin="anonymous" preload="auto"></audio>
 <audio id="deckB" crossorigin="anonymous" preload="auto"></audio>
 
-<script src="/explore-data.js?build=74"></script>
-<script src="/region.js?build=74"></script>
-<script src="/app.js?build=74"></script>
-<script src="/master.js?build=74"></script>
-<script src="/desktop.js?build=74"></script>
+<script src="/explore-data.js?build=75"></script>
+<script src="/region.js?build=75"></script>
+<script src="/app.js?build=75"></script>
+<script src="/master.js?build=75"></script>
+<script src="/desktop.js?build=75"></script>
 </body>
 </html>

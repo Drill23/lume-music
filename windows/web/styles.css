@@ -1059,3 +1059,8 @@ html.solid .shell :is(.sidebar,.player,.side-panel),html[data-theme].solid .stud
 html[data-theme] body.lite :is(.shell .player,.studio-card,.sidebar,.side-panel){background:var(--surface-solid);backdrop-filter:none;-webkit-backdrop-filter:none}
 .shell select{-webkit-appearance:none;appearance:none;background:var(--fill-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 10px center/14px;color:var(--text);border:0;box-shadow:var(--lg-rim);border-radius:11px;padding:7px 32px 7px 12px;min-height:34px;font-weight:540}
 .shell select option{background:var(--surface-solid);color:var(--text)}
+.imp-card{width:min(560px,92vw)}
+.imp-area{width:100%;min-height:112px;resize:vertical;margin-top:14px;padding:12px 14px;font:inherit;line-height:1.45}
+.imp-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
+.imp-check{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;color:var(--text-2);cursor:pointer;user-select:none}
+.imp-file-btn{cursor:pointer}

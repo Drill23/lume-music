@@ -108,6 +108,31 @@ actor ImportService {
 
   // MARK: - 2. Import by URL (Spotify, Deezer, YouTube Music, Apple Music, Amazon Music, Tidal)
 
+  func importMultipleURLs(_ rawInput: String, progress: ImportProgressHandler? = nil) async throws -> [ImportResult] {
+    let links = Self.extractLinks(in: rawInput)
+    guard !links.isEmpty else {
+      throw fail(3, L("Link inválido. Cole o link completo de uma playlist ou álbum."))
+    }
+    if links.count == 1 {
+      return [try await importFromURL(links[0], progress: progress)]
+    }
+    var results: [ImportResult] = []
+    var lastErr: Error?
+    for (i, link) in links.enumerated() {
+      guard !Task.isCancelled else { break }
+      progress?(ImportProgress(phase: L("Importando playlist {0} de {1}…", i + 1, links.count), done: i, total: links.count))
+      do {
+        results.append(try await importFromURL(link, progress: progress))
+      } catch {
+        lastErr = error
+      }
+    }
+    guard !results.isEmpty else {
+      throw lastErr ?? fail(3, L("Não foi possível importar os links informados."))
+    }
+    return results
+  }
+
   func importFromURL(_ rawURL: String, progress: ImportProgressHandler? = nil) async throws -> ImportResult {
     var trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
     // Texto de compartilhamento costuma vir com frase + link: pega só o primeiro link.
@@ -136,21 +161,42 @@ actor ImportService {
     progress?(ImportProgress(phase: L("Lendo a playlist"), done: 0, total: 0))
     if host.contains("spotify.com") { return try await importSpotify(url: url, progress: progress) }
     if host.contains("deezer.com") || host.contains("deezer.page.link") { return try await importDeezer(url: url, progress: progress) }
-    if host.contains("youtube.com") || host.contains("youtu.be") { return try await importYouTube(url: url) }
+    if host.contains("youtube.com") || host.contains("youtu.be") { return try await importYouTube(url: url, progress: progress) }
     if host.contains("music.apple.com") { return try await importAppleMusicURL(url: url) }
     if host.contains("tidal.com") { return try await importGenericMusicPage(url: url, badge: "Tidal") }
     if host.contains("amazon.") { return try await importGenericMusicPage(url: url, badge: "Amazon Music") }
     return try await importGenericMusicPage(url: url, badge: N("Importada"))
   }
 
+  /// Extrai todos os links `http(s)://…` e URIs `spotify:` únicos presentes em um texto.
+  nonisolated static func extractLinks(in text: String) -> [String] {
+    var out: [String] = []
+    var seen = Set<String>()
+    if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
+      let range = NSRange(text.startIndex..., in: text)
+      for m in detector.matches(in: text, range: range) {
+        if let u = m.url, let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https" {
+          let s = u.absoluteString
+          if seen.insert(s).inserted { out.append(s) }
+        }
+      }
+    }
+    for raw in text.components(separatedBy: .newlines) {
+      let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      if t.lowercased().hasPrefix("spotify:") {
+        let parts = t.split(separator: ":").map(String.init)
+        if parts.count >= 3 {
+          let s = "https://open.spotify.com/\(parts[parts.count - 2])/\(parts[parts.count - 1])"
+          if seen.insert(s).inserted { out.append(s) }
+        }
+      }
+    }
+    return out
+  }
+
   /// Primeiro `http(s)://…` encontrado em um texto (ou nil).
   nonisolated static func firstLink(in text: String) -> String? {
-    guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return nil }
-    let range = NSRange(text.startIndex..., in: text)
-    for m in detector.matches(in: text, range: range) {
-      if let u = m.url, let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https" { return u.absoluteString }
-    }
-    return nil
+    extractLinks(in: text).first
   }
 
   /// Qual serviço parece ser o link (para mostrar o selo certo antes de importar).
@@ -421,19 +467,112 @@ actor ImportService {
     var tracks: [Track] = []
     var index = 0
     let pageSize = 100
-    while index < 2000, !Task.isCancelled {
+    while index < 50_000, !Task.isCancelled {
       guard let page = await get("\(kind)/\(id)/tracks?index=\(index)&limit=\(pageSize)"),
             let data = page["data"] as? [[String: Any]], !data.isEmpty else { break }
       for d in data { if let t = map(d, fallbackArt: isAlbum ? cover : "") { tracks.append(t) } }
       index += data.count
       progress?(ImportProgress(phase: title, done: tracks.count, total: max(declared, tracks.count)))
-      if page["next"] == nil || data.count < pageSize { break }
+      if page["next"] == nil { break }
     }
     guard !tracks.isEmpty else { throw fail(15, L("Nenhuma faixa encontrada nessa lista do Deezer.")) }
     return ImportResult(playlistName: title, sourceBadge: "Deezer", artworkURL: cover, tracks: tracks)
   }
 
-  // MARK: - Spotify Embed Parser
+  // MARK: - Spotify Embed + Pathfinder Paginated Parser (Sem limite de 100 faixas)
+
+  private static let spotifyPlaylistQueryHash = "b39f62e9b566aa849b1780927de1450f47e02c54abf1e66e513f96e849591e41"
+  private static let spotifyAlbumQueryHash = "46ae954ef2d2fe7732b4b2b4022157b2e18b7ea84f70591ceb164e4de1b5d5d3"
+
+  nonisolated static func parseSpotifyPathfinderPlaylistPage(_ root: [String: Any]) -> (tracks: [Track], rawCount: Int, totalCount: Int, name: String?, cover: String?) {
+    guard let data = root["data"] as? [String: Any],
+          let pl = data["playlistV2"] as? [String: Any],
+          let content = pl["content"] as? [String: Any] else {
+      return ([], 0, 0, nil, nil)
+    }
+    let name = pl["name"] as? String
+    let cover = (((pl["images"] as? [String: Any])?["items"] as? [[String: Any]])?.first?["sources"] as? [[String: Any]])?.first?["url"] as? String
+    let totalCount = (content["totalCount"] as? Int) ?? 0
+    let items = (content["items"] as? [[String: Any]]) ?? []
+    var tracks: [Track] = []
+    tracks.reserveCapacity(items.count)
+    for row in items {
+      guard let itemV2 = row["itemV2"] as? [String: Any],
+            let item = itemV2["data"] as? [String: Any],
+            let t = item["name"] as? String, !t.isEmpty else { continue }
+      let artists = (((item["artists"] as? [String: Any])?["items"] as? [[String: Any]]) ?? [])
+        .compactMap { ($0["profile"] as? [String: Any])?["name"] as? String }
+        .joined(separator: ", ")
+        .replacingOccurrences(of: "\u{00A0}", with: " ")
+      let album = ((item["albumOfTrack"] as? [String: Any])?["name"] as? String) ?? ""
+      let ms = ((item["trackDuration"] as? [String: Any])?["totalMilliseconds"] as? Double)
+        ?? Double(((item["trackDuration"] as? [String: Any])?["totalMilliseconds"] as? Int) ?? 0)
+      let explicit = ((item["contentRating"] as? [String: Any])?["label"] as? String)?.uppercased() == "EXPLICIT"
+      let uri = (item["uri"] as? String) ?? ""
+      let tid = uri.range(of: "^spotify:track:[A-Za-z0-9]{22}$", options: .regularExpression) != nil ? "sp_" + String(uri.suffix(22)) : nil
+      // Nunca carimba a capa da playlist do Spotify nas faixas: cada música recebe sua própria capa HD atualizada.
+      tracks.append(Track(id: tid, title: t, artist: artists, album: album, duration: ms / 1000.0, artworkURL: "", sourceService: "Spotify", isExplicit: explicit))
+    }
+    return (tracks, items.count, totalCount, name, cover)
+  }
+
+  nonisolated static func parseSpotifyPathfinderAlbumPage(_ root: [String: Any], albumTitle: String) -> (tracks: [Track], rawCount: Int, totalCount: Int) {
+    guard let data = root["data"] as? [String: Any],
+          let au = data["albumUnion"] as? [String: Any],
+          let block = (au["tracksV2"] as? [String: Any]) ?? (au["tracks"] as? [String: Any]) else {
+      return ([], 0, 0)
+    }
+    let totalCount = (block["totalCount"] as? Int) ?? 0
+    let items = (block["items"] as? [[String: Any]]) ?? []
+    var tracks: [Track] = []
+    tracks.reserveCapacity(items.count)
+    for row in items {
+      guard let item = (row["track"] as? [String: Any]) ?? row as [String: Any]?,
+            let t = item["name"] as? String, !t.isEmpty else { continue }
+      let artists = (((item["artists"] as? [String: Any])?["items"] as? [[String: Any]]) ?? [])
+        .compactMap { ($0["profile"] as? [String: Any])?["name"] as? String }
+        .joined(separator: ", ")
+        .replacingOccurrences(of: "\u{00A0}", with: " ")
+      let ms = ((item["duration"] as? [String: Any])?["totalMilliseconds"] as? Double)
+        ?? Double(((item["duration"] as? [String: Any])?["totalMilliseconds"] as? Int) ?? 0)
+      let explicit = ((item["contentRating"] as? [String: Any])?["label"] as? String)?.uppercased() == "EXPLICIT"
+      let uri = (item["uri"] as? String) ?? ""
+      let tid = uri.range(of: "^spotify:track:[A-Za-z0-9]{22}$", options: .regularExpression) != nil ? "sp_" + String(uri.suffix(22)) : nil
+      tracks.append(Track(id: tid, title: t, artist: artists, album: albumTitle, duration: ms / 1000.0, artworkURL: "", sourceService: "Spotify", isExplicit: explicit))
+    }
+    return (tracks, items.count, totalCount)
+  }
+
+  private func fetchSpotifyPathfinderJSON(operationName: String, variables: [String: Any], sha256Hash: String, token: String) async -> [String: Any]? {
+    guard let varData = try? JSONSerialization.data(withJSONObject: variables),
+          let varStr = String(data: varData, encoding: .utf8),
+          let extData = try? JSONSerialization.data(withJSONObject: ["persistedQuery": ["version": 1, "sha256Hash": sha256Hash]]),
+          let extStr = String(data: extData, encoding: .utf8) else { return nil }
+    var comps = URLComponents(string: "https://api-partner.spotify.com/pathfinder/v1/query")
+    comps?.queryItems = [
+      URLQueryItem(name: "operationName", value: operationName),
+      URLQueryItem(name: "variables", value: varStr),
+      URLQueryItem(name: "extensions", value: extStr)
+    ]
+    guard let url = comps?.url else { return nil }
+    var req = URLRequest(url: url)
+    req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    req.setValue("application/json", forHTTPHeaderField: "Accept")
+    req.setValue(Self.desktopUA, forHTTPHeaderField: "User-Agent")
+    req.timeoutInterval = 18
+    for attempt in 0..<2 {
+      if let (data, resp) = try? await URLSession.shared.data(for: req),
+         (resp as? HTTPURLResponse)?.statusCode == 200,
+         let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+         obj["errors"] == nil {
+        return obj
+      }
+      if attempt == 0, !Task.isCancelled {
+        try? await Task.sleep(for: .milliseconds(350))
+      }
+    }
+    return nil
+  }
 
   private func importSpotify(url: URL, progress: ImportProgressHandler?) async throws -> ImportResult {
     let comps = url.pathComponents.filter { $0 != "/" }
@@ -472,46 +611,105 @@ actor ImportService {
           let entity = sdata["entity"] as? [String: Any] else {
       throw fail(6, L("Não foi possível extrair as faixas do Spotify."))
     }
-    let title = (entity["name"] as? String) ?? (entity["title"] as? String) ?? L("Playlist Spotify")
-    let cover = (((entity["visualIdentity"] as? [String: Any])?["image"] as? [[String: Any]])?.first?["url"] as? String)
+    let accessToken = ((state["settings"] as? [String: Any])?["session"] as? [String: Any])?["accessToken"] as? String ?? ""
+    var title = (entity["name"] as? String) ?? (entity["title"] as? String) ?? L("Playlist Spotify")
+    var cover = (((entity["visualIdentity"] as? [String: Any])?["image"] as? [[String: Any]])?.first?["url"] as? String)
       ?? ((entity["coverArt"] as? [String: Any])?["sources"] as? [[String: Any]])?.first?["url"] as? String ?? ""
 
-    var tracks: [Track] = []
+    var embedTracks: [Track] = []
     let alternate = (entity["tracks"] as? [String: Any])?["items"] as? [[String: Any]] ?? []
     var list = entity["trackList"] as? [[String: Any]] ?? []
     if list.isEmpty { list = alternate.map { $0["track"] as? [String: Any] ?? $0 } }
     if !list.isEmpty {
-      for (n, item) in list.enumerated() {
+      for item in list {
         guard let t = (item["title"] ?? item["name"]) as? String, !t.isEmpty else { continue }
         let artists = (item["artists"] as? [[String: Any]])?.compactMap { $0["name"] as? String }.joined(separator: ", ") ?? ""
         let artist = ((item["subtitle"] as? String) ?? artists).replacingOccurrences(of: "\u{00A0}", with: " ")
         let ms = (item["duration"] as? Double) ?? 0
         // Nunca carimba a capa da playlist do Spotify nas faixas: cada música recebe sua própria capa HD atualizada.
         let uri = item["uri"] as? String ?? ""
-        let id = uri.range(of: "^spotify:track:[A-Za-z0-9]{22}$", options: .regularExpression) != nil ? "sp_" + String(uri.suffix(22)) : nil
-        tracks.append(Track(id: id, title: t, artist: artist, album: kind == "album" ? title : "", duration: ms / 1000.0, artworkURL: "", sourceService: "Spotify"))
-        if n % 20 == 0 { progress?(ImportProgress(phase: title, done: tracks.count, total: list.count)) }
+        let tid = uri.range(of: "^spotify:track:[A-Za-z0-9]{22}$", options: .regularExpression) != nil ? "sp_" + String(uri.suffix(22)) : nil
+        embedTracks.append(Track(id: tid, title: t, artist: artist, album: kind == "album" ? title : "", duration: ms / 1000.0, artworkURL: "", sourceService: "Spotify"))
       }
-      progress?(ImportProgress(phase: title, done: tracks.count, total: list.count))
     } else if kind == "track", let t = entity["name"] as? String {
       let artist = ((entity["artists"] as? [[String: Any]])?.compactMap { $0["name"] as? String }.joined(separator: ", ")) ?? ""
-      tracks.append(Track(title: t, artist: artist, artworkURL: "", sourceService: "Spotify"))
+      embedTracks.append(Track(title: t, artist: artist, artworkURL: "", sourceService: "Spotify"))
+    }
+
+    var tracks = embedTracks
+
+    // Paginação completa via Pathfinder (500 faixas/página) para superar o teto de 100 do embed!
+    if !accessToken.isEmpty && (kind == "playlist" || kind == "album") && (embedTracks.count >= 100 || embedTracks.isEmpty) {
+      if kind == "playlist" {
+        var full: [Track] = []
+        var offset = 0
+        let pageSize = 500
+        var total = 0
+        var pages = 0
+        while pages < 100, !Task.isCancelled {
+          guard let obj = await fetchSpotifyPathfinderJSON(
+            operationName: "fetchPlaylist",
+            variables: ["uri": "spotify:playlist:\(id)", "offset": offset, "limit": pageSize, "enableWatchFeedEntrypoint": false],
+            sha256Hash: Self.spotifyPlaylistQueryHash,
+            token: accessToken
+          ) else { break }
+          let parsed = Self.parseSpotifyPathfinderPlaylistPage(obj)
+          if pages == 0 {
+            if let n = parsed.name, !n.isEmpty { title = n }
+            if cover.isEmpty, let c = parsed.cover, !c.isEmpty { cover = c }
+          }
+          if parsed.totalCount > total { total = parsed.totalCount }
+          if parsed.rawCount == 0 { break }
+          full.append(contentsOf: parsed.tracks)
+          offset += parsed.rawCount
+          pages += 1
+          progress?(ImportProgress(phase: title, done: full.count, total: max(total, full.count)))
+          if total > 0 && offset >= total { break }
+        }
+        if full.count >= embedTracks.count && !full.isEmpty {
+          tracks = full
+        }
+      } else if kind == "album" {
+        var full: [Track] = []
+        var offset = 0
+        let pageSize = 300
+        var total = 0
+        var pages = 0
+        while pages < 50, !Task.isCancelled {
+          guard let obj = await fetchSpotifyPathfinderJSON(
+            operationName: "getAlbum",
+            variables: ["uri": "spotify:album:\(id)", "locale": "", "offset": offset, "limit": pageSize],
+            sha256Hash: Self.spotifyAlbumQueryHash,
+            token: accessToken
+          ) else { break }
+          let parsed = Self.parseSpotifyPathfinderAlbumPage(obj, albumTitle: title)
+          if parsed.totalCount > total { total = parsed.totalCount }
+          if parsed.rawCount == 0 { break }
+          full.append(contentsOf: parsed.tracks)
+          offset += parsed.rawCount
+          pages += 1
+          progress?(ImportProgress(phase: title, done: full.count, total: max(total, full.count)))
+          if total > 0 && offset >= total { break }
+        }
+        if full.count >= embedTracks.count && !full.isEmpty {
+          tracks = full
+        }
+      }
     }
 
     guard !tracks.isEmpty else {
       throw fail(7, L("O Spotify não enviou faixas. Importe a lista completa por arquivo CSV."))
     }
-
-    let playlistCover = cover
-    return ImportResult(playlistName: title, sourceBadge: "Spotify", artworkURL: playlistCover, tracks: tracks)
+    progress?(ImportProgress(phase: title, done: tracks.count, total: tracks.count))
+    return ImportResult(playlistName: title, sourceBadge: "Spotify", artworkURL: cover, tracks: tracks)
   }
 
-  // MARK: - YouTube Music Playlist Parser
+  // MARK: - YouTube Music Playlist Parser (Com paginação completa via continuation)
 
-  private func importYouTube(url: URL) async throws -> ImportResult {
+  private func importYouTube(url: URL, progress: ImportProgressHandler?) async throws -> ImportResult {
     let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
     if let listId = comps?.queryItems?.first(where: { $0.name == "list" })?.value, !listId.isEmpty {
-      let (name, tracks) = await MusicEngine.shared.fetchYTMPlaylist(listId: listId)
+      let (name, tracks) = await MusicEngine.shared.fetchYTMPlaylist(listId: listId, progress: progress)
       guard !tracks.isEmpty else {
         throw fail(8, L("Playlist do YouTube Music vazia ou privada. Deixe-a pública ou não listada para importar."))
       }
@@ -525,7 +723,7 @@ actor ImportService {
   private func importAppleMusicURL(url: URL) async throws -> ImportResult {
     // Check if it's an album with numeric ID we can fetch cleanly via iTunes Lookup API
     if let last = url.pathComponents.last, Int(last) != nil, url.path.contains("/album/") {
-      if let lookupURL = URL(string: "https://itunes.apple.com/lookup?id=\(last)&entity=song&country=br") {
+      if let lookupURL = URL(string: "https://itunes.apple.com/lookup?id=\(last)&entity=song&country=br&limit=200") {
         let (data, _) = try await URLSession.shared.data(from: lookupURL)
         if let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
            let items = root["results"] as? [[String: Any]] {
@@ -604,6 +802,37 @@ actor ImportService {
             for obj in arr { extractFromObj(obj) }
           }
         }
+      }
+    }
+
+    // Apple Music SSR (`serialized-server-data`) frequentemente traz mais faixas do que o JSON-LD resumido.
+    if let r1 = html.range(of: #"<script\b[^>]*\bid\s*=\s*["']serialized-server-data["'][^>]*>"#, options: [.regularExpression, .caseInsensitive]),
+       let r2 = html.range(of: "</script>", range: r1.upperBound..<html.endIndex),
+       let sdata = String(html[r1.upperBound..<r2.lowerBound]).data(using: .utf8),
+       let parsed = try? JSONSerialization.jsonObject(with: sdata) {
+      var ssrTracks: [Track] = []
+      var seenKeys = Set<String>()
+      func walkSSR(_ node: Any) {
+        if let dict = node as? [String: Any] {
+          if let desc = dict["contentDescriptor"] as? [String: Any], (desc["kind"] as? String) == "song",
+             let t = dict["title"] as? String, !t.isEmpty {
+            let artist = (dict["subtitleLinks"] as? [[String: Any]])?.compactMap { $0["title"] as? String }.joined(separator: ", ")
+              ?? (dict["artistName"] as? String) ?? ""
+            let dur = ((dict["duration"] as? Double) ?? 0) / 1000.0
+            let key = "\(t.lowercased())|\(artist.lowercased())"
+            if seenKeys.insert(key).inserted {
+              ssrTracks.append(Track(title: t, artist: artist, album: playlistTitle, duration: dur, artworkURL: cover, sourceService: badge))
+            }
+            return
+          }
+          for (_, v) in dict { walkSSR(v) }
+        } else if let arr = node as? [Any] {
+          for x in arr { walkSSR(x) }
+        }
+      }
+      walkSSR(parsed)
+      if ssrTracks.count > tracks.count {
+        tracks = ssrTracks
       }
     }
 

@@ -16,8 +16,7 @@ for bits in 32 64; do
     "$compiler" build -p 2 -trimpath -ldflags="-s -w -H=windowsgui" -o "$exe" .
     mkdir -p "$OUT/$mode-$bits"
     cp "$exe" "$OUT/$mode-$bits/LumeMusic.exe"
-    cp "bin-$arch/WebView2Loader.dll" "$OUT/$mode-$bits/"
-    COPYFILE_DISABLE=1 zip -qj "$DIST/Lume-Music-Windows-${bits}bit-$mode.zip" "$OUT/$mode-$bits/LumeMusic.exe" "$OUT/$mode-$bits/WebView2Loader.dll" assets/lume-music.ico
+    COPYFILE_DISABLE=1 zip -qj "$DIST/Lume-Music-Windows-${bits}bit-$mode.zip" "$OUT/$mode-$bits/LumeMusic.exe"
   done
 done
 makensis -V2 installer.nsi

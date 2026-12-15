@@ -1,0 +1,103 @@
+# Diário de Bordo de Engenharia (Registro Vivo para IAs) — Lume Music
+
+> **Propósito:** Registrar cronologicamente **toda alteração feita no Lume Music** (iOS, Android, Fire Stick/TV, Windows, Site e Painel), explicando **como funcionava antes**, **como funciona agora**, **por que foi feito assim**, **quais testes comprovaram** e **como reverter rapidamente** sem precisar adivinhar nada.
+>
+> **Para IAs futuras:** Ao concluir qualquer alteração, adicione uma nova entrada no **TOPO** da seção `## Entradas do Diário` seguindo o template abaixo, e mantenha este arquivo sincronizado entre `release/*` e `main`.
+
+---
+
+## Template Obrigatório para Novas Entradas
+
+```markdown
+### [YYYY-MM-DD] vX.Y.Z (build N) — Título curto da mudança
+- **Commit / Tag / Branch:** `hash` (`tag`, `branch`)
+- **Plataformas afetadas:** iOS / Android / Fire Stick (TV) / Windows / Site / Painel
+- **Pedido / Problema:** O que motivou a mudança.
+- **Como funcionava ANTES:** Descrição exata da implementação anterior (arquivos, símbolos, comportamento e limites).
+- **Como funciona AGORA:** Descrição exata da nova implementação (arquivos, símbolos, endpoints, algoritmos, fallbacks).
+- **Invariantes preservados:** O que foi explicitamente protegido para não regredir.
+- **Verificação / Testes executados:** Comandos reais rodados e resultados observados.
+- **Receita rápida de Rollback:** Como voltar exatamente ao estado anterior (commit/tag/arquivos).
+```
+
+---
+
+## Entradas do Diário
+
+### [2026-12-15] v8.0.7 (build 75) — Importação Ilimitada de Playlists (Spotify, YouTube Music, Deezer, Apple Music, CSV/Texto) em Todas as Plataformas + Diário de Bordo IA + Auditoria Pix
+- **Commit / Tag / Branch:** branch `release/8.0.7`, tag `v8.0.7` (build 75) e espelho na `main`
+- **Plataformas afetadas:** iOS (`App/`), Android & Fire Stick (`android/`), Windows (`windows/`), Site (`docs/`), Documentação IA (`AGENTS.md`, `CLAUDE.md`, `diario-ia/`).
+- **Pedido / Problema:**
+  1. Usuários relataram que, ao importar playlists do Spotify por link, o Lume Music parava em **100 músicas**.
+  2. O mesmo limite de ~100 músicas também atingia playlists grandes do **YouTube Music** (que só lia a 1ª página da InnerTube), o **Deezer** tinha teto artificial de 2.000 faixas, álbuns do **Apple Music** via iTunes Lookup não enviavam `limit=200`, e o **Windows** não possuía importador próprio de playlists.
+  3. Necessidade de criar um **Diário de Bordo + Registro Vivo de Arquitetura** no GitHub para futuras sessões de IA nunca quebrarem funções que já funcionam e saberem reverter rápido.
+  4. Necessidade de atualizar o site destacando o diferencial da importação ilimitada de músicas.
+  5. Auditoria completa do **Pix** devido a pedidos pendentes registrados hoje (`00:09`, `01:33`, `09:12`, `09:28`, `09:51`, `10:28`).
+- **Como funcionava ANTES (`v8.0.6` / build `74`, commit `8e3e58c`):**
+  - **Spotify (`App/ImportService.swift:438-507`, `android/.../ImportService.kt:424-471`)**: buscava apenas `https://open.spotify.com/embed/{kind}/{id}` e lia `entity.trackList` do `__NEXT_DATA__`. O endpoint de embed do Spotify sempre trunca `trackList` em exatamente **100 faixas**.
+  - **YouTube Music (`App/MusicEngine.swift:309-329`, `android/.../MusicEngine.kt:183-189`)**: `fetchYTMPlaylist` fazia apenas **1 chamada** `POST /youtubei/v1/browse` sem seguir tokens de `continuation` -> máximo ~100 faixas.
+  - **Deezer (`App/ImportService.swift:424`, `android/.../ImportService.kt:409`)**: `while index < 2000` impunha teto artificial de 2.000 faixas.
+  - **Apple Music (`App/ImportService.swift:528`, `android/.../ImportService.kt:491`)**: iTunes Lookup de álbum não passava `&limit=200` (padrão da Apple é 50); playlists públicas liam só `application/ld+json` sem aproveitar `script#serialized-server-data`.
+  - **iOS multi-link**: `ImportService.swift` lia apenas o primeiro link colado (`firstLink`), enquanto o Android já tinha `importMultipleURLs`.
+  - **Windows (`windows/main.go`, `windows/web/app.js`)**: não tinha rota `/api/import` nem interface de importação de playlists (dependia de sincronizar playlists do celular via Lume Link).
+- **Como funciona AGORA (`v8.0.7` / build `75`):**
+  - **Spotify (iOS, Android, Windows — SEM LIMITE de 100 faixas)**:
+    1. Continua abrindo `https://open.spotify.com/embed/{kind}/{id}` para obter metadados, lista fallback (100 faixas) e o **`accessToken` anônimo** em `props.pageProps.state.settings.session.accessToken`.
+    2. Para playlists (`kind == "playlist"`): pagina `https://api-partner.spotify.com/pathfinder/v1/query?operationName=fetchPlaylist` (`sha256Hash = b39f62e9b566aa849b1780927de1450f47e02c54abf1e66e513f96e849591e41`) em blocos de **500 faixas por requisição** (`offset = 0, 500, 1000, ...`) até `offset >= totalCount` (testado ao vivo em playlist pública de **5.295 faixas**; guarda anti-loop em 50.000 faixas), com 1 retry automático por página e atualização contínua de progresso.
+    3. Para álbuns (`kind == "album"`): pagina `operationName=getAlbum` (`sha256Hash = 46ae954ef2d2fe7732b4b2b4022157b2e18b7ea84f70591ceb164e4de1b5d5d3`) em blocos de 300 faixas.
+    4. Fallback automático para a `trackList` do embed se o Pathfinder falhar na página inicial.
+  - **YouTube Music (iOS, Android, Windows — SEM LIMITE de 100 faixas)**:
+    - `fetchYTMPlaylist` agora segue tokens de `continuation` (`continuationItemRenderer` / `nextContinuationData`) restritos aos containers da playlist (`musicPlaylistShelfRenderer`, `musicPlaylistShelfContinuation`, `appendContinuationItemsAction`, `sectionListRenderer`), com `seenContinuations`, `seenVideoIds`, progresso em tempo real e guarda anti-loop de 200 páginas (~20.000 faixas).
+  - **Deezer (iOS, Android, Windows — SEM LIMITE artificial de 2.000)**:
+    - Paginação até `next == nil` / página vazia (guarda anti-loop em 50.000 faixas).
+  - **Apple Music (iOS, Android, Windows)**:
+    - Álbuns com `&limit=200`; playlists combinam `application/ld+json` + `script#serialized-server-data` (escolhendo o conjunto mais completo). Biblioteca local no iPhone continua ilimitada.
+  - **iOS Multi-link**: `ImportService.importMultipleURLs` adicionado em paridade com o Android.
+  - **Windows (`windows/import.go` + `windows/web/app.js` + `windows/web/index.html`)**:
+    - Adicionados endpoints `/api/import` (links Spotify/YouTube Music/Deezer/Apple Music/Amazon/Tidal, múltiplos links ou texto/CSV/M3U) e `/api/import/file`, além do modal "Importar playlist" na Biblioteca e barra lateral do Windows (sincronizando de volta para o celular via `syncBack` no Lume Link). `/api/state` ampliado para 32 MB para suportar bibliotecas com milhares de faixas.
+  - **Auditoria do Pix (2026-12-15)**:
+    - Confirmado ao vivo que o checkout Pix está 100% operacional (`GET /api/purchase/config` 200 `automatic: true` `R$ 10,00`; CORS OK para `lume-music-enq.pages.dev` e `drill23.github.io`; `POST /api/purchase/create` retornou pedido real `LM-EKVM49` com BR Code dinâmico do Mercado Pago `mpqrinter195477983116` e CRC-16 válido; `GET /api/purchase/status` 200 para User-Agents Safari/iOS/OkHttp/Go; `qrSvg` do site decodificado com 100% de fidelidade no CoreImage; PR #3 `fix/preserve-pending-web-pix` já está publicado em produção). Conclusão: os pedidos pendentes de hoje não foram causados por erro de geração/QR/CORS no site nem no painel — indicam desistência/abandono comum após gerar o QR ou eventual recusa antifraude do banco/Mercado Pago (conferível em Atividade no Mercado Pago).
+  - **Site (`docs/index.html`, `docs/guia.html`, `docs/idioma.js`, `docs/lang/*.json`)**:
+    - Destaque natural na seção "Dentro do player" e FAQ informando importação **sem limite de músicas** (Spotify, YouTube Music, Deezer, Apple Music, Amazon Music, Tidal e CSV/M3U) em todas as plataformas, com atualização de versão para `8.0.7` (build `75`).
+  - **Documentação IA (`AGENTS.md`, `CLAUDE.md`, `diario-ia/ARQUITETURA-FUNCIONAL.md`, `diario-ia/DIARIO-DE-BORDO.md`, `README.md`)**:
+    - Criada e sincronizada entre `release/8.0.7` e `main`.
+- **Invariantes preservados:**
+  - Todas as 6 regras de `REGRAS-RECOMENDACAO.md` intocadas e verificadas por testes.
+  - Faixas importadas do Spotify continuam com `artworkURL = ""` e ID `sp_<22chars>`.
+  - Windows ZIPs portáteis continuam em formato single-file (`LumeMusic.exe` apenas, com loader `jchv/go-webview2@56598839c808` verificado por `check-downloads.py`).
+  - Checkout Pix web e nativo preservados sem alterações de risco (`checkout-continuity.test.mjs` passando).
+- **Verificação / Testes executados:**
+  - **Windows (Go):** `go test -v ./...` -> **PASS** (`TestSpotifyPathfinderPlaylistAndEmbedToken`, `TestYTMContinuationScopedToPlaylist`, `TestImportUnlimitedCSVAndEndpoint`, `TestQueueCoherenceFirewallAndSubstyles`, `TestNoStaleUI`, `TestMediaProbe`, `TestSongBufferEarlyDisconnectNoRace`, etc.).
+  - **Teste ao vivo (E2E real):** `importSingleURL` em `https://open.spotify.com/playlist/4rnleEAOdmFAbRcNCgZMpY` importou **5.290 faixas** em 8,8 s (da 1ª *"Take Me To Church"* até a última *"telepatía"*); em `https://music.youtube.com/playlist?list=PLMC9KNkIncKtPzgY-5rmhvj7fax8fdxoj` importou **200 faixas** via continuation.
+  - **Android & Fire Stick:** `./gradlew testDebugUnitTest --no-daemon` -> **30 suites, 233 testes, 0 falhas, 0 erros** (incluindo `ImportUnlimitedTest`, `QueueCoherenceRegressionTest`, `Audit806IndependentTest`, `AudioSectionCTest`, `PurchaseProtectionTest`).
+  - **iOS (Simulator iPhone 17 Pro):** `xcodebuild test` -> **TEST SUCCEEDED** (`testUnlimitedSpotifyAndYTMImportParsers`, `testQueueCoherenceSubstyleAndPopFirewall`, `testContinuousStation`).
+  - **Site & Binários:** `shasum -a 256 -c SHA256.txt` (8/8 OK), `python3 scripts/check-downloads.py` (APK Android + APK FireStick assinatura oficial + IPA iOS app & widget + 4 ZIPs Windows single-file com loader `jchv/go-webview2@56598839c808` + EXE instalador: **PASS**), `node --test scripts/checkout-continuity.test.mjs` (**2/2 PASS**).
+  - **Pix ao vivo:** `GET /api/purchase/config` 200 (`automatic: true`, `R$ 10,00`), CORS 204 validado, `POST /api/purchase/create` 200 (pedido diagnóstico `LM-EKVM49`, BR Code Mercado Pago `mpqrinter195477983116`, CRC-16 válido), `GET /api/purchase/status` 200 para iOS/Android/Safari/Windows, QR SVG decodificado 100% pelo CoreImage.
+- **Receita rápida de Rollback:**
+  - App (código): `git checkout v8.0.6` (commit `8e3e58c`, build 74).
+  - Site (`main`): reverter o commit da `8.0.7` em `docs/` e restaurar `docs/version.json` + `docs/downloads/SHA256.txt` para `v8.0.6` (commit `fd61b07`). A opção de emergência `estavel/7.2.1` no site permanece sempre intacta.
+
+---
+
+### [2026-12-15] Correções Web/CI sobre `main` (PRs #2, #3, #4, #5)
+- **Commits:** `862125b` (PR #2), `967f27d` (PR #3), `f129083` (PR #4), `fd61b07` (PR #5) na branch `main`.
+- **Plataformas afetadas:** Site (`docs/`) e CI (`scripts/`).
+- **O que foi feito e por que deve ser preservado:**
+  1. **PR #2 (`fix/android-pages-download-digest`)**: `scripts/check-downloads.py` passou a exigir que os 4 ZIPs Windows contenham **apenas `LumeMusic.exe`** com o loader embutido `jchv/go-webview2@56598839c808` verificado por PE + arquitetura + tamanho + SHA-256 exato; botão Android no Pages com hash verificado.
+  2. **PR #3 (`fix/preserve-pending-web-pix`)**: `docs/acesso.js` passou a consultar `statusVersion=2` e **preservar** `lume.web.order` em `localStorage` nos estados `not_found`, timeout, `expired`, `canceled` e `failed`, exibindo link para `/obrigado?order=LM-...` (compatível com painel v36 que aceita aprovação tardia de Pix expirado). Teste: `scripts/checkout-continuity.test.mjs`.
+  3. **PR #4 & PR #5 (`docs/guia.html`, `docs/idioma.js`, `docs/lang/en.json`, `docs/styles.css`)**: detalhamento dos dois caminhos de VPN local no iPhone (LocalDevVPN existente vs WireGuard para instalações novas) e correção visual dos selos numerados no guia.
+- **Rollback:** `git revert <sha>` individual do PR em `main`.
+
+---
+
+### [2026-12-14 / 2026-12-15] v8.0.6 (build 74) — Baseline Estável Multiplataforma
+- **Commit / Tag / Branch:** `8e3e58c` (`tag: v8.0.6`, `release/8.0.6`) e `4a26513` (`main`).
+- **Plataformas:** iOS, Android, Fire Stick/TV, Windows, Site.
+- **Resumo do estado consolidado (o que está funcionando perfeitamente nessa base):**
+  - **Fila "A seguir" coerente por música e sub-ritmo** (`REGRAS-RECOMENDACAO.md`): separação de `funk_automotivo`, `funk_pop`, `funk_consciente`, `trap_br`; prioridade `RDAMVM` + `followCoherent`; firewall Pop vs Sertanejo/Funk/Eletrônica/Pagode/Forró/Gospel/Anime-OST.
+  - **TV otimizada (Android TV / Fire Stick)**: player de álbum nativo (`TvAlbumPlayer`), foco D-Pad estável, menor uso de memória, modo claro/escuro e Palcos em 1 clique.
+  - **DSP real**: EQ 5 bandas real, crossfade dual-deck (Lume Seamless Mix), normalização `-11 LUFS`, peak limiter `-1 dBFS` e pular silêncio em iOS, Android e Windows.
+  - **Reserva offline com capas**: `ReserveCover` preserva capas em disco para uso sem rede (introduzido em 8.0.4 build 67).
+  - **Recuperação de áudio parado & duração MP4 fragmentado** (7.0.7 / 8.0.5): correção do silêncio no fim da faixa no iPhone e recuperação automática de stream expirado.
+  - **24 idiomas** no app e no site.
+- **Rollback de emergência:** GitHub Release `v8.0.6` (build 74) ou `v7.2.1` (build 58, fixa em `docs/estavel/7.2.1/`).

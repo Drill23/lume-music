@@ -1,8 +1,8 @@
-// Lume Music · Computador 8.0.6 — interface "Prisma" (Claude), motor HyperCore (Gemini)
+// Lume Music · Computador 8.0.7 — interface "Prisma" (Claude), motor HyperCore (Gemini)
 'use strict';
 
-const APP_VERSION = '8.0.6';
-const APP_BUILD = 74;
+const APP_VERSION = '8.0.7';
+const APP_BUILD = 75;
 const tr = (...args) => LocaleUI.tr(...args);
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -678,6 +678,71 @@ function paintFavs() {
   [['#plFav'], ['#sFav']].forEach(([sel]) => { const b = $(sel); if (!b) return; b.classList.toggle('on', f); b.innerHTML = ic(f ? 'heartf' : 'heart'); });
   $$('.act-fav').forEach(b => { const t = rowTrack(b); if (!t) return; const on = isFav(t); b.classList.toggle('on', on); b.innerHTML = ic(on ? 'heartf' : 'heart'); });
 }
+function openImportModal() {
+  const m = $('#importModal'); if (!m) return;
+  $('#impStatus').classList.add('hidden');
+  $('#impStatus').textContent = '';
+  $('#impRun').disabled = false;
+  m.classList.remove('hidden');
+  setTimeout(() => $('#impInput')?.focus(), 40);
+}
+async function runImportPayload(payload) {
+  const st = $('#impStatus'), btn = $('#impRun');
+  const alsoFav = !!$('#impFav')?.checked;
+  btn.disabled = true;
+  st.textContent = 'Importando todas as músicas da playlist… playlists grandes podem levar alguns segundos.';
+  st.classList.remove('hidden');
+  try {
+    const r = await fetch('/api/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await r.json();
+    if (!data || !data.ok || !Array.isArray(data.results) || !data.results.length) {
+      st.textContent = (data && data.error) || 'Não foi possível importar. Confira o link ou arquivo.';
+      btn.disabled = false;
+      return;
+    }
+    let totalTracks = 0, lastPl = null;
+    const now = Date.now();
+    for (const pack of data.results) {
+      if (!pack.tracks || !pack.tracks.length) continue;
+      const seen = new Set(), ids = [];
+      for (const t of pack.tracks) {
+        if (!t || !t.id) continue;
+        S.acc.tracksById[t.id] = Object.assign({}, S.acc.tracksById[t.id] || {}, t);
+        if (!seen.has(t.id)) { seen.add(t.id); ids.push(t.id); }
+        if (alsoFav && S.acc.favoriteIds.indexOf(t.id) < 0) S.acc.favoriteIds.unshift(t.id);
+      }
+      if (!ids.length) continue;
+      const pl = {
+        id: 'pl_' + (now + Math.floor(Math.random() * 10000)).toString(36),
+        name: (pack.playlistName || 'Playlist Importada').trim().slice(0, 80),
+        sourceBadge: pack.sourceBadge || 'Importada',
+        artworkURL: pack.artworkURL || '',
+        trackIds: ids,
+        createdAt: now,
+        updatedAt: now,
+      };
+      S.acc.playlists.unshift(pl);
+      lastPl = pl;
+      totalTracks += ids.length;
+    }
+    renderSidePlaylists();
+    persist();
+    $('#impInput').value = '';
+    $('#importModal').classList.add('hidden');
+    toast(`${totalTracks} músicas importadas para a sua biblioteca`, 'check');
+    if (lastPl) go('playlist', { id: lastPl.id });
+    else render(false);
+  } catch (_) {
+    st.textContent = 'Erro de conexão ao importar. Tente novamente em instantes.';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function createPlaylist(withTrack) {
   const name = await dialog({ title: 'Nova playlist', sub: 'Dê um nome para a sua playlist.', input: true, value: '', ok: 'Criar' });
   if (!name) return null;
@@ -1200,8 +1265,9 @@ VIEWS.search = async (el, p, c) => {
 VIEWS.library = async (el, p) => {
   const tab = p.tab || 'playlists', a = S.acc;
   const tabs = [['playlists', 'Playlists'], ['favs', 'Curtidas'], ['artists', 'Artistas'], ['albums', 'Álbuns'], ['recent', 'Recentes'], ['downloads', 'Baixadas']];
-  el.innerHTML = `<div class="page-head"><div><h1 class="page-title">Biblioteca</h1><div class="page-sub">Tudo o que veio do seu celular e o que você salvar aqui</div></div><div class="page-actions"><button class="btn btn-prism" id="libNew">${ic('plus')}Nova playlist</button></div></div>
+  el.innerHTML = `<div class="page-head"><div><h1 class="page-title">Biblioteca</h1><div class="page-sub">Tudo o que veio do seu celular e o que você salvar aqui</div></div><div class="page-actions"><button class="btn btn-ghost" id="libImport">${ic('link')}Importar</button><button class="btn btn-prism" id="libNew">${ic('plus')}Nova playlist</button></div></div>
     <div class="toolbar"><div class="seg" id="libTabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div></div><div id="libBody"></div>`;
+  $('#libImport').onclick = openImportModal;
   $('#libNew').onclick = async () => { const pl = await createPlaylist(); if (pl) go('playlist', { id: pl.id }); };
   $$('#libTabs button').forEach(b => b.onclick = () => go('library', { tab: b.dataset.t }, true));
   const body = $('#libBody');
@@ -1238,9 +1304,22 @@ VIEWS.playlist = async (el, p) => {
   const pl = S.acc.playlists.find(x => x.id === p.id);
   if (!pl) { el.innerHTML = '<div class="empty"><strong>Playlist não encontrada</strong>Ela pode ter sido apagada.</div>'; return; }
   const ts = tracksOf(pl.trackIds);
-  el.innerHTML = collHeader({ kicker: 'Playlist', title: pl.name, meta: `${ts.length} músicas${totalMin(ts)}`, mosaic: customArt("playlist:"+pl.id) ? [] : ts.map(t => t.artworkURL).filter(Boolean), art: customArt("playlist:"+pl.id) || (ts[0] && ts[0].artworkURL) || pl.artworkURL, icon: 'library', actions: playBtns() + `<button class="icon-btn round lg" id="plMore" title="Mais opções">${ic('more')}</button>` })
-    + trackList(ts, pl.name, { playlistId: pl.id, empty: 'Use o menu ⋯ de qualquer música e escolha “Adicionar à playlist”.', emptyTitle: 'Playlist vazia' });
+  const INITIAL_LIMIT = 300;
+  const shown = ts.length > INITIAL_LIMIT ? ts.slice(0, INITIAL_LIMIT) : ts;
+  el.innerHTML = collHeader({ kicker: pl.sourceBadge ? 'Playlist · ' + pl.sourceBadge : 'Playlist', title: pl.name, meta: `${ts.length} músicas${totalMin(ts)}`, mosaic: customArt("playlist:"+pl.id) ? [] : ts.slice(0, 12).map(t => t.artworkURL).filter(Boolean), art: customArt("playlist:"+pl.id) || (ts[0] && ts[0].artworkURL) || pl.artworkURL, icon: 'library', actions: playBtns() + `<button class="icon-btn round lg" id="plMore" title="Mais opções">${ic('more')}</button>` })
+    + `<div id="plTrackWrap">${trackList(shown, pl.name, { playlistId: pl.id, playQueue: ts, empty: 'Use o menu ⋯ de qualquer música e escolha “Adicionar à playlist”.', emptyTitle: 'Playlist vazia' })}</div>`
+    + (ts.length > INITIAL_LIMIT ? `<div style="display:flex;justify-content:center;padding:18px 0 36px"><button class="btn btn-ghost" id="plLoadMore">Mostrar mais músicas (${shown.length} de ${ts.length})</button></div>` : '');
   bindPlayBtns(ts, pl.name);
+  if (ts.length > INITIAL_LIMIT) {
+    let curCount = shown.length;
+    const moreBtn = $('#plLoadMore');
+    moreBtn.onclick = () => {
+      curCount = Math.min(ts.length, curCount + 500);
+      $('#plTrackWrap').innerHTML = trackList(ts.slice(0, curCount), pl.name, { playlistId: pl.id, playQueue: ts });
+      if (curCount >= ts.length) moreBtn.remove();
+      else moreBtn.textContent = `Mostrar mais músicas (${curCount} de ${ts.length})`;
+    };
+  }
   $('#plMore').onclick = (e) => openMenu([
     ...coverActions('playlist:'+pl.id),
     { label: 'Renomear', icon: 'edit', run: async () => { const n = await dialog({ title: 'Renomear playlist', input: true, value: pl.name, ok: 'Salvar' }); if (n) { pl.name = n.slice(0, 60); persist(); renderSidePlaylists(); render(false); } } },
@@ -2165,6 +2244,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (!$('#ctx').classList.contains('hidden')) return closeMenu();
     if (!$('#dlg').classList.contains('hidden')) return;
+    if ($('#importModal') && !$('#importModal').classList.contains('hidden')) return $('#importModal').classList.add('hidden');
     if (!$('#eqModal').classList.contains('hidden')) return $('#eqModal').classList.add('hidden');
     if (!$('#stage').classList.contains('hidden')) return closeStage();
     if (document.body.classList.contains('side-open')) return openSide(S.sideTab);
@@ -2217,6 +2297,21 @@ async function boot() {
   $('#btnTheme').onclick = () => { const p = S.acc.preferences; p.theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; applyTheme(); persist(); if (route().v === 'settings') render(false); };
   $('#btnSettings').onclick = () => go('settings'); $('#profileCard').onclick = () => go('settings');
   $('#btnNewPlaylistSide').onclick = async () => { const pl = await createPlaylist(); if (pl) go('playlist', { id: pl.id }); };
+  if ($('#btnImportSide')) $('#btnImportSide').onclick = openImportModal;
+  if ($('#impClose')) $('#impClose').onclick = () => $('#importModal').classList.add('hidden');
+  if ($('#impCancel')) $('#impCancel').onclick = () => $('#importModal').classList.add('hidden');
+  if ($('#impRun')) $('#impRun').onclick = () => {
+    const raw = ($('#impInput').value || '').trim();
+    if (!raw) { $('#impStatus').textContent = 'Cole um link ou lista de músicas primeiro.'; $('#impStatus').classList.remove('hidden'); return; }
+    runImportPayload({ input: raw });
+  };
+  if ($('#impFile')) $('#impFile').onchange = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    const text = await file.text();
+    runImportPayload({ input: text, filename: file.name });
+  };
   $('#btnPlay').onclick = togglePlay; $('#sPlay').onclick = togglePlay;
   $('#btnNext').onclick = () => next(); $('#sNext').onclick = () => next();
   $('#btnPrev').onclick = prev; $('#sPrev').onclick = prev;

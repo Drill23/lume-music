@@ -166,9 +166,9 @@ object ImportService {
         val finalUri = uri ?: throw ImportException(L("Link inválido. Cole o link completo de uma playlist ou álbum."))
         onProgress?.invoke(L("Lendo a playlist…"))
         return when {
-            host.contains("spotify.com") -> importSpotify(finalUri)
+            host.contains("spotify.com") -> importSpotify(finalUri, onProgress)
             host.contains("deezer.com") || host.contains("deezer.page.link") -> importDeezer(finalUri, onProgress)
-            host.contains("youtube.com") || host.contains("youtu.be") -> importYouTube(finalUri)
+            host.contains("youtube.com") || host.contains("youtu.be") -> importYouTube(finalUri, onProgress)
             host.contains("music.apple.com") -> importAppleMusicURL(finalUri)
             host.contains("tidal.com") -> importGenericMusicPage(trimmed, "Tidal")
             host.contains("amazon.") -> importGenericMusicPage(trimmed, "Amazon Music")
@@ -406,30 +406,171 @@ object ImportService {
         val tracks = mutableListOf<Track>()
         var index = 0
         val pageSize = 100
-        while (index < 2000) {
-            val page = DiscNet.json("https://api.deezer.com/$kind/$id/tracks?index=$index&limit=$pageSize", 10, retries = 1).obj() ?: break
+        while (index < 50_000) {
+            val page = DiscNet.json("https://api.deezer.com/$kind/$id/tracks?index=$index&limit=$pageSize", 12, retries = 1).obj() ?: break
             val data = page["data"].objs()
             if (data.isEmpty()) break
             for (d in data) mapTrack(d, if (isAlbum) cover else "")?.let { tracks.add(it) }
             index += data.size
             onProgress?.invoke(L("{0} · {1} músicas", title, tracks.size))
-            if (page["next"] == null || data.size < pageSize) break
+            if (page["next"] == null) break
         }
         if (tracks.isEmpty()) throw ImportException(L("Nenhuma faixa encontrada nessa lista do Deezer."))
         return ImportResult(title, "Deezer", cover, tracks)
     }
 
-    // ---- Spotify ----
+    // ---- Spotify (Embed + Paginação Pathfinder sem limite de 100 faixas) ----
 
-    private suspend fun importSpotify(uri: URI): ImportResult {
+    private const val SPOTIFY_PLAYLIST_HASH = "b39f62e9b566aa849b1780927de1450f47e02c54abf1e66e513f96e849591e41"
+    private const val SPOTIFY_ALBUM_HASH = "46ae954ef2d2fe7732b4b2b4022157b2e18b7ea84f70591ceb164e4de1b5d5d3"
+
+    internal data class SpotifyPathfinderPage(
+        val tracks: List<Track>,
+        val rawCount: Int,
+        val totalCount: Int,
+        val name: String? = null,
+        val cover: String? = null,
+    )
+
+    internal fun extractSpotifyAccessToken(html: String): String {
+        val tag = Regex("""<script\b[^>]*\bid\s*=\s*["']__NEXT_DATA__["'][^>]*>""", RegexOption.IGNORE_CASE).find(html)
+        val start = tag?.range?.last?.plus(1) ?: return ""
+        val end = html.indexOf("</script>", start, ignoreCase = true)
+        if (end < 0) return ""
+        val root = DiscNet.parse(html.substring(start, end)) ?: return ""
+        return root["props"]["pageProps"]["state"]["settings"]["session"]["accessToken"].str().orEmpty()
+    }
+
+    internal fun parseSpotifyPathfinderPlaylistPage(root: JsonElement): SpotifyPathfinderPage {
+        val pl = root["data"]["playlistV2"].obj() ?: return SpotifyPathfinderPage(emptyList(), 0, 0)
+        val content = pl["content"].obj() ?: return SpotifyPathfinderPage(emptyList(), 0, 0)
+        val name = pl["name"].str()
+        val cover = pl["images"]["items"].objs().firstOrNull()?.get("sources")?.objs()?.firstOrNull()?.get("url")?.str()
+        val totalCount = content["totalCount"].int() ?: 0
+        val items = content["items"].objs()
+        val tracks = ArrayList<Track>(items.size)
+        for (row in items) {
+            val item = row["itemV2"]["data"].obj() ?: continue
+            val t = item["name"].str()?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val artist = item["artists"]["items"].objs()
+                .mapNotNull { it["profile"]["name"].str() }
+                .joinToString(", ")
+                .replace('\u00A0', ' ')
+            val album = item["albumOfTrack"]["name"].str().orEmpty()
+            val ms = item["trackDuration"]["totalMilliseconds"].dbl() ?: 0.0
+            val explicit = item["contentRating"]["label"].str()?.equals("EXPLICIT", ignoreCase = true) == true
+            val tid = item["uri"].str()?.substringAfter("spotify:track:", "")
+                ?.takeIf { it.matches(Regex("[A-Za-z0-9]{22}")) }?.let { "sp_$it" }
+            // Nunca carimba a capa da playlist do Spotify nas faixas: cada música recebe sua própria capa HD atualizada.
+            tracks.add(newTrack(
+                id = tid, title = t, artist = artist, album = album,
+                duration = ms / 1000.0, artworkURL = "", sourceService = "Spotify", isExplicit = explicit,
+            ))
+        }
+        return SpotifyPathfinderPage(tracks, items.size, totalCount, name, cover)
+    }
+
+    internal fun parseSpotifyPathfinderAlbumPage(root: JsonElement, albumTitle: String): SpotifyPathfinderPage {
+        val au = root["data"]["albumUnion"].obj() ?: return SpotifyPathfinderPage(emptyList(), 0, 0)
+        val block = au["tracksV2"].obj() ?: au["tracks"].obj() ?: return SpotifyPathfinderPage(emptyList(), 0, 0)
+        val totalCount = block["totalCount"].int() ?: 0
+        val items = block["items"].objs()
+        val tracks = ArrayList<Track>(items.size)
+        for (row in items) {
+            val item = row["track"].obj() ?: row
+            val t = item["name"].str()?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val artist = item["artists"]["items"].objs()
+                .mapNotNull { it["profile"]["name"].str() }
+                .joinToString(", ")
+                .replace('\u00A0', ' ')
+            val ms = item["duration"]["totalMilliseconds"].dbl() ?: 0.0
+            val explicit = item["contentRating"]["label"].str()?.equals("EXPLICIT", ignoreCase = true) == true
+            val tid = item["uri"].str()?.substringAfter("spotify:track:", "")
+                ?.takeIf { it.matches(Regex("[A-Za-z0-9]{22}")) }?.let { "sp_$it" }
+            tracks.add(newTrack(
+                id = tid, title = t, artist = artist, album = albumTitle,
+                duration = ms / 1000.0, artworkURL = "", sourceService = "Spotify", isExplicit = explicit,
+            ))
+        }
+        return SpotifyPathfinderPage(tracks, items.size, totalCount)
+    }
+
+    private suspend fun fetchSpotifyPathfinder(operationName: String, variablesJson: String, sha256Hash: String, token: String): JsonElement? {
+        val extJson = """{"persistedQuery":{"version":1,"sha256Hash":"$sha256Hash"}}"""
+        val url = "https://api-partner.spotify.com/pathfinder/v1/query" +
+            "?operationName=${DiscNet.enc(operationName)}" +
+            "&variables=${DiscNet.enc(variablesJson)}" +
+            "&extensions=${DiscNet.enc(extJson)}"
+        val headers = mapOf("Authorization" to "Bearer $token", "Accept" to "application/json")
+        val res = DiscNet.json(url, timeout = 18, headers = headers, retries = 1)
+        if (res != null && res["errors"] == null) return res
+        return null
+    }
+
+    private suspend fun importSpotify(uri: URI, onProgress: ((String) -> Unit)? = null): ImportResult {
         val comps = uri.path.split("/").filter { it.isNotEmpty() }
         if (comps.size < 2) throw ImportException(L("Use o link de uma playlist ou álbum público do Spotify."))
         val idx = comps.indexOfFirst { it == "playlist" || it == "album" || it == "track" }
         val kind: String
         val id: String
         if (idx >= 0 && idx + 1 < comps.size) { kind = comps[idx]; id = comps[idx + 1] } else { kind = "playlist"; id = comps.last() }
-        val html = DiscNet.text("https://open.spotify.com/embed/$kind/$id", 12, mapOf("User-Agent" to MOBILE_UA))
-        return parseSpotify(html.orEmpty(), kind)
+        val html = DiscNet.text("https://open.spotify.com/embed/$kind/$id", 15, mapOf("User-Agent" to MOBILE_UA)).orEmpty()
+        val embed = parseSpotify(html, kind)
+        val token = extractSpotifyAccessToken(html)
+        if (token.isEmpty() || (kind != "playlist" && kind != "album") || embed.tracks.size < 100) {
+            return embed
+        }
+
+        var title = embed.playlistName
+        var cover = embed.artworkURL
+        if (kind == "playlist") {
+            val full = mutableListOf<Track>()
+            var offset = 0
+            val pageSize = 500
+            var total = 0
+            var pages = 0
+            while (pages < 100) {
+                val vars = """{"uri":"spotify:playlist:$id","offset":$offset,"limit":$pageSize,"enableWatchFeedEntrypoint":false}"""
+                val json = fetchSpotifyPathfinder("fetchPlaylist", vars, SPOTIFY_PLAYLIST_HASH, token) ?: break
+                val page = parseSpotifyPathfinderPlaylistPage(json)
+                if (pages == 0) {
+                    if (!page.name.isNullOrEmpty()) title = page.name
+                    if (cover.isEmpty() && !page.cover.isNullOrEmpty()) cover = page.cover
+                }
+                if (page.totalCount > total) total = page.totalCount
+                if (page.rawCount == 0) break
+                full.addAll(page.tracks)
+                offset += page.rawCount
+                pages++
+                onProgress?.invoke(L("{0} · {1} músicas", title, full.size))
+                if (total > 0 && offset >= total) break
+            }
+            if (full.size >= embed.tracks.size && full.isNotEmpty()) {
+                return ImportResult(title, "Spotify", cover, full)
+            }
+        } else if (kind == "album") {
+            val full = mutableListOf<Track>()
+            var offset = 0
+            val pageSize = 300
+            var total = 0
+            var pages = 0
+            while (pages < 50) {
+                val vars = """{"uri":"spotify:album:$id","locale":"","offset":$offset,"limit":$pageSize}"""
+                val json = fetchSpotifyPathfinder("getAlbum", vars, SPOTIFY_ALBUM_HASH, token) ?: break
+                val page = parseSpotifyPathfinderAlbumPage(json, title)
+                if (page.totalCount > total) total = page.totalCount
+                if (page.rawCount == 0) break
+                full.addAll(page.tracks)
+                offset += page.rawCount
+                pages++
+                onProgress?.invoke(L("{0} · {1} músicas", title, full.size))
+                if (total > 0 && offset >= total) break
+            }
+            if (full.size >= embed.tracks.size && full.isNotEmpty()) {
+                return ImportResult(title, "Spotify", cover, full)
+            }
+        }
+        return embed
     }
 
     internal fun parseSpotify(html: String, kind: String): ImportResult {
@@ -470,13 +611,13 @@ object ImportService {
         return ImportResult(title, "Spotify", playlistCover, tracks)
     }
 
-    // ---- YouTube ----
+    // ---- YouTube (Com paginação completa via continuation) ----
 
-    private suspend fun importYouTube(uri: URI): ImportResult {
+    private suspend fun importYouTube(uri: URI, onProgress: ((String) -> Unit)? = null): ImportResult {
         val listId = (uri.rawQuery ?: "").split("&").map { it.split("=", limit = 2) }
             .firstOrNull { it[0] == "list" && it.size == 2 }?.get(1)
         if (!listId.isNullOrEmpty()) {
-            val (name, tracks) = MusicEngine.fetchYTMPlaylist(listId)
+            val (name, tracks) = MusicEngine.fetchYTMPlaylist(listId, onProgress)
             if (tracks.isEmpty()) throw ImportException(L("Playlist do YouTube Music vazia ou privada. Deixe-a pública ou não listada."))
             return ImportResult(name, "YouTube Music", tracks.first().artworkURL, tracks)
         }
@@ -488,7 +629,7 @@ object ImportService {
     private suspend fun importAppleMusicURL(uri: URI): ImportResult {
         val last = uri.path.split("/").lastOrNull { it.isNotEmpty() }
         if (last != null && last.toLongOrNull() != null && uri.path.contains("/album/")) {
-            val obj = Itunes.query { c -> "https://itunes.apple.com/lookup?id=$last&entity=song&country=$c" }.second
+            val obj = Itunes.query { c -> "https://itunes.apple.com/lookup?id=$last&entity=song&country=$c&limit=200" }.second
             val items = obj["results"].objs()
             if (items.isNotEmpty()) {
                 val albTitle = items.first()["collectionName"].str() ?: L("Álbum Apple Music")
@@ -544,6 +685,37 @@ object ImportService {
                 is JsonObject -> extractObj(el)
                 is JsonArray -> for (o in el.objs()) extractObj(o)
                 else -> {}
+            }
+        }
+        // Apple Music SSR (`serialized-server-data`) frequentemente entrega mais faixas do que o JSON-LD resumido.
+        val ssrTag = Regex("""<script\b[^>]*\bid\s*=\s*["']serialized-server-data["'][^>]*>""", RegexOption.IGNORE_CASE).find(html)
+        if (ssrTag != null) {
+            val sStart = ssrTag.range.last + 1
+            val sEnd = html.indexOf("</script>", sStart, ignoreCase = true)
+            if (sEnd > sStart) {
+                val parsed = DiscNet.parse(html.substring(sStart, sEnd))
+                if (parsed != null) {
+                    val ssrTracks = mutableListOf<Track>()
+                    val seenKeys = HashSet<String>()
+                    parsed.walk { obj ->
+                        if (obj["contentDescriptor"]["kind"].str() == "song") {
+                            val title = obj["title"].str()?.trim()?.takeIf { it.isNotEmpty() }
+                            if (title != null) {
+                                val artist = obj["subtitleLinks"].objs().mapNotNull { it["title"].str() }.joinToString(", ")
+                                    .ifEmpty { obj["artistName"].str().orEmpty() }
+                                val dur = (obj["duration"].dbl() ?: 0.0) / 1000.0
+                                if (seenKeys.add("${title.lowercase()}|${artist.lowercase()}")) {
+                                    ssrTracks.add(newTrack(title = title, artist = artist, album = playlistTitle, duration = dur, artworkURL = cover, sourceService = badge))
+                                }
+                            }
+                        }
+                        false
+                    }
+                    if (ssrTracks.size > tracks.size) {
+                        tracks.clear()
+                        tracks.addAll(ssrTracks)
+                    }
+                }
             }
         }
         if (tracks.isEmpty()) {
