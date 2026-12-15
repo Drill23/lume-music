@@ -403,6 +403,9 @@ body.solid.light{--panel:#f1f6fc;--quiet:white;--rim:#536676}
 .solid #sheet{background:var(--panel)}
 .solid #bloom,.solid #mist,.solid #wash,.solid #halo{display:none}
 body.calm *,body.calm *:after,body.calm *:before{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+/* Vinyl disc peeking behind the album cover keeps spinning while playing even when TV/Android sets animator scale to 0. */
+body.panorama.album #pressing i{animation:labelSpin 1.8s linear infinite!important}
+body.panorama.album.stopped #pressing i{animation-play-state:paused!important}
 @media(forced-colors:active){button,input{border:1px solid ButtonText!important}#done{background:Highlight!important}}
 
 
@@ -1235,6 +1238,9 @@ function updateNext(){
 }
 const isVisual=m=>m>=15&&m<=20;
 const sleeveMode=m=>m===0||m===13;
+// Mechanical playback stages (Vinil and Cassete) keep turning while audio plays, even when Android TV / Fire Stick has system animator scale at 0x.
+const mechanicalStage=m=>m===1||m===3;
+const stageCanAnimate=()=>!reduce||mechanicalStage(pref.mode);
 // Each object is drawn in a 1000-unit design space; the box is the part that must be fully visible.
 // Each box also holds the object's soft shadow, so no shadow is ever cut by the canvas edge.
 const BOX={1:[-24,60,1048,900],3:[-30,150,1060,762]};
@@ -1261,7 +1267,7 @@ function apply(){
  $('halo').style.opacity=pref.theme==='Adaptativo'?'.37':'.08';
  $('sleeve').hidden=!(sleeveMode(pref.mode)&&loaded);
  canvas.hidden=!$('sleeve').hidden;
- resize();lastPaint=0;draw();schedule();
+ resize();lastPaint=0;nextPaint=0;draw();schedule();
 }
 function resize(){
  const w=$('wall');if(!w)return;
@@ -1346,7 +1352,7 @@ window.lume=function(s){
  if(largeDevice&&(s.queue||s.title))updateNext();
  if(s.bands)bands=s.bands;else if(s.playing!=null)bands=[];
  mood=max(0,min(1,s.level||0));listenFrame();
- if(!reduce&&!canvas.hidden&&(song.playing||spinning>.005))schedule();
+ if(stageCanAnimate()&&!canvas.hidden&&(song.playing||spinning>.005))schedule();
  if(!reduce&&song.playing&&bands.length&&!usingTV){
   const levelsNow=[low,mid,high,pulse];
   for(let i=0;i<meterBars.length;i++)meterBars[i].style.transform='scaleY('+(.35+1.05*levelsNow[i])+')'
@@ -1365,7 +1371,7 @@ window.lume=function(s){
   if(sheet==='lyrics'&&newLyrics)lyrics();else highlight();
   }
  if(sheet==='queue'&&(s.queue||waitingChanged))queue();
- if(reduce&&(s.title||s.time!=null&&pref.mode===3&&Math.floor(song.time)!==restart)){restart=Math.floor(song.time);draw()}
+ if(reduce&&(!mechanicalStage(pref.mode)&&s.title||!song.playing&&s.time!=null&&pref.mode===3&&Math.floor(song.time)!==restart)){restart=Math.floor(song.time);draw()}
 };
 /* ---------- Drawing kit (design units; c can point at a cached layer) ---------- */
 const FONT='-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif';
@@ -2140,35 +2146,70 @@ function draw(){
  scale=min(W/box[2],H/box[3]);c.setTransform(scale,0,0,scale,(W-box[2]*scale)/2-box[0]*scale,(H-box[3]*scale)/2-box[1]*scale);
  if(m===1)turntable(p,sceneTime);else if(m===3)cassette(p,sceneTime);else placeholder(90,90,820,40)
 }
-let painting=false, restart=0, nextPaint=0;
-function schedule(){
- if(painting||document.hidden)return;
- painting=true;requestAnimationFrame(tick)
+let painting=false, restart=0, nextPaint=0, rafId=0, rafAt=0, fallbackTimer=0, rafStalled=false;
+function stopLoop(){
+ painting=false;
+ if(rafId){cancelAnimationFrame(rafId);rafId=0}
+ if(fallbackTimer){clearTimeout(fallbackTimer);fallbackTimer=0}
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){lastPaint=0;schedule()}});
+function onRaf(ts){
+ rafId=0;rafStalled=false;
+ if(!painting)return;
+ tick(ts)
+}
+function framePeriod(){
+ const fps=sheet?15:body.classList.contains('saver')?24:pref.quality==='Ultra'?90:60;
+ return 1000/fps
+}
+function schedule(){
+ if(document.hidden||canvas.hidden||!stageCanAnimate()){stopLoop();return}
+ const now=performance.now();
+ if(painting){
+  // Recover automatically if a TV WebView drops or stalls a pending rAF callback.
+  if(now-rafAt<650)return;
+  stopLoop();
+ }
+ painting=true;rafAt=now;
+ if(!rafId)rafId=requestAnimationFrame(onRaf);
+ if(usingTV||mechanicalStage(pref.mode)){
+  const period=framePeriod();
+  const wait=rafStalled?period:max(250,period*4);
+  fallbackTimer=setTimeout(()=>{
+   fallbackTimer=0;
+   if(!painting||document.hidden||canvas.hidden||!stageCanAnimate())return;
+   rafStalled=true;
+   tick(performance.now())
+  },wait)
+ }
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopLoop();else{lastPaint=0;nextPaint=0;rafStalled=false;schedule()}});
 function tick(ts){
  painting=false;
- if(document.hidden||canvas.hidden||reduce)return;
- if(!song.playing&&spinning<=.005&&ts-recordStarted>750&&lift>.99)return;
+ if(fallbackTimer){clearTimeout(fallbackTimer);fallbackTimer=0}
+ if(document.hidden||canvas.hidden||!stageCanAnimate()){stopLoop();return}
+ const now=typeof ts==='number'&&Number.isFinite(ts)?ts:performance.now();
+ if(!song.playing&&spinning<=.005&&now-recordStarted>750&&lift>.99){stopLoop();return}
  schedule();
- const fps=sheet?15:body.classList.contains('saver')?24:pref.quality==='Ultra'?90:60;
+ const period=framePeriod();
  // Keep the frame deadline on its clock. Small WebKit timing variations must
- // not drop every other frame or automatically force Eco on a smooth display.
- const period=1000/fps;
- if(lastPaint&&ts<nextPaint-1.5)return;
- nextPaint=lastPaint&&ts-nextPaint<period?nextPaint+period:ts+period;
- let dt=min(.07,(ts-lastPaint)/1000);lastPaint=ts;lastDt=dt;
+ // not drop every other frame or automatically force Eco on a smooth display,
+ // and backwards clock jumps on TV WebViews must never freeze or invert dt.
+ if(lastPaint&&now>=lastPaint&&now<nextPaint-1.5)return;
+ nextPaint=lastPaint&&now>=lastPaint&&now-nextPaint<period?nextPaint+period:now+period;
+ const rawDt=lastPaint?(now-lastPaint)/1000:period/1000;
+ let dt=rawDt>0?min(.07,rawDt):period/1000;
+ lastPaint=now;lastDt=dt;
  spinning+=((song.playing?1:0)-spinning)*min(1,dt*3.6);
  lift+=((song.playing&&!song.loading?0:1)-lift)*min(1,dt*4);
- if((song.playing||spinning>.005||ts-recordStarted<680||abs(lift-(song.playing?0:1))>.01)&&!canvas.hidden){
-  if(!reduce){rotation+=dt*spinning*(pref.rpm===45?4.71:3.49);sceneTime+=dt*spinning}
+ if((song.playing||spinning>.005||now-recordStarted<680||abs(lift-(song.playing?0:1))>.01)&&!canvas.hidden){
+  if(stageCanAnimate()){rotation+=dt*spinning*(pref.rpm===45?4.71:3.49);sceneTime+=dt*spinning}
   const started=performance.now();draw();
   const elapsed=performance.now()-started;
   if(pref.quality==='Auto'&&!usingTV&&!sheet&&!song.lowPower){
     if(!body.classList.contains('saver')){
       slow=max(0,slow+(elapsed>13||(dt>.029&&elapsed>8)?2:-1));
-      if(slow>20){slow=0;lightUntil=ts+30000;apply()}
-    }else if(lightUntil&&ts>lightUntil){lightUntil=0;apply()}
+      if(slow>20){slow=0;lightUntil=now+30000;apply()}
+    }else if(lightUntil&&now>lightUntil){lightUntil=0;apply()}
   }
  }
 }
@@ -2587,6 +2628,7 @@ function cinema(on){
 function wake(){interact();if(body.classList.contains('cinema')){cinema(false);return true}return false}
 function back(){if(wake())return;if(lifted){finishMove();return}if(sheet)hide();else cmd('close')}
 window.lumeBack=back;
+window.lumeWake=()=>{lastPaint=0;nextPaint=0;rafStalled=false;if(stageCanAnimate()&&!canvas.hidden&&(song.playing||spinning>.005))schedule()};
 $('close').onclick=hide;$('back').onclick=back;$('sheet').onclick=e=>{if(e.target===$('sheet'))hide()};
 for(let f of [queue,lyrics,more,scenes])$(f.name).onclick=f;
 $('tune').onclick=customize;

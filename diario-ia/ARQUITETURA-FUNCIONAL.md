@@ -4,7 +4,7 @@
 >
 > **Regra para IAs:** Antes de adicionar um recurso ou corrigir um bug, localize o subsistema abaixo, leia seus **Invariantes Críticos** e preserve tudo o que já funciona. Depois de alterar qualquer comportamento, atualize a seção correspondente aqui e registre uma entrada em [`diario-ia/DIARIO-DE-BORDO.md`](./DIARIO-DE-BORDO.md).
 
-**Versão de referência documentada:** `8.0.7` (build `75`, evoluída a partir da base estável `8.0.6` build `74`).
+**Versão de referência documentada:** `8.0.8` (build `76`, evoluída a partir da `8.0.7` build `75` e baseline `8.0.6` build `74`).
 
 ---
 
@@ -137,9 +137,14 @@
 - **Windows**: `windows/web/studio.html`, `windows/web/palcos/*`, `windows/web/app.js`, `windows/web/styles.css` (suporte a Modo Claro/Escuro e troca de Palcos em 1 clique).
 
 ### Invariantes críticos (NÃO QUEBRAR)
+- **Animação mecânica de Vinil, Cassete e Álbum na TV (v8.0.8 / build 76)**:
+  - Em `windows/web/studio.html`, `mechanicalStage(pref.mode)` (`mode === 1` Vinil e `mode === 3` Cassete) e `#pressing i` (`mode === 13` Álbum) **DEVEM continuar girando enquanto `song.playing === true`**, mesmo quando a TV (Android TV / Fire Stick / TV Box) tiver `ANIMATOR_DURATION_SCALE = 0x` (`ValueAnimator.areAnimatorsEnabled() == false`) ou `prefers-reduced-motion: reduce`.
+  - Os 6 palcos visuais WebGL/Canvas (`15..20`) continuam pausando sob `reduced: true` (contrato de `windows/tests/palcos.cjs`), e `body.calm` continua desativando transições decorativas.
+  - O loop em `windows/web/studio.html` mantém watchdog de recuperação caso a WebView da TV derrube `requestAnimationFrame` (`rafStalled` + `fallbackTimer`), proteção contra `ts` regressivo (`dt >= 0`) e parada limpa (`stopLoop()`) quando pausado/oculto.
+  - `Studio.kt` deve manter `web.onResume()`, `web.resumeTimers()` e `window.lumeWake&&lumeWake()` no evento `Lifecycle.Event.ON_RESUME`.
 - Na TV (`TvAlbumPlayer.kt`, `TvModeScreen.kt`), o foco D-Pad nunca pode ficar preso nem perder o item selecionado (`TvFocusScrollTest.kt`).
 - No `Studio.swift` / `Studio.kt`, safe-area insets devem ser injetados via `pushInsets` para não cobrir controles.
-- Testes automatizados: `TvFocusScrollTest.kt`, `windows/tests/palcos.cjs`, `windows/tests/contrast.cjs`, `windows/tests/glass.cjs`, `windows/tests/accessibility.cjs`.
+- Testes automatizados: `StudioVinylRegressionTest.kt`, `android/tests/studio-vinyl-spin.test.mjs`, `TvFocusScrollTest.kt`, `windows/tests/palcos.cjs`, `windows/tests/contrast.cjs`, `windows/tests/glass.cjs`, `windows/tests/accessibility.cjs`.
 
 ---
 

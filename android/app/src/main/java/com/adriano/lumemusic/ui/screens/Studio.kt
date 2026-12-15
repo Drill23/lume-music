@@ -249,6 +249,10 @@ fun StudioPlayer(tv: Boolean, close: () -> Unit, classic: () -> Unit, carStage: 
                 })()
                 </script></body>""")
             if (page != null) web.loadDataWithBaseURL("https://studio.lume.invalid/", page, "text/html", "UTF-8", null)
+            runCatching {
+                web.onResume()
+                web.resumeTimers()
+            }
             web
         })
     LaunchedEffect(bridge) { delay(6000); if (bridge?.ready != true || !hasFrame) fallback() }
@@ -271,6 +275,22 @@ fun StudioPlayer(tv: Boolean, close: () -> Unit, classic: () -> Unit, carStage: 
                 AudioPlayer.currentArtwork.ifEmpty { tr.artworkURL },Modifier.size(258.dp),18.dp,sizePx=520)
         }
     }
+    }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                bridge?.takeIf { !it.closed }?.let { b ->
+                    runCatching {
+                        b.web.onResume()
+                        b.web.resumeTimers()
+                        b.web.evaluateJavascript("window.lumeWake&&lumeWake()", null)
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     DisposableEffect(Unit) {
         AudioSpectrum.acquire()
