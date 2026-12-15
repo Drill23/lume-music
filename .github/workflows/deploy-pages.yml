@@ -46,6 +46,13 @@ jobs:
           export PATH="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1):$PATH"
           python3 scripts/check-downloads.py
 
+          # Keep the phone download on Pages with a fresh URL whenever its bytes change.
+          digest=$(sha256sum docs/downloads/Lume-Music-Android.apk | cut -d' ' -f1)
+          target="downloads/$digest/Lume-Music-Android.apk"
+          mkdir -p "docs/downloads/$digest"
+          cp docs/downloads/Lume-Music-Android.apk "docs/$target"
+          sed -i "s|href=\"downloads/Lume-Music-Android.apk\"|href=\"$target\"|" docs/index.html
+
       - name: Deploy docs to Cloudflare Pages
         if: steps.check.outputs.enabled == 'true'
         uses: cloudflare/wrangler-action@v3
