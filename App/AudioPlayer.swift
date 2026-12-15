@@ -442,6 +442,7 @@ final class AudioPlayer: ObservableObject {
   private func refreshAudioDSP(immediate: Bool) {
     let db = AudioPrefs.normalizeEnabled ? LoudnessMath.gainDb(forLoudnessDb: currentLoudnessDb) : 0
     AudioSpectrum.shared.setOutputGain(db: db, immediate: immediate)
+    AudioSpectrum.shared.setEQGains(LibraryStore.shared.effectiveEQGains)
     skipSilenceOn = AudioPrefs.skipSilenceEnabled
     let smartXf = LibraryStore.shared.crossfadeSeconds < 0
     AudioSpectrum.shared.setSilenceMeasuring(skipSilenceOn || smartXf)
@@ -572,12 +573,14 @@ final class AudioPlayer: ObservableObject {
     }
     cancelFadeOut()
     shouldFadeInNext = false
-    contextTitle = context ?? "Parecidas com \(track.title)"
-    LibraryStore.shared.register(track)
-    queue = [track]
-    originalQueue = [track]
+    var seed = track
+    seed.radioGenre = nil
+    contextTitle = context ?? "Parecidas com \(seed.title)"
+    LibraryStore.shared.register(seed)
+    queue = [seed]
+    originalQueue = [seed]
     currentIndex = 0
-    radioAnchor = track
+    radioAnchor = seed
     explicitStart = true
     startCurrentTrack()
   }
@@ -913,6 +916,9 @@ final class AudioPlayer: ObservableObject {
     LibraryStore.shared.customEQGains = gains
     LibraryStore.shared.soundProfile = .custom
     AudioSpectrum.shared.setEQGains(gains)
+    if let player, fadeInTask == nil, sleepRemainingSeconds == 0 {
+      player.volume = 1.0
+    }
   }
 
   // MARK: - Sleep Timer
@@ -1605,7 +1611,7 @@ final class AudioPlayer: ObservableObject {
       // Crossfade Inteligente: se detectar silêncio/fade-out natural nos últimos 16 s, antecipa a sobreposição.
       let prepared = standbyAsset != nil && standbyTrackId == nextTrackCandidate()?.id
       if prepared, smartXf, rem <= 16, rem > xf, !crossfadeTriggered, canAdvance,
-         let s = AudioSpectrum.shared.silenceSnapshot(), s.age < 0.8, s.run >= 0.75, s.levelDb < -42 {
+         let s = AudioSpectrum.shared.silenceSnapshot(), s.age < 0.8, max(s.quietRun, s.run) >= 0.75, s.levelDb < -42 {
         crossfadeTriggered = true
         shouldFadeInNext = true
         crossfadeDurationActive = min(4.5, max(1.8, rem))
@@ -1893,7 +1899,9 @@ final class AudioPlayer: ObservableObject {
     guard playGen == expectedGen, !Task.isCancelled else { return }
     let store = LibraryStore.shared
     let anchor = radioAnchor ?? track
-    let station = MusicStyle.station(anchor)
+    // Só usa estação ampla (stationBatch) quando a fila veio explicitamente de uma estação/parada de gênero.
+    // Toques em uma música específica usam SEMPRE rádio coerente pela faixa/artista!
+    let station = anchor.radioGenre.flatMap { MusicStyle.station(anchor) == $0 ? $0 : nil }
     let more: [Track]
     if let station {
       more = await SmartRadio.shared.stationBatch(station, anchor: anchor, queue: queue, index: currentIndex,

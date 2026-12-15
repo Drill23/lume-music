@@ -232,7 +232,7 @@ object LibraryStore {
         runCatching {
             userName = appContext.getSharedPreferences("lume_profile", Context.MODE_PRIVATE).getString("userName", "").orEmpty()
         }
-        LumeDNAEngine.init(appContext)
+        scope.launch(kotlinx.coroutines.Dispatchers.Default) { LumeDNAEngine.init(appContext) }
         runCatching {
             val prefs = appContext.getSharedPreferences("lume_lyrics_offsets", Context.MODE_PRIVATE)
             for ((k, v) in prefs.all) {
@@ -398,24 +398,31 @@ object LibraryStore {
 
     fun registerAll(tracks: List<Track>) {
         if (tracks.isEmpty()) return
-        val m = tracksById.toMutableMap()
+        val cur = tracksById
+        var m: MutableMap<String, Track>? = null
         for (t in tracks) {
-            val ex = m[t.id]
-            if (ex == null) m[t.id] = t.copy(radioGenre = null)
-            else {
+            val ex = (m ?: cur)[t.id]
+            if (ex == null) {
+                if (m == null) m = cur.toMutableMap()
+                m[t.id] = t.copy(radioGenre = null)
+            } else {
                 var e = ex
                 if (e.videoId == null && t.videoId != null) e = e.copy(videoId = t.videoId)
                 if (e.artworkURL.isEmpty() && t.artworkURL.isNotEmpty()) e = e.copy(artworkURL = t.artworkURL)
                 if (e.duration <= 0 && t.duration > 0) e = e.copy(duration = t.duration)
                 if (e.album.isEmpty() && t.album.isNotEmpty()) e = e.copy(album = t.album)
-                m[t.id] = e
+                if (e != ex) {
+                    if (m == null) m = cur.toMutableMap()
+                    m[t.id] = e
+                }
             }
         }
-        tracksById = m
+        if (m != null) tracksById = m
     }
 
     fun updateVideoId(videoId: String, trackId: String) {
         val tr = tracksById[trackId] ?: return
+        if (tr.videoId == videoId) return
         tracksById = tracksById + (trackId to tr.copy(videoId = videoId)); save()
     }
 
@@ -776,11 +783,33 @@ object LibraryStore {
         } catch (_: Exception) {}
     }
 
+    /** Keep every user-referenced track intact; drop unbounded transient browse entries above 600 tracks. */
+    internal fun prunedTracks(all: Map<String, Track>, extraKeep: Collection<String> = emptyList()): Map<String, Track> {
+        if (all.size <= 600) return all
+        val keep = HashSet<String>(favoriteIds.size + recentIds.size + downloadedIds.size + playCounts.size + 64)
+        keep.addAll(favoriteIds)
+        keep.addAll(recentIds)
+        keep.addAll(downloadedIds)
+        keep.addAll(playCounts.keys)
+        for (pl in playlists) keep.addAll(pl.trackIds)
+        for (al in savedAlbums) for (tr in al.tracks) keep.add(tr.id)
+        keep.addAll(extraKeep)
+        val filtered = LinkedHashMap<String, Track>(minOf(all.size, keep.size + 16))
+        for ((id, tr) in all) if (id in keep) filtered[id] = tr
+        return filtered
+    }
+
     /** Salva com debounce de 160 ms (como no iOS). Preferências chamam save() direto das telas. */
     fun save() {
         if (!ready) return
+        val activeIds = buildList {
+            com.adriano.lumemusic.audio.AudioPlayer.currentTrack?.id?.let { add(it) }
+            for (t in com.adriano.lumemusic.audio.AudioPlayer.queue) add(t.id)
+            for (t in com.adriano.lumemusic.audio.AudioPlayer.sessionHistory) add(t.id)
+        }
+        val persistedTracks = prunedTracks(tracksById, activeIds)
         val snap = Snapshot(
-            tracksById, favoriteIds, recentIds, playlists, downloadedIds.toList(), searchHistory,
+            persistedTracks, favoriteIds, recentIds, playlists, downloadedIds.toList(), searchHistory,
             visualizerStyle.raw, soundProfile.raw, animatedArtEnabled, autoTranslateLyrics, followedArtists, playCounts,
             seenReleaseIds.toList(), savedAlbums, customEQGains, crossfadeSeconds, offlineMode, autoDownloadFavorites,
             totalListeningSeconds, turntableFinish.raw, vinylEdition.raw, turntable3D, cassetteStyle.raw, introEnabled,

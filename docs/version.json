@@ -1,20 +1,41 @@
 {
-  "versionName": "6.3.1",
-  "build": 41,
+  "versionName": "8.0.6",
+  "build": 74,
   "mandatory": false,
-  "notes": "• Correção no pagamento Pix no Brasil: garante Pix em Real (R$) como padrão no Brasil mesmo com VPN, iCloud Private Relay, Starlink ou IP fora do país, e impede qualquer exibição de valor em dólar (US$) na aba do Pix\n• Correção de sincronia entre aba selecionada, valor exibido e pedidos pendentes no iPhone e no Android\n• Inclui todas as novidades da 6.3.0: pagamento internacional (Cartão, Apple Pay e Google Pay), botão \"Gerar novo código Pix\", Rádios Ao Vivo e tradução completa nos 24 idiomas",
+  "notes": "Fila A seguir mais coerente por música e sub-ritmo, trava rígida de gênero no Radar e em Pop, modo claro/escuro e Palcos em 1 clique na TV e no Windows, equalizador e crossfade reais e otimização de memória e fluidez.",
   "android": {
-    "build": 41,
-    "versionName": "6.3.1",
-    "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-Android.apk",
-    "notes": "• Correção no pagamento Pix no Brasil: garante Pix em Real (R$) como padrão no Brasil mesmo com VPN/Starlink/IP fora do país e impede exibição de valor em dólar (US$) na tela do Pix\n• Correção de sincronia entre aba selecionada, preço e pedido pendente\n• Inclui todas as novidades da 6.3.0: pagamento internacional (Cartão e Google Pay) e botão \"Gerar novo código Pix\"",
+    "build": 74,
+    "versionName": "8.0.6",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.6/Lume-Music-Android.apk",
+    "notes": "Android 8.0.6 (build 74) · Fila A seguir coerente por música e sub-ritmo, Radar aprimorado sem vazamento entre gêneros e equalizador/transição inteligente reais.",
     "mandatory": false
   },
   "ios": {
-    "build": 41,
-    "versionName": "6.3.1",
-    "url": "https://github.com/Drill23/lume-music/releases/latest/download/Lume-Music-iPhone.ipa",
-    "notes": "• Correção no pagamento Pix no Brasil: garante Pix em Real (R$) como padrão no Brasil mesmo com iCloud Private Relay, VPN ou IP fora do país e impede exibição de valor em dólar (US$) na tela do Pix\n• Correção de sincronia do seletor Pix/Cartão quando há pedido pendente\n• Inclui todas as novidades da 6.3.0: pagamento internacional (Cartão e Apple Pay) e botão \"Gerar novo código Pix\"",
+    "build": 74,
+    "versionName": "8.0.6",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.6/Lume-Music-iPhone.ipa",
+    "notes": "iPhone 8.0.6 (build 74) · Fila A seguir coerente por música e sub-ritmo (incluindo Funk Automotivo/Mandelão), Radar sem vazamento de gênero e áudio otimizado.",
     "mandatory": false
+  },
+  "windows": {
+    "build": 74,
+    "versionName": "8.0.6",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.6/Lume-Music-Windows-Instalador.exe",
+    "notes": "Windows 8.0.6 (build 74) · Fila A seguir coerente por faixa e sub-ritmo, modo claro e escuro, Palcos em 1 clique e equalizador/crossfade reais.",
+    "mandatory": false
+  },
+  "firestick": {
+    "versionName": "8.0.6",
+    "build": 74,
+    "mandatory": false,
+    "notes": "Android TV e Fire TV Stick 8.0.6 (build 74) · Muito mais leve e rápido na TV, modo claro e escuro, Palcos em 1 clique, trava rígida de gênero e fila A seguir coerente com a música tocando.",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.6/Lume-Music-FireStick.apk"
+  },
+  "androidTest": {
+    "versionName": "8.0.4",
+    "build": 68,
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.4/Lume-Music-Android-Teste-68.apk",
+    "mandatory": false,
+    "notes": "APK de teste · Instala outro app. Mantenha o original. Fila contínua com mais artistas do gênero escolhido, correções nas recomendações da tela inicial, reserva offline opcional com capas e melhorias de fluidez no player."
   }
 }

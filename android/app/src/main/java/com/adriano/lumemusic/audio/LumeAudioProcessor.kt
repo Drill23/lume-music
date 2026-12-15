@@ -46,6 +46,7 @@ class LumeAudioProcessor : BaseAudioProcessor() {
     private val eqLock = Any()
     private val eqGains = FloatArray(5)
     private val coeffs = DoubleArray(25)          // b0,b1,b2,a1,a2 normalizados por banda
+    private val eqLocal = DoubleArray(25)         // snapshot local na thread de áudio (evita coeficientes rasgados ao arrastar sliders)
     @Volatile private var eqBypass = true
     @Volatile private var eqBoost = false         // algum ajuste de EQ > 0 dB → limitador no teto de -1 dBFS
     private var z1 = Array(8) { DoubleArray(5) }  // por canal, por banda (DF2 transposta)
@@ -57,7 +58,9 @@ class LumeAudioProcessor : BaseAudioProcessor() {
     private var wasWatching = false
     private val ramp = GainRamp()
     private var limiter: PeakLimiter? = null
+    private var limiterDirty = false
     private var work = FloatArray(0)
+    private var shortBuf = ShortArray(0)
     private var monoBuf = FloatArray(0)
     private val ceilingLimited = AudioDsp.dbToLinear(AudioDsp.LIMITER_CEILING_DB).toFloat()
     /** Medidor de silêncio (lido pelo AudioPlayer). */
@@ -135,6 +138,7 @@ class LumeAudioProcessor : BaseAudioProcessor() {
         karaokeLpL = 0f; karaokeLpR = 0f
         karaokeLpAlpha = (1.0 - kotlin.math.exp(-2.0 * PI * 180.0 / max(8000.0, sampleRate.toDouble()))).toFloat()
         limiter = PeakLimiter(sampleRate, channels)
+        limiterDirty = false
         silence.configure(sampleRate)
         return inputAudioFormat
     }
@@ -144,6 +148,7 @@ class LumeAudioProcessor : BaseAudioProcessor() {
         sinceLast = 0
         karaokeLpL = 0f; karaokeLpR = 0f
         limiter?.reset()
+        limiterDirty = false
         silence.reset()
     }
 
@@ -169,16 +174,57 @@ class LumeAudioProcessor : BaseAudioProcessor() {
         inputBuffer.order(order)
         out.order(order)
         val n = frames * ch
+        val watch = watchSilence
+        if (watch != wasWatching) { wasWatching = watch; if (watch) silence.reset() }
+        val karaokeOn = karaokeEnabled && ch >= 2
+        val doAnalysis = analysisActive
+        ramp.setTarget(gainTarget, sampleRate)
+
+        // Fast zero-overhead pass-through when DSP is completely idle and limiter delay line is empty.
+        if (!limiterDirty && eqBypass && !karaokeOn && !watch && !doAnalysis && ramp.isSettled) {
+            val g = ramp.current
+            if (abs(g - 1.0) < 1e-4) {
+                out.put(inputBuffer)
+                out.flip()
+                return
+            }
+            if (is16 && g > 0.0 && g <= 1.0) {
+                if (shortBuf.size < n) shortBuf = ShortArray(n + 4096)
+                val sb = shortBuf
+                val gf = g.toFloat()
+                val inPos = inputBuffer.position()
+                inputBuffer.asShortBuffer().get(sb, 0, n)
+                for (i in 0 until n) {
+                    val v = (sb[i] * gf).roundToInt()
+                    sb[i] = if (v > 32767) 32767 else if (v < -32768) -32768 else v.toShort()
+                }
+                val used = frames * frameBytes
+                out.asShortBuffer().put(sb, 0, n)
+                out.position(used)
+                if (used < size) {
+                    inputBuffer.position(inPos + used)
+                    out.put(inputBuffer)
+                }
+                inputBuffer.position(inPos + size)
+                out.flip()
+                return
+            }
+        }
+
         if (work.size < n) work = FloatArray(n + 8192)
         val w = work
 
-        // 1. leitura para float
-        if (is16) for (i in 0 until n) w[i] = inputBuffer.getShort(base + i * 2) * (1f / 32768f)
-        else for (i in 0 until n) w[i] = inputBuffer.getFloat(base + i * 4)
+        // 1. leitura para float (bulk ShortBuffer copy avoids per-sample ByteBuffer bounds checks on 32-bit ARM)
+        if (is16) {
+            if (shortBuf.size < n) shortBuf = ShortArray(n + 4096)
+            val sb = shortBuf
+            inputBuffer.asShortBuffer().get(sb, 0, n)
+            for (i in 0 until n) w[i] = sb[i] * (1f / 32768f)
+        } else {
+            for (i in 0 until n) w[i] = inputBuffer.getFloat(base + i * 4)
+        }
 
         // 2. silêncio: mede o áudio original (antes de ganho e EQ)
-        val watch = watchSilence
-        if (watch != wasWatching) { wasWatching = watch; if (watch) silence.reset() }
         if (watch) {
             val inv = 1f / ch
             var p = 0
@@ -190,7 +236,6 @@ class LumeAudioProcessor : BaseAudioProcessor() {
         }
 
         // 2.5. Modo Karaokê (Vocal Remover Mid-Side preservando sub-graves <180 Hz)
-        val karaokeOn = karaokeEnabled && ch >= 2
         if (karaokeOn) {
             val alpha = karaokeLpAlpha
             var lpL = karaokeLpL
@@ -213,26 +258,33 @@ class LumeAudioProcessor : BaseAudioProcessor() {
             karaokeLpR = lpR
         }
 
-        // 3. equalizador
-        if (!eqBypass) {
-            for (f in 0 until frames) {
-                for (c in 0 until ch) {
-                    var x = w[f * ch + c].toDouble()
+        // 3. equalizador (copia atômica dos coeficientes sob eqLock)
+        val eqActive = synchronized(eqLock) {
+            if (eqBypass) false else { System.arraycopy(coeffs, 0, eqLocal, 0, 25); true }
+        }
+        if (eqActive) {
+            val cf = eqLocal
+            for (c in 0 until ch) {
+                val z1c = z1[c]
+                val z2c = z2[c]
+                var idx = c
+                for (f in 0 until frames) {
+                    var x = w[idx].toDouble()
                     for (b in 0 until 5) {
                         val o = b * 5
-                        val b0 = coeffs[o]; val b1 = coeffs[o + 1]; val b2 = coeffs[o + 2]; val a1 = coeffs[o + 3]; val a2 = coeffs[o + 4]
-                        val y = b0 * x + z1[c][b]
-                        z1[c][b] = b1 * x - a1 * y + z2[c][b]
-                        z2[c][b] = b2 * x - a2 * y
+                        val b0 = cf[o]; val b1 = cf[o + 1]; val b2 = cf[o + 2]; val a1 = cf[o + 3]; val a2 = cf[o + 4]
+                        val y = b0 * x + z1c[b]
+                        z1c[b] = b1 * x - a1 * y + z2c[b]
+                        z2c[b] = b2 * x - a2 * y
                         x = y
                     }
-                    w[f * ch + c] = x.toFloat()
+                    w[idx] = x.toFloat()
+                    idx += ch
                 }
             }
         }
 
         // 4. análise do espectro (pós-EQ, antes do ganho)
-        val doAnalysis = analysisActive
         if (doAnalysis) {
             if (monoBuf.size < frames) monoBuf = FloatArray(frames + 2048)
             val inv = 1f / ch
@@ -245,8 +297,8 @@ class LumeAudioProcessor : BaseAudioProcessor() {
         }
 
         // 5. ganho do volume igual (com rampa) + limitador
-        ramp.setTarget(gainTarget, sampleRate)
-        lim.ceiling = if (eqBoost || karaokeOn || max(ramp.current, ramp.target) > 1.0 + 1e-4) ceilingLimited else 1f
+        val needsBoostCeiling = eqBoost || karaokeOn || max(ramp.current, ramp.target) > 1.0 + 1e-4
+        lim.ceiling = if (needsBoostCeiling) ceilingLimited else 1f
         if (ramp.isSettled) {
             val g = ramp.current.toFloat()
             if (g != 1f) for (i in 0 until n) w[i] *= g
@@ -257,7 +309,11 @@ class LumeAudioProcessor : BaseAudioProcessor() {
                 for (c in 0 until ch) { w[p] *= g; p++ }
             }
         }
-        lim.process(w, frames)
+        // Only engage the lookahead limiter when boost/EQ/karaoke could exceed 0 dBFS or once already engaged on this stream.
+        if (limiterDirty || needsBoostCeiling || !eqBypass || karaokeOn) {
+            limiterDirty = true
+            lim.process(w, frames)
+        }
 
         // 6. saída
         writeSamples(out, w, n, is16)
@@ -271,6 +327,7 @@ class LumeAudioProcessor : BaseAudioProcessor() {
 
     /** Fim do stream: despeja o atraso (~1 ms) do limitador para não cortar o final da faixa. */
     override fun onQueueEndOfStream() {
+        if (!limiterDirty) return
         val lim = limiter ?: return
         val tail = lim.latencyFrames
         if (tail <= 0) return
@@ -286,8 +343,19 @@ class LumeAudioProcessor : BaseAudioProcessor() {
     }
 
     private fun writeSamples(out: ByteBuffer, w: FloatArray, n: Int, is16: Boolean) {
-        if (is16) for (i in 0 until n) out.putShort((w[i] * 32768f).roundToInt().coerceIn(-32768, 32767).toShort())
-        else for (i in 0 until n) out.putFloat(if (w[i] > 1f) 1f else if (w[i] < -1f) -1f else w[i])
+        if (is16) {
+            if (shortBuf.size < n) shortBuf = ShortArray(n + 4096)
+            val sb = shortBuf
+            for (i in 0 until n) {
+                val v = (w[i] * 32768f).roundToInt()
+                sb[i] = if (v > 32767) 32767 else if (v < -32768) -32768 else v.toShort()
+            }
+            val pos = out.position()
+            out.asShortBuffer().put(sb, 0, n)
+            out.position(pos + n * 2)
+        } else {
+            for (i in 0 until n) out.putFloat(if (w[i] > 1f) 1f else if (w[i] < -1f) -1f else w[i])
+        }
     }
 
     // ---------------- análise ----------------

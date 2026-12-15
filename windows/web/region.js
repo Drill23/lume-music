@@ -34,7 +34,8 @@ function readDesktopLocale() {
   document.documentElement.lang=code;
   document.getElementById('view').dir=code==='ar'?'rtl':'ltr';
   const nav=['Início','Para você','Explorar','Buscar','Biblioteca','Rádios Ao Vivo','Podcasts','Baixadas','Replay'];
-  document.querySelectorAll('.nav-item span').forEach((span,i)=>{if(nav[i])span.textContent=tr(nav[i]);});
+  document.querySelectorAll('.nav-item[data-view] span').forEach((span,i)=>{if(nav[i])span.textContent=tr(nav[i]);});
+  document.querySelectorAll('#navPalcos span, #btnPalcos span').forEach(span=>{span.textContent=tr('Palcos');});
   return {country,code,name,tr,controls,genres,mixes};
 }
 let LocaleUI=readDesktopLocale();

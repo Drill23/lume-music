@@ -294,7 +294,7 @@ struct ExploreView: View {
             let queueTracks = dnaItems.map(\.track)
             ForEach(dnaItems) { item in
               VStack(alignment: .leading, spacing: 2) {
-                TrackRow(track: item.track, queue: queueTracks, continuesList: true)
+                TrackRow(track: item.track, queue: queueTracks, continuesList: false)
                 Text(item.reason)
                   .font(Theme.font(11.5, .medium))
                   .foregroundStyle(Theme.accent)

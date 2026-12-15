@@ -168,11 +168,17 @@ object LyricsService {
     private data class Cand(val bundle: LyricsBundle, val duration: Double?, val score: Double)
 
     private suspend fun search(track: Track, key: String): LyricsBundle? = coroutineScope {
+        // Stage 1A: try exact LRCLIB lookups first (1-2 calls instead of 7 simultaneous requests).
+        val gets = lrclibGetURLs(track)
+        val fast = gets.take(2).map { url -> async { lrclibGet(url, key, track) } }.awaitAll().flatten()
+        fast.filter { it.bundle.synced }.maxByOrNull { it.score }?.let { return@coroutineScope it.bundle }
+
+        // Stage 1B: only hit remaining LRCLIB variants, search and NetEase if fast exact lookup missed synced lyrics.
         val jobs = mutableListOf<kotlinx.coroutines.Deferred<List<Cand>>>()
-        for (url in lrclibGetURLs(track)) jobs.add(async { lrclibGet(url, key, track) })
+        for (url in gets.drop(2)) jobs.add(async { lrclibGet(url, key, track) })
         for (url in lrclibSearchURLs(track)) jobs.add(async { lrclibSearch(url, key, track) })
         jobs.add(async { neteaseLyrics(track, key) })
-        val stage1 = jobs.awaitAll().flatten()
+        val stage1 = fast + jobs.awaitAll().flatten()
         stage1.filter { it.bundle.synced }.maxByOrNull { it.score }?.let { return@coroutineScope it.bundle }
         val lrclibPlain = stage1.filter { !it.bundle.synced }.maxByOrNull { it.score }
 

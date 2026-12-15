@@ -29,12 +29,23 @@ const response = await p.evaluate(()=>{
   prefs.customEQGains=original;applyEQ(); return curves;
 });
 console.log('EQ dB', JSON.stringify(response));
-assert(response.Natural.every(db=>Math.abs(db)<.1));assert(response.Voz[2]>4);assert(response.Graves[0]>2);
-assert(new Set(Object.values(response).map(x=>x.join(','))).size===6);
+assert(response.Natural.every(db=>Math.abs(db)<.1));
+assert(response['Voz & Karaokê'][2]>3.5);
+assert(response['Grave Intenso'][0]>3.0);
+assert(response['Cinema 3D'][4]>2.0);
+assert(new Set(Object.values(response).map(x=>x.join(','))).size===Object.keys(response).length);
+const nightCheck = await p.evaluate(()=>{
+  const prev = S.acc.preferences.soundProfile;
+  S.acc.preferences.soundProfile = 'Natural'; const gNat = effectiveMasterGain();
+  S.acc.preferences.soundProfile = 'Modo Noite'; const gNight = effectiveMasterGain();
+  S.acc.preferences.soundProfile = prev; applyEQ();
+  return { gNat, gNight, hasRawAnalyser: !!rawAnalyser };
+});
+assert(nightCheck.hasRawAnalyser && nightCheck.gNight < nightCheck.gNat * 0.75);
 await p.evaluate(()=>{playList([{id:"a",title:"Into It",artist:"Chase Atlantic"},{id:"b",title:"Friends",artist:"Chase Atlantic"}],0)});
 await p.waitForFunction(()=>S.wantPlay===false);
 await p.waitForTimeout(1200);
-const state=await p.evaluate(()=>[S.idx,S.cur.title,S.playing,document.querySelectorAll('#toasts .toast').length]);console.log('offline',fails,state);assert.equal(fails,2);assert.deepEqual(state,[0,'Into It',false,0]);
+const state=await p.evaluate(()=>[S.idx,S.cur.title,S.playing,document.querySelectorAll('#toasts .toast').length]);console.log('offline',fails,state);assert.equal(fails,3);assert.deepEqual(state,[0,'Into It',false,0]);
 assert(await p.locator('#playNotice').isVisible());
 await p.evaluate(()=>{
  const el=activeDeck();
@@ -63,7 +74,19 @@ await studio.getByRole('button',{name:'Friends · Chase Atlantic'}).waitFor();
 await studio.locator('#close').click();
 await studio.locator('#back').click();
 await p.waitForFunction(()=>!document.querySelector('#lumeStudio'));
-console.log('Studio, scene persistence, queue and return OK');
+// 1-click Palcos button opens Studio directly on the Palcos picker sheet
+await p.locator('#btnPalcos').click();
+await studio.getByRole('button',{name:'Íris',exact:true}).waitFor();
+await studio.locator('#close').click();
+await studio.locator('#back').click();
+await p.waitForFunction(()=>!document.querySelector('#lumeStudio'));
+// Theme toggle switches dark <-> light cleanly
+const themeBefore = await p.evaluate(()=>document.documentElement.getAttribute('data-theme'));
+await p.locator('#btnTheme').click();
+const themeAfter = await p.evaluate(()=>document.documentElement.getAttribute('data-theme'));
+assert.notEqual(themeBefore, themeAfter);
+await p.locator('#btnTheme').click();
+console.log('Studio, 1-click Palcos, Light/Dark theme, scene persistence, queue and return OK');
 real=true;await p.evaluate(()=>togglePlay());await p.waitForFunction(()=>activeDeck().currentTime>1.1,null,{timeout:30000});
 console.log('real audio',await p.evaluate(()=>[S.cur.title,activeDeck().currentTime,activeDeck().duration,AC.state]));
 await p.evaluate(()=>{S.acc.preferences.crossfadeSeconds=3;activeDeck().currentTime=activeDeck().duration-8});

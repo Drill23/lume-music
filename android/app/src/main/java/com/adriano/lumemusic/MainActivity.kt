@@ -25,15 +25,15 @@ class MainActivity : ComponentActivity() {
         UpdateController.configure(this)
         setContent {
             LumeTheme {
-                // Atualização independente do backup e da verificação de licença.
+                // Atualização independente do backup e da verificação de licença (respeita intervalo sem polling agressivo de 60s).
                 LaunchedEffect(Unit) {
                     lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                         UpdateController.resume(this@MainActivity)
                         while (true) {
-                            try { UpdateController.check(force = true) }
+                            try { UpdateController.check(force = false) }
                             catch (e: kotlinx.coroutines.CancellationException) { throw e }
                             catch (_: Exception) {}
-                            delay(60_000L)
+                            delay(30 * 60_000L)
                         }
                     }
                 }

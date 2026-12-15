@@ -23,23 +23,23 @@ final class UpdateService: ObservableObject {
   @Published private(set) var checking = false
 
   private var loop: Task<Void, Never>?
-  private var lastAttempt: TimeInterval = -60
+  private var lastAttempt: TimeInterval = -1800
   private var busy = false
   func checkWhenActive() async {
     guard UIApplication.shared.applicationState == .active,
-          ProcessInfo.processInfo.systemUptime - lastAttempt >= 20 else { return }
+          ProcessInfo.processInfo.systemUptime - lastAttempt >= 1800 else { return }
     _ = await check(manual: false)
   }
   private let defaults = UserDefaults.standard
 
-  /// Inicia a verificação (chamar uma vez ao abrir o app).
+  /// Inicia a verificação (chamar uma vez ao abrir o app; verifica no máximo a cada 30 min em segundo plano).
   func start() {
     guard loop == nil else { return }
     loop = Task { [weak self] in
-      try? await Task.sleep(for: .seconds(2))
+      try? await Task.sleep(for: .seconds(3))
       while !Task.isCancelled {
         await self?.checkWhenActive()
-        try? await Task.sleep(for: .seconds(60))
+        try? await Task.sleep(for: .seconds(1800))
       }
     }
   }
@@ -128,7 +128,8 @@ final class UpdateService: ObservableObject {
     let version = (json["versionName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
     let versionName = (version?.isEmpty == false) ? version! : (build > 0 ? "\(build)" : "nova")
     var notes = ((json["notes"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    if notes.contains("](") || notes.lowercased().contains(".apk") || notes.lowercased().contains(".exe") {
+    let low = notes.lowercased()
+    if ["](", ".apk", ".exe", ".zip", "android", "fire stick", "fire tv", "windows"].contains(where: { low.contains($0) }) {
       notes = "Lume Music " + versionName + " · iPhone"
     }
     return UpdateOffer(build: build, versionName: versionName, url: url, notes: notes, mandatory: (json["mandatory"] as? Bool) ?? false)

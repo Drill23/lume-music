@@ -126,6 +126,8 @@ struct LoudnessProcessor {
 struct SilenceSnapshot {
   /// Segundos CONSECUTIVOS de silêncio (< -50 dBFS) vistos pelo tap até agora; 0 se o último bloco tinha som.
   var run: Double
+  /// Segundos CONSECUTIVOS abaixo de -42 dBFS (fade-out suave para Transição Inteligente).
+  var quietRun: Double
   /// Início/fim (tempo de mídia) do trecho silencioso atual; NaN se o tap não informa o tempo.
   var since: Double
   var end: Double

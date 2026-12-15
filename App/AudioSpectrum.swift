@@ -463,10 +463,12 @@ private final class SpectrumTapContext: @unchecked Sendable {
 
   // Medição de silêncio (estado da thread de áudio; publicado sob `lock`)
   private var silentRun = 0.0
+  private var quietRun = 0.0
   private var silentSince = Double.nan
   private var silentEnd = Double.nan
   private var lastSourceEnd = Double.nan
   private var pubSilentRun = 0.0
+  private var pubQuietRun = 0.0
   private var pubSilentSince = Double.nan
   private var pubSilentEnd = Double.nan
   private var pubLevelDb: Float = -120
@@ -561,7 +563,7 @@ private final class SpectrumTapContext: @unchecked Sendable {
     proc.snap(to: dspFlags[0])
     karaokeLpL = 0; karaokeLpR = 0
     karaokeLpAlpha = Float(1.0 - exp(-2.0 * Double.pi * 180.0 / max(8000.0, sampleRate)))
-    silentRun = 0; silentSince = .nan; silentEnd = .nan; lastSourceEnd = .nan
+    silentRun = 0; quietRun = 0; silentSince = .nan; silentEnd = .nan; lastSourceEnd = .nan
     computeBands()
     recomputeEQCoeffs()
   }
@@ -579,7 +581,7 @@ private final class SpectrumTapContext: @unchecked Sendable {
     os_unfair_lock_lock(lock)
     defer { os_unfair_lock_unlock(lock) }
     guard pubSilenceTime != 0 else { return nil }
-    return SilenceSnapshot(run: pubSilentRun, since: pubSilentSince, end: pubSilentEnd, levelDb: pubLevelDb,
+    return SilenceSnapshot(run: pubSilentRun, quietRun: pubQuietRun, since: pubSilentSince, end: pubSilentEnd, levelDb: pubLevelDb,
                            age: Double(now &- min(now, pubSilenceTime)) / 1e9)
   }
 
@@ -924,8 +926,13 @@ private final class SpectrumTapContext: @unchecked Sendable {
     let dur = Double(n) / sampleRate
     // Salto no tempo de mídia (seek / rebuffer): recomeça a contagem.
     if start.isFinite {
-      if lastSourceEnd.isFinite && abs(start - lastSourceEnd) > 0.1 { silentRun = 0 }
+      if lastSourceEnd.isFinite && abs(start - lastSourceEnd) > 0.1 { silentRun = 0; quietRun = 0 }
       lastSourceEnd = start + dur
+    }
+    if db < -42.0 {
+      quietRun += dur
+    } else {
+      quietRun = 0
     }
     if db < LoudnessMath.silenceDb {
       if silentRun == 0 { silentSince = start }
@@ -938,6 +945,7 @@ private final class SpectrumTapContext: @unchecked Sendable {
     }
     os_unfair_lock_lock(lock)
     pubSilentRun = silentRun
+    pubQuietRun = quietRun
     pubSilentSince = silentSince
     pubSilentEnd = silentEnd
     pubLevelDb = db

@@ -13,8 +13,10 @@ import kotlinx.coroutines.withContext
 import com.adriano.lumemusic.engine.ChartsService
 import com.adriano.lumemusic.engine.DiscNet
 import com.adriano.lumemusic.engine.DiscoveryService
+import com.adriano.lumemusic.engine.dbl
 import com.adriano.lumemusic.engine.get
 import com.adriano.lumemusic.engine.objs
+import com.adriano.lumemusic.engine.str
 import kotlinx.coroutines.withTimeoutOrNull
 import com.adriano.lumemusic.engine.safely
 import kotlinx.coroutines.awaitAll
@@ -140,13 +142,36 @@ object LumeDNAEngine {
 
     fun hasPlayed(track: Track): Boolean = hasPlayed(track, fingerprint(track))
 
-    private fun hasPlayed(track: Track, fp: String): Boolean {
+    private fun hasPlayed(track: Track, fp: String, includeSession: Boolean = true): Boolean {
         if ((LibraryStore.playCounts[track.id] ?: 0) > 0) return true
         if (track.id in LibraryStore.recentIds) return true
         if (AudioPlayer.currentTrack?.id == track.id) return true
         synchronized(persisted) { if (fp in persisted) return true }
-        synchronized(sessionSkipped) { if (fp in sessionSkipped) return true }
+        if (includeSession) synchronized(sessionSkipped) { if (fp in sessionSkipped) return true }
         return false
+    }
+
+    private suspend fun searchCatalog(query: String, timeoutSec: Long = 5): List<Track> {
+        val dz = DiscNet.json("https://api.deezer.com/search?q=" + DiscNet.enc(query) + "&limit=24", timeoutSec)
+        val dzTracks = if (dz != null && !DiscNet.isDeezerRateLimited(dz)) {
+            dz["data"].objs().mapNotNull { DiscoveryService.deezerTrack(it, query) }
+        } else emptyList()
+        if (dzTracks.isNotEmpty()) return dzTracks
+        val country = RegionService.appleCountry()
+        val itunes = DiscNet.json("https://itunes.apple.com/search?term=" + DiscNet.enc(query) + "&entity=song&country=$country&limit=25", timeoutSec)
+        return itunes["results"].objs().mapNotNull { r ->
+            val title = r["trackName"].str() ?: return@mapNotNull null
+            val artist = r["artistName"].str() ?: return@mapNotNull null
+            val art = (r["artworkUrl100"].str() ?: "").replace("100x100bb", "600x600bb")
+            newTrack(
+                title = title,
+                artist = artist,
+                album = r["collectionName"].str() ?: "",
+                duration = (r["trackTimeMillis"].dbl() ?: 0.0) / 1000.0,
+                artworkURL = art,
+                sourceService = "iTunes",
+            )
+        }
     }
 
     fun markShownInRound(tracks: List<Track>) {
@@ -546,31 +571,63 @@ object LumeDNAEngine {
             else -> genre.id
         }
         // Keep home previews separate from the larger single-genre pool.
-        val count = if (mixing) 2 else 3
-        val artists = MusicStyle.radarArtists(style, seedOffset * 3).take(count)
-        val queries = artists + deepQueries(genre.id, subgenre, seedOffset).take(count - artists.size)
+        val count = if (mixing) 2 else 4
+        val artists = MusicStyle.radarArtists(style, seedOffset * count).take(count)
+        val queries = (artists + deepQueries(genre.id, subgenre, seedOffset).take(maxOf(0, count - artists.size))).distinct()
+        val budgetMs = if (mixing) 4_200L else 5_200L
         val pool = coroutineScope {
-            // A slow provider must not exhaust the chart on the third spin.
-            // Use separate catalogs, saving capacity on the playback host.
-            val jobs = queries.distinct().mapIndexed { index, q -> async {
+            // Balance YouTube Music (ready videoIds for instant playback) and catalog searches
+            // (Deezer with iTunes fallback) plus the validated genre chart.
+            val jobs = queries.mapIndexed { index, q -> async {
                 safely(emptyList()) {
-                    withTimeoutOrNull(2_800) {
-                        if (index == 0) MusicEngine.searchSongs(q, 16)
-                        else DiscNet.json("https://api.deezer.com/search?q=" + DiscNet.enc(q) + "&limit=24", 3)
-                            .get("data").objs().mapNotNull { DiscoveryService.deezerTrack(it, q) }
+                    withTimeoutOrNull(budgetMs) {
+                        if (index < (if (mixing) 1 else 2)) MusicEngine.searchSongs(q, 18)
+                        else searchCatalog(q, 5)
                     }.orEmpty()
                 }
             } }.toMutableList()
             if (!mixing) jobs += async {
                 safely(emptyList()) {
-                    withTimeoutOrNull(2_800) { ChartsService.genreSongs(genre) }.orEmpty()
+                    withTimeoutOrNull(budgetMs) { ChartsService.genreSongs(genre) }.orEmpty()
                         .mapNotNull { MusicStyle.chartTrack(it, genre.id, subgenre) }
                 }
             }
             jobs.awaitAll().flatten()
-        }
+        }.toMutableList()
+
         // Prefer an existing playback ID over a duplicate with only catalog metadata.
-        val ranked = rankAndFilter(pool.sortedBy { it.videoId == null }, genre, subgenre, seedOffset, limit)
+        var ranked = rankAndFilter(pool.sortedBy { it.videoId == null }, genre, subgenre, seedOffset, limit)
+
+        // Automatic fallback pass: if slow network, Deezer throttling or a large user history
+        // left too few unheard tracks, fetch deeper artist slices before ever returning empty.
+        val targetMin = minOf(if (mixing) 6 else 12, limit)
+        if (ranked.size < targetMin) {
+            val extraArtists = MusicStyle.radarArtists(style, (seedOffset + 1) * count + 2).filterNot { it in queries }.take(2)
+            val extraDeep = deepQueries(genre.id, subgenre, seedOffset + 1).filterNot { it in queries }.take(1)
+            val extraQueries = (extraArtists + extraDeep).distinct()
+            if (extraQueries.isNotEmpty()) {
+                val extra = coroutineScope {
+                    extraQueries.mapIndexed { idx, q -> async {
+                        safely(emptyList()) {
+                            withTimeoutOrNull(5_500L) {
+                                if (idx == 0) MusicEngine.searchSongs(q, 20) else searchCatalog(q, 5)
+                            }.orEmpty()
+                        }
+                    } }.awaitAll().flatten()
+                }
+                if (extra.isNotEmpty()) {
+                    pool += extra
+                    ranked = rankAndFilter(pool.sortedBy { it.videoId == null }, genre, subgenre, seedOffset, limit)
+                }
+            }
+        }
+        // If spinning many rounds in one session exhausted sessionSkipped while truly unheard tracks exist,
+        // recycle only session-skipped items (never truly played tracks).
+        if (ranked.size < minOf(4, limit) && pool.isNotEmpty()) {
+            val relaxed = rankAndFilter(pool.sortedBy { it.videoId == null }, genre, subgenre, seedOffset, limit, includeSession = false)
+            if (relaxed.size > ranked.size) ranked = relaxed
+        }
+
         // Search and chart tracks must enter the same station queue. The mix has no station lock.
         val result = if (mixing) ranked else ranked.map { item ->
             item.copy(track = item.track.copy(radioGenre = MusicStyle.station(item.track)))
@@ -671,6 +728,7 @@ object LumeDNAEngine {
         subgenre: SertanejoSubgenre,
         seedOffset: Int,
         limit: Int,
+        includeSession: Boolean = true,
     ): List<DNADiscoveryItem> {
         val favArtists = (LibraryStore.favoriteIds.mapNotNull { LibraryStore.tracksById[it] }.map { normalizeText(LibraryStore.mainArtist(it.artist)) } +
             LibraryStore.followedArtists.map { normalizeText(it) }).toSet()
@@ -686,7 +744,7 @@ object LumeDNAEngine {
             val lowTitle = normalizeText(tr.title)
             if (lowTitle.contains("1 hora") || lowTitle.contains("playlist") || lowTitle.contains("megamix") || lowTitle.contains("top 50")) return@forEachIndexed
             val fp = fingerprint(tr)
-            if (fp in seenFp || hasPlayed(tr, fp)) return@forEachIndexed
+            if (fp in seenFp || hasPlayed(tr, fp, includeSession)) return@forEachIndexed
 
             val (allowed, exactMatch) = checkGenreLock(tr, genre.id, subgenre)
             val chartFunk = genre.id == "funk_br" && tr.radioGenre == genre.id &&

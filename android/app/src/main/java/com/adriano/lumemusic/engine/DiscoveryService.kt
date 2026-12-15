@@ -32,6 +32,8 @@ object DiscoveryService {
     private val albumsMemo = ConcurrentHashMap<Long, List<AlbumShowcase>>()
     @Volatile private var memoryFeed: DiscoverFeed? = null
     @Volatile private var memoryFeedRegion: String? = null
+    @Volatile var isTv: Boolean = false
+    @Volatile private var deezerQuotaUntilMs: Long = 0L
 
     /** O feed é por país: cada região tem o seu arquivo (trocar de país nunca mostra o feed do país antigo). Os nomes dos campos
      *  antigos (topBrazil, brazilReleases…) foram mantidos por compatibilidade; hoje significam "do país da pessoa". */
@@ -255,11 +257,12 @@ object DiscoveryService {
         // Sem reserva de outro país, para o rótulo do país ser verdadeiro.
         val tracks = fetchYTMTrending(cc)
         if (tracks.isEmpty()) return@coroutineScope emptyList()
-        val upgrades = tracks.mapIndexedNotNull { i, t ->
-            if (ArtworkResolver.needsUpgrade(t.artworkURL)) async { i to ArtworkResolver.albumCover(t.title, t.artist, t.album) } else null
-        }.awaitAll()
         val mutable = tracks.toMutableList()
-        for ((i, url) in upgrades) if (url != null) mutable[i] = mutable[i].copy(artworkURL = url)
+        val pending = tracks.mapIndexedNotNull { i, t -> if (ArtworkResolver.needsUpgrade(t.artworkURL)) i to t else null }
+        for (slice in pending.chunked(4)) {
+            val upgrades = slice.map { (i, t) -> async { i to ArtworkResolver.albumCover(t.title, t.artist, t.album) } }.awaitAll()
+            for ((i, url) in upgrades) if (url != null) mutable[i] = mutable[i].copy(artworkURL = url)
+        }
         mutable
     }
 
@@ -305,7 +308,7 @@ object DiscoveryService {
     private suspend fun buildNewReleases(worldArtists: List<ArtistInfo>, apple: List<AlbumShowcase>): List<AlbumShowcase> {
         val cutoff = dayString(120)
         val today = dayString(0)
-        val pairs = worldArtists.take(14).mapNotNull { a -> a.deezerId?.let { it to a.name } }
+        val pairs = worldArtists.take(if (isTv) 6 else 14).mapNotNull { a -> a.deezerId?.let { it to a.name } }
         val deezer = recentForArtists(pairs)
         val recent = (deezer + apple).filter { (it.releaseDate ?: "") >= cutoff && (it.releaseDate ?: "") <= today }
         return dedupe(recent).sortedByDescending { it.releaseDate ?: "" }.take(40)
@@ -316,7 +319,7 @@ object DiscoveryService {
      * Outros países: álbuns recentes dos artistas da parada local + os álbuns mais ouvidos na loja do país.
      */
     private suspend fun buildLocalReleases(brazilArtists: List<ArtistInfo>, apple: List<AlbumShowcase>, cc: String): List<AlbumShowcase> {
-        val pairs = brazilArtists.take(16).mapNotNull { a -> a.deezerId?.let { it to a.name } }
+        val pairs = brazilArtists.take(if (isTv) 8 else 16).mapNotNull { a -> a.deezerId?.let { it to a.name } }
         val deezer = recentForArtists(pairs)
         val cutoffDz = dayString(150)
         val cutoffAp = dayString(90)
@@ -339,8 +342,10 @@ object DiscoveryService {
 
     private suspend fun recentForArtists(artists: List<Pair<Long, String>>): List<AlbumShowcase> = coroutineScope {
         val result = mutableListOf<AlbumShowcase>()
-        for (slice in artists.chunked(8)) {
+        for (slice in artists.chunked(3)) {
+            if (System.currentTimeMillis() < deezerQuotaUntilMs) break
             result += slice.map { (id, name) -> async { recentAlbums(id, name) } }.awaitAll().flatten()
+            kotlinx.coroutines.delay(120L)
         }
         result
     }
@@ -348,12 +353,17 @@ object DiscoveryService {
     private suspend fun recentAlbums(artistId: Long, artistName: String): List<AlbumShowcase> {
         albumsMemo[artistId]?.let { return it }
         val r = artistAlbums(artistId, artistName, 40)
-        albumsMemo[artistId] = r
+        if (r.isNotEmpty()) albumsMemo[artistId] = r
         return r
     }
 
     private suspend fun artistAlbums(id: Long, artistName: String, limit: Int): List<AlbumShowcase> {
+        if (System.currentTimeMillis() < deezerQuotaUntilMs) return emptyList()
         val obj = DiscNet.json("https://api.deezer.com/artist/$id/albums?limit=$limit") ?: return emptyList()
+        if (DiscNet.isDeezerRateLimited(obj)) {
+            deezerQuotaUntilMs = System.currentTimeMillis() + 15_000L
+            return emptyList()
+        }
         return obj["data"].objs().mapNotNull { deezerAlbum(it, artistName) }
     }
 

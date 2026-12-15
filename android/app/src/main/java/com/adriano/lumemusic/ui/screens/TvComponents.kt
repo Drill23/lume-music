@@ -192,12 +192,120 @@ class TvAccent(val a: Color, val b: Color, val glow: Color, val deep: Color) {
 
 val LocalTvAccent = compositionLocalOf { TvAccent.Warm }
 
-/** Vidro: preenchimento translúcido + filete claro no alto (só desenho, não mexe no tamanho). */
-fun Modifier.tvGlass(shape: Shape, fill: Float = 0.08f, edge: Float = 0.14f): Modifier =
-    this
-        .background(Color.White.copy(fill), shape)
-        // 8.0.1 · aro aceso no alto-esquerda, some no meio e volta fraco embaixo (luz de cima, como o player).
-        .border(1.dp, Brush.linearGradient(0f to Color.White.copy(edge * 1.25f), 0.45f to Color.White.copy(edge * 0.22f), 1f to Color.White.copy(edge * 0.5f)), shape)
+/** Resolve se a interface da TV deve usar o tema escuro ("dark", "light" ou "auto"). */
+fun resolveTvDark(preference: String, systemDark: Boolean): Boolean = when (preference) {
+    "dark" -> true
+    "light" -> false
+    else -> systemDark
+}
+
+/** Paleta da TV para Modo Escuro e Modo Claro (alto contraste a 3 m de distância; capas e palcos mantêm suas cores). */
+@Immutable
+class TvPalette(
+    val isDark: Boolean,
+    val bg: Color,
+    val bgTop: Color,
+    val solidBg: Color,
+    val railBg: Color,
+    val railBgOpen: Color,
+    val surface: Color,
+    val cardTop: Color,
+    val cardBottom: Color,
+    val ink: Color,
+    val inkMuted: Color,
+    val inkSubtle: Color,
+    val glassBase: Color,
+    val glassFillScale: Float,
+    val glassEdgeScale: Float,
+    val rowIdle: Color,
+    val rowFocused: Color,
+    val scrim: Color,
+    val focusRingLight: Brush?,
+    val focusGlowLight: Color?,
+    val primaryBgLight: Brush?,
+    val onPrimary: Color,
+    val accentInkLight: Color?,
+    val statusOk: Color,
+    val statusWarn: Color,
+    val divider: Color,
+) {
+    companion object {
+        val Dark = TvPalette(
+            isDark = true,
+            bg = Color(0xFF0B090F),
+            bgTop = Color(0xFF1D1520),
+            solidBg = Color(0xFF071321),
+            railBg = Color(0xD60E1015),
+            railBgOpen = Color(0xFF0E1015),
+            surface = Color(0xFF16192D),
+            cardTop = Color(0xF01B1D23),
+            cardBottom = Color(0xEF111317),
+            ink = Color.White,
+            inkMuted = Color.White.copy(0.77f),
+            inkSubtle = Color.White.copy(0.58f),
+            glassBase = Color.White,
+            glassFillScale = 1f,
+            glassEdgeScale = 1f,
+            rowIdle = Color.White.copy(0.05f),
+            rowFocused = Color.White.copy(0.17f),
+            scrim = Color.Black.copy(0.62f),
+            focusRingLight = null,
+            focusGlowLight = null,
+            primaryBgLight = null,
+            onPrimary = Theme.onPrism,
+            accentInkLight = null,
+            statusOk = Theme.mint,
+            statusWarn = Theme.peach,
+            divider = Color.White.copy(0.12f),
+        )
+        val Light = TvPalette(
+            isDark = false,
+            bg = Color(0xFFEAF2FA),
+            bgTop = Color(0xFFF7FAFF),
+            solidBg = Color(0xFFEDF4FA),
+            railBg = Color(0xEBF3F8FD),
+            railBgOpen = Color(0xFFF8FBFF),
+            surface = Color(0xFFFFFFFF),
+            cardTop = Color(0xFAFFFFFF),
+            cardBottom = Color(0xF5F4F8FD),
+            ink = Color(0xFF13263E),
+            inkMuted = Color(0xFF3A5068),
+            inkSubtle = Color(0xFF4F667E),
+            glassBase = Color(0xFF13263E),
+            glassFillScale = 0.85f,
+            glassEdgeScale = 1.15f,
+            rowIdle = Color(0xCCFFFFFF),
+            rowFocused = Color(0xFFFFFFFF),
+            scrim = Color(0x660E1D30),
+            focusRingLight = Brush.sweepGradient(listOf(Color(0xFF13263E), Color(0xFFB22E63), Color(0xFF13263E), Color(0xFF0D6B62), Color(0xFF13263E))),
+            focusGlowLight = Color(0xFF13263E),
+            primaryBgLight = Brush.horizontalGradient(listOf(Color(0xFF13263E), Color(0xFF213F63))),
+            onPrimary = Color.White,
+            accentInkLight = Color(0xFF0B5F57),
+            statusOk = Color(0xFF0B6851),
+            statusWarn = Color(0xFFA63E12),
+            divider = Color(0xFF13263E).copy(0.12f),
+        )
+    }
+}
+
+val LocalTvPalette = staticCompositionLocalOf { TvPalette.Dark }
+
+/** Vidro adaptável ao tema: translúcido no escuro, fosco claro no modo claro. */
+fun Modifier.tvGlass(shape: Shape, fill: Float = 0.08f, edge: Float = 0.14f): Modifier = composed {
+    val tv = LocalTvPalette.current
+    if (tv.isDark) {
+        this
+            .background(Color.White.copy(fill), shape)
+            .border(1.dp, Brush.linearGradient(0f to Color.White.copy(edge * 1.25f), 0.45f to Color.White.copy(edge * 0.22f), 1f to Color.White.copy(edge * 0.5f)), shape)
+    } else {
+        val bg = if (fill <= 0.001f) Color.Transparent else Color.White.copy((0.72f + fill * 1.4f).coerceAtMost(0.96f))
+        val borderAlpha = (edge * 1.15f).coerceIn(0.08f, 0.30f)
+        this
+            .background(bg, shape)
+            .border(1.dp, tv.glassBase.copy(borderAlpha), shape)
+    }
+}
 
 /** Brilho de vidro na metade de cima (botões e chips com cor). */
 private val TopSheen = Brush.verticalGradient(0f to Color.White.copy(0.24f), 0.55f to Color.White.copy(0f))
@@ -233,11 +341,18 @@ internal class TvNav(
     val pair: () -> Unit,
     val disconnect: () -> Unit,
     val exitTv: (() -> Unit)?,
+    val openPalcos: () -> Unit = openNowPlaying,
 )
 
 internal fun TvNav.play(track: Track, list: List<Track>, context: String) {
     AudioPlayer.shuffleEnabled = false
     AudioPlayer.play(track, list, context)
+    openNowPlaying()
+}
+
+internal fun TvNav.playSingle(track: Track, fallbackList: List<Track> = emptyList(), context: String? = null) {
+    AudioPlayer.shuffleEnabled = false
+    AudioPlayer.playSingle(track.copy(radioGenre = null), fallbackList, context)
     openNowPlaying()
 }
 
@@ -267,19 +382,27 @@ fun TvFocusState.dimAlpha(): State<Float> = animateFloatAsState(if (focused) 1f 
  * O contorno é desenhado por cima da arte, sem alterar os limites usados pelo controle.
  */
 fun Modifier.tvFocusVisual(shape: Shape, state: TvFocusState): Modifier = composed {
-    val ring = if (state.focused) 1f else 0f
     val acc = LocalTvAccent.current
-    val sweep = acc.ring
-    val glow = acc.glow
+    val tv = LocalTvPalette.current
+    val sweep = tv.focusRingLight ?: acc.ring
+    val glowColor = remember(acc.glow, tv.isDark) { tv.focusGlowLight ?: lerp(Color.White, acc.glow, 0.4f) }
+    val a1 = if (tv.isDark) 0.14f else 0.18f
+    val a2 = if (tv.isDark) 0.07f else 0.09f
     this
-        .drawWithContent {
-            val r = ring
-            val outline = if (r > 0.01f) shape.createOutline(size, layoutDirection, this) else null
-            if (outline != null) {
-                for (i in 1..2) drawOutline(outline, color = lerp(Color.White, glow, 0.4f), alpha = r * 0.14f / i, style = Stroke(width = (6.dp * i).toPx()))
+        .drawWithCache {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val s1 = Stroke(width = 6.dp.toPx())
+            val s2 = Stroke(width = 12.dp.toPx())
+            val sRing = Stroke(width = 2.5.dp.toPx())
+            onDrawWithContent {
+                val focused = state.focused
+                if (focused) {
+                    drawOutline(outline, color = glowColor, alpha = a1, style = s1)
+                    drawOutline(outline, color = glowColor, alpha = a2, style = s2)
+                }
+                drawContent()
+                if (focused) drawOutline(outline, brush = sweep, alpha = 1f, style = sRing)
             }
-            drawContent()
-            if (outline != null) drawOutline(outline, brush = sweep, alpha = r, style = Stroke(width = 2.5.dp.toPx()))
         }
 }
 
@@ -327,7 +450,7 @@ fun TvText(
     text: String,
     size: Float,
     weight: FontWeight = FontWeight.Normal,
-    color: Color = Color.White,
+    color: Color = LocalTvPalette.current.ink,
     modifier: Modifier = Modifier,
     maxLines: Int = 1,
     align: TextAlign? = null,
@@ -346,18 +469,27 @@ fun TvText(
 @Composable
 fun TvPageHeader(title: String, subtitle: String? = null, modifier: Modifier = Modifier, icon: String? = null) {
     val acc = LocalTvAccent.current
+    val tv = LocalTvPalette.current
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         if (icon != null) {
             Box(
                 Modifier.size(50.dp).clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(acc.glow.copy(0.30f), acc.deep.copy(0.55f))))
-                    .border(1.dp, Brush.verticalGradient(listOf(acc.a.copy(0.55f), acc.a.copy(0.10f))), CircleShape),
+                    .background(
+                        if (tv.isDark) Brush.linearGradient(listOf(acc.glow.copy(0.30f), acc.deep.copy(0.55f)))
+                        else Brush.linearGradient(listOf(Color.White, Color(0xFFE3EEF8)))
+                    )
+                    .border(
+                        1.dp,
+                        if (tv.isDark) Brush.verticalGradient(listOf(acc.a.copy(0.55f), acc.a.copy(0.10f)))
+                        else Brush.verticalGradient(listOf(tv.ink.copy(0.18f), tv.ink.copy(0.08f))),
+                        CircleShape,
+                    ),
                 contentAlignment = Alignment.Center,
-            ) { Icon(sf(icon), null, tint = acc.a, modifier = Modifier.size(24.dp)) }
+            ) { Icon(sf(icon), null, tint = tv.accentInkLight ?: acc.a, modifier = Modifier.size(24.dp)) }
         }
         Column(Modifier.weight(1f)) {
-            TvText(title, 37f, FontWeight.SemiBold, Color.White, Modifier.fillMaxWidth())
-            if (subtitle != null) TvText(subtitle, 18f, FontWeight.Medium, Color.White.copy(0.77f), Modifier.fillMaxWidth())
+            TvText(title, 37f, FontWeight.SemiBold, tv.ink, Modifier.fillMaxWidth())
+            if (subtitle != null) TvText(subtitle, 18f, FontWeight.Medium, tv.inkMuted, Modifier.fillMaxWidth())
         }
     }
 }
@@ -371,26 +503,29 @@ fun TvButton(
     icon: String? = null,
     primary: Boolean = false,
     focusRequester: FocusRequester? = null,
+    horizontalPadding: Dp = 22.dp,
     onClick: () -> Unit,
 ) {
     val st = rememberTvFocusState()
     val dim = if (st.focused) 1f else 0.88f
     val shape = RoundedCornerShape(50)
     val acc = LocalTvAccent.current
+    val tv = LocalTvPalette.current
+    val primaryBg = tv.primaryBgLight ?: acc.pill
     Box(
         modifier
             .height(48.dp)
             .tvFocusable(shape, st, focusRequester, onClick)
             .clip(shape)
             .then(
-                if (primary) Modifier.background(acc.pill).background(TopSheen)
+                if (primary) Modifier.background(primaryBg).then(if (tv.isDark) Modifier.background(TopSheen) else Modifier)
                 else Modifier.tvGlass(shape, if (st.focused) 0.16f else 0.08f)
             )
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = horizontalPadding),
         contentAlignment = Alignment.Center,
     ) {
         Row(Modifier.graphicsLayer { alpha = dim }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val fg = if (primary) Theme.onPrism else Color.White
+            val fg = if (primary) tv.onPrimary else tv.ink
             if (icon != null) Icon(sf(icon), null, tint = fg, modifier = Modifier.size(24.dp))
             TvText(label, 19f, FontWeight.SemiBold, fg, Modifier.weight(1f, fill = false))
         }
@@ -405,21 +540,23 @@ fun TvIconButton(
     size: Dp = 52.dp,
     iconSize: Dp = 26.dp,
     primary: Boolean = false,
-    tint: Color = Color.White,
+    tint: Color = LocalTvPalette.current.ink,
     focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
 ) {
     val st = rememberTvFocusState()
     val dim = if (st.focused) 1f else 0.88f
+    val tv = LocalTvPalette.current
+    val primaryBg = tv.primaryBgLight ?: LocalTvAccent.current.pill
     Box(
         modifier
             .size(size)
             .tvFocusable(CircleShape, st, focusRequester, onClick)
             .clip(CircleShape)
-            .then(if (primary) Modifier.background(LocalTvAccent.current.pill).background(TopSheen) else Modifier.tvGlass(CircleShape, if (st.focused) 0.16f else 0.08f)),
+            .then(if (primary) Modifier.background(primaryBg).then(if (tv.isDark) Modifier.background(TopSheen) else Modifier) else Modifier.tvGlass(CircleShape, if (st.focused) 0.16f else 0.08f)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(sf(icon), desc, tint = if (primary) Theme.onPrism else tint, modifier = Modifier.size(iconSize).graphicsLayer { alpha = dim })
+        Icon(sf(icon), desc, tint = if (primary) tv.onPrimary else tint, modifier = Modifier.size(iconSize).graphicsLayer { alpha = dim })
     }
 }
 
@@ -438,18 +575,20 @@ fun TvChip(
     val dim = if (st.focused) 1f else 0.88f
     val shape = RoundedCornerShape(14.dp)
     val showLabel = !compact || selected
+    val tv = LocalTvPalette.current
+    val selectedBg = tv.primaryBgLight ?: LocalTvAccent.current.pill
     Row(
         modifier
             .height(40.dp)
             .tvFocusable(shape, st, focusRequester, onClick)
             .clip(shape)
-            .then(if (selected) Modifier.background(LocalTvAccent.current.pill).background(TopSheen) else Modifier.tvGlass(shape, if (st.focused) 0.15f else 0.07f, 0.12f))
+            .then(if (selected) Modifier.background(selectedBg).then(if (tv.isDark) Modifier.background(TopSheen) else Modifier) else Modifier.tvGlass(shape, if (st.focused) 0.15f else 0.07f, 0.12f))
             .padding(horizontal = if (showLabel) 18.dp else 12.dp)
             .graphicsLayer { alpha = dim },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val fg = if (selected) Theme.onPrism else Color.White
+        val fg = if (selected) tv.onPrimary else tv.ink
         if (icon != null) Icon(sf(icon), label, tint = fg, modifier = Modifier.size(22.dp))
         if (showLabel) TvText(label, 18f, FontWeight.SemiBold, fg, Modifier.widthIn(max = 220.dp))
     }
@@ -503,15 +642,16 @@ fun TvPoster(
             if (badge > 0.01f) {
                 Box(
                     Modifier.align(Alignment.BottomEnd).padding(8.dp).size(34.dp)
-                        .graphicsLayer { alpha = badge; val k = 0.8f + 0.2f * badge; scaleX = k; scaleY = k }
-                        .shadow(8.dp, CircleShape).clip(CircleShape).background(acc.pill).background(TopSheen),
+                        .clip(CircleShape).background(acc.pill).background(TopSheen)
+                        .border(1.dp, Color.Black.copy(0.28f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) { Icon(sf(if (playing) "waveform" else "play.fill"), null, tint = Theme.onPrism, modifier = Modifier.size(17.dp)) }
             }
         }
         Column(Modifier.padding(top = 8.dp).graphicsLayer { alpha = dim }) {
-            TvText(title, 18f, FontWeight.Bold, Color.White, Modifier.fillMaxWidth())
-            TvText(subtitle.ifBlank { " " }, 15f, FontWeight.Normal, Color.White.copy(0.7f), Modifier.fillMaxWidth())
+            val tv = LocalTvPalette.current
+            TvText(title, 18f, FontWeight.Bold, tv.ink, Modifier.fillMaxWidth())
+            TvText(subtitle.ifBlank { " " }, 15f, FontWeight.Normal, tv.inkMuted, Modifier.fillMaxWidth())
         }
     }
 }
@@ -530,6 +670,8 @@ fun TvTrackRow(
     val st = rememberTvFocusState()
     val dim = if (st.focused) 1f else 0.88f
     val shape = RoundedCornerShape(24.dp)
+    val tv = LocalTvPalette.current
+    val acc = LocalTvAccent.current
     Row(
         modifier
             .fillMaxWidth()
@@ -537,8 +679,12 @@ fun TvTrackRow(
             .tvFocusable(shape, st, focusRequester, onClick)
             .clip(shape)
             .then(
-                if (playing) Modifier.background(Brush.horizontalGradient(listOf(LocalTvAccent.current.glow.copy(0.20f), Color.White.copy(0.05f))))
-                else if (st.focused) Modifier.tvGlass(shape, .17f, .32f) else Modifier.background(Color.White.copy(.049f))
+                when {
+                    playing && tv.isDark -> Modifier.background(Brush.horizontalGradient(listOf(acc.glow.copy(0.20f), Color.White.copy(0.05f))))
+                    playing -> Modifier.background(Brush.horizontalGradient(listOf(Color(0xFFD8EFEA), Color(0xF0FFFFFF)))).border(1.dp, Color(0xFF0B5F57).copy(0.28f), shape)
+                    st.focused -> Modifier.tvGlass(shape, .17f, .32f)
+                    else -> Modifier.background(tv.rowIdle).then(if (!tv.isDark) Modifier.border(1.dp, tv.divider, shape) else Modifier)
+                }
             )
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -546,34 +692,36 @@ fun TvTrackRow(
     ) {
         if (index != null || playing) {
             Box(Modifier.width(30.dp), contentAlignment = Alignment.Center) {
-                if (playing) Icon(sf("waveform"), null, tint = LocalTvAccent.current.glow, modifier = Modifier.size(22.dp))
-                else TvText(index.toString(), 17f, FontWeight.Medium, Color.White.copy(0.5f), align = TextAlign.Center)
+                if (playing) Icon(sf("waveform"), null, tint = tv.accentInkLight ?: acc.glow, modifier = Modifier.size(22.dp))
+                else TvText(index.toString(), 17f, FontWeight.Medium, tv.inkSubtle, align = TextAlign.Center)
             }
         }
         ArtworkImage(track.artworkURL, Modifier.size(44.dp), 10.dp, sizePx = 132)
         Column(Modifier.weight(1f).graphicsLayer { alpha = dim }, verticalArrangement = Arrangement.Center) {
-            TvText(track.title, 20f, FontWeight.Bold, Color.White, Modifier.fillMaxWidth())
-            TvText(track.artist.ifBlank { " " }, 16f, FontWeight.Normal, Color.White.copy(0.65f), Modifier.fillMaxWidth())
+            TvText(track.title, 20f, FontWeight.Bold, tv.ink, Modifier.fillMaxWidth())
+            TvText(track.artist.ifBlank { " " }, 16f, FontWeight.Normal, tv.inkMuted, Modifier.fillMaxWidth())
         }
         if (showDuration && track.formattedDuration.isNotEmpty()) {
-            TvText(track.formattedDuration, 16f, FontWeight.Medium, Color.White.copy(0.55f), Modifier.width(52.dp), align = TextAlign.End)
+            TvText(track.formattedDuration, 16f, FontWeight.Medium, tv.inkSubtle, Modifier.width(52.dp), align = TextAlign.End)
         }
     }
 }
 
 @Composable
 internal fun TvShelfMarker() {
-    Box(Modifier.width(4.dp).height(22.dp).clip(RoundedCornerShape(50)).background(LocalTvAccent.current.brushV))
+    val tv = LocalTvPalette.current
+    Box(Modifier.width(4.dp).height(22.dp).clip(RoundedCornerShape(50)).background(tv.primaryBgLight ?: LocalTvAccent.current.brushV))
 }
 
 /** Título de seção + fileira horizontal de cartões. */
 @Composable
 fun TvShelf(title: String, subtitle: String? = null, content: LazyListScope.() -> Unit) {
+    val tv = LocalTvPalette.current
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TvShelfMarker()
-            TvText(title, 24f, FontWeight.ExtraBold, Color.White, Modifier.weight(1f, fill = false))
-            if (subtitle != null) TvText(subtitle, 17f, FontWeight.Normal, Color.White.copy(0.5f), Modifier.weight(1f, fill = false))
+            TvText(title, 24f, FontWeight.ExtraBold, tv.ink, Modifier.weight(1f, fill = false))
+            if (subtitle != null) TvText(subtitle, 17f, FontWeight.Normal, tv.inkSubtle, Modifier.weight(1f, fill = false))
         }
         LazyRow(
             Modifier.fillMaxWidth(),
@@ -586,9 +734,10 @@ fun TvShelf(title: String, subtitle: String? = null, content: LazyListScope.() -
 
 @Composable
 fun TvLoading(text: String, modifier: Modifier = Modifier) {
+    val tv = LocalTvPalette.current
     Row(modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        CircularProgressIndicator(Modifier.size(28.dp), color = LocalTvAccent.current.glow, strokeWidth = 3.dp)
-        TvText(text, 20f, FontWeight.Medium, Color.White.copy(0.7f))
+        CircularProgressIndicator(Modifier.size(28.dp), color = tv.accentInkLight ?: LocalTvAccent.current.glow, strokeWidth = 3.dp)
+        TvText(text, 20f, FontWeight.Medium, tv.inkMuted)
     }
 }
 
@@ -603,16 +752,20 @@ fun TvEmpty(
     focusRequester: FocusRequester? = null,
     onButton: (() -> Unit)? = null,
 ) {
+    val tv = LocalTvPalette.current
     Column(modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val acc = LocalTvAccent.current
         Box(
             Modifier.size(84.dp).clip(CircleShape)
-                .background(Brush.radialGradient(listOf(acc.glow.copy(0.22f), acc.glow.copy(0.04f))))
-                .border(1.dp, acc.a.copy(0.22f), CircleShape),
+                .background(
+                    if (tv.isDark) Brush.radialGradient(listOf(acc.glow.copy(0.22f), acc.glow.copy(0.04f)))
+                    else Brush.radialGradient(listOf(Color.White, Color(0xFFDDEAF6)))
+                )
+                .border(1.dp, if (tv.isDark) acc.a.copy(0.22f) else tv.divider, CircleShape),
             contentAlignment = Alignment.Center,
-        ) { Icon(sf(icon), null, tint = acc.a.copy(0.9f), modifier = Modifier.size(38.dp)) }
-        TvText(title, 26f, FontWeight.Bold, Color.White, Modifier.fillMaxWidth(0.8f), align = TextAlign.Center)
-        TvText(subtitle, 18f, FontWeight.Normal, Color.White.copy(0.77f), Modifier.fillMaxWidth(0.8f), maxLines = 2, align = TextAlign.Center)
+        ) { Icon(sf(icon), null, tint = tv.accentInkLight ?: acc.a.copy(0.9f), modifier = Modifier.size(38.dp)) }
+        TvText(title, 26f, FontWeight.Bold, tv.ink, Modifier.fillMaxWidth(0.8f), align = TextAlign.Center)
+        TvText(subtitle, 18f, FontWeight.Normal, tv.inkMuted, Modifier.fillMaxWidth(0.8f), maxLines = 2, align = TextAlign.Center)
         if (buttonLabel != null && onButton != null) {
             Box(Modifier.padding(top = 8.dp)) { TvButton(buttonLabel, primary = true, focusRequester = focusRequester, onClick = onButton) }
         }
@@ -621,13 +774,18 @@ fun TvEmpty(
 
 /** Selo do plano: "Vitalício" em gradiente Prisma; demais em cinza translúcido. */
 @Composable
-fun TvBadge(text: String, prism: Boolean, modifier: Modifier = Modifier) {
+fun TvBadge(text: String, prism: Boolean, modifier: Modifier = Modifier, onDarkSurface: Boolean = false) {
+    val tv = LocalTvPalette.current
+    val dark = tv.isDark || onDarkSurface
     val shape = RoundedCornerShape(50)
     Box(
-        modifier.height(24.dp).clip(shape).then(if (prism) Modifier.background(LocalTvAccent.current.brush) else Modifier.background(Color.White.copy(0.14f))).padding(horizontal = 10.dp),
+        modifier.height(24.dp).clip(shape).then(
+            if (prism) Modifier.background(LocalTvAccent.current.brush)
+            else Modifier.background(if (dark) Color.White.copy(0.14f) else tv.ink.copy(0.10f))
+        ).padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        TvText(text, 15f, FontWeight.Bold, if (prism) Theme.onPrism else Color.White.copy(0.85f))
+        TvText(text, 15f, FontWeight.Bold, if (prism) Theme.onPrism else if (dark) Color.White.copy(0.85f) else tv.ink)
     }
 }
 
@@ -639,6 +797,7 @@ fun TvToastHost(modifier: Modifier = Modifier) {
     val last = remember { mutableStateOf("") }
     SideEffect { if (msg != null) last.value = msg }
     val shape = RoundedCornerShape(50)
+    val tv = LocalTvPalette.current
     AnimatedVisibility(
         visible = msg != null,
         modifier = modifier,
@@ -650,11 +809,11 @@ fun TvToastHost(modifier: Modifier = Modifier) {
                 .padding(bottom = TvDims.overscanV + 6.dp)
                 .shadow(18.dp, shape)
                 .clip(shape)
-                .background(Theme.canvasRaised)
-                .border(1.5.dp, LocalTvAccent.current.brush, shape)
+                .background(tv.surface)
+                .border(1.5.dp, tv.focusRingLight ?: LocalTvAccent.current.brush, shape)
                 .padding(horizontal = 30.dp, vertical = 14.dp),
         ) {
-            TvText(msg ?: last.value, 20f, FontWeight.SemiBold, Color.White, Modifier.widthIn(max = 520.dp), maxLines = 2, align = TextAlign.Center)
+            TvText(msg ?: last.value, 20f, FontWeight.SemiBold, tv.ink, Modifier.widthIn(max = 520.dp), maxLines = 2, align = TextAlign.Center)
         }
     }
 }
@@ -662,15 +821,13 @@ fun TvToastHost(modifier: Modifier = Modifier) {
 // ------------------------------------------------------------------ fundo "aurora"
 
 /**
- * Fundo da TV em baixa resolução, sem animação contínua.
+ * Fundo da TV em baixa resolução, sem animação contínua. Adapta-se ao Modo Claro e Modo Escuro.
  */
 @Composable
 fun TvAurora(modifier: Modifier = Modifier) {
-    // Fundo ESTÁTICO: pintado uma vez por música numa imagem pequena (1/6 da tela) e esticado.
-    // Antes era animado em tela cheia a cada quadro — no Fire Stick isso travava tudo (110 ms/quadro).
-    // Agora leva a própria capa, reduzida e desfocada (como o player), mais as manchas de cor da paleta.
+    val tv = LocalTvPalette.current
     if (com.adriano.lumemusic.ui.theme.LocalSolid.current) {
-        Spacer(modifier.fillMaxSize().background(Color(0xFF071321)))
+        Spacer(modifier.fillMaxSize().background(tv.solidBg))
         return
     }
     val ctx = LocalContext.current
@@ -679,6 +836,7 @@ fun TvAurora(modifier: Modifier = Modifier) {
     LaunchedEffect(art) {
         wash = if (art.isBlank()) null else withContext(Dispatchers.IO) { runCatching { tvWash(ctx, art) }.getOrNull() }
     }
+    val dark = tv.isDark
     Spacer(
         modifier
             .fillMaxSize()
@@ -691,18 +849,18 @@ fun TvAurora(modifier: Modifier = Modifier) {
                 val bmp = ImageBitmap(w, h)
                 val cv = androidx.compose.ui.graphics.Canvas(bmp)
                 CanvasDrawScope().draw(this, layoutDirection, cv, Size(w.toFloat(), h.toFloat())) {
-                    val base = Color(0xFF0B090F)
-                    drawRect(Brush.verticalGradient(listOf(Color(0xFF1D1520), base)))
+                    val base = tv.bg
+                    drawRect(Brush.verticalGradient(listOf(tv.bgTop, base)))
                     if (wb != null) {
                         drawImage(wb, dstSize = IntSize(w, h), filterQuality = FilterQuality.Low)
-                        drawRect(base.copy(alpha = 0.52f))
+                        drawRect(base.copy(alpha = if (dark) 0.52f else 0.84f))
                     }
                     val r = maxOf(w, h) * 0.55f
                     fun blob(color: Color, a: Float, cx: Float, cy: Float) {
                         val c = Offset(cx, cy)
                         drawCircle(Brush.radialGradient(listOf(color.copy(a), Color.Transparent), center = c, radius = r), radius = r, center = c)
                     }
-                    val k = if (wb != null) 0.7f else 1.25f
+                    val k = if (dark) (if (wb != null) 0.7f else 1.25f) else (if (wb != null) 0.35f else 0.65f)
                     if (warm) {
                         blob(Color(0xFFFFA078), 0.13f * k, w * 0.82f, h * 0.12f)
                         blob(Color(0xFF8A3D62), 0.20f * k, w * 0.22f, h * 0.30f)
@@ -712,9 +870,13 @@ fun TvAurora(modifier: Modifier = Modifier) {
                         blob(pal.vibrant2, 0.13f * k, w * 0.25f, h * 0.30f)
                         blob(pal.quadrants.getOrElse(2) { pal.vibrant }, 0.18f * k, w * 0.54f, h * 0.98f)
                     }
-                    // Legibilidade: lado esquerdo (textos) e rodapé mais escuros.
-                    drawRect(Brush.horizontalGradient(0f to base.copy(0.62f), 0.5f to base.copy(0.12f), 1f to Color.Transparent))
-                    drawRect(Brush.verticalGradient(0.4f to Color.Transparent, 1f to base.copy(0.72f)))
+                    if (dark) {
+                        drawRect(Brush.horizontalGradient(0f to base.copy(0.62f), 0.5f to base.copy(0.12f), 1f to Color.Transparent))
+                        drawRect(Brush.verticalGradient(0.4f to Color.Transparent, 1f to base.copy(0.72f)))
+                    } else {
+                        drawRect(Brush.horizontalGradient(0f to base.copy(0.48f), 0.5f to base.copy(0.16f), 1f to Color.Transparent))
+                        drawRect(Brush.verticalGradient(0.4f to Color.Transparent, 1f to base.copy(0.42f)))
+                    }
                 }
                 onDrawBehind {
                     drawImage(bmp, dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.Low)
@@ -728,12 +890,15 @@ private suspend fun tvWash(ctx: android.content.Context, url: String): ImageBitm
     val loader = coil3.SingletonImageLoader.get(ctx)
     val req = coil3.request.ImageRequest.Builder(ctx).data(url).size(coil3.size.Size(48, 48)).allowHardware(false).build()
     val res = loader.execute(req) as? coil3.request.SuccessResult ?: return null
-    val small = android.graphics.Bitmap.createScaledBitmap(res.image.toBitmap(), 8, 8, true)
+    val src = res.image.toBitmap()
+    val small = android.graphics.Bitmap.createScaledBitmap(src, 8, 8, true)
     val w = 64
     val h = 36
     val big = android.graphics.Bitmap.createScaledBitmap(small, w, h, true)
     val px = IntArray(w * h)
     big.getPixels(px, 0, w, 0, 0, w, h)
+    if (small !== src) small.recycle()
+    if (big !== small && big !== src) big.recycle()
     repeat(2) { boxBlur(px, w, h, 5) }
     return android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
 }
@@ -788,6 +953,7 @@ internal fun TvRail(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val deviceName = remember { ctx.getSharedPreferences("lume_link_tv", android.content.Context.MODE_PRIVATE).getString("device", null).orEmpty() }
     val acc = LocalTvAccent.current
+    val tv = LocalTvPalette.current
     val solid = com.adriano.lumemusic.ui.theme.LocalSolid.current
 
     val entries = remember {
@@ -808,17 +974,28 @@ internal fun TvRail(
             .fillMaxHeight()
             .width(width)
             .clip(RoundedCornerShape(topEnd = 30.dp, bottomEnd = 30.dp))
-            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.16f), Color.White.copy(.03f), acc.b.copy(.10f))), RoundedCornerShape(topEnd = 30.dp, bottomEnd = 30.dp))
-            .drawBehind {
-                drawRect(if (solid) RailBgOpen else RailBg)
-                if (frac > 0.01f) {
-                    drawRect(Brush.verticalGradient(listOf(lerp(RailBgOpen, acc.deep, 0.28f), RailBgOpen)), alpha = frac)
-                    drawRect(Brush.radialGradient(listOf(acc.glow.copy(0.08f), Color.Transparent), center = Offset.Zero, radius = size.width * 1.2f), alpha = frac)
+            .border(
+                1.dp,
+                if (tv.isDark) Brush.verticalGradient(listOf(Color.White.copy(.16f), Color.White.copy(.03f), acc.b.copy(.10f)))
+                else Brush.verticalGradient(listOf(tv.divider, tv.divider)),
+                RoundedCornerShape(topEnd = 30.dp, bottomEnd = 30.dp),
+            )
+            .drawWithCache {
+                val baseBg = if (solid) tv.railBgOpen else tv.railBg
+                val openBg = if (tv.isDark) Brush.verticalGradient(listOf(lerp(tv.railBgOpen, acc.deep, 0.28f), tv.railBgOpen))
+                else Brush.verticalGradient(listOf(tv.railBgOpen, Color(0xFFEAF2FA)))
+                val openGlow = Brush.radialGradient(listOf(acc.glow.copy(if (tv.isDark) 0.08f else 0.14f), Color.Transparent), center = Offset.Zero, radius = size.width * 1.2f)
+                val edge = if (tv.isDark) Brush.verticalGradient(listOf(Color.White.copy(0.02f), Color.White.copy(0.11f), Color.White.copy(0.02f)))
+                else Brush.verticalGradient(listOf(tv.divider, tv.ink.copy(0.14f), tv.divider))
+                val edgeW = 1.dp.toPx()
+                onDrawBehind {
+                    drawRect(baseBg)
+                    if (frac > 0.01f) {
+                        drawRect(openBg, alpha = frac)
+                        drawRect(openGlow, alpha = frac)
+                    }
+                    drawRect(edge, topLeft = Offset(size.width - edgeW, 0f), size = Size(edgeW, size.height))
                 }
-                drawRect(
-                    Brush.verticalGradient(listOf(Color.White.copy(0.02f), Color.White.copy(0.11f), Color.White.copy(0.02f))),
-                    topLeft = Offset(size.width - 1.dp.toPx(), 0f), size = Size(1.dp.toPx(), size.height),
-                )
             }
             .onFocusChanged { hasFocus = it.hasFocus; onOpenChange(it.hasFocus) }
             .focusProperties {
@@ -851,9 +1028,9 @@ internal fun TvRail(
                 null, Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
             )
             if (frac > 0.02f) Row(Modifier.graphicsLayer { alpha = frac }.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TvText("Lume Music", 21f, FontWeight.ExtraBold, Color.White, Modifier.weight(1f, fill = false))
-                Box(Modifier.clip(RoundedCornerShape(6.dp)).background(acc.pill).padding(horizontal = 6.dp)) {
-                    TvText("TV", 12f, FontWeight.ExtraBold, Theme.onPrism)
+                TvText("Lume Music", 21f, FontWeight.ExtraBold, tv.ink, Modifier.weight(1f, fill = false))
+                Box(Modifier.clip(RoundedCornerShape(6.dp)).background(tv.primaryBgLight ?: acc.pill).padding(horizontal = 6.dp)) {
+                    TvText("TV", 12f, FontWeight.ExtraBold, tv.onPrimary)
                 }
             }
         }
@@ -872,7 +1049,7 @@ internal fun TvRail(
                     RailEntry.Pair -> RailSpec("qrcode", "", false, onPair)
                 }
                 if (e is RailEntry.NowPlaying) {
-                    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp).height(1.dp).background(Brush.horizontalGradient(listOf(Color.White.copy(0.12f), Color.Transparent))))
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp).height(1.dp).background(Brush.horizontalGradient(listOf(tv.divider, Color.Transparent))))
                 }
                 RailItem(icon, label, selected, frac, reqs[i], onFocused = { focusedIdx = i }, onClick = click)
             }
@@ -892,6 +1069,9 @@ private fun RailAccount(name: String, initial: String, badge: String, prism: Boo
     val shape = RoundedCornerShape(16.dp)
     val src = remember { MutableInteractionSource() }
     val acc = LocalTvAccent.current
+    val tv = LocalTvPalette.current
+    val focusBg = tv.primaryBgLight ?: acc.pill
+    val focusFg = tv.onPrimary
     Row(
         Modifier
             .fillMaxWidth()
@@ -900,7 +1080,7 @@ private fun RailAccount(name: String, initial: String, badge: String, prism: Boo
             .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused() }
             .clickable(interactionSource = src, indication = null, onClick = onClick)
             .clip(shape)
-            .then(if (focused) Modifier.background(acc.pill) else Modifier.tvGlass(shape, 0.05f, 0.10f))
+            .then(if (focused) Modifier.background(focusBg) else Modifier.tvGlass(shape, 0.05f, 0.10f))
             .padding(start = 8.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -913,8 +1093,8 @@ private fun RailAccount(name: String, initial: String, badge: String, prism: Boo
             TvText(initial, 19f, FontWeight.ExtraBold, Theme.onPrism, align = TextAlign.Center)
         }
         if (frac > 0.02f) Column(Modifier.weight(1f).graphicsLayer { alpha = frac }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            TvText(name, 17f, FontWeight.Bold, if (focused) Color(0xFF121216) else Color.White, Modifier.fillMaxWidth())
-            if (focused) TvText(L("Conectar outro celular"), 13f, FontWeight.SemiBold, Color(0xFF121216).copy(0.7f), Modifier.fillMaxWidth())
+            TvText(name, 17f, FontWeight.Bold, if (focused) focusFg else tv.ink, Modifier.fillMaxWidth())
+            if (focused) TvText(L("Conectar outro celular"), 13f, FontWeight.SemiBold, focusFg.copy(0.78f), Modifier.fillMaxWidth())
             else TvBadge(badge, prism)
         }
     }
@@ -928,10 +1108,12 @@ private fun RailItem(icon: String, label: String, selected: Boolean, frac: Float
     val shape = RoundedCornerShape(14.dp)
     val src = remember { MutableInteractionSource() }
     val acc = LocalTvAccent.current
+    val tv = LocalTvPalette.current
+    val focusBg = tv.primaryBgLight ?: acc.pill
     val fg = when {
-        focused -> Color(0xFF121216)
-        selected -> Color.White
-        else -> Color.White.copy(0.87f)
+        focused -> tv.onPrimary
+        selected -> tv.ink
+        else -> tv.inkMuted
     }
     Row(
         Modifier
@@ -943,15 +1125,17 @@ private fun RailItem(icon: String, label: String, selected: Boolean, frac: Float
             .clip(shape)
             .then(
                 when {
-                    focused -> Modifier.background(acc.pill)
-                    selected -> Modifier.background(Brush.horizontalGradient(listOf(Color.White.copy(0.09f), Color.White.copy(0.015f))))
+                    focused -> Modifier.background(focusBg)
+                    selected -> Modifier.background(
+                        if (tv.isDark) Brush.horizontalGradient(listOf(Color.White.copy(0.09f), Color.White.copy(0.015f)))
+                        else Brush.horizontalGradient(listOf(tv.ink.copy(0.10f), tv.ink.copy(0.03f)))
+                    )
                     else -> Modifier
                 }
             )
             .drawBehind {
-                // Seção atual: filete com a cor da capa na borda esquerda (aparece também com o trilho recolhido).
                 if (selected && !focused) drawRoundRect(
-                    acc.brushV, topLeft = Offset(0f, size.height * 0.24f), size = Size(3.dp.toPx(), size.height * 0.52f),
+                    tv.primaryBgLight ?: acc.brushV, topLeft = Offset(0f, size.height * 0.24f), size = Size(3.dp.toPx(), size.height * 0.52f),
                     cornerRadius = CornerRadius(2.dp.toPx()),
                 )
             }
@@ -960,7 +1144,7 @@ private fun RailItem(icon: String, label: String, selected: Boolean, frac: Float
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            Icon(sf(icon), null, tint = if (selected && !focused) acc.glow else fg, modifier = Modifier.size(24.dp))
+            Icon(sf(icon), null, tint = if (selected && !focused) (tv.accentInkLight ?: acc.glow) else fg, modifier = Modifier.size(24.dp))
         }
         if (frac > 0.02f) TvText(label, 18f, if (selected || focused) FontWeight.SemiBold else FontWeight.Medium, fg, Modifier.weight(1f).graphicsLayer { alpha = frac })
     }

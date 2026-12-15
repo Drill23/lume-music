@@ -78,11 +78,47 @@ object DiscNet {
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15"
 
     val client: OkHttpClient = OkHttpClient.Builder()
+        .dispatcher(okhttp3.Dispatcher().apply {
+            maxRequests = 32
+            maxRequestsPerHost = 6
+        })
+        .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
         .connectTimeout(7, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .callTimeout(16, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
+
+    /** Isolated HTTP pool exclusively for audio stream resolution, probes, and ExoPlayer playback. */
+    val streamClient: OkHttpClient = OkHttpClient.Builder()
+        .dispatcher(okhttp3.Dispatcher().apply {
+            maxRequests = 16
+            maxRequestsPerHost = 8
+        })
+        .connectionPool(okhttp3.ConnectionPool(6, 5, TimeUnit.MINUTES))
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(14, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
+    /** Dedicated Coil image client so artwork downloads never starve audio playback or Radar APIs. */
+    fun imageClient(isTv: Boolean): OkHttpClient = OkHttpClient.Builder()
+        .dispatcher(okhttp3.Dispatcher().apply {
+            maxRequests = if (isTv) 8 else 24
+            maxRequestsPerHost = if (isTv) 3 else 6
+        })
+        .connectionPool(okhttp3.ConnectionPool(if (isTv) 4 else 8, 3, TimeUnit.MINUTES))
+        .connectTimeout(7, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(18, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
+    fun isDeezerRateLimited(el: JsonElement?): Boolean {
+        val code = el["error"]["code"].int()
+        return code == 4 || el["error"]["type"].str()?.equals("QuotaLimitException", ignoreCase = true) == true
+    }
 
     /** Pasta de cache (definida pelo Application; em testes JVM cai para a pasta temporária). */
     @Volatile var cacheDir: File = File(System.getProperty("java.io.tmpdir"), "lume-cache").apply { mkdirs() }
@@ -143,6 +179,17 @@ object DiscNet {
                 .build()
         } catch (_: Exception) { return null }
         return execute(req, timeout)?.let { parseResponse(it) }
+    }
+
+    suspend fun postStreamJson(url: String, body: JsonObject, timeout: Long = 8, headers: Map<String, String> = emptyMap()): JsonElement? {
+        val req = try {
+            build(url, timeout, headers)
+                .post(body.toString().toRequestBody("application/json".toMediaType()))
+                .header("Content-Type", "application/json")
+                .build()
+        } catch (_: Exception) { return null }
+        val c = if (timeout == 8L) streamClient else streamClient.newBuilder().callTimeout(timeout + 4, TimeUnit.SECONDS).readTimeout(timeout, TimeUnit.SECONDS).build()
+        return read(c.newCall(req)) { r -> if (r.isSuccessful) r.body?.string() else null }?.let { parseResponse(it) }
     }
 
     suspend fun text(url: String, timeout: Long = 7, headers: Map<String, String> = emptyMap()): String? {

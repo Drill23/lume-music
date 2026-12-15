@@ -43,7 +43,7 @@ var embeddedCACerts []byte
 
 const (
 	appVersion            = "8.0.6"
-	appBuild              = 70
+	appBuild              = 74
 	panelAPIBase          = "https://lume-music-painel.adriano-s-almeida.chatgpt.site"
 	streamConfigBuiltDate = "2026-12-09T00:00:00Z"
 )
@@ -164,6 +164,7 @@ type PrefsTransfer struct {
 	Language         string    `json:"language"`
 	Region           string    `json:"region"`
 	Theme            string    `json:"theme,omitempty"`
+	SkipSilence      bool      `json:"skipSilence,omitempty"`
 }
 
 type PlaybackTransfer struct {
@@ -755,6 +756,107 @@ func (a *App) searchRegionalContext(ctx context.Context, query string, limit int
 				if tr := parseYTMItem(mrl); tr != nil && !seen[tr.VideoID] {
 					seen[tr.VideoID] = true
 					out = append(out, *tr)
+				}
+			}
+			for _, child := range v {
+				walk(child)
+			}
+		case []any:
+			for _, child := range v {
+				walk(child)
+			}
+		}
+	}
+	walk(root)
+	return out
+}
+
+func (a *App) fetchRadioQueueContext(ctx context.Context, videoID string, limit int) []Track {
+	if len(videoID) != 11 {
+		return nil
+	}
+	payload := map[string]any{
+		"videoId":     videoID,
+		"playlistId":  "RDAMVM" + videoID,
+		"isAudioOnly": true,
+		"context": map[string]any{
+			"client": map[string]any{
+				"clientName":    "WEB_REMIX",
+				"clientVersion": "1.20250401.01.00",
+				"hl":            "pt",
+				"gl":            "BR",
+			},
+		},
+	}
+	b, _ := json.Marshal(payload)
+	req, _ := http.NewRequestWithContext(ctx, "POST", "https://music.youtube.com/youtubei/v1/next?prettyPrint=false", bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set("Origin", "https://music.youtube.com")
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+	var root any
+	if json.Unmarshal(body, &root) != nil {
+		return nil
+	}
+	joinRuns := func(m map[string]any, key string) string {
+		obj, ok := m[key].(map[string]any)
+		if !ok {
+			return ""
+		}
+		runs, ok := obj["runs"].([]any)
+		if !ok {
+			return ""
+		}
+		var sb strings.Builder
+		for _, r := range runs {
+			if rm, ok := r.(map[string]any); ok {
+				if txt, ok := rm["text"].(string); ok {
+					sb.WriteString(txt)
+				}
+			}
+		}
+		return strings.TrimSpace(sb.String())
+	}
+	var out []Track
+	seen := map[string]bool{videoID: true}
+	var walk func(any)
+	walk = func(node any) {
+		if len(out) >= limit {
+			return
+		}
+		switch v := node.(type) {
+		case map[string]any:
+			if pvr, ok := v["playlistPanelVideoRenderer"].(map[string]any); ok {
+				vid, _ := pvr["videoId"].(string)
+				title := joinRuns(pvr, "title")
+				artist := joinRuns(pvr, "shortBylineText")
+				if artist == "" {
+					artist = joinRuns(pvr, "longBylineText")
+				}
+				if len(vid) == 11 && title != "" && artist != "" && !seen[vid] {
+					seen[vid] = true
+					artURL := "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg"
+					if th, ok := pvr["thumbnail"].(map[string]any); ok {
+						if thumbs, ok := th["thumbnails"].([]any); ok && len(thumbs) > 0 {
+							if last, ok := thumbs[len(thumbs)-1].(map[string]any); ok {
+								if u, ok := last["url"].(string); ok && u != "" {
+									artURL = u
+								}
+							}
+						}
+					}
+					out = append(out, Track{
+						ID:         "ytm_" + vid,
+						Title:      title,
+						Artist:     artist,
+						ArtworkURL: artURL,
+						VideoID:    vid,
+					})
 				}
 			}
 			for _, child := range v {
@@ -1728,7 +1830,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		if len(queries) > 4 {
 			queries = queries[:4]
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 		defer cancel()
 		type source struct {
 			tracks     []Track
@@ -1746,8 +1848,8 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		}
 		for index, q := range queries {
 			go func(n int, term string) {
-				if chartID != 0 && (n == 1 || n == 2) {
-					batches <- source{tracks: a.searchITunesContext(ctx, term, 24, "br")}
+				if chartID != 0 && n >= 2 {
+					batches <- source{tracks: a.searchITunesContext(ctx, term, 25, "br")}
 				} else {
 					batches <- source{tracks: a.searchRegionalContext(ctx, term, 20, country, lang)}
 				}
@@ -1772,64 +1874,114 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		chartStart := len(pool)
 		pool = append(pool, chart...)
 
-		seen := map[string]bool{}
-		artCount := map[string]int{}
 		type scored struct {
 			item          dnaItem
 			score         float64
 			layer, energy int
 		}
-		var ranked []scored
-		for idx, tr := range pool {
-			if tr.Duration > 720 {
-				continue
-			}
-			fp := trackFingerprint(tr.Title, tr.Artist)
-			if excluded[tr.ID] || tr.Title == "" || tr.Artist == "" || playedSet[fp] || seen[fp] {
-				continue
-			}
-
-			badge := "Mix Lume DNA"
-			exactGenre := false
-			if customStyle != "" {
-				badge = customStyle
-				tags := signals("markers", customStyle)
-				if musicGenre(tr) == "conflict" || len(tags) > 0 && !tags[musicGenre(tr)] {
+		rankPool := func(all []Track, cStart int) []scored {
+			seen := map[string]bool{}
+			artCount := map[string]int{}
+			var out []scored
+			for idx, tr := range all {
+				if tr.Duration > 720 {
 					continue
 				}
-			} else if filter != "all" {
-				if !matchesGenre(tr, filter) && !(chartID == 1229 && idx >= chartStart && musicGenre(tr) == "") {
+				fp := trackFingerprint(tr.Title, tr.Artist)
+				if excluded[tr.ID] || tr.Title == "" || tr.Artist == "" || playedSet[fp] || seen[fp] {
 					continue
 				}
-				exactGenre = true
-				badge = badgeLabels[filter]
-				if badge == "" {
-					badge = filter
-				}
-			} else if musicGenre(tr) == "sertanejo_modao" {
-				badge = "Modão & Raiz"
-			}
-			ma := normalizeText(mainArtist(tr.Artist))
-			seen[fp] = true
-			layer := artCount[ma] / 2
-			artCount[ma]++
 
-			sc := 1.0 + math.Mod(float64(len(fp)*17+seed*31+idx*7), 100.0)/100.0
-			if tr.VideoID != "" {
-				sc += 1.5
+				badge := "Mix Lume DNA"
+				exactGenre := false
+				if customStyle != "" {
+					badge = customStyle
+					tags := signals("markers", customStyle)
+					if musicGenre(tr) == "conflict" || len(tags) > 0 && !tags[musicGenre(tr)] {
+						continue
+					}
+				} else if filter != "all" {
+					if !matchesGenre(tr, filter) && !(chartID == 1229 && idx >= cStart && musicGenre(tr) == "") {
+						continue
+					}
+					exactGenre = true
+					badge = badgeLabels[filter]
+					if badge == "" {
+						badge = filter
+					}
+				} else if musicGenre(tr) == "sertanejo_modao" {
+					badge = "Modão & Raiz"
+				}
+				ma := normalizeText(mainArtist(tr.Artist))
+				seen[fp] = true
+				layer := artCount[ma] / 2
+				artCount[ma]++
+
+				sc := 1.0 + math.Mod(float64(len(fp)*17+seed*31+idx*7), 100.0)/100.0
+				if tr.VideoID != "" {
+					sc += 1.5
+				}
+				if exactGenre {
+					sc += 4.0
+				}
+				reason := fmt.Sprintf("Inédita · Trava %s", badge)
+				if filter == "all" && customStyle == "" {
+					reason = fmt.Sprintf("Inédita · Mix %s", badge)
+				}
+				if favArts[ma] {
+					sc += 3.5
+					reason = fmt.Sprintf("Inédita de %s · %s", mainArtist(tr.Artist), badge)
+				}
+				out = append(out, scored{item: dnaItem{Track: tr, Badge: badge, Reason: reason}, score: sc, layer: layer, energy: energy(tr)})
 			}
-			if exactGenre {
-				sc += 4.0
+			return out
+		}
+		ranked := rankPool(pool, chartStart)
+		// Automatic pass-2 fallback: if large user history or slow network left too few unheard tracks, fetch deeper artists.
+		if len(ranked) < 12 && customStyle == "" && filter != "all" && r.Context().Err() == nil {
+			names := vocabulary["radar"][style]
+			if len(names) == 0 {
+				names = vocabulary["artists"][style]
 			}
-			reason := fmt.Sprintf("Inédita · Trava %s", badge)
-			if filter == "all" && customStyle == "" {
-				reason = fmt.Sprintf("Inédita · Mix %s", badge)
+			if len(names) > 3 {
+				ctx2, cancel2 := context.WithTimeout(r.Context(), 5*time.Second)
+				defer cancel2()
+				var extraQ []string
+				for n := 0; n < 3 && n < len(names); n++ {
+					cand := names[((seed+1)*4+2+n)%len(names)]
+					if len(cand) > 2 {
+						extraQ = append(extraQ, cand)
+					}
+				}
+				ch2 := make(chan []Track, len(extraQ))
+				for idx, q := range extraQ {
+					go func(i int, term string) {
+						if i == 0 {
+							ch2 <- a.searchRegionalContext(ctx2, term, 20, country, lang)
+						} else {
+							ch2 <- a.searchITunesContext(ctx2, term, 25, "br")
+						}
+					}(idx, q)
+				}
+				var extra []Track
+			collect2:
+				for i := 0; i < len(extraQ); i++ {
+					select {
+					case b := <-ch2:
+						extra = append(extra, b...)
+					case <-ctx2.Done():
+						break collect2
+					}
+				}
+				if len(extra) > 0 {
+					merged := make([]Track, 0, len(pool)+len(extra))
+					merged = append(merged, pool[:chartStart]...)
+					merged = append(merged, extra...)
+					newChartStart := len(merged)
+					merged = append(merged, chart...)
+					ranked = rankPool(merged, newChartStart)
+				}
 			}
-			if favArts[ma] {
-				sc += 3.5
-				reason = fmt.Sprintf("Inédita de %s · %s", mainArtist(tr.Artist), badge)
-			}
-			ranked = append(ranked, scored{item: dnaItem{Track: tr, Badge: badge, Reason: reason}, score: sc, layer: layer, energy: energy(tr)})
 		}
 		sort.Slice(ranked, func(i, j int) bool { return ranked[i].score > ranked[j].score })
 		if len(ranked) > 1 {
@@ -1851,14 +2003,72 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("/api/continuation", func(w http.ResponseWriter, r *http.Request) {
 		var data struct {
-			Seed Track
-			Pool []Track
+			Seed     Track
+			Pool     []Track
+			Coherent bool
 		}
 		if r.Method != "POST" || json.NewDecoder(io.LimitReader(r.Body, 2<<20)).Decode(&data) != nil || len(data.Pool) > 300 {
 			http.Error(w, "Fila inválida", 400)
 			return
 		}
+		if data.Coherent {
+			writeJSON(w, followCoherent(data.Seed, data.Pool))
+			return
+		}
 		writeJSON(w, continuation(data.Seed, data.Pool))
+	})
+
+	mux.HandleFunc("/api/radio", func(w http.ResponseWriter, r *http.Request) {
+		var seed Track
+		var exclude []string
+		if r.Method == "POST" {
+			var body struct {
+				Seed    Track    `json:"seed"`
+				Exclude []string `json:"exclude"`
+			}
+			if json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body) != nil {
+				http.Error(w, "Pedido inválido", 400)
+				return
+			}
+			seed = body.Seed
+			exclude = body.Exclude
+		} else {
+			seed = Track{
+				VideoID: strings.TrimSpace(r.URL.Query().Get("videoId")),
+				Title:   strings.TrimSpace(r.URL.Query().Get("title")),
+				Artist:  strings.TrimSpace(r.URL.Query().Get("artist")),
+			}
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		defer cancel()
+		vid := seed.VideoID
+		if len(vid) != 11 && seed.Title != "" {
+			vid = a.resolveVideoIDContext(ctx, seed.Title, seed.Artist)
+		}
+		if len(vid) != 11 {
+			writeJSON(w, []Track{})
+			return
+		}
+		mix := a.fetchRadioQueueContext(ctx, vid, 30)
+		ex := map[string]bool{trackFingerprint(seed.Title, seed.Artist): true}
+		for _, k := range exclude {
+			if k != "" {
+				ex[k] = true
+			}
+		}
+		filtered := make([]Track, 0, len(mix))
+		for _, t := range mix {
+			if t.VideoID == vid || t.Title == "" || t.Artist == "" {
+				continue
+			}
+			fp := trackFingerprint(t.Title, t.Artist)
+			if ex[fp] {
+				continue
+			}
+			ex[fp] = true
+			filtered = append(filtered, t)
+		}
+		writeJSON(w, followCoherent(seed, filtered))
 	})
 
 	// Proxy de Áudio com suporte completo a Range + auto-cura em 403 + fallback offline local!
@@ -2305,8 +2515,10 @@ func (a *App) proxyResolvedStream(w http.ResponseWriter, r *http.Request, videoI
 		method = http.MethodHead
 	}
 	for attempt := 0; attempt < 2; attempt++ {
-		req, err := http.NewRequestWithContext(r.Context(), method, cur.URL, nil)
+		reqCtx, cancelReq := context.WithCancel(r.Context())
+		req, err := http.NewRequestWithContext(reqCtx, method, cur.URL, nil)
 		if err != nil {
+			cancelReq()
 			http.Error(w, err.Error(), 500)
 			return
 		}
@@ -2320,6 +2532,7 @@ func (a *App) proxyResolvedStream(w http.ResponseWriter, r *http.Request, videoI
 		}
 		resp, err := a.streamClient.Do(req)
 		if err != nil {
+			cancelReq()
 			if r.Context().Err() != nil {
 				return
 			}
@@ -2335,6 +2548,7 @@ func (a *App) proxyResolvedStream(w http.ResponseWriter, r *http.Request, videoI
 		}
 		if !mediaResponse(resp) && resp.StatusCode != 416 {
 			resp.Body.Close()
+			cancelReq()
 			if attempt < 1 && r.Context().Err() == nil {
 				a.reportStreamFailed(videoID, cur.ClientID)
 				if nextRS, rerr := a.resolveFormatContext(r.Context(), videoID, true, r.URL.Query().Get("fmt") == "webm"); rerr == nil {
@@ -2345,6 +2559,7 @@ func (a *App) proxyResolvedStream(w http.ResponseWriter, r *http.Request, videoI
 			http.Error(w, fmt.Sprintf("stream bloqueado (%d)", resp.StatusCode), 502)
 			return
 		}
+		defer cancelReq()
 		defer resp.Body.Close()
 
 		for _, h := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges"} {
@@ -2362,7 +2577,7 @@ func (a *App) proxyResolvedStream(w http.ResponseWriter, r *http.Request, videoI
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.WriteHeader(resp.StatusCode)
 		if method != http.MethodHead {
-			a.songs.stream(w, r, resp, songKey(r))
+			a.songs.streamWithCancel(w, r, resp, songKey(r), cancelReq)
 		}
 		return
 	}

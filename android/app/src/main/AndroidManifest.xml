@@ -66,6 +66,11 @@
             </intent-filter>
         </service>
 
+        <!-- Identifica explicitamente a edição (phone vs tv) para impedir troca acidental no atualizador. -->
+        <meta-data
+            android:name="com.adriano.lumemusic.edition"
+            android:value="${lumeEdition}" />
+
         <!-- Android Auto: app de mídia (a árvore de navegação vem do PlaybackService). -->
         <meta-data
             android:name="com.google.android.gms.car.application"

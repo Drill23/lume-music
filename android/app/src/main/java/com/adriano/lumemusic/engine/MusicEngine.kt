@@ -468,7 +468,7 @@ object MusicEngine {
                 // At most two outstanding attempts. Give the last working source a head start.
                 val workers = (0..1).map { lane ->
                     launch(Dispatchers.IO) {
-                        if (lane == 1) delay(800)
+                        if (lane == 1) delay(500)
                         for (i in lane until profiles.size step 2) {
                             ensureActive()
                             val profile = profiles[i]
@@ -525,10 +525,10 @@ object MusicEngine {
     private enum class ProbeResult { ACCESSIBLE, BLOCKED, NETWORK_ERROR }
 
     private val probeClient by lazy {
-        DiscNet.client.newBuilder()
-            .connectTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
-            .callTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+        DiscNet.streamClient.newBuilder()
+            .connectTimeout(3500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .readTimeout(3500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .callTimeout(4000, java.util.concurrent.TimeUnit.MILLISECONDS)
             .build()
     }
 
@@ -558,8 +558,8 @@ object MusicEngine {
             "videoId" to videoId, "context" to mapOf("client" to client),
             "contentCheckOk" to true, "racyCheckOk" to true,
         )
-        val json = DiscNet.postJson(
-            "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false", body, 8,
+        val json = DiscNet.postStreamJson(
+            "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false", body, 7,
             mapOf("User-Agent" to userAgent),
         ) ?: return null
         if (json["videoDetails"]["videoId"].str()?.let { it != videoId } == true) return null

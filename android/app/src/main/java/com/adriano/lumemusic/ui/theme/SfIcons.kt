@@ -222,7 +222,9 @@ fun sf(name: String): ImageVector = when (name) {
     "inventory" -> Icons.Rounded.Inventory2
     "person.outline" -> Icons.Rounded.PersonOutline
     "arrow.down.line" -> Icons.Rounded.ArrowDownward
-    "dark" -> Icons.Rounded.DarkMode
+    "moon.fill", "dark" -> Icons.Rounded.DarkMode
+    "circle.lefthalf.filled" -> Icons.Rounded.AutoMode
+    "forward.end.alt" -> Icons.Rounded.SkipNext
     "arrow.right" -> Icons.AutoMirrored.Rounded.ArrowForward
     "square.grid.2x2.fill" -> Icons.Rounded.GridView
     "sparkles.rectangle.stack.fill" -> Icons.Rounded.NewReleases

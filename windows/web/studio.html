@@ -2639,7 +2639,7 @@ setInterval(()=>{
 startGlass();apply();
 let initialFocus=true;
 const renderState=window.lume;
-window.lume=s=>{renderState(s);if(initialFocus&&s.title){initialFocus=false;if(s.tv||s.win)$('play').focus({preventScroll:true})}};
+window.lume=s=>{renderState(s);if(initialFocus&&s.title){initialFocus=false;if(s.openScenes)scenes();else if(s.tv||s.win)$('play').focus({preventScroll:true})}};
 document.addEventListener('keydown',()=>{if(document.activeElement===body&&!sheet)$('play').focus({preventScroll:true})},true)
 cmd('ready');
 </script></body></html>

@@ -22,7 +22,7 @@ object TvReleases {
         val file = info.url.substringAfterLast('/')
         if (file != APK && file != FIRE) return null
         if (info.url != link(info.versionName,file) && info.url != ROOT+"latest/download/"+file) return null
-        val mixed = listOf("](", "iPhone", ".ipa", ".exe", "Windows", "SideStore").any { info.notes.contains(it, ignoreCase = true) }
+        val mixed = listOf("](", "iPhone", "iOS", "SideStore", "AltStore", "LiveContainer", ".ipa", ".exe", ".zip", "Windows", "Portátil", "Legacy", "Instalador").any { info.notes.contains(it, ignoreCase = true) }
         val notes = if (mixed) "Lume Music " + info.versionName + (if (fire) " · Android TV / Fire TV" else " · Android") else info.notes
         return info.copy(url = link(info.versionName,if (fire) FIRE else APK), notes = notes)
     }

@@ -119,7 +119,8 @@ object AudioPlayer {
     private var playGeneration = 0
     private var crossfadeTriggered = false
     private var bufferingSince = 0L
-    private var stalledOnce = false
+    private var stallRetries = 0
+    private var lastGoodPlaybackMs = 0L
     private val startup = StartupWatch()
     private var shouldFadeInNext = false
     private var crossfadeMixJob: Job? = null
@@ -229,6 +230,8 @@ object AudioPlayer {
 
     private fun applyAudioPrefs() {
         updateGain()
+        AudioSpectrum.setEQGains(LibraryStore.effectiveEQGains)
+        applyVolume()
         val smartXf = LibraryStore.crossfadeSeconds < 0.0
         PlayerHolder.processor.setSilenceWatch(AudioPrefs.skipSilence || smartXf)
         if (AudioPrefs.skipSilence) {
@@ -319,10 +322,11 @@ object AudioPlayer {
     private fun startPolling() {
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
+            val interval = if (television) 250L else 150L
             while (isActive) {
                 // Um erro num tick não pode parar a barra de progresso para sempre (o handler do escopo mataria o laço).
                 try { tick() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {}
-                delay(150)
+                delay(interval)
             }
         }
     }
@@ -359,16 +363,23 @@ object AudioPlayer {
             current.sourceService != "Podcast" && current.sourceService != "Radio" &&
             !current.deviceAudio && playingLocalTrackId == null && playingReserve == null && !localOnly
         val now = SystemClock.elapsedRealtime()
+        if (activeSong && p.isPlaying) {
+            if (lastGoodPlaybackMs == 0L) lastGoodPlaybackMs = now
+            else if (stallRetries > 0 && now - lastGoodPlaybackMs > 20_000L) stallRetries = 0
+        } else if (!activeSong || p.playbackState != Player.STATE_READY) {
+            lastGoodPlaybackMs = 0L
+        }
         val clockFrozen = startup.stalled(now, p.currentPosition, activeSong &&
             (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_BUFFERING))
         if (current != null && activeSong && (clockFrozen ||
             (bufferingSince > 0 && p.playbackState == Player.STATE_BUFFERING && now - bufferingSince > 15_000L))) {
             bufferingSince = 0L
-            if (stalledOnce) {
+            lastGoodPlaybackMs = 0L
+            if (stallRetries >= 2) {
                 p.stop()
                 failPlayback()
             } else {
-                stalledOnce = true
+                stallRetries++
                 current.videoId?.let { MusicEngine.reportStreamFailed(it) }
                 beginPlayback(current, p.currentPosition.coerceAtLeast(0))
             }
@@ -385,13 +396,13 @@ object AudioPlayer {
         if (xf > 0 && repeatMode != RepeatMode.ONE && sleepTimerOption != SleepTimerOption.END_OF_TRACK && dur > xf + 2 && p.isPlaying && current?.sourceService !in listOf("Radio", "Podcast")) {
             val rem = dur - PlaybackClock.currentTime
             val base = baseVolume()
-            val canAdvance = (currentIndex + 1 < queue.size || repeatMode == RepeatMode.ALL || autoplayRadio)
+            val canAdvance = nextTrackForCrossfade() != null
             val m = PlayerHolder.processor.silence
             // Lume Seamless Mix (6.5): pré-aquece a próxima faixa no segundo deck ExoPlayer ~12s antes da transição!
             if (rem <= xf + 12.0 && !crossfadeTriggered && canAdvance) {
                 prewarmAuxNextTrack()
             }
-            val triggerSmart = smartXf && rem <= 16.0 && rem > xf && !crossfadeTriggered && canAdvance && m.silentRunSec >= 0.75
+            val triggerSmart = smartXf && rem <= 16.0 && rem > xf && !crossfadeTriggered && canAdvance && (m.quietRunSec >= 0.75 || m.silentRunSec >= 0.75)
             val triggerWindow = rem <= xf && rem > 0.25 && !crossfadeTriggered && canAdvance
             if (triggerSmart || triggerWindow) {
                 crossfadeTriggered = true
@@ -541,10 +552,11 @@ object AudioPlayer {
             play(track, localList, context)
             return
         }
-        LibraryStore.register(track)
-        contextTitle = context ?: ("Parecidas com " + track.title)   // chave em português, traduzida na tela (contextLabel)
-        radioAnchor = track
-        queue = listOf(track); originalQueue = queue; currentIndex = 0
+        val seed = track.copy(radioGenre = null)
+        LibraryStore.register(seed)
+        contextTitle = context ?: ("Parecidas com " + seed.title)   // chave em português, traduzida na tela (contextLabel)
+        radioAnchor = seed
+        queue = listOf(seed); originalQueue = queue; currentIndex = 0
         startCurrentTrack(QueueLogic.Origin.EXPLICIT)
     }
 
@@ -841,6 +853,7 @@ object AudioPlayer {
         LibraryStore.customEQGains = gains
         LibraryStore.soundProfile = SoundProfile.CUSTOM
         AudioSpectrum.setEQGains(gains)
+        applyVolume()
     }
 
     // ---------------- Timer de dormir ----------------
@@ -933,8 +946,8 @@ object AudioPlayer {
         if (baseArtTrackId == track.id && baseArtUrl == url && baseArtBytes != null) return
         artBytesJob?.cancel()
         artBytesJob = scope.launch {
-            if (television) delay(650)
-            val bytes = PlayerArtwork.load(app, track, url)
+            if (television) delay(1200)
+            val bytes = PlayerArtwork.load(app, track, url, maxSide = if (television) 320 else PlayerArtwork.MAX_SIDE)
             if (currentTrack?.id != track.id) return@launch
             baseArtBytes = bytes; baseArtTrackId = track.id; baseArtUrl = url
             updateCurrentMetadata(track)
@@ -994,7 +1007,7 @@ object AudioPlayer {
         PlaybackClock.currentTime = resumeMs / 1000.0
         PlaybackClock.duration = track.duration
         errorToast = null
-        bufferingSince = 0L; stalledOnce = false; startup.reset()
+        bufferingSince = 0L; stallRetries = 0; lastGoodPlaybackMs = 0L; startup.reset()
         lyrics = null
         showTranslation = LibraryStore.autoTranslateLyrics
         currentAnimatedArtURL = track.animatedArtworkURL
@@ -1044,7 +1057,7 @@ object AudioPlayer {
 
         // 1. Capa real + paleta ambiente + capa animada
         artJob = scope.launch {
-            if (television) delay(900)
+            if (television) delay(1400)
             ArtworkStore.ensure(track)
             if (currentTrack?.id != track.id) return@launch
             val art = ArtworkStore.url(track)
@@ -1052,7 +1065,7 @@ object AudioPlayer {
             if (art.isNotEmpty()) {
                 val pal = ArtworkColors.palette(app, art)
                 if (currentTrack?.id != track.id) return@launch
-                palette = pal
+                if (pal != palette) palette = pal
             }
             // arte composta (vinil/K7) também quando a capa só existe como miniatura do vídeo
             scheduleLockArtwork(track)
@@ -1401,10 +1414,10 @@ object AudioPlayer {
 
     // ---------------- Rádio ----------------
 
-    /** Mix do YouTube a partir da faixa (só a reserva e o complemento da rádio coerente). */
+    /** Mix do YouTube a partir da faixa (co-escuta real da música + reserva da rádio coerente). */
     private suspend fun youtubeMix(track: Track): List<Track> {
         val vid = track.videoId ?: MusicEngine.resolveVideoId(track) ?: return emptyList()
-        return MusicEngine.fetchRadioQueue(vid, 18)
+        return MusicEngine.fetchRadioQueue(vid, 30)
     }
 
     private suspend fun appendRadio(track: Track, gen: Int = playGeneration) {
@@ -1415,7 +1428,9 @@ object AudioPlayer {
         try {
             val anchor = radioAnchor ?: queue.lastOrNull() ?: track
             radioAnchor = anchor
-            val style = MusicStyle.station(anchor)
+            // Só usa estação de gênero amplo (stationBatch) quando a fila veio explicitamente de uma estação/parada de gênero.
+            // Toques em uma música específica (Busca, Início, Feito para você, etc.) usam SEMPRE rádio coerente pela faixa/artista!
+            val style = anchor.radioGenre?.takeIf { MusicStyle.station(anchor) == it }
             val more = if (style != null) {
                 val snapshot = queue
                 val index = currentIndex
@@ -1434,7 +1449,7 @@ object AudioPlayer {
                 com.adriano.lumemusic.ui.AppModel.feed?.topArtists?.forEach { chartKeys.add(QueueLogic.primaryArtistKey(it.name)) }
                 com.adriano.lumemusic.ui.HomeStore.homeList?.songs?.forEach { chartKeys.add(QueueLogic.primaryArtistKey(it.artist)) }
                 val candidates = SmartRadio.nextBatch(track, anchor, recent, exclude, tail, { youtubeMix(track) }, chartKeys)
-                MusicStyle.follow(anchor, candidates)
+                MusicStyle.followCoherent(anchor, candidates)
             }
             if (gen != playGeneration || localOnly || reserveQueue || !autoplayRadio || repeatMode != RepeatMode.OFF) return
             val fresh = SmartRadio.freshAudio(queue.drop(currentIndex.coerceAtLeast(0)), more)

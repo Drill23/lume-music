@@ -13,7 +13,7 @@ import java.io.File
 
 class StreamSelfHealingTest {
     @Test fun parsesRealDocsStreamConfigJsonAndDemotesFailingClient() {
-        val cfgFile = listOf(File("../../docs/stream-config.json"), File("../docs/stream-config.json"), File("docs/stream-config.json"))
+        val cfgFile = listOf(File("../../docs/stream-config.json"), File("../docs/stream-config.json"), File("docs/stream-config.json"), File("../../../site/docs/stream-config.json"))
             .firstOrNull { it.exists() } ?: File("../../docs/stream-config.json")
         assertTrue("docs/stream-config.json não encontrado em ${cfgFile.absolutePath}", cfgFile.exists())
         val parsed = MusicEngine.parseStreamConfig(cfgFile.readText())

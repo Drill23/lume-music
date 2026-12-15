@@ -16,9 +16,10 @@ type bufferedSong struct {
 	until     time.Time
 }
 type songBuffer struct {
-	mu    sync.Mutex
-	slots [2]bufferedSong
-	next  int
+	mu     sync.Mutex
+	slots  [2]bufferedSong
+	timers [2]*time.Timer
+	next   int
 }
 
 func (b *songBuffer) put(song bufferedSong) {
@@ -26,12 +27,17 @@ func (b *songBuffer) put(song bufferedSong) {
 	defer b.mu.Unlock()
 	i := b.next
 	b.next = 1 - i
+	if b.timers[i] != nil {
+		b.timers[i].Stop()
+	}
 	b.slots[i] = song
-	time.AfterFunc(time.Until(song.until), func() {
+	until := song.until
+	b.timers[i] = time.AfterFunc(time.Until(until), func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		if time.Now().After(b.slots[i].until) {
+		if !b.slots[i].until.IsZero() && !b.slots[i].until.After(time.Now()) {
 			b.slots[i] = bufferedSong{}
+			b.timers[i] = nil
 		}
 	})
 }
@@ -59,6 +65,10 @@ func wholeSong(resp *http.Response) bool {
 
 // Separate reading from delivery to WebView2 so playback starts on the first chunk.
 func (b *songBuffer) stream(w http.ResponseWriter, r *http.Request, resp *http.Response, key string) {
+	b.streamWithCancel(w, r, resp, key, nil)
+}
+
+func (b *songBuffer) streamWithCancel(w http.ResponseWriter, r *http.Request, resp *http.Response, key string, cancelUpstream func()) {
 	if !wholeSong(resp) || key == "" {
 		_, _ = io.Copy(w, resp.Body)
 		return
@@ -67,8 +77,9 @@ func (b *songBuffer) stream(w http.ResponseWriter, r *http.Request, resp *http.R
 	mime := w.Header().Get("Content-Type")
 	ready := make(chan int, 2+len(data)/(64<<10))
 	done := make(chan struct{})
-	defer close(done)
+	readerDone := make(chan struct{})
 	go func() {
+		defer close(readerDone)
 		defer close(ready)
 		for pos := 0; pos < len(data); {
 			end := pos + (64 << 10)
@@ -93,6 +104,13 @@ func (b *songBuffer) stream(w http.ResponseWriter, r *http.Request, resp *http.R
 			if err != nil {
 				return
 			}
+		}
+	}()
+	defer func() {
+		close(done)
+		if cancelUpstream != nil {
+			cancelUpstream()
+			<-readerDone
 		}
 	}()
 	sent := 0

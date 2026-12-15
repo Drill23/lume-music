@@ -1,0 +1,14 @@
+@font-face{font-family:Inter;src:url("fonts/inter.woff2") format("woff2");font-weight:100 900;font-display:swap}
+.device,.device *{box-sizing:border-box}.device{isolation:isolate;position:relative;display:block;aspect-ratio:405/861;border-radius:14% / 6.6%;padding:0;background:linear-gradient(122deg,#424049 0%,#d4cbce 9%,#433f45 17%,#171721 26%,#76747d 34%,#15131d 60%,#e9e5ed 81%,#524e5a 88%,#aba4b0 94%,#201f2e);box-shadow:0 0 0 1px #ffffff4a,2px 3px 5px #000b,6px 4px 0 #403d46,8px 4px 1px #c2bbc2,10px 7px 4px #0008,12px 35px 55px #0009,40px 70px 96px #06040c99}
+.device:before,.device:after,.rim,.screen{display:block;position:absolute;inset:.36% .8%;border-radius:inherit;content:"";pointer-events:none}
+.device:before{background:#030304;box-shadow:inset 0 0 2px #fff9}
+.device:after{background:linear-gradient(116deg,#ffffff19,transparent 21%,transparent 68%,#ffffff09 82%,transparent 88%);border:1px solid #ffffff18;z-index:2}
+.screen{inset:1.24% 2.5%;overflow:hidden;border-radius:12.2% / 5.7%;background:#07060e}.screen img,.screen video{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;display:block}
+.rim{inset:auto;left:-.7%;top:24%;background:linear-gradient(#aea8ae,#383740 21%,#18151a 75%,#a3a1b1);width:.85%;height:7%;border-radius:4px 0 0 4px;box-shadow:0 5.6em #726d79}
+.monitor{position:relative;isolation:isolate;background:linear-gradient(119deg,#b9b4c9,#272631 25%,#454352 75%,#797680);aspect-ratio:16/9;padding:.22%;border-radius:1.8%/3.2%;box-shadow:0 40px 95px #000a,0 2px 8px #000}
+.monitor img{display:block;width:100%;height:100%;object-fit:cover;border:.55vw solid #05050a;border-radius:1.55%/2.7%;box-sizing:border-box}
+.monitor.pc{aspect-ratio:1.60}.monitor.pc:after{content:"";position:absolute;bottom:-3%;left:-7%;width:114%;height:3.5%;background:linear-gradient(90deg,#636370,#dddeec 2%,#97969e 5%,#9998a0 43%,#64636c 44%,#575662 56%,#91919b 57%,#888790 95%,#ede9ed 98%,#585863);box-shadow:inset 0 -9px 8px #090814a6;border-radius:3px 3px 4% 4% / 7% 7% 93% 93%}
+.monitor.tv:before,.monitor.tv:after{content:"";position:absolute;bottom:-6%;height:6%;width:1.5%;background:linear-gradient(100deg,#aaa,#31303a 50%,#5a5966);transform:skewX(-40deg);left:10%}.monitor.tv:after{left:auto;right:10%;transform:skewX(40deg)}
+.brand8{display:inline-flex;align-items:center;gap:.48em;font-weight:700;letter-spacing:-.052em;color:white;text-decoration:none;white-space:nowrap}
+.brand8 img{width:1.6em;height:1.6em;border-radius:26%}
+

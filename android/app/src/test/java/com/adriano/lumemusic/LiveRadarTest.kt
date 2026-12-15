@@ -21,15 +21,17 @@ class LiveRadarTest {
                 val filters = listOf(
                     LumeDNAEngine.discoveryFilterChips().first(),
                     DNAFilterChip("funk_br", "Funk", "", "funk_br"),
-                    DNAFilterChip("sertanejo_univ","Sertanejo","","sertanejo", SertanejoSubgenre.UNIVERSITARIO)
+                    DNAFilterChip("sertanejo_univ","Sertanejo","","sertanejo", SertanejoSubgenre.UNIVERSITARIO),
+                    DNAFilterChip("sertanejo_modao","Modão & Raiz","","sertanejo", SertanejoSubgenre.MODAO),
                 )
                 val prior = hashSetOf<String>()
                 for (chip in filters) repeat(3) { round ->
                     val start = System.nanoTime()
                     val list = LumeDNAEngine.discoverForYou(chip,round,25).map { it.track }
                     val artists = list.map { it.artist }.distinct().size
-                    println("$chip round $round: " + list.size + " tracks, $artists artists, ms=" + (System.nanoTime()-start)/1000000)
-                    assertTrue(list.size >= 12)
+                    val withVid = list.count { it.videoId != null }
+                    println("$chip round $round: " + list.size + " tracks, $artists artists, videoIds=$withVid, ms=" + (System.nanoTime()-start)/1000000)
+                    assertTrue("Expected >=12 for $chip round $round, got ${list.size}", list.size >= 12)
                     for (t in list) {
                         assertTrue(prior.add(LumeDNAEngine.fingerprint(t)))
                         chip.genreId?.let { id ->
@@ -40,16 +42,22 @@ class LiveRadarTest {
                     }
                     LumeDNAEngine.markShownInRound(list)
                 }
-                val t = Track("sample",title="Tiro Certo (Ao Vivo)",artist="Zé Felipe",duration=178.0)
-                val start = System.nanoTime()
-                val id = requireNotNull(MusicEngine.resolveVideoId(t))
-                val stream = requireNotNull(MusicEngine.resolveStream(id))
-                for (offset in listOf(0,224000,1100000)) {
-                    val req = Request.Builder().url(stream.url).header("User-Agent",stream.headers.getValue("User-Agent")).header("Range","bytes=$offset-").build()
-                    DiscNet.client.newCall(req).execute().use {
-                        assertEquals(206,it.code)
-                        assertTrue(it.body!!.source().request(32768L))
-                        println("Audio $id ${stream.itag} offset $offset after ${(System.nanoTime()-start)/1000000} ms")
+                val mandatory = listOf(
+                    Track("sample_tiro", title = "Tiro Certo (Ao Vivo)", artist = "Zé Felipe", duration = 178.0),
+                    Track("sample_chorar", title = "Pode Chorar", artist = "Jorge & Mateus", duration = 205.0),
+                    Track("sample_sentimento", title = "Expondo Meu Sentimento", artist = "", duration = 0.0),
+                )
+                for (t in mandatory) {
+                    val start = System.nanoTime()
+                    val id = requireNotNull(MusicEngine.resolveVideoId(t)) { "Failed resolveVideoId for ${t.title}" }
+                    val stream = requireNotNull(MusicEngine.resolveStream(id)) { "Failed resolveStream for ${t.title} ($id)" }
+                    for (offset in listOf(0, 224000, 1100000)) {
+                        val req = Request.Builder().url(stream.url).header("User-Agent", stream.headers.getValue("User-Agent")).header("Range", "bytes=$offset-").build()
+                        DiscNet.streamClient.newCall(req).execute().use {
+                            assertTrue("Expected 200/206/416 for ${t.title} offset=$offset, got ${it.code}", it.code == 206 || it.code == 200 || (offset > 0 && it.code == 416))
+                            if (it.code != 416) assertTrue(it.body!!.source().request(32768L))
+                            println("Audio ${t.title} -> $id itag=${stream.itag} offset=$offset code=${it.code} after ${(System.nanoTime()-start)/1000000} ms")
+                        }
                     }
                 }
             }

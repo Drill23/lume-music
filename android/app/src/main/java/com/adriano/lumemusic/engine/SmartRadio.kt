@@ -256,11 +256,35 @@ object SmartRadio {
      * [exclude] (chaves já tocadas/na fila) e [tailArtistKeys] (artistas do fim da fila). [fetchMix] devolve o mix do YouTube.
      * Devolve vazio se nada serviu (o chamador decide o que fazer).
      */
+    private fun coherentMix(
+        mix: List<Track>, seed: Track, anchor: Track?, exclude: Set<String>, tailArtistKeys: List<String>, limit: Int = RadioLogic.BATCH
+    ): List<Track> {
+        val ref = anchor ?: seed
+        val seedKey = QueueLogic.key(seed)
+        val seen = HashSet<String>()
+        val filtered = MusicStyle.followCoherent(ref, mix).filter { t ->
+            val k = QueueLogic.key(t)
+            k.isNotEmpty() && k != seedKey && k !in exclude && !RadioLogic.isUnwanted(t.title, seed.title) && seen.add(k)
+        }
+        return RadioLogic.interleave(filtered.map { RadioCandidate(it, null, RadioSource.MIX) }, seed, tailArtistKeys, limit, anchor).map { it.track }
+    }
+
     suspend fun nextBatch(
         seed: Track, anchor: Track?, recent: List<Track>, exclude: Set<String>, tailArtistKeys: List<String>,
         fetchMix: suspend () -> List<Track>, chartArtistKeys: Set<String> = emptySet(),
     ): List<Track> = coroutineScope {
+        val ref = anchor ?: seed
+        val seedSub = MusicStyle.substyle(ref)
         val mixD = async { try { fetchMix() } catch (e: CancellationException) { throw e } catch (_: Throwable) { emptyList() } }
+
+        // Sub-ritmos de nicho/pista (ex.: Funk Automotivo / Mandelão / MTG / DJs):
+        // O grafo de co-escuta por faixa (YouTube Music RDAMVM) acerta exatamente o mesmo ritmo e os mesmos DJs,
+        // enquanto o Deezer /related costuma devolver funk pop genérico (Anitta/Ludmilla/Pedro Sampaio).
+        if (seedSub == "funk_automotivo") {
+            val fromMix = coherentMix(mixD.await(), seed, anchor, exclude, tailArtistKeys)
+            if (fromMix.size >= 4) return@coroutineScope fromMix
+        }
+
         suspend fun lookup(t: Track): RadioArtist? {
             val name = CatalogExplorerService.primaryArtist(t.artist)
             if (name.isEmpty()) return null
@@ -273,13 +297,22 @@ object SmartRadio {
         val curD = async { lookup(seed) }
         val ancD = async { anchorT?.let { lookup(it) } }
         val cur = curD.await(); val anc = ancD.await()
-        // a faixa atual sem artista no catálogo: a âncora segura o estilo; sem nenhum dos dois, a reserva (primeiras do mix)
-        if (cur == null && anc == null) return@coroutineScope RadioLogic.reserve(mixD.await(), seed, exclude, tailArtistKeys)
+        // a faixa atual sem artista no catálogo: a âncora segura o estilo; sem nenhum dos dois, co-escuta filtrada por estilo
+        if (cur == null && anc == null) {
+            val mixTracks = mixD.await()
+            val coherent = coherentMix(mixTracks, seed, anchor, exclude, tailArtistKeys)
+            return@coroutineScope coherent.ifEmpty { RadioLogic.reserve(mixTracks, seed, exclude, tailArtistKeys) }
+        }
         val primary = RadioLogic.primarySeeds(cur ?: anc!!, if (cur != null) anc else null)
         val seedId = primary.first().id!!
 
         // relacionados da atual e da âncora (base da coerência)
         val relPrimary = primary.map { s -> async { related(s.id!!) } }.awaitAll()
+        val mixTracks = mixD.await()
+        if (relPrimary.sumOf { it.size } < 4) {
+            val coherent = coherentMix(mixTracks, seed, anchor, exclude, tailArtistKeys)
+            if (coherent.size >= 4) return@coroutineScope coherent
+        }
 
         // histórico recente: só entra como semente se for relacionado da atual/âncora
         val seenKeys = hashSetOf(seedKey)
@@ -304,11 +337,20 @@ object SmartRadio {
         for (r in primaryTopD.await()) candidates.add(RadioCandidate(r.track, r.artistId, RadioSource.DEEZER_TOP))
         for (r in radioAncD.await()) candidates.add(RadioCandidate(r.track, r.artistId, RadioSource.DEEZER_RADIO))
         for ((_, list) in topDs.awaitAll()) for (r in list) candidates.add(RadioCandidate(r.track, r.artistId, RadioSource.DEEZER_TOP))
-        for (t in mixD.await()) candidates.add(RadioCandidate(t, null, RadioSource.MIX))
+        for (t in mixTracks) candidates.add(RadioCandidate(t, null, RadioSource.MIX))
 
-        val picked = RadioLogic.select(candidates, allowed, seed, exclude, tailArtistKeys, chartArtistKeys = chartArtistKeys, anchor = anchor)
-        // Último recurso (evita silêncio): as primeiras do mix, as mais próximas da semente.
-        picked.ifEmpty { RadioLogic.reserve(candidates.filter { it.source == RadioSource.MIX }.map { it.track }, seed, exclude, tailArtistKeys) }
+        val deezerPicked = MusicStyle.followCoherent(ref, RadioLogic.select(candidates, allowed, seed, exclude, tailArtistKeys, chartArtistKeys = chartArtistKeys, anchor = anchor))
+        val mixPicked = coherentMix(mixTracks, seed, anchor, exclude, tailArtistKeys)
+        // Combina a co-escuta exata da faixa (RDAMVM) com os artistas relacionados do Deezer, tudo sob a trava de estilo/sub-ritmo.
+        val combined = ArrayList<Track>(RadioLogic.BATCH * 2)
+        val seenOut = HashSet<String>()
+        for (t in mixPicked) if (seenOut.add(QueueLogic.key(t))) combined.add(t)
+        for (t in deezerPicked) if (seenOut.add(QueueLogic.key(t))) combined.add(t)
+        if (combined.isNotEmpty()) {
+            RadioLogic.interleave(combined.map { RadioCandidate(it, null, RadioSource.MIX) }, seed, tailArtistKeys, RadioLogic.BATCH, anchor).map { it.track }
+        } else {
+            RadioLogic.reserve(mixTracks, seed, exclude, tailArtistKeys)
+        }
     }
 
     private suspend fun related(id: Long): List<RadioArtist> {

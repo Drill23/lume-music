@@ -170,15 +170,43 @@ final class LumeDNAEngine: ObservableObject {
   }
 
   /// Retorna `true` se a música já foi reproduzida na conta (por ID OU por título+artista normalizado).
-  func hasPlayed(_ track: Track) -> Bool {
+  func hasPlayed(_ track: Track, includeSession: Bool = true) -> Bool {
     let store = LibraryStore.shared
     if (store.playCounts[track.id] ?? 0) > 0 { return true }
     if store.recentIds.contains(track.id) { return true }
     if AudioPlayer.shared.currentTrack?.id == track.id { return true }
     let fp = Self.fingerprint(for: track)
     if persistedFingerprints.contains(fp) { return true }
-    if sessionSkippedFingerprints.contains(fp) { return true }
+    if includeSession && sessionSkippedFingerprints.contains(fp) { return true }
     return false
+  }
+
+  private func searchCatalog(query: String, timeout: TimeInterval = 5) async -> [Track] {
+    let dzUrl = "https://api.deezer.com/search?q=\(DiscNet.enc(query))&limit=24"
+    if let json = await DiscNet.json(dzUrl, timeout: timeout) as? [String: Any],
+       json["error"] == nil,
+       let songs = json["data"] as? [[String: Any]], !songs.isEmpty {
+      let tracks = songs.compactMap { DiscoveryService.deezerTrack($0, fallbackArtist: query) }
+      if !tracks.isEmpty { return tracks }
+    }
+    let country = RegionService.storefront
+    let itUrl = "https://itunes.apple.com/search?term=\(DiscNet.enc(query))&entity=song&country=\(country)&limit=25"
+    guard let obj = await DiscNet.json(itUrl, timeout: timeout) as? [String: Any],
+          let results = obj["results"] as? [[String: Any]] else { return [] }
+    return results.compactMap { r in
+      guard let title = r["trackName"] as? String, !title.isEmpty,
+            let artist = r["artistName"] as? String, !artist.isEmpty else { return nil }
+      let art = ((r["artworkUrl100"] as? String) ?? "").replacingOccurrences(of: "100x100bb", with: "600x600bb")
+      let ms = (r["trackTimeMillis"] as? Double) ?? Double((r["trackTimeMillis"] as? Int) ?? 0)
+      return Track(
+        title: title,
+        artist: artist,
+        album: (r["collectionName"] as? String) ?? "",
+        duration: ms / 1000.0,
+        artworkURL: art,
+        sourceService: "iTunes"
+      )
+    }
   }
 
   /// Marca temporariamente faixas já exibidas na rodada anterior para o botão "Girar Radar" trazer novidades reais.
@@ -660,27 +688,33 @@ final class LumeDNAEngine: ObservableObject {
       if fresh.count >= min(12, limit) { return Array(fresh.prefix(limit)) }
     }
 
-    let style = genre.id == "sertanejo" ? (subgenre == .modao || (subgenre == .all && seedOffset % 2 == 1) ? "sertanejo_modao" : "sertanejo_univ") : genre.id
-    let names = MusicStyle.radarArtists(style, offset: seedOffset * 3)
-    let count = mixing ? 2 : 3
+    let style: String = {
+      switch genre.id {
+      case "sertanejo":
+        return (subgenre == .modao || (subgenre == .all && seedOffset % 2 == 1)) ? "sertanejo_modao" : "sertanejo_univ"
+      case "electronic": return "eletronica"
+      case "latin": return "latina"
+      default: return genre.id
+      }
+    }()
+    let count = mixing ? 2 : 4
+    let names = MusicStyle.radarArtists(style, offset: seedOffset * count)
     let deep = Self.deepQueries(for: genre.id, sertanejoSub: subgenre, offset: seedOffset)
-    let queries = Array(names.prefix(count)) + deep.prefix(max(0, count - names.count))
+    var seenQ = Set<String>()
+    let queries = (Array(names.prefix(count)) + Array(deep.prefix(max(0, count - names.count)))).filter { seenQ.insert($0).inserted }
+    let budgetMs = mixing ? 4200 : 5200
 
     // Never let a short home preview populate the full Radar. Read the validated
     // genre chart in parallel with direct artist searches. Prefer playable hits.
     var pool: [Track] = []
     await withTaskGroup(of: [Track]?.self) { group in
-      group.addTask { try? await Task.sleep(for: .milliseconds(2800)); return nil }
+      group.addTask { try? await Task.sleep(for: .milliseconds(budgetMs)); return nil }
       var pending = queries.count
-      // Use separate catalogs so the next spin can still find unheard tracks
-      // when the playback provider is slow and the genre chart is exhausted.
       for (index, q) in queries.enumerated() {
+        let useYT = index < (mixing ? 1 : 2)
         group.addTask {
-          if index == 0 { return await MusicEngine.shared.searchSongs(query: q, limit: 16) }
-          let url = "https://api.deezer.com/search?q=\(DiscNet.enc(q))&limit=24"
-          guard let json = await DiscNet.json(url, timeout: 3) as? [String: Any],
-                let songs = json["data"] as? [[String: Any]] else { return [] }
-          return songs.compactMap { DiscoveryService.deezerTrack($0, fallbackArtist: q) }
+          if useYT { return await MusicEngine.shared.searchSongs(query: q, limit: 18) }
+          return await self.searchCatalog(query: q, timeout: 5)
         }
       }
       if !mixing {
@@ -701,13 +735,61 @@ final class LumeDNAEngine: ObservableObject {
     guard !Task.isCancelled else { return [] }
     pool = pool.filter { $0.videoId != nil } + pool.filter { $0.videoId == nil }
 
-    let ranked = rankAndFilterUnheard(
+    var ranked = rankAndFilterUnheard(
       candidates: pool,
       genre: genre,
       subgenre: subgenre,
       seedOffset: seedOffset,
       limit: limit
     )
+    let targetMin = min(mixing ? 6 : 12, limit)
+    if ranked.count < targetMin && !Task.isCancelled {
+      let extraNames = MusicStyle.radarArtists(style, offset: (seedOffset + 1) * count + 2).filter { !seenQ.contains($0) }
+      let extraDeep = Self.deepQueries(for: genre.id, sertanejoSub: subgenre, offset: seedOffset + 1).filter { !seenQ.contains($0) }
+      let extraQueries = Array(extraNames.prefix(2)) + Array(extraDeep.prefix(1))
+      if !extraQueries.isEmpty {
+        var extraPool: [Track] = []
+        await withTaskGroup(of: [Track]?.self) { group in
+          group.addTask { try? await Task.sleep(for: .milliseconds(5500)); return nil }
+          var pending = extraQueries.count
+          for (idx, q) in extraQueries.enumerated() {
+            group.addTask {
+              if idx == 0 { return await MusicEngine.shared.searchSongs(query: q, limit: 20) }
+              return await self.searchCatalog(query: q, timeout: 5)
+            }
+          }
+          for await batch in group {
+            guard let batch else { break }
+            extraPool.append(contentsOf: batch)
+            pending -= 1
+            if pending == 0 { break }
+          }
+          group.cancelAll()
+        }
+        if !extraPool.isEmpty {
+          pool.append(contentsOf: extraPool)
+          pool = pool.filter { $0.videoId != nil } + pool.filter { $0.videoId == nil }
+          ranked = rankAndFilterUnheard(
+            candidates: pool,
+            genre: genre,
+            subgenre: subgenre,
+            seedOffset: seedOffset,
+            limit: limit
+          )
+        }
+      }
+    }
+    if ranked.count < min(4, limit) && !pool.isEmpty {
+      let relaxed = rankAndFilterUnheard(
+        candidates: pool,
+        genre: genre,
+        subgenre: subgenre,
+        seedOffset: seedOffset,
+        limit: limit,
+        includeSession: false
+      )
+      if relaxed.count > ranked.count { ranked = relaxed }
+    }
     // The queue filters by station, so give search and chart hits the same classification.
     let items = mixing ? ranked : ranked.map { item in
       var track = item.track
@@ -820,7 +902,8 @@ final class LumeDNAEngine: ObservableObject {
     genre: MusicGenre,
     subgenre: SertanejoSubgenre,
     seedOffset: Int,
-    limit: Int
+    limit: Int,
+    includeSession: Bool = true
   ) -> [DNADiscoveryItem] {
     let store = LibraryStore.shared
     let favArtists = Set(
@@ -840,7 +923,7 @@ final class LumeDNAEngine: ObservableObject {
       if lowTitle.contains("1 hora") || lowTitle.contains("playlist") || lowTitle.contains("megamix") || lowTitle.contains("top 50") { continue }
 
       // REGRA DE OURO DO LUME DNA: nunca recomenda o que já tocou na conta!
-      if hasPlayed(tr) { continue }
+      if hasPlayed(tr, includeSession: includeSession) { continue }
 
       let fp = Self.fingerprint(for: tr)
 

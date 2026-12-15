@@ -126,7 +126,7 @@ actor SmartRadio {
     let batch = await nextBatch(seed: current, anchor: anchor, recent: Array(history.suffix(8).reversed()),
                                 exclude: exclude, tailArtists: tail, localArtists: localArtists)
     guard !Task.isCancelled else { return [] }
-    return MusicStyle.follow(anchor ?? current, batch)
+    return MusicStyle.followCoherent(anchor ?? current, batch)
   }
 
   nonisolated static func fresh(_ tracks: [Track], excluding queue: [Track]) -> [Track] {
@@ -149,11 +149,41 @@ actor SmartRadio {
   /// - exclude: chaves `título|artista` normalizadas já tocadas/na fila (ver `SmartRadio.key(for:)`)
   /// - tailArtists: chaves dos últimos artistas no fim da fila para nunca repetir na emenda entre lotes
   /// - localArtists: artistas da parada do país; só desempatam DENTRO do conjunto permitido (+1).
+  private func coherentMix(_ mix: [Track], seed: Track, anchor: Track?, exclude: Set<String>, tailArtists: [String], limit: Int) -> [Track] {
+    let ref = anchor ?? seed
+    let allowBad = Self.hasBadWord(seed.title)
+    let seedKey = Self.key(for: seed)
+    var seen = exclude
+    var items: [(Track, String)] = []
+    for t in MusicStyle.followCoherent(ref, mix) {
+      let key = Self.key(for: t)
+      guard !key.isEmpty, key != seedKey, !seen.contains(key) else { continue }
+      if !allowBad && Self.hasBadWord(t.title) { continue }
+      seen.insert(key)
+      items.append((t, Self.artistKey(id: nil, name: t.artist)))
+    }
+    let anchorKey = anchor.map { Self.artistKey(id: nil, name: LibraryStore.mainArtist($0.artist)) }
+    return Self.interleave(items, seedKey: Self.artistKey(id: nil, name: LibraryStore.mainArtist(seed.artist)), anchorKey: anchorKey, tailArtists: tailArtists, limit: limit)
+  }
+
   private func nextBatch(seed: Track, anchor: Track? = nil, recent: [Track], exclude: Set<String>, tailArtists: [String] = [], localArtists: [String] = [], limit: Int = 15) async -> [Track] {
     let svc = SuggestionsService.shared
+    let ref = anchor ?? seed
     let seedMain = LibraryStore.mainArtist(seed.artist)
     guard !seedMain.isEmpty else { return await youtubeOnly(seed: seed, exclude: exclude, tailArtists: tailArtists, limit: limit) }
     let allowBad = Self.hasBadWord(seed.title)
+
+    // Dispara a co-escuta por faixa (YouTube Music RDAMVM) imediatamente em paralelo.
+    async let earlyMixTask = youtubeMix(for: seed.videoId, limit: 40)
+
+    // Sub-ritmos de nicho/pista (ex.: Funk Automotivo / Mandelão / MTG / DJs):
+    // O grafo de co-escuta por faixa (RDAMVM) acerta o mesmo ritmo e DJs, evitando funk pop genérico do Deezer.
+    if MusicStyle.substyle(ref) == "funk_automotivo" {
+      let mixTracks = await earlyMixTask
+      guard !Task.isCancelled else { return [] }
+      let fromMix = coherentMix(mixTracks, seed: seed, anchor: anchor, exclude: exclude, tailArtists: tailArtists, limit: limit)
+      if fromMix.count >= 4 { return fromMix }
+    }
 
     // Âncora: só conta como semente à parte se for de OUTRO artista que a atual.
     var anchorTrack: Track?
@@ -176,9 +206,11 @@ actor SmartRadio {
     }
     guard !Task.isCancelled else { return [] }
 
-    // Sem o artista da atual no Deezer, a âncora assume o papel de referência; sem nenhum dos dois: reserva do YouTube.
+    // Sem o artista da atual no Deezer, a âncora assume o papel de referência; sem nenhum dos dois: co-escuta filtrada por estilo.
     guard let primaryIndex = coreIds.firstIndex(where: { $0 != nil }), let primaryId = coreIds[primaryIndex] else {
-      return await youtubeOnly(seed: seed, exclude: exclude, tailArtists: tailArtists, limit: limit)
+      let mixTracks = await earlyMixTask
+      let coherent = coherentMix(mixTracks, seed: seed, anchor: anchor, exclude: exclude, tailArtists: tailArtists, limit: limit)
+      return coherent.isEmpty ? await youtubeOnly(seed: seed, exclude: exclude, tailArtists: tailArtists, limit: limit) : coherent
     }
     let primaryMain = core[primaryIndex].main
 
@@ -201,6 +233,11 @@ actor SmartRadio {
       var out: [[(id: Int, name: String)]] = []
       for await l in group { out.append(l) }
       return out
+    }
+    if coreRelated.reduce(0, { $0 + $1.count }) < 4 {
+      let mixTracks = await earlyMixTask
+      let coherent = coherentMix(mixTracks, seed: seed, anchor: anchor, exclude: exclude, tailArtists: tailArtists, limit: limit)
+      if coherent.count >= 4 { return coherent }
     }
     var coreRelatedIds = Set<Int>(coreIdList)
     for list in coreRelated {
@@ -279,9 +316,8 @@ actor SmartRadio {
       for await r in group { out.append(r) }
       return out
     }
-    // c) mix do YouTube (só entra se o artista casa com alguém do conjunto permitido).
-    async let mixTask = youtubeMix(for: seed.videoId, limit: 40)
-    let (radioItems, primaryTop, otherRadio, tops, mix) = await (radioTask, primaryTopTask, otherRadioTask, topsTask, mixTask)
+    // c) mix do YouTube (reaproveita a chamada já iniciada em paralelo).
+    let (radioItems, primaryTop, otherRadio, tops, mix) = await (radioTask, primaryTopTask, otherRadioTask, topsTask, earlyMixTask)
     guard !Task.isCancelled else { return [] }
 
     var cands: [Candidate] = []
@@ -343,8 +379,22 @@ actor SmartRadio {
     }
     let seedKey = Self.artistKey(id: coreIds[0], name: seedMain)
     let anchorKey: String? = anchorTrack != nil ? Self.artistKey(id: coreIds.count > 1 ? coreIds[1] : nil, name: anchorMain) : nil
-    let picked = Self.interleave(accepted.map { ($0.c.track, $0.c.artistKey) }, seedKey: seedKey,
-                                 anchorKey: anchorKey, tailArtists: tailArtists, limit: limit)
+    let deezerPicked = MusicStyle.followCoherent(ref, Self.interleave(accepted.map { ($0.c.track, $0.c.artistKey) }, seedKey: seedKey,
+                                 anchorKey: anchorKey, tailArtists: tailArtists, limit: limit))
+    let mixPicked = coherentMix(mix, seed: seed, anchor: anchor, exclude: exclude, tailArtists: tailArtists, limit: limit)
+    var combined: [(Track, String)] = []
+    var seenOut = Set<String>()
+    for t in mixPicked {
+      let k = Self.key(for: t)
+      if seenOut.insert(k).inserted { combined.append((t, Self.primaryArtistKey(for: t.artist))) }
+    }
+    for t in deezerPicked {
+      let k = Self.key(for: t)
+      if seenOut.insert(k).inserted { combined.append((t, Self.primaryArtistKey(for: t.artist))) }
+    }
+    let picked = Self.interleave(combined, seedKey: Self.primaryArtistKey(for: seedMain),
+                                 anchorKey: anchorTrack != nil ? Self.primaryArtistKey(for: anchorMain) : nil,
+                                 tailArtists: tailArtists, limit: limit)
     return picked.map { t in
       var result = t
       if result.videoId == nil, let hits = knownAudio[Self.key(for: t)] {

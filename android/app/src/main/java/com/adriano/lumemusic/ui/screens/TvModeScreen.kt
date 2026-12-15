@@ -111,6 +111,7 @@ import com.adriano.lumemusic.ui.ArtworkImage
 import com.adriano.lumemusic.ui.HomeStore
 import com.adriano.lumemusic.ui.QrMatrix
 import com.adriano.lumemusic.ui.theme.ArtworkPalette
+import androidx.compose.foundation.isSystemInDarkTheme
 import com.adriano.lumemusic.ui.theme.LocalDark
 import com.adriano.lumemusic.ui.theme.Theme
 import com.adriano.lumemusic.ui.theme.hex
@@ -137,7 +138,9 @@ private object TvCache {
  */
 @Composable
 fun TvRootScreen(onExitTvMode: (() -> Unit)? = null) {
-    CompositionLocalProvider(LocalDark provides true) {
+    val dark = resolveTvDark(AppModel.tvAppearance, isSystemInDarkTheme())
+    val palette = if (dark) TvPalette.Dark else TvPalette.Light
+    CompositionLocalProvider(LocalDark provides dark, LocalTvPalette provides palette) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val metrics = remember(maxWidth) { tvMetrics(maxWidth) }
             val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.toPx() }
@@ -162,11 +165,12 @@ private fun TvRootContent(onExitTvMode: (() -> Unit)?) {
     var pairFirst by remember { mutableStateOf(!allowed0) }
     var section by remember { mutableStateOf(TvSection.HOME) }
     var detail by remember { mutableStateOf<TvDetail?>(null) }
+    var launchPalcos by remember { mutableStateOf(false) }
 
     val nav = remember(onExitTvMode) {
         TvNav(
             openNowPlaying = {
-                if (AudioPlayer.currentTrack != null) mode = TvMode.NOW_PLAYING
+                if (AudioPlayer.currentTrack != null) { launchPalcos = false; mode = TvMode.NOW_PLAYING }
                 else AppModel.showToast(L("Escolha uma música para começar"))
             },
             openDetail = { detail = it },
@@ -179,6 +183,10 @@ private fun TvRootContent(onExitTvMode: (() -> Unit)?) {
                 pairFirst = true; mode = TvMode.PAIR
             },
             exitTv = onExitTvMode,
+            openPalcos = {
+                if (AudioPlayer.currentTrack != null) { launchPalcos = true; mode = TvMode.NOW_PLAYING }
+                else AppModel.showToast(L("Escolha uma música para começar"))
+            },
         )
     }
     // Músicas que começam sozinhas (mixes do momento) levam para o Tocando agora quando a primeira faixa chega.
@@ -234,8 +242,10 @@ private fun TvRootContent(onExitTvMode: (() -> Unit)?) {
                     onSection = { section = it; detail = null })
                 TvMode.NOW_PLAYING -> TvNowPlayingScreen(
                     nav = nav,
-                    onBack = { mode = TvMode.SHELL },
-                    onOpenArtist = { name -> mode = TvMode.SHELL; detail = TvDetail.Artist(name, null) },
+                    onBack = { launchPalcos = false; mode = TvMode.SHELL },
+                    onOpenArtist = { name -> launchPalcos = false; mode = TvMode.SHELL; detail = TvDetail.Artist(name, null) },
+                    initialPalcos = launchPalcos,
+                    onPalcosConsumed = { launchPalcos = false },
                 )
         }
         TvToastHost(Modifier.align(Alignment.BottomCenter))
@@ -290,6 +300,12 @@ internal fun rememberAccessBadge(): Pair<String, Boolean> {
 }
 
 @Composable
+private fun TvRailScrim(open: androidx.compose.runtime.State<Boolean>) {
+    val scrim = LocalTvPalette.current.scrim
+    if (open.value) Box(Modifier.fillMaxSize().background(scrim))
+}
+
+@Composable
 private fun TvShell(
     section: TvSection,
     detail: TvDetail?,
@@ -299,7 +315,8 @@ private fun TvShell(
 ) {
     val (badge, prism) = rememberAccessBadge()
     val contentFocus = remember { FocusRequester() }
-    var railOpen by remember { mutableStateOf(false) }
+    // Keep railOpen in a State object read ONLY by TvRailScrim so opening/closing the rail never recomposes the active page.
+    val railOpen = remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         val page = TvPage(section, detail)
         Box(Modifier.fillMaxSize()
@@ -325,7 +342,7 @@ private fun TvShell(
                 }
             }
         }
-        if (railOpen) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.62f)))
+        TvRailScrim(railOpen)
         TvRail(
             current = section,
             badgeText = badge,
@@ -335,7 +352,7 @@ private fun TvShell(
             onPair = nav.pair,
             modifier = Modifier.align(Alignment.CenterStart),
             contentFocus = contentFocus,
-            onOpenChange = { railOpen = it },
+            onOpenChange = { if (railOpen.value != it) railOpen.value = it },
         )
     }
 }
@@ -405,15 +422,16 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
                 val kind = p.getString("access_kind", null)
                 if (dev == null && kind == null) null else Pair(dev ?: L("Seu celular"), kind)
             }
-            TvText(if (linked != null && !first) L("Conectar outro aparelho") else L("Sua música na TV"), 52f, FontWeight.ExtraBold, Color.White, Modifier.fillMaxWidth())
+            val tv = LocalTvPalette.current
+            TvText(if (linked != null && !first) L("Conectar outro aparelho") else L("Sua música na TV"), 52f, FontWeight.ExtraBold, tv.ink, Modifier.fillMaxWidth())
             if (linked != null && !first) {
                 Row(
-                    Modifier.clip(RoundedCornerShape(50)).background(Theme.mint.copy(alpha = 0.14f)).padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.clip(RoundedCornerShape(50)).background(tv.statusOk.copy(alpha = 0.14f)).padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(Theme.mint))
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(tv.statusOk))
                     val kindTxt = when (linked.second) { "lifetime", "lifetime_grant" -> " · " + L("Vitalício"); "token" -> " · " + L("Acesso ativo"); else -> "" }
-                    TvText(L("Já conectado a") + " " + linked.first + kindTxt, 19f, FontWeight.SemiBold, Theme.mint)
+                    TvText(L("Já conectado a") + " " + linked.first + kindTxt, 19f, FontWeight.SemiBold, tv.statusOk)
                 }
             }
             val steps = listOf(
@@ -424,16 +442,16 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 steps.forEachIndexed { i, t ->
                     Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Box(Modifier.size(36.dp).clip(CircleShape).background(acc.pill), contentAlignment = Alignment.Center) {
-                            TvText("${i + 1}", 20f, FontWeight.ExtraBold, Theme.onPrism, align = TextAlign.Center)
+                        Box(Modifier.size(36.dp).clip(CircleShape).background(tv.primaryBgLight ?: acc.pill), contentAlignment = Alignment.Center) {
+                            TvText("${i + 1}", 20f, FontWeight.ExtraBold, tv.onPrimary, align = TextAlign.Center)
                         }
-                        TvText(t, 21f, FontWeight.Medium, Color.White.copy(0.9f), Modifier.weight(1f), maxLines = 2)
+                        TvText(t, 21f, FontWeight.Medium, tv.ink, Modifier.weight(1f), maxLines = 2)
                     }
                 }
             }
             Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val noWifi = session?.host == "127.0.0.1"
-                val tone = if (denied || noWifi) Theme.peach else Theme.mint
+                val tone = if (denied || noWifi) tv.statusWarn else tv.statusOk
                 Box(Modifier.size(12.dp).clip(CircleShape).background(tone))
                 TvText(
                     when {
@@ -472,7 +490,7 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
                 }
             }
             session?.let {
-                TvText("${it.host}:${it.port}  ·  ${it.token}", 15f, FontWeight.SemiBold, Color.White.copy(0.65f), align = TextAlign.Center)
+                TvText("${it.host}:${it.port}  ·  ${it.token}", 15f, FontWeight.SemiBold, LocalTvPalette.current.inkSubtle, align = TextAlign.Center)
             }
         }
     }
@@ -554,7 +572,7 @@ private fun TvTrackShelf(title: String, tracks: List<Track>, nav: TvNav, cover: 
     val cur = AudioPlayer.currentTrack?.id
     TvShelf(title, subtitle) {
         items(tracks, key = { it.id }) { tr ->
-            TvPoster(tr.artworkURL, tr.title, tr.artist, cover, playing = cur == tr.id, onClick = { nav.play(tr, tracks, title) })
+            TvPoster(tr.artworkURL, tr.title, tr.artist, cover, playing = cur == tr.id, onClick = { nav.playSingle(tr, tracks, title) })
         }
     }
 }
@@ -597,7 +615,7 @@ private fun TvCardIcon(icon: String, diameter: Dp) {
 @Composable
 private fun TvMixCard(kind: MomentMixKind, isNow: Boolean, cover: Dp, onClick: () -> Unit) {
     val st = rememberTvFocusState()
-    val dim by st.dimAlpha()
+    val dim = if (st.focused) 1f else 0.88f
     val dark = Color(0xFF111116)
     val a = lerp(kind.colors[0], dark, 0.55f)
     val b = lerp(kind.colors.getOrElse(1) { kind.colors[0] }, dark, 0.72f)
@@ -609,7 +627,7 @@ private fun TvMixCard(kind: MomentMixKind, isNow: Boolean, cover: Dp, onClick: (
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TvCardIcon(kind.icon, 34.dp)
                 Spacer(Modifier.weight(1f))
-                if (isNow) TvBadge(L("AGORA"), false)
+                if (isNow) TvBadge(L("AGORA"), false, onDarkSurface = true)
             }
             Column {
                 TvText(L(kind.titleKey), 20f, FontWeight.ExtraBold, Color.White, Modifier.fillMaxWidth())
@@ -625,19 +643,25 @@ private fun TvHero(track: Track?, recents: List<Track>, top: List<Track>, nav: T
     val isCur = track != null && cur?.id == track.id
     val playing = isCur && AudioPlayer.isPlaying
     val acc = LocalTvAccent.current
+    val tv = LocalTvPalette.current
+    val dark = tv.isDark
     val shape = RoundedCornerShape(32.dp)
     Box(
         Modifier.fillMaxWidth().height(232.dp).clip(shape)
             .drawWithCache {
                 val w = size.width
                 val h = size.height
-                val ink = Color(0xFF0B0C10)
-                val base = Brush.horizontalGradient(listOf(ink, lerp(acc.deep, ink, 0.35f), lerp(acc.glow, acc.deep, 0.68f)))
+                val base = if (dark) {
+                    val ink = Color(0xFF0B0C10)
+                    Brush.horizontalGradient(listOf(ink, lerp(acc.deep, ink, 0.35f), lerp(acc.glow, acc.deep, 0.68f)))
+                } else {
+                    Brush.horizontalGradient(listOf(Color(0xFFFFFFFF), Color(0xFFF0F6FC), lerp(acc.a, Color(0xFFDCEBF8), 0.78f)))
+                }
                 val light = Brush.radialGradient(
-                    listOf(acc.glow.copy(0.40f), acc.glow.copy(0f)), Offset(w * 0.84f, h * .25f), w * 0.42f,
+                    listOf(acc.glow.copy(if (dark) 0.40f else 0.24f), acc.glow.copy(0f)), Offset(w * 0.84f, h * .25f), w * 0.42f,
                 )
                 val reflection = Brush.radialGradient(
-                    listOf(acc.b.copy(0.22f), acc.b.copy(0f)), Offset(w * 0.53f, h), w * 0.34f,
+                    listOf(acc.b.copy(if (dark) 0.22f else 0.16f), acc.b.copy(0f)), Offset(w * 0.53f, h), w * 0.34f,
                 )
                 val curves = Path().apply {
                     for (i in 0..13) {
@@ -646,61 +670,82 @@ private fun TvHero(track: Track?, recents: List<Track>, top: List<Track>, nav: T
                     }
                 }
                 val line = Stroke(width = 0.95.dp.toPx())
-                val sheen = Brush.verticalGradient(0f to Color.White.copy(0.07f), 0.5f to Color.Transparent)
+                val curveTint = if (dark) Color.White.copy(0.07f) else tv.ink.copy(0.055f)
+                val edgeTint = Brush.horizontalGradient(listOf(if (dark) Color(0x80060709) else Color(0x45FFFFFF), Color.Transparent))
+                val sheen = Brush.verticalGradient(0f to Color.White.copy(if (dark) 0.07f else 0.35f), 0.5f to Color.Transparent)
                 onDrawBehind {
                     drawRect(base)
                     drawRect(light)
                     drawRect(reflection)
-                    drawPath(curves, Color.White.copy(0.07f), style = line)
-                    drawRect(Brush.horizontalGradient(listOf(Color(0x80060709),Color.Transparent)))
+                    drawPath(curves, curveTint, style = line)
+                    drawRect(edgeTint)
                     drawRect(sheen)
                 }
             }
-            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(0.22f), Color.White.copy(0.05f))), shape),
+            .border(1.dp, if (dark) Brush.verticalGradient(listOf(Color.White.copy(0.22f), Color.White.copy(0.05f))) else Brush.verticalGradient(listOf(Color.White, tv.divider)), shape),
     ) {
-        Row(Modifier.fillMaxSize().padding(horizontal=28.dp,vertical=16.dp),
-            horizontalArrangement=Arrangement.spacedBy(18.dp),verticalAlignment=Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().padding(horizontal=22.dp,vertical=16.dp),
+            horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically) {
         if (track != null) {
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
                 TvText(
-                    "LUME MUSIC    •    " + (if (playing) L("TOCANDO AGORA") else L("CONTINUAR OUVINDO")), 15f, FontWeight.Bold, acc.a,
+                    "LUME MUSIC    •    " + (if (playing) L("TOCANDO AGORA") else L("CONTINUAR OUVINDO")), 15f, FontWeight.Bold, tv.accentInkLight ?: acc.a,
                     Modifier.fillMaxWidth(), letterSpacing = androidx.compose.ui.unit.TextUnit(1.2f, androidx.compose.ui.unit.TextUnitType.Sp),
                 )
-                TvText(track.title, 42f, FontWeight.ExtraBold, Color.White, Modifier.fillMaxWidth())
-                TvText(track.artist.ifBlank { " " }, 22f, FontWeight.Medium, Color.White.copy(0.75f), Modifier.fillMaxWidth())
+                TvText(track.title, 42f, FontWeight.ExtraBold, tv.ink, Modifier.fillMaxWidth())
+                TvText(track.artist.ifBlank { " " }, 22f, FontWeight.Medium, tv.inkMuted, Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TvButton(
                         label = if (playing) L("Tocando agora") else if (isCur) L("Continuar") else L("Tocar"),
                         icon = if (playing) "waveform" else "play.fill",
                         primary = true,
                         focusRequester = focus,
+                        horizontalPadding = 16.dp,
                     ) {
                         if (isCur) { if (!AudioPlayer.isPlaying) AudioPlayer.togglePlayPause(); nav.openNowPlaying() }
-                        else nav.play(track, recents.ifEmpty { listOf(track) }, L("Continuar ouvindo"))
+                        else nav.playSingle(track, recents.ifEmpty { listOf(track) }, L("Continuar ouvindo"))
                     }
-                    if (recents.size > 1) TvButton(L("Aleatório"), icon = "shuffle") { nav.shuffle(recents, L("Continuar ouvindo")) }
+                    if (recents.size > 1) TvButton(L("Aleatório"), icon = "shuffle", horizontalPadding = 16.dp) { nav.shuffle(recents, L("Continuar ouvindo")) }
+                    TvButton(L("Palcos"), icon = "sparkles", horizontalPadding = 16.dp) {
+                        if (!isCur) {
+                            AudioPlayer.shuffleEnabled = false
+                            AudioPlayer.playSingle(track.copy(radioGenre = null), recents.ifEmpty { listOf(track) }, L("Continuar ouvindo"))
+                        } else if (!AudioPlayer.isPlaying) {
+                            AudioPlayer.togglePlayPause()
+                        }
+                        nav.openPalcos()
+                    }
                 }
             }
-            Box(Modifier.width(257.dp).height(184.dp)) {
-                Canvas(Modifier.size(176.dp).align(Alignment.CenterEnd)) {
-                    val r = size.width / 2f
-                    drawCircle(Brush.sweepGradient(listOf(Color(0xFF101017),Color(0xFF514F57),Color(0xFF101014),
-                        Color.Black,Color(0xFF343339),Color(0xFF09090F),Color(0xFF403E43),Color(0xFF101017))))
-                    val groove=androidx.compose.ui.graphics.drawscope.Stroke(width=.6.dp.toPx())
-                    for(i in 1..23) drawCircle(Color.White.copy(.11f),radius=r*(1f-.026f*i),style=groove)
-                    drawCircle(acc.glow, radius = r * 0.34f)
-                    drawCircle(acc.deep, radius = r * 0.26f, style = groove)
-                }
+            Box(Modifier.width(228.dp).height(172.dp)) {
+                Spacer(Modifier.size(164.dp).align(Alignment.CenterEnd).drawWithCache {
+                    val px = size.minDimension.toInt().coerceIn(64, 352)
+                    val bmp = androidx.compose.ui.graphics.ImageBitmap(px, px)
+                    val cv = androidx.compose.ui.graphics.Canvas(bmp)
+                    androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(this, layoutDirection, cv, androidx.compose.ui.geometry.Size(px.toFloat(), px.toFloat())) {
+                        val r = px / 2f
+                        val c = Offset(r, r)
+                        drawCircle(Brush.sweepGradient(listOf(Color(0xFF101017), Color(0xFF514F57), Color(0xFF101014),
+                            Color.Black, Color(0xFF343339), Color(0xFF09090F), Color(0xFF403E43), Color(0xFF101017)), center = c), radius = r, center = c)
+                        val groove = Stroke(width = (px / 290f).coerceAtLeast(0.75f))
+                        for (i in 1..23) drawCircle(Color.White.copy(.11f), radius = r * (1f - .026f * i), center = c, style = groove)
+                        drawCircle(acc.glow, radius = r * 0.34f, center = c)
+                        drawCircle(acc.deep, radius = r * 0.26f, center = c, style = groove)
+                    }
+                    onDrawBehind {
+                        drawImage(bmp, dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()), filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
+                    }
+                })
                 ArtworkImage(if (isCur) AudioPlayer.currentArtwork.ifBlank { track.artworkURL } else track.artworkURL,
-                    Modifier.size(184.dp).graphicsLayer { shadowElevation=14.dp.toPx();this.shape=RoundedCornerShape(21.dp) },
-                    21.dp, sizePx = 520)
+                    Modifier.size(172.dp),
+                    21.dp, sizePx = 420)
             }
         } else {
             Column(Modifier.weight(1f).fillMaxHeight().padding(start = 12.dp), verticalArrangement = Arrangement.Center) {
-                TvText(L("BEM-VINDO"), 17f, FontWeight.Bold, acc.a, Modifier.fillMaxWidth(), letterSpacing = androidx.compose.ui.unit.TextUnit(1.2f, androidx.compose.ui.unit.TextUnitType.Sp))
-                TvText(L("Lume Music na sua TV"), 40f, FontWeight.ExtraBold, Color.White, Modifier.fillMaxWidth())
-                TvText(L("Conecte o celular para trazer sua conta ou comece pelas paradas."), 20f, FontWeight.Medium, Color.White.copy(0.75f), Modifier.fillMaxWidth(), maxLines = 2)
+                TvText(L("BEM-VINDO"), 17f, FontWeight.Bold, tv.accentInkLight ?: acc.a, Modifier.fillMaxWidth(), letterSpacing = androidx.compose.ui.unit.TextUnit(1.2f, androidx.compose.ui.unit.TextUnitType.Sp))
+                TvText(L("Lume Music na sua TV"), 40f, FontWeight.ExtraBold, tv.ink, Modifier.fillMaxWidth())
+                TvText(L("Conecte o celular para trazer sua conta ou comece pelas paradas."), 20f, FontWeight.Medium, tv.inkMuted, Modifier.fillMaxWidth(), maxLines = 2)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TvButton(L("Tocar o Top"), icon = "play.fill", primary = true, focusRequester = focus) {
@@ -726,19 +771,26 @@ private fun TvForYouPage(nav: TvNav) {
     }
     if (chips.isEmpty()) { TvLoading(L("Buscando músicas inéditas para você…")); return }
     var selectedId by remember { mutableStateOf(chips.first().id) }
-    var seed by remember { mutableIntStateOf(0) }
+    val seeds = remember { androidx.compose.runtime.mutableStateMapOf<String, Int>() }
+    val seed = seeds[selectedId] ?: 0
+    var retryTick by remember { mutableIntStateOf(0) }
     var items by remember(selectedId) { mutableStateOf<List<DNADiscoveryItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     val chip = chips.firstOrNull { it.id == selectedId } ?: chips.first()
-    LaunchedEffect(selectedId, seed) {
+    LaunchedEffect(selectedId, seed, retryTick) {
         loading = true
         val round = seed
+        val reqChip = chip
+        var fetched: List<DNADiscoveryItem> = emptyList()
         guarded {
-            items = withContext(tvDiscoveryDispatcher) {
-                LumeDNAEngine.discoverForYou(chip, round, 25).distinctBy { it.track.id }
+            fetched = withContext(tvDiscoveryDispatcher) {
+                LumeDNAEngine.discoverForYou(reqChip, round, 25).distinctBy { it.track.id }
             }
         }
-        loading = false
+        if (selectedId == reqChip.id) {
+            items = fetched
+            loading = false
+        }
     }
     val focus = rememberInitialFocus()
     val nm = LibraryStore.userName.trim().substringBefore(" ")
@@ -764,10 +816,10 @@ private fun TvForYouPage(nav: TvNav) {
                     TvButton(L("Tocar inéditas"), icon = "play.fill", primary = true, focusRequester = focus) {
                         if (tracks.isNotEmpty()) nav.play(tracks.first(), tracks, L("Lume DNA"))
                         else if (loading) AppModel.showToast(L("Buscando músicas inéditas para você…"))
-                        else seed++
+                        else retryTick++
                     }
                     TvButton(L("Girar radar"), icon = "arrow.clockwise") {
-                        if (!loading) { LumeDNAEngine.markShownInRound(tracks); items = emptyList(); seed++ }
+                        if (!loading) { LumeDNAEngine.markShownInRound(tracks); items = emptyList(); seeds[selectedId] = seed + 1 }
                     }
                 }
                 TvChipRow(chips, key = { it.id }) { c -> TvChip(c.title, c.id == selectedId, icon = c.icon) { selectedId = c.id } }
@@ -775,10 +827,14 @@ private fun TvForYouPage(nav: TvNav) {
         }
         if (loading && items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "load") { TvLoading(L("Buscando músicas inéditas para você…")) }
         else if (items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
-            TvEmpty("sparkles", L("Não foi possível buscar inéditas agora"), L("Confira a conexão ou gire o radar para tentar de novo."))
+            TvEmpty("sparkles", L("Não foi possível buscar inéditas agora"), L("Confira a conexão ou gire o radar para tentar de novo."), buttonLabel = L("Tentar de novo")) {
+                retryTick++
+            }
         }
         items(items, key = { it.track.id }) { it0 ->
-            TvPoster(it0.track.artworkURL, it0.track.title, it0.track.artist, m.gridCover, playing = cur == it0.track.id, onClick = { nav.play(it0.track, tracks, L("Feito para você")) })
+            TvPoster(it0.track.artworkURL, it0.track.title, it0.track.artist, m.gridCover, playing = cur == it0.track.id, onClick = {
+                nav.playSingle(it0.track, tracks, if (chip.id == "all") L("Feito para você") else chip.title)
+            })
         }
     }
 }
@@ -817,7 +873,7 @@ private fun TvExplorePage(nav: TvNav) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "moods_head") {
             Row(Modifier.padding(start = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 TvShelfMarker()
-                TvText(L("Climas e momentos"), 24f, FontWeight.ExtraBold, Color.White, Modifier.weight(1f))
+                TvText(L("Climas e momentos"), 24f, FontWeight.ExtraBold, LocalTvPalette.current.ink, Modifier.weight(1f))
             }
         }
         items(moods.size, key = { "m_" + moods[it].id }) { i ->
@@ -831,7 +887,7 @@ private fun TvExplorePage(nav: TvNav) {
 @Composable
 private fun TvGenreCard(title: String, subtitle: String, icon: String, hexA: Long, hexB: Long, focus: FocusRequester?, onClick: () -> Unit) {
     val st = rememberTvFocusState()
-    val dim by st.dimAlpha()
+    val dim = if (st.focused) 1f else 0.88f
     val dark = Color(0xFF101014)
     val a = lerp(hex(hexA), dark, 0.58f)
     val b = lerp(hex(hexB), dark, 0.74f)
@@ -895,7 +951,7 @@ private fun TvSearchPage(nav: TvNav) {
             TvEmpty("magnifyingglass", L("Nada encontrado"), L("Tente outro nome de música ou artista."))
         }
         items(results, key = { it.id }) { tr ->
-            TvPoster(tr.artworkURL, tr.title, tr.artist, m.gridCover, playing = cur == tr.id, onClick = { nav.play(tr, results, query.trim()) })
+            TvPoster(tr.artworkURL, tr.title, tr.artist, m.gridCover, playing = cur == tr.id, onClick = { nav.playSingle(tr, results, query.trim()) })
         }
     }
 }
@@ -906,12 +962,13 @@ private fun TvSearchField(query: String, onQuery: (String) -> Unit, focus: Focus
     val kb = LocalSoftwareKeyboardController.current
     val shape = RoundedCornerShape(50)
     val acc = LocalTvAccent.current
+    val tv = LocalTvPalette.current
     BasicTextField(
         value = query,
         onValueChange = onQuery,
         singleLine = true,
-        textStyle = Theme.font(24f, FontWeight.SemiBold, Color.White),
-        cursorBrush = SolidColor(acc.glow),
+        textStyle = Theme.font(24f, FontWeight.SemiBold, tv.ink),
+        cursorBrush = SolidColor(tv.accentInkLight ?: acc.glow),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { kb?.hide() }),
         modifier = Modifier
@@ -930,9 +987,9 @@ private fun TvSearchField(query: String, onQuery: (String) -> Unit, focus: Focus
             .padding(horizontal = 22.dp),
         decorationBox = { inner ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Icon(sf("magnifyingglass"), null, tint = acc.a, modifier = Modifier.size(28.dp))
+                Icon(sf("magnifyingglass"), null, tint = tv.accentInkLight ?: acc.a, modifier = Modifier.size(28.dp))
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) TvText(L("Digite música, cantor ou álbum…"), 24f, FontWeight.Medium, Color.White.copy(0.45f), Modifier.fillMaxWidth())
+                    if (query.isEmpty()) TvText(L("Digite música, cantor ou álbum…"), 24f, FontWeight.Medium, tv.inkSubtle, Modifier.fillMaxWidth())
                     inner()
                 }
             }

@@ -99,7 +99,7 @@ fun PlayerSystemBars(lightIcons: Boolean) {
 
 @Composable
 @SuppressLint("SetJavaScriptEnabled")
-fun StudioPlayer(tv: Boolean, close: () -> Unit, classic: () -> Unit, carStage: Int? = null) {
+fun StudioPlayer(tv: Boolean, close: () -> Unit, classic: () -> Unit, carStage: Int? = null, openScenes: Boolean = false) {
     val exit by rememberUpdatedState(close)
     val fallback by rememberUpdatedState(classic)
     var bridge by remember { mutableStateOf<StudioBridge?>(null) }
@@ -128,18 +128,19 @@ fun StudioPlayer(tv: Boolean, close: () -> Unit, classic: () -> Unit, carStage: 
             "--sb:${css(safe.getBottom(density))}px;--sl:${css(safe.getLeft(density, direction))}px"
     }
     LaunchedEffect(insets, bridge) { bridge?.setInsets(insets) }
-    val lightPage = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val lightPage = !com.adriano.lumemusic.ui.theme.LocalDark.current
     SideEffect { bridge?.lightPage = lightPage }
     if (!tv && carStage == null) PlayerSystemBars(lightPage)
-    Box(Modifier.fillMaxSize()) {
+    val studioBgColor = if (lightPage) Color(0xFFEEF5F7) else Color(0xFF0B0F1A)
+    Box(Modifier.fillMaxSize().background(studioBgColor)) {
     if (createPlayer) {
 
-    AndroidView(modifier = Modifier.fillMaxSize().background(Color.Black),
+    AndroidView(modifier = Modifier.fillMaxSize().background(studioBgColor),
         factory = { context ->
             val web = WebView(context)
             web.layoutParams = android.view.ViewGroup.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
-            val b = StudioBridge(web,tv,{ exit() },{ fallback() },{ hasFrame=true })
+            val b = StudioBridge(web,tv,{ exit() },{ fallback() },{ hasFrame=true },openScenes)
             b.carStage = carStage
             if (carStage != null) {
                 web.isFocusable = false
@@ -147,7 +148,7 @@ fun StudioPlayer(tv: Boolean, close: () -> Unit, classic: () -> Unit, carStage: 
             }
             b.lightPage = lightPage
             bridge = b
-            web.setBackgroundColor(android.graphics.Color.BLACK)
+            web.setBackgroundColor(if (lightPage) 0xFFEEF5F7.toInt() else 0xFF0B0F1A.toInt())
             val renderer = context.getSharedPreferences("studio8", Context.MODE_PRIVATE)
             val build = com.adriano.lumemusic.BuildConfig.VERSION_CODE
             if (renderer.getInt("rendererBuild",0) != build) {
@@ -217,7 +218,7 @@ fun StudioPlayer(tv: Boolean, close: () -> Unit, classic: () -> Unit, carStage: 
                   .tv.panorama.cinema #verse{height:4em}
                   .awaiting #shell{opacity:0;pointer-events:none}
                   .awaiting:before{content:"Lume Music";position:fixed;inset:0;display:grid;place-items:center;
-                    font:600 18px sans-serif;background:linear-gradient(115deg,#100e17,#57243a);color:#fff}
+                    font:600 18px sans-serif;background:${if (lightPage) "linear-gradient(115deg,#F7F8FF,#D4E6F6)" else "linear-gradient(115deg,#0B0F1A,#152038)"};color:${if (lightPage) "#172E4D" else "#F4F7FC"}}
                   </style>""")
                 ?.replace("renderState(s);if(initialFocus", "renderState(s);if(s.title!=null)body.classList.remove('awaiting');if(initialFocus")
             val page = template?.replace("</body>", """
@@ -254,15 +255,20 @@ fun StudioPlayer(tv: Boolean, close: () -> Unit, classic: () -> Unit, carStage: 
     }
     if (!hasFrame) {
         val tr = AudioPlayer.currentTrack
-        Row(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xFF130E18),Color(0xFF502335),Color(0xFFAE4B32))))
+        val splashBg = if (lightPage) Brush.horizontalGradient(listOf(Color(0xFFF7F8FF), Color(0xFFE1F0FA), Color(0xFFCCDFF1)))
+        else Brush.horizontalGradient(listOf(Color(0xFF0B0F1A), Color(0xFF131C30), Color(0xFF090D16)))
+        val splashAccent = if (lightPage) Color(0xFFB22E63) else Color(0xFFFF6BA0)
+        val splashInk = if (lightPage) Color(0xFF172E4D) else Color(0xFFF4F7FC)
+        val splashMuted = if (lightPage) Color(0xFF455C71) else Color(0xFF9FB2C8)
+        Row(Modifier.fillMaxSize().background(splashBg)
             .padding(horizontal=58.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(34.dp)) {
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                TvText("L U M E   M U S I C",15f,FontWeight.Bold,Color(0xFFFFCE91))
-                TvText(tr?.title.orEmpty(),40f,FontWeight.ExtraBold,Color.White,Modifier.fillMaxWidth(),maxLines=2)
-                TvText(tr?.artist.orEmpty(),24f,FontWeight.Medium,Color.White.copy(.8f),Modifier.fillMaxWidth())
+                TvText("L U M E   M U S I C",15f,FontWeight.Bold,splashAccent)
+                TvText(tr?.title.orEmpty(),40f,FontWeight.ExtraBold,splashInk,Modifier.fillMaxWidth(),maxLines=2)
+                TvText(tr?.artist.orEmpty(),24f,FontWeight.Medium,splashMuted,Modifier.fillMaxWidth())
             }
             if (tr!=null) com.adriano.lumemusic.ui.ArtworkImage(
-                AudioPlayer.currentArtwork.ifEmpty { tr.artworkURL },Modifier.size(258.dp),6.dp,sizePx=520)
+                AudioPlayer.currentArtwork.ifEmpty { tr.artworkURL },Modifier.size(258.dp),18.dp,sizePx=520)
         }
     }
     }
@@ -275,7 +281,7 @@ fun StudioPlayer(tv: Boolean, close: () -> Unit, classic: () -> Unit, carStage: 
     }
 }
 
-private class StudioBridge(val web: WebView,val tv: Boolean,val close: () -> Unit,val classic: () -> Unit,val firstFrame: () -> Unit) : Runnable {
+private class StudioBridge(val web: WebView,val tv: Boolean,val close: () -> Unit,val classic: () -> Unit,val firstFrame: () -> Unit,var openScenes: Boolean = false) : Runnable {
     val p = AudioPlayer
     val store = LibraryStore
     val prefs = web.context.getSharedPreferences("studio8", Context.MODE_PRIVATE)
@@ -350,7 +356,7 @@ private class StudioBridge(val web: WebView,val tv: Boolean,val close: () -> Uni
                     }
                 }
                 "eq" -> a.split(",").mapNotNull { it.toFloatOrNull() }.filter { abs(it)<=12 }.takeIf { it.size==5 }?.let { p.applyCustomEQ(it) }
-                "fade" -> if (i in listOf(-1,0,3,6,9)) store.crossfadeSeconds=i.toDouble()
+                "fade" -> if (i in listOf(-1,0,3,6,9)) { store.crossfadeSeconds = i.toDouble(); p.refreshAudioPrefs() }
                 "timer" -> SleepTimerOption.entries.firstOrNull { it.minutes == i }?.let { p.setSleepTimer(it) }
                 "travel" -> { PlayerHolder.travel=i==1; prefs.edit().putBoolean("travel",i==1).apply() }
                 "share" -> p.currentTrack?.let { track ->
@@ -387,7 +393,10 @@ private class StudioBridge(val web: WebView,val tv: Boolean,val close: () -> Uni
         if (p.isPlaying && AudioSpectrum.isLive) data.put("bands",JSONArray(AudioSpectrum.bands.toList())).put("level",AudioSpectrum.level)
         val next = t.id+"|"+p.currentArtwork
         if (key != next) {
-            if (key.isEmpty()) data.put("prefs",prefs.getString("view",""))
+            if (key.isEmpty()) {
+                data.put("prefs",prefs.getString("view",""))
+                if (openScenes) { data.put("openScenes", true); openScenes = false }
+            }
             key=next; ticks=0; lastOffset=Double.NaN
             data.put("tv",tv).put("id",t.id).put("title",t.title).put("artist",t.artist).put("album",t.album)
                 .put("source",t.sourceService).put("art",OfflineReserve.cover(t)?.web ?: p.currentArtwork.ifEmpty { t.artworkURL })

@@ -21,6 +21,43 @@ func TestMusicStyle(t *testing.T) {
 		t.Fatal("raiz")
 	}
 }
+
+func TestQueueCoherenceFirewallAndSubstyles(t *testing.T) {
+	autoSeed := Track{Artist: "dj vitinho br", Title: "Automotivo Sentabilidade Das Taradas"}
+	if musicSubstyle(autoSeed) != "funk_automotivo" {
+		t.Fatalf("expected funk_automotivo, got %q", musicSubstyle(autoSeed))
+	}
+	autoPool := []Track{
+		{Artist: "Anitta", Title: "Eu vou ficar"},
+		{Artist: "LUDMILLA", Title: "Favela chegou"},
+		{Artist: "PEDRO SAMPAIO", Title: "SEQUÊNCIA FEITICEIRA"},
+		{Artist: "MC Loma", Title: "Passinho do Japonês"},
+		{Artist: "MC Hariel", Title: "Maçã Verde"},
+		{Artist: "Jorge & Mateus", Title: "Pode Chorar"},
+		{Artist: "DJ Kennedy OBraboo", Title: "Paredão do Alemão"},
+		{Artist: "DJ Matheus da Sul", Title: "Tiger Sport"},
+		{Artist: "Dj vinni zs", Title: "Automotivo Relíquias Da Putaria"},
+	}
+	gotAuto := followCoherent(autoSeed, autoPool)
+	if len(gotAuto) != 3 {
+		t.Fatalf("expected 3 automotivo tracks, got %+v", gotAuto)
+	}
+
+	taylor := Track{Artist: "Taylor Swift", Title: "Long Live"}
+	popPool := []Track{
+		{Artist: "Jorge & Mateus", Title: "Pode Chorar"},
+		{Artist: "DJ Glenner", Title: "Tô Pra Toda Inveja"},
+		{Artist: "David Guetta", Title: "Titanium"},
+		{Artist: "MC IG", Title: "Contagem Regressiva"},
+		{Artist: "FLOW", Title: "Naruto Shippuden Opening 6"},
+		{Artist: "Avril Lavigne", Title: "Complicated"},
+		{Artist: "Katy Perry", Title: "Wide Awake"},
+	}
+	gotPop := followCoherent(taylor, popPool)
+	if len(gotPop) != 2 {
+		t.Fatalf("expected 2 pop tracks, got %+v", gotPop)
+	}
+}
 func TestPlayAfterSignalLoss(t *testing.T) {
 	data := bytes.Repeat([]byte("audio"), 300000)
 	var b songBuffer

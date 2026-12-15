@@ -196,49 +196,72 @@ object UpdateController {
         val safeVer = info.versionName.replace(Regex("[^0-9A-Za-z._-]"), "_").ifBlank { info.build.toString() }
         val out = File(dir, "Lume-Music-$safeVer.apk")
         val client = DiscNet.client.newBuilder().callTimeout(0, TimeUnit.MILLISECONDS).readTimeout(30, TimeUnit.SECONDS).build()
-        client.newCall(Request.Builder().url(info.url).build()).execute().use { r ->
-            if (!r.isSuccessful) throw java.io.IOException(L("O servidor da atualização respondeu {0}. Tente de novo mais tarde.", r.code))
-            val body = r.body ?: throw java.io.IOException(L("Download vazio."))
-            val total = body.contentLength()
-            val limit = 256L * 1024 * 1024
-            if (total > limit) throw java.io.IOException(L("Arquivo de atualização inválido."))
-            withContext(Dispatchers.Main) { totalBytes = total; downloadedBytes = 0L; progress = 0f }
-            var read = 0L
-            var lastUi = 0L
-            body.byteStream().use { input ->
-                out.outputStream().use { o ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        ensureActive()
-                        val n = input.read(buf); if (n < 0) break
-                        if (read + n > limit) throw java.io.IOException(L("Arquivo de atualização inválido."))
-                        o.write(buf, 0, n); read += n
-                        val nowMs = System.currentTimeMillis()
-                        if (nowMs - lastUi >= 90L || (total > 0 && read >= total)) {
-                            lastUi = nowMs
-                            val p = if (total > 0) (read.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
-                            val snapRead = read
-                            withContext(Dispatchers.Main) { progress = p; downloadedBytes = snapRead }
+        val call = client.newCall(Request.Builder().url(info.url).build())
+        val cancelHandle = kotlin.coroutines.coroutineContext[Job]?.invokeOnCompletion { if (it != null) call.cancel() }
+        try {
+            call.execute().use { r ->
+                if (!r.isSuccessful) throw java.io.IOException(L("O servidor da atualização respondeu {0}. Tente de novo mais tarde.", r.code))
+                val body = r.body ?: throw java.io.IOException(L("Download vazio."))
+                val total = body.contentLength()
+                val limit = 256L * 1024 * 1024
+                if (total > limit) throw java.io.IOException(L("Arquivo de atualização inválido."))
+                withContext(Dispatchers.Main) { totalBytes = total; downloadedBytes = 0L; progress = 0f }
+                var read = 0L
+                var lastUi = 0L
+                body.byteStream().use { input ->
+                    out.outputStream().use { o ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            ensureActive()
+                            val n = input.read(buf); if (n < 0) break
+                            if (read + n > limit) throw java.io.IOException(L("Arquivo de atualização inválido."))
+                            o.write(buf, 0, n); read += n
+                            val nowMs = System.currentTimeMillis()
+                            if (nowMs - lastUi >= 90L || (total > 0 && read >= total)) {
+                                lastUi = nowMs
+                                val p = if (total > 0) (read.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
+                                val snapRead = read
+                                withContext(Dispatchers.Main) { progress = p; downloadedBytes = snapRead }
+                            }
                         }
                     }
                 }
             }
+        } finally {
+            cancelHandle?.dispose()
         }
         if (!samePackage(ctx, out, info)) { out.delete(); throw java.io.IOException(L("Não foi possível confirmar a versão ou a assinatura do Lume Music.")) }
         out
     }
 
-    /** Reject downgrades, mislabeled assets and unrelated signers before opening Android's installer. */
+    /** Reject downgrades, cross-edition APKs (phone vs TV), mislabeled assets and unrelated signers. */
     @Suppress("DEPRECATION")
     private fun samePackage(ctx: Context, apk: File, info: UpdateInfo): Boolean {
         return try {
-            val flags = android.content.pm.PackageManager.GET_SIGNATURES
-            val installed = ctx.packageManager.getPackageInfo(ctx.packageName, flags)
-            val archive = ctx.packageManager.getPackageArchiveInfo(apk.absolutePath, flags) ?: return false
-            val signers = installed.signatures?.toSet().orEmpty()
-            archive.packageName == ctx.packageName && signers.isNotEmpty() &&
-                archive.signatures?.toSet() == signers && archive.versionCode > installed.versionCode &&
-                (info.build == 0 || archive.versionCode == info.build) && archive.versionName == info.versionName
+            val pm = ctx.packageManager
+            val sigFlags = if (Build.VERSION.SDK_INT >= 28) {
+                android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES or android.content.pm.PackageManager.GET_META_DATA
+            } else {
+                android.content.pm.PackageManager.GET_SIGNATURES or android.content.pm.PackageManager.GET_META_DATA
+            }
+            val installed = pm.getPackageInfo(ctx.packageName, sigFlags)
+            val archive = pm.getPackageArchiveInfo(apk.absolutePath, sigFlags) ?: return false
+            fun certSet(pi: android.content.pm.PackageInfo): Set<String> {
+                val arr = if (Build.VERSION.SDK_INT >= 28) {
+                    val si = pi.signingInfo
+                    if (si != null) (if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory) else null
+                } else pi.signatures
+                return arr?.map { it.toCharsString() }?.toSet().orEmpty()
+            }
+            val instVer = if (Build.VERSION.SDK_INT >= 28) installed.longVersionCode else installed.versionCode.toLong()
+            val archVer = if (Build.VERSION.SDK_INT >= 28) archive.longVersionCode else archive.versionCode.toLong()
+            val expectedEdition = if (BuildConfig.TV_EDITION || fire) "tv" else "phone"
+            val archEdition = archive.applicationInfo?.metaData?.getString("com.adriano.lumemusic.edition")
+            val editionOk = archEdition == null || archEdition == expectedEdition
+            val signers = certSet(installed)
+            archive.packageName == ctx.packageName && editionOk && signers.isNotEmpty() &&
+                certSet(archive) == signers && archVer > instVer &&
+                (info.build == 0 || archVer == info.build.toLong()) && archive.versionName == info.versionName
         } catch (_: Exception) { false }
     }
 

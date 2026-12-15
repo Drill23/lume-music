@@ -33,11 +33,18 @@ enum MusicStyle {
   static func genre(_ t: Track) -> String? {
     let id = "\(t.artist)\u{0}\(t.title)\u{0}\(t.album)" as NSString
     if let value = classifications.object(forKey: id) { return value.length == 0 ? nil : value as String }
+    var artists = matches("artists", t.artist)
+    if artists.contains("hiphop") && artists.contains("funk_br") {
+      let artText = " " + key(t.artist) + " "
+      let nonMcFunk = (rules["artists"]?["funk_br"] ?? []).contains { $0 != "mc" && artText.contains(" " + $0 + " ") }
+      if !nonMcFunk { artists.remove("funk_br") }
+    }
     var tags = matches("markers", t.title + " " + t.album)
     if tags.contains("kpop") { tags.remove("pop") }
     if tags.contains("sertanejo_modao") { tags.remove("sertanejo_univ") }
-    tags.formUnion(matches("artists", t.artist))
-    let value = tags.count > 1 ? "conflict" : tags.first
+    if artists.contains("funk_br") && !artists.contains("hiphop") { tags.remove("hiphop") }
+    let genres = artists.union(tags)
+    let value = genres.count > 1 ? "conflict" : genres.first
     classifications.setObject((value ?? "") as NSString, forKey: id)
     return value
   }
@@ -47,9 +54,17 @@ enum MusicStyle {
     var result = t
     let style = genre(t)
     if id == "sertanejo" {
-      if sub != .all && style != (sub == .modao ? "sertanejo_modao" : "sertanejo_univ") { return nil }
-      guard style == nil || style?.hasPrefix("sertanejo_") == true else { return nil }
-      result.radioGenre = style
+      switch sub {
+      case .modao:
+        guard style == "sertanejo_modao" else { return nil }
+        result.radioGenre = "sertanejo_modao"
+      case .universitario:
+        guard style == nil || style == "sertanejo_univ" else { return nil }
+        result.radioGenre = "sertanejo_univ"
+      case .all:
+        guard style == nil || style?.hasPrefix("sertanejo_") == true else { return nil }
+        result.radioGenre = style
+      }
     } else if rules["artists"]?[id] != nil {
       guard style == nil || style == id else { return nil }
       result.radioGenre = id
@@ -95,16 +110,37 @@ enum MusicStyle {
       return style == id
     }
   }
+  private static let automotivoMarkers: Set<String> = [
+    "automotivo", "mandelao", "mandela", "mtg", "montagem", "bruxaria", "paredao",
+    "ritmada", "mega funk", "mega montagem", "pancadao", "putaria", "vuk", "fluxo"
+  ]
+
+  static func substyle(_ t: Track) -> String? {
+    let meta = " " + key(t.title + " " + t.album) + " "
+    let full = t.artist + " " + t.title + " " + t.album
+    let hits = matches("substyles", full)
+    if hits.contains("funk_automotivo"), automotivoMarkers.contains(where: { meta.contains(" " + $0 + " ") }) {
+      return "funk_automotivo"
+    }
+    if hits.count == 1 { return hits.first }
+    if hits.contains("funk_automotivo") && !hits.contains("funk_pop") { return "funk_automotivo" }
+    if hits.contains("funk_pop") && !hits.contains("funk_automotivo") { return "funk_pop" }
+    let art = " " + key(t.artist) + " "
+    if genre(t) == "funk_br" && art.contains(" dj ") && !hits.contains("funk_pop") { return "funk_automotivo" }
+    return nil
+  }
+
   static func follow(_ seed: Track, _ candidates: [Track]) -> [Track] {
-    let style = genre(seed), mood = energy(seed)
+    let style = genre(seed), seedSub = substyle(seed), mood = energy(seed)
     let artist = key(LibraryStore.mainArtist(seed.artist))
     // O lote já vem de artistas relacionados. Metadados incompletos são comuns
     // nas paradas. Só use a reserva se não houver nenhuma correspondência estrita.
     var strict: [(track: Track, distance: Int)] = []
     var backup: [Track] = []
     for t in candidates where !hidden(t) {
-      let other = genre(t), level = energy(t)
+      let other = genre(t), otherSub = substyle(t), level = energy(t)
       guard other != "conflict", level * mood >= 0 else { continue }
+      if let sSub = seedSub, let oSub = otherSub, oSub != sSub { continue }
       if style == other && (style != nil || (!artist.isEmpty && artist == key(LibraryStore.mainArtist(t.artist)))) {
         strict.append((t, abs(level - mood)))
       } else if style == nil || style == "conflict" || other == nil {
@@ -113,6 +149,36 @@ enum MusicStyle {
     }
     if strict.isEmpty { return Array(backup.prefix(5)) }
     return strict.sorted { $0.distance < $1.distance }.map(\.track)
+  }
+
+  /// Coerência para rádio baseada na música/artista (YouTube RDAMVM + Deezer relacionados).
+  /// Bloqueia vazamento entre gêneros e sub-ritmos (ex.: Anitta/Ludmilla em Funk Automotivo;
+  /// Sertanejo/Funk/Anime/Eletrônica em Pop), preservando artistas co-ouvidos fora do dicionário estático.
+  static func followCoherent(_ seed: Track, _ candidates: [Track]) -> [Track] {
+    let rawStyle = genre(seed)
+    let style: String? = rawStyle == "conflict" ? nil : rawStyle
+    let seedSub = substyle(seed)
+    let mood = energy(seed)
+    var out: [(track: Track, rank: Int, diff: Int, order: Int)] = []
+    for (idx, t) in candidates.enumerated() where !hidden(t) {
+      let other = genre(t)
+      if other == "conflict" { continue }
+      if let s = style, let o = other, o != s { continue }
+      let otherSub = substyle(t)
+      if let sSub = seedSub, let oSub = otherSub, oSub != sSub { continue }
+      let level = energy(t)
+      if mood * level < 0 { continue }
+      let rank: Int
+      if let sSub = seedSub, otherSub == sSub { rank = 0 }
+      else if let s = style, other == s { rank = 1 }
+      else { rank = 2 }
+      out.append((t, rank, abs(level - mood), idx))
+    }
+    return out.sorted {
+      if $0.rank != $1.rank { return $0.rank < $1.rank }
+      if $0.diff != $1.diff { return $0.diff < $1.diff }
+      return $0.order < $1.order
+    }.map(\.track)
   }
   static var blocked: Set<String> {
     get { Set((UserDefaults.standard.stringArray(forKey:"blockedArtists") ?? []).map(ArtistAliases.key)) }

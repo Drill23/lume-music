@@ -41,9 +41,19 @@ func (a *App) genreTracks(gid, sub, country string) []Track {
 	}
 	seen := map[string]bool{}
 	tracks := []Track{}
-	add := func(t Track) {
-		if t.Title == "" || t.Artist == "" || (target != "" && !matchesGenre(t, target)) {
+	add := func(t Track, fromChart bool) {
+		if t.Title == "" || t.Artist == "" {
 			return
+		}
+		if target != "" {
+			if target == "sertanejo_univ" && fromChart {
+				g := musicGenre(t)
+				if g != "" && g != "sertanejo_univ" {
+					return
+				}
+			} else if !matchesGenre(t, target) {
+				return
+			}
 		}
 		if !seen[t.ID] {
 			tracks = append(tracks, t)
@@ -70,7 +80,7 @@ func (a *App) genreTracks(gid, sub, country string) []Track {
 			anyLeft := false
 			for _, list := range lists {
 				if row < len(list) && len(tracks) < 200 {
-					add(list[row])
+					add(list[row], true)
 					anyLeft = true
 				}
 			}
@@ -95,7 +105,7 @@ func (a *App) genreTracks(gid, sub, country string) []Track {
 		}
 		for _, t := range a.searchYTMusic(query, 80) {
 			if matchesGenre(t, style) && !seen[stableTrackID(t.Title, t.Artist)] {
-				add(t)
+				add(t, false)
 				seen[stableTrackID(t.Title, t.Artist)] = true
 			}
 		}

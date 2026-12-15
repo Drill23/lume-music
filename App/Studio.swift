@@ -172,7 +172,7 @@ struct StudioView: UIViewRepresentable {
       case "eq":
         let g = a.split(separator:",").compactMap { Float($0) }.filter { abs($0) <= 12 }
         if g.count == 5 { p.applyCustomEQ(g) }
-      case "fade": if [-1,0,3,6,9].contains(i) { store.crossfadeSeconds = Double(i) }
+      case "fade": if [-1,0,3,6,9].contains(i) { store.crossfadeSeconds = Double(i); p.audioPrefsChanged() }
       case "timer": if let t = SleepTimerOption(rawValue: i) { p.setSleepTimer(t) }
       case "travel": p.studioTravel(i == 1)
       case "share":

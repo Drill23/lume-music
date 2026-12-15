@@ -9,15 +9,23 @@ import kotlin.math.pow
  * Mede o RMS em blocos de 20 ms do áudio ORIGINAL (antes do ganho/EQ) e acumula "tempo seguido em silêncio".
  * Tudo é contado desde o último flush (troca de faixa, seek): [epoch] muda a cada recomeço.
  */
-class SilenceMeter(thresholdDb: Double = SilencePolicy.THRESHOLD_DBFS) {
+class SilenceMeter(
+    thresholdDb: Double = SilencePolicy.THRESHOLD_DBFS,
+    quietThresholdDb: Double = SilencePolicy.SMART_FADEOUT_DBFS,
+) {
     private val thresholdMeanSquare = 10.0.pow(thresholdDb / 10.0)
+    private val quietMeanSquare = 10.0.pow(quietThresholdDb / 10.0)
     private var sampleRate = 44100
     private var blockFrames = 882
     private var acc = 0.0
     private var count = 0
 
-    /** Segundos seguidos abaixo do limiar, até o último áudio medido. 0 se o último bloco tinha som. */
+    /** Segundos seguidos abaixo de -50 dBFS (silêncio real para Pular Silêncio). */
     @Volatile var silentRunSec = 0.0; private set
+    /** Segundos seguidos abaixo de -42 dBFS (fade-out/outro suave para Transição Inteligente). */
+    @Volatile var quietRunSec = 0.0; private set
+    /** Último nível RMS medido em dBFS (antes de ganho/EQ). */
+    @Volatile var recentLevelDb = -120.0; private set
     /** Segundos de áudio medidos desde o último recomeço. */
     @Volatile var processedSec = 0.0; private set
     @Volatile var epoch = 0; private set
@@ -30,7 +38,7 @@ class SilenceMeter(thresholdDb: Double = SilencePolicy.THRESHOLD_DBFS) {
 
     fun reset() {
         acc = 0.0; count = 0
-        silentRunSec = 0.0; processedSec = 0.0
+        silentRunSec = 0.0; quietRunSec = 0.0; recentLevelDb = -120.0; processedSec = 0.0
         epoch += 1
     }
 
@@ -40,9 +48,13 @@ class SilenceMeter(thresholdDb: Double = SilencePolicy.THRESHOLD_DBFS) {
         count += 1
         if (count >= blockFrames) {
             val dur = count.toDouble() / sampleRate
-            val silent = acc / count < thresholdMeanSquare
+            val meanSq = acc / count
+            val silent = meanSq < thresholdMeanSquare
+            val quiet = meanSq < quietMeanSquare
             processedSec += dur
             silentRunSec = if (silent) silentRunSec + dur else 0.0
+            quietRunSec = if (quiet) quietRunSec + dur else 0.0
+            recentLevelDb = 10.0 * kotlin.math.log10(max(meanSq, 1e-12))
             acc = 0.0; count = 0
         }
     }
@@ -59,6 +71,7 @@ sealed interface SilenceDecision {
 /** Regra de "Pular silêncio": só começo e fim da faixa, nunca pausas no meio da música. */
 object SilencePolicy {
     const val THRESHOLD_DBFS = -50.0
+    const val SMART_FADEOUT_DBFS = -42.0
     const val END_WINDOW_SEC = 20.0
     const val END_SILENCE_SEC = 1.5
     const val START_WINDOW_SEC = 15.0

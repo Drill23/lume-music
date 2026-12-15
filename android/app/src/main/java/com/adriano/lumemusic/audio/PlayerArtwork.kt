@@ -67,37 +67,37 @@ object PlayerArtwork {
     }
 
     /** Carrega a melhor imagem disponível; se nada servir, devolve a arte padrão. Nunca lança nem devolve vazio. */
-    suspend fun load(ctx: Context, track: Track, resolved: String): ByteArray {
+    suspend fun load(ctx: Context, track: Track, resolved: String, maxSide: Int = MAX_SIDE): ByteArray {
         cachedBytes(track, resolved)?.let { return it }
         for (url in candidates(track, resolved)) {
-            val bytes = try { fetch(ctx, url, cropVideoBars = url.contains("ytimg.com")) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            val bytes = try { fetch(ctx, url, cropVideoBars = url.contains("ytimg.com"), maxSide = maxSide) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
             if (bytes != null) { synchronized(cache) { cache[key(track, url)] = bytes }; return bytes }
         }
         return withContext(Dispatchers.Default) { defaultBytes(track) }
     }
 
-    private suspend fun fetch(ctx: Context, url: String, cropVideoBars: Boolean): ByteArray? {
-        val req = ImageRequest.Builder(ctx).data(url).size(Size(MAX_SIDE, MAX_SIDE)).allowHardware(false).build()
+    private suspend fun fetch(ctx: Context, url: String, cropVideoBars: Boolean, maxSide: Int = MAX_SIDE): ByteArray? {
+        val req = ImageRequest.Builder(ctx).data(url).size(Size(maxSide, maxSide)).allowHardware(false).build()
         val res = SingletonImageLoader.get(ctx).execute(req) as? SuccessResult ?: return null
         return withContext(Dispatchers.Default) {
             val src = res.image.toBitmap().let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it } ?: return@withContext null
             if (src.width < 8 || src.height < 8) return@withContext null
             // Rejeita placeholder 120×90 do YouTube quando maxresdefault não existe.
             if (cropVideoBars && src.width <= 160) return@withContext null
-            val sq = squareThumb(src, cropVideoBars)
-            val out = jpeg(sq, 90)
+            val sq = squareThumb(src, cropVideoBars, maxSide)
+            val out = jpeg(sq, 88)
             if (sq !== src) sq.recycle()
             out
         }
     }
 
-    /** Recorte quadrado central, reduzido a no máximo [MAX_SIDE]. Miniatura de vídeo (16:9 dentro de 4:3): tira também as tarjas. */
-    fun squareThumb(src: Bitmap, cropVideoBars: Boolean): Bitmap {
+    /** Recorte quadrado central, reduzido a no máximo [maxSide]. Miniatura de vídeo (16:9 dentro de 4:3): tira também as tarjas. */
+    fun squareThumb(src: Bitmap, cropVideoBars: Boolean, maxSide: Int = MAX_SIDE): Bitmap {
         var side = minOf(src.width, src.height)
         if (cropVideoBars && src.width * 3 == src.height * 4) side = (side * 3) / 4   // 480x360 → 270x270 (sem tarjas pretas)
         val left = (src.width - side) / 2
         val top = (src.height - side) / 2
-        val target = minOf(side, MAX_SIDE)
+        val target = minOf(side, maxSide)
         val out = Bitmap.createBitmap(target, target, Bitmap.Config.ARGB_8888)
         val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         Canvas(out).drawBitmap(src, Rect(left, top, left + side, top + side), Rect(0, 0, target, target), p)

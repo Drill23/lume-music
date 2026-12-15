@@ -89,17 +89,27 @@ object AppModel {
 
     private var lastFeedLoad = 0L
 
-    /** Aparência: "auto" (sistema), "light" ou "dark". */
+    /** Aparência (celular): "auto" (sistema), "light" ou "dark". */
     var replayOnboarding by mutableStateOf(false)
     var appearance by mutableStateOf("auto"); private set
+    /** Aparência da TV / Fire Stick: "light" (padrão claro), "dark" (tudo escuro) ou "auto" (sistema). */
+    var tvAppearance by mutableStateOf("light"); private set
 
     fun loadPrefs(ctx: android.content.Context) {
-        appearance = ctx.getSharedPreferences("lume_prefs", android.content.Context.MODE_PRIVATE).getString("appearance", "auto") ?: "auto"
+        val prefs = ctx.getSharedPreferences("lume_prefs", android.content.Context.MODE_PRIVATE)
+        appearance = prefs.getString("appearance", "auto") ?: "auto"
+        tvAppearance = prefs.getString("tv_appearance", "light") ?: "light"
     }
 
     fun setAppearance(ctx: android.content.Context, v: String) {
         appearance = v
         ctx.getSharedPreferences("lume_prefs", android.content.Context.MODE_PRIVATE).edit().putString("appearance", v).apply()
+    }
+
+    fun setTvAppearance(ctx: android.content.Context, v: String) {
+        val normalized = when (v) { "dark", "light", "auto" -> v; else -> "light" }
+        tvAppearance = normalized
+        ctx.getSharedPreferences("lume_prefs", android.content.Context.MODE_PRIVATE).edit().putString("tv_appearance", normalized).apply()
     }
 
     val hasUnseenReleases: Boolean get() = artistReleases.any { it.id !in LibraryStore.seenReleaseIds }

@@ -47,7 +47,7 @@ object StreamResolver {
         val t = tracks[trackId] ?: throw IOException(L("Faixa desconhecida"))
         lastError = null; lastErrorFor = trackId
         return try { runBlocking {
-            kotlinx.coroutines.withTimeoutOrNull(11_000L) {
+            kotlinx.coroutines.withTimeoutOrNull(12_000L) {
             val vid = MusicEngine.resolveVideoId(t) ?: run { lastError = L("Áudio não encontrado para {0}.", t.title); lastErrorFor = trackId; throw IOException(lastError) }
             val rs = MusicEngine.resolveStream(vid) ?: run { lastError = L("Não foi possível conectar ao stream de áudio."); lastErrorFor = trackId; throw IOException(lastError) }
             onResolved?.invoke(trackId, vid, rs.bitrate, rs.itag, rs.loudnessDb)
@@ -64,13 +64,13 @@ object PlayerHolder {
     @Volatile var travel = false
     // Let ExoPlayer fill its encoded sample queue while playing. No file, no second network request.
     // Leave live radio, podcasts and local media on Media3's normal loading policy.
-    private class TrackBuffer(private val memoryLimit: Int) : androidx.media3.exoplayer.DefaultLoadControl() {
+    private class TrackBuffer(private val memoryLimit: Int, private val isTv: Boolean) : androidx.media3.exoplayer.DefaultLoadControl() {
         private val window = androidx.media3.common.Timeline.Window()
         override fun shouldStartPlayback(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean {
             if (!parameters.timeline.isEmpty &&
                 parameters.timeline.getWindow(0, window).mediaItem.localConfiguration?.tag == "online-song") {
-                // Build a stronger cushion after an underrun. Media3 handles fully buffered short tracks.
-                return parameters.bufferedDurationUs >= (if (parameters.rebuffering) 6_000_000L else 2_000_000L)
+                // Start cleanly without waiting unnecessarily; build a strong 6s cushion after any underrun.
+                return parameters.bufferedDurationUs >= (if (parameters.rebuffering) 6_000_000L else if (isTv) 1_250_000L else 1_500_000L)
             }
             return super.shouldStartPlayback(parameters)
         }
@@ -139,8 +139,9 @@ object PlayerHolder {
         appCtx = app
         val renderers = audioRenderers(app, processor)
 
-        // callTimeout(0): o áudio é lido em streaming por minutos; só o timeout de leitura vale.
-        val streamClient = DiscNet.client.newBuilder().callTimeout(0, java.util.concurrent.TimeUnit.SECONDS)
+        // callTimeout(0): o áudio é lido em streaming por minutos; cliente isolado de imagens e Radar.
+        val isTv = com.adriano.lumemusic.link.LumeLink.isTvDevice(app)
+        val streamClient = DiscNet.streamClient.newBuilder().callTimeout(0, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS).build()
         val http = OkHttpDataSource.Factory(streamClient).setUserAgent(InnerTube.ANDROID_UA)
         val base: DataSource.Factory = DefaultDataSource.Factory(app, http)
@@ -175,7 +176,7 @@ object PlayerHolder {
 
         resolvingFactory = resolving
         player = ExoPlayer.Builder(app, renderers)
-            .setLoadControl(TrackBuffer((Runtime.getRuntime().maxMemory() / 8).coerceIn(8L shl 20, 32L shl 20).toInt()))
+            .setLoadControl(TrackBuffer((Runtime.getRuntime().maxMemory() / 8).coerceIn(8L shl 20, 32L shl 20).toInt(), isTv))
             .setMediaSourceFactory(DefaultMediaSourceFactory(resolving))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)

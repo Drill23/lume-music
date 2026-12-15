@@ -22,8 +22,10 @@ android {
         minSdk = 26
         targetSdk = 36
         // TV gets its own universal APK. It also runs on arm64-only TVs and x86 emulators.
-        buildConfigField("boolean", "TV_EDITION", (project.findProperty("lumeTV") == "true" || project.findProperty("lumeArm32") == "true").toString())
-        versionCode = 70
+        val isTvEdition = project.findProperty("lumeTV") == "true" || project.findProperty("lumeArm32") == "true"
+        buildConfigField("boolean", "TV_EDITION", isTvEdition.toString())
+        manifestPlaceholders["lumeEdition"] = if (isTvEdition) "tv" else "phone"
+        versionCode = 74
         versionName = "8.0.6"
         vectorDrawables.useSupportLibrary = true
     }

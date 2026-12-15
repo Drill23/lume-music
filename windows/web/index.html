@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lume Music</title>
-<link rel="icon" type="image/png" href="/favicon.png?build=70">
-<link rel="stylesheet" href="/styles.css?build=70">
+<link rel="icon" type="image/png" href="/favicon.png?build=74">
+<link rel="stylesheet" href="/styles.css?build=74">
 </head>
 <body class="booting">
 
@@ -81,7 +81,7 @@
   <div class="gate-card">
     <div class="gate-left">
       <div class="gate-brand">
-        <img src="/favicon.png?build=70" alt="" class="gate-logo">
+        <img src="/favicon.png?build=74" alt="" class="gate-logo">
         <div>
           <div class="gate-brand-name">Lume Music</div>
           <div class="gate-brand-sub">para computador</div>
@@ -120,7 +120,7 @@
 <div class="shell" id="shell">
   <aside class="sidebar">
     <div class="brand">
-      <img src="/favicon.png?build=70" alt="" class="brand-logo">
+      <img src="/favicon.png?build=74" alt="" class="brand-logo">
       <div class="brand-text"><div class="brand-name">Lume Music</div><div class="brand-sub">Computador</div></div>
       <button id="foldRail" class="rail-toggle" aria-controls="nav" aria-expanded="true" title="Menu lateral (Ctrl+Alt+B)" aria-label="Menu lateral"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="5"/><path d="M9 4v16m8-11-3 3 3 3"/></svg></button>
     </div>
@@ -133,6 +133,7 @@
       <button class="nav-item" data-view="search"><svg class="ic"><use href="#i-search"/></svg><span>Buscar</span></button>
       <button class="nav-item" data-view="library"><svg class="ic"><use href="#i-library"/></svg><span>Biblioteca</span></button>
       <div class="nav-sep"></div>
+      <button class="nav-item" id="navPalcos" title="Escolher Palco: Íris, Espiral, CD Prisma, CD Carpas, Água-viva… (P)"><svg class="ic"><use href="#i-spark"/></svg><span>Palcos</span></button>
       <button class="nav-item" data-view="radios"><svg class="ic"><use href="#i-radio"/></svg><span>Rádios ao vivo</span></button>
       <button class="nav-item" data-view="podcasts"><svg class="ic"><use href="#i-mic"/></svg><span>Podcasts</span></button>
       <button class="nav-item" data-view="offline"><svg class="ic"><use href="#i-download"/></svg><span>Baixadas</span></button>
@@ -221,6 +222,7 @@
     </div>
 
     <div class="pl-right">
+      <button class="palcos-pill" id="btnPalcos" title="Ver todos os Palcos: Íris, Espiral, CD Prisma, CD Carpas, Água-viva… (P)"><svg class="ic"><use href="#i-spark"/></svg><span>Palcos</span></button>
       <button class="icon-btn" id="btnLyrics" title="Letra (L)"><svg class="ic"><use href="#i-lyrics"/></svg></button>
       <button class="icon-btn" id="btnQueue" title="A seguir (Q)"><svg class="ic"><use href="#i-queue"/></svg></button>
       <button class="icon-btn" id="btnEq" title="Equalizador (E)"><svg class="ic"><use href="#i-eq"/></svg></button>
@@ -243,6 +245,7 @@
       <button data-mode="cover"><svg class="ic"><use href="#i-image"/></svg>Capa</button>
       <button data-mode="vinyl"><svg class="ic"><use href="#i-disc"/></svg>Vinil</button>
       <button data-mode="tape"><svg class="ic"><use href="#i-tape"/></svg>Fita K7</button>
+      <button id="btnStagePalcos" type="button"><svg class="ic"><use href="#i-spark"/></svg>Palcos</button>
     </div>
   </header>
   <div class="stage-main">
@@ -287,8 +290,12 @@
     <div class="chips" id="eqPresets"></div>
     <div class="eq-graph"><canvas id="eqCurve" width="560" height="120"></canvas><div class="eq-bands" id="eqBands"></div></div>
     <div class="field-row">
-      <div><div class="fr-title">Transição entre músicas</div><div class="fr-sub">Mistura o fim de uma com o começo da próxima</div></div>
+      <div><div class="fr-title">Transição entre músicas</div><div class="fr-sub">“Inteligente” detecta o final suave e mistura sem silêncio</div></div>
       <div class="seg" id="xfSeg"></div>
+    </div>
+    <div class="field-row">
+      <div><div class="fr-title">Pular silêncio</div><div class="fr-sub">Corta silêncio morto só no começo e no fim da faixa</div></div>
+      <button class="switch" id="eqSkipSilence" role="switch" aria-checked="false"></button>
     </div>
   </div>
 </div>
@@ -329,10 +336,10 @@
 <audio id="deckA" crossorigin="anonymous" preload="auto"></audio>
 <audio id="deckB" crossorigin="anonymous" preload="auto"></audio>
 
-<script src="/explore-data.js?build=70"></script>
-<script src="/region.js?build=70"></script>
-<script src="/app.js?build=70"></script>
-<script src="/master.js?build=70"></script>
-<script src="/desktop.js?build=70"></script>
+<script src="/explore-data.js?build=74"></script>
+<script src="/region.js?build=74"></script>
+<script src="/app.js?build=74"></script>
+<script src="/master.js?build=74"></script>
+<script src="/desktop.js?build=74"></script>
 </body>
 </html>

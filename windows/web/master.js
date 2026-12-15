@@ -2,13 +2,13 @@
 (() => {
   const splash=document.createElement('div');
   splash.id='lumeIntro';
-  splash.innerHTML='<div class="soundprint"><i></i><i></i><i></i><img src="/sigil.png?build=70" alt=""></div><strong>Lume Music</strong>';
+  splash.innerHTML='<div class="soundprint"><i></i><i></i><i></i><img src="/sigil.png?build=74" alt=""></div><strong>Lume Music</strong>';
   splash.onclick=()=>splash.remove();
   if(LS.get('intro8',true)&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
     document.body.append(splash);setTimeout(()=>splash.remove(),1450)
   }
   let queueRev=0;
-  let frame, poll, secondary, floating, mini, previous, qKey, lyrics, deadline=0, minutes=0, count=0;
+  let frame, poll, secondary, floating, mini, previous, qKey, lyrics, deadline=0, minutes=0, count=0, startWithScenes=false;
   const stop = () => {
     if(frame)frame.remove();
     if(secondary&&!secondary.closed)secondary.close();
@@ -40,7 +40,7 @@
     secondary=popup;
     popup.document.title='Lume Music';
     const v=popup.document.createElement('iframe');
-    v.style='border:0;position:fixed;inset:0;width:100%;height:100%';v.src='/studio.html?build=70';
+    v.style='border:0;position:fixed;inset:0;width:100%;height:100%';v.src='/studio.html?build=74';
     popup.document.body.replaceChildren(v);
     popup.addEventListener('message',receive);
     v.onload=()=>{previous=null;refresh();v.contentWindow.focus()}
@@ -72,6 +72,7 @@
     }
     if(previous!==t){
       Object.assign(data,{id:t.id,title:t.title,artist:t.artist,album:t.album,art:hiRes(t.artworkURL),brand:'/favicon.png',source:t.sourceService,live:isLive(t),local:S.acc.downloadedIds.includes(t.id),win:true,quality:'Lume Music',prefs:JSON.stringify(LS.get('studio8',{}))});
+      if(startWithScenes){data.openScenes=true;startWithScenes=false}
       previous=t;lyrics=null;qKey=null;count=0
     }
     if(lyrics!==S.lyrics){
@@ -84,10 +85,10 @@
     update(frame?.contentWindow,data);
     if(secondary&&!secondary.closed)update(secondary.frames[0],data)
   }
-  window.openStudio=()=>{
-    stop();previous=null;
+  window.openStudio=(showScenes=false)=>{
+    stop();previous=null;startWithScenes=!!showScenes;
     frame=document.createElement('iframe');frame.title='Lume Music • Tocando agora';frame.id='lumeStudio';
-    frame.src='/studio.html?build=70';document.body.append(frame);
+    frame.src='/studio.html?build=74';document.body.append(frame);
     const created=frame;
     frame.onload=()=>{
       if(frame!==created)return;
@@ -132,7 +133,12 @@
         S.prewarmId=null;renderSidePanel();persist();count=0;break;
       case 'eq':{
         const gains=arg.split(',').map(Number);
-        if(gains.length===5&&gains.every(g=>Math.abs(g)<=12)){p.customEQGains=gains;p.soundProfile='Personalizado';applyEQ();persist()}break
+        if(gains.length===5&&gains.every(g=>Math.abs(g)<=12)){
+          p.customEQGains=gains;
+          const match=Object.entries(EQ_PRESETS).find(([,vals])=>vals.every((v,idx)=>Math.abs(v-gains[idx])<0.05));
+          p.soundProfile=match?match[0]:'Personalizado';
+          applyEQ();persist()
+        }break
       }
       case 'fade':if([-1,0,3,6,9].includes(i)){p.crossfadeSeconds=i;persist()}break;
       case 'timer':
@@ -148,6 +154,9 @@
     }
     refresh()
   }
+  window.syncStudioTheme=()=>{
+    if(frame||(secondary&&!secondary.closed))refresh();
+  };
   window.addEventListener('message',receive);
   window.addEventListener('pagehide',stop)
 })();

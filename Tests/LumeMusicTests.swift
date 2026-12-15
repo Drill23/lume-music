@@ -63,6 +63,42 @@ final class LumeMusicTests: XCTestCase {
     XCTAssertEqual(SmartRadio.fresh([seed, duplicate] + hits + suggestions, excluding: [seed]), hits)
   }
 
+  func testQueueCoherenceSubstyleAndPopFirewall() {
+    let blocked = MusicStyle.blocked
+    defer { MusicStyle.blocked = blocked }
+    MusicStyle.blocked = []
+
+    let autoSeed = Track(title: "Automotivo Sentabilidade Das Taradas", artist: "dj vitinho br")
+    XCTAssertEqual(MusicStyle.genre(autoSeed), "funk_br")
+    XCTAssertEqual(MusicStyle.substyle(autoSeed), "funk_automotivo")
+    let autoPool = [
+      Track(title: "Eu vou ficar", artist: "Anitta"),
+      Track(title: "Favela chegou", artist: "LUDMILLA"),
+      Track(title: "SEQUÊNCIA FEITICEIRA", artist: "PEDRO SAMPAIO"),
+      Track(title: "Passinho do Japonês", artist: "MC Loma"),
+      Track(title: "Maçã Verde", artist: "MC Hariel"),
+      Track(title: "Pode Chorar", artist: "Jorge & Mateus"),
+      Track(title: "Paredão do Alemão", artist: "DJ Kennedy OBraboo"),
+      Track(title: "Tiger Sport", artist: "DJ Matheus da Sul"),
+      Track(title: "Automotivo Relíquias Da Putaria", artist: "Dj vinni zs"),
+    ]
+    let autoOut = MusicStyle.followCoherent(autoSeed, autoPool)
+    XCTAssertEqual(Set(autoOut.map(\.artist)), Set(["DJ Kennedy OBraboo", "DJ Matheus da Sul", "Dj vinni zs"]))
+
+    let taylor = Track(title: "Long Live", artist: "Taylor Swift")
+    let popPool = [
+      Track(title: "Pode Chorar", artist: "Jorge & Mateus"),
+      Track(title: "Tô Pra Toda Inveja", artist: "DJ Glenner"),
+      Track(title: "Titanium", artist: "David Guetta"),
+      Track(title: "Contagem Regressiva", artist: "MC IG"),
+      Track(title: "Naruto Shippuden Opening 6", artist: "FLOW"),
+      Track(title: "Complicated", artist: "Avril Lavigne"),
+      Track(title: "Wide Awake", artist: "Katy Perry"),
+    ]
+    let popOut = MusicStyle.followCoherent(taylor, popPool)
+    XCTAssertEqual(Set(popOut.map(\.artist)), Set(["Avril Lavigne", "Katy Perry"]))
+  }
+
   func testMissingGenreDoesNotEraseRelatedQueue() {
     let seed = Track(title: "Resenha 011", artist: "DG e Batidão Stronda")
     let related = Track(title: "Outra", artist: "MC Livinho")

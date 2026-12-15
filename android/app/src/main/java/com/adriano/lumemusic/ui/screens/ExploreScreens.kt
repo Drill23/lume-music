@@ -257,7 +257,7 @@ fun ExploreScreen(bottomInset: Dp) {
                     }
                     items(dnaItems, key = { it.track.id }) { item ->
                         Column {
-                            TrackRow(item.track, queue = qTracks, source = QueueLogic.QueueSource.GENRE_CHART)
+                            TrackRow(item.track, queue = qTracks, source = QueueLogic.QueueSource.SINGLE)
                             Text(item.reason, style = Theme.font(11.5f, FontWeight.Medium, Theme.accent), modifier = Modifier.padding(start = 82.dp, bottom = 4.dp))
                         }
                     }
