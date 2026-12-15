@@ -101,7 +101,7 @@ window.langReady.then(()=>{
       return v || FALLBACK_API;
     })());
     const post = async (path, body) => http((await getApi()) + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const getStatus = async (o) => http((await getApi()) + '/api/purchase/status?order=' + encodeURIComponent(o.orderId) + '&device=' + encodeURIComponent(o.device));
+    const getStatus = async (o) => http((await getApi()) + '/api/purchase/status?order=' + encodeURIComponent(o.orderId) + '&device=' + encodeURIComponent(o.device) + '&statusVersion=2');
 
     /* pedido guardado */
     let order = null;
@@ -157,18 +157,29 @@ window.langReady.then(()=>{
       vitBuy.disabled = false;
       try { done.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' }); } catch (_) {}
     };
+    const showOrderLookup = (o) => {
+      const link = d.createElement('a');
+      link.href = FALLBACK_API + '/obrigado?order=' + encodeURIComponent(o.orderId);
+      link.textContent = T('Pedido') + ' ' + o.orderId;
+      say(msgPix, document.documentElement.lang.startsWith('en')
+        ? 'Check your existing payment before trying again.'
+        : T('Consulte seu pagamento antes de tentar novamente.'));
+      msgPix.append(' ', link);
+    };
+    let checkSequence = 0;
     const check = async () => {
       if (!order) return;
       const checked = order;
+      const sequence = ++checkSequence;
       try {
         const r = await getStatus(checked);
-        if (order !== checked) return;
+        if (order !== checked || sequence !== checkSequence) return;
         if (r.status === 'paid' && r.code) { order.code = r.code; order.status = 'paid'; saveOrder(); showPaid(r.code); return; }
-        if (r.status === 'canceled') {
-          stopPoll(); order = null; saveOrder();
+        if (['paid', 'expired', 'canceled', 'failed'].includes(r.status)) {
+          // Even a provider-expired Pix can receive a late approval for this ID.
+          order.status = r.status; saveOrder();
           pixBox.hidden = true; btnPaid.hidden = true;
-          say(msgPix, T('Pedido cancelado. Se quiser, é só comprar de novo.'), true);
-          return;
+          showOrderLookup(order);
         }
         if (r.status === 'review' && order.status !== 'review') { order.status = 'review'; saveOrder(); }
         if (r.status === 'review') {
@@ -183,9 +194,7 @@ window.langReady.then(()=>{
         }
       } catch (e) {
         if (e && (e.kind === 'order_not_found' || e.kind === 'not_found') && order === checked) {
-          stopPoll(); order = null; saveOrder();
-          pixBox.hidden = true; btnPaid.hidden = true;
-          return;
+          if (sequence === checkSequence) showOrderLookup(checked);
         }
         /* tenta de novo no próximo ciclo */
       }
@@ -193,11 +202,11 @@ window.langReady.then(()=>{
     };
     const schedulePoll = () => {
       clearTimeout(pollTimer);
-      if (!order || order.status === 'paid' || d.hidden) { polling = false; return; }
+      if (!order || order.code || d.hidden) { polling = false; return; }
       polling = true;
       pollTimer = setTimeout(check, Math.max(3, Math.min(30, order.poll || 5)) * 1000);
     };
-    d.addEventListener('visibilitychange', () => { if (!d.hidden && order && order.status !== 'paid' && !polling) check(); });
+    d.addEventListener('visibilitychange', () => { if (!d.hidden && order && !order.code && !polling) check(); });
 
     const createOrder = async (email) => {
       const device = deviceId();
@@ -218,19 +227,20 @@ window.langReady.then(()=>{
     vitBuy.addEventListener('click', async () => {
       if (vitBuy.disabled) return;
       if (order?.code) { showPaid(order.code); return; }
-      const input = $('vit-email');
-      const email = input.value.trim().toLowerCase();
-      if (!input.checkValidity() || !/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)*\.[^\s@.]{2,}$/.test(email)) {
-        say(msgBuy, T('Digite um e-mail válido para receber seu código.'), true);
-        input.focus(); return;
-      }
       const label = vitBuy.textContent;
       vitBuy.disabled = true; vitBuy.textContent = T('Preparando…');
       say(msgBuy, '');
       try {
         if (order) {
+          if (order.status === 'pending') showQr();
           await check();
-          if (order?.code || order?.status === 'review') return;
+          return;
+        }
+        const input = $('vit-email');
+        const email = input.value.trim().toLowerCase();
+        if (!input.checkValidity() || !/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)*\.[^\s@.]{2,}$/.test(email)) {
+          say(msgBuy, T('Digite um e-mail válido para receber seu código.'), true);
+          input.focus(); return;
         }
         await createOrder(email);
         schedulePoll();
@@ -258,7 +268,8 @@ window.langReady.then(()=>{
     if (order) {
       if (order.code) showPaid(order.code);
       else {
-        showQr();
+        if (order.status === 'pending') showQr();
+        else showOrderLookup(order);
         btnPaid.hidden = order.automatic || order.status !== 'pending';
         if (!order.automatic && order.status === 'review') say(msgPix, T('Seu Pix anterior está em conferência.'));
         check();
