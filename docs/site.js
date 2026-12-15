@@ -151,7 +151,7 @@ modal.querySelector('button').onclick = () => modal.close();
 modal.onclick = e => { if (e.target === modal) modal.close(); };
 
 /* destaca o aparelho de quem visita */
-const ua = navigator.userAgent, kind = /\bAFT[A-Z0-9]*|Android[ _-]?TV|Fire[ _-]?TV|Google[ _-]?TV|Smart[ _-]?TV|BRAVIA|MiBOX|SHIELD Android TV/i.test(ua) ? 'tv' : /Android/i.test(ua) ? 'android' : /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'iphone' : /Windows NT/i.test(ua) ? 'windows' : '';
+const ua = navigator.userAgent, kind = /\bAFT[A-Z0-9]*|Android[ _-]?TV|Fire[ _-]?TV|Google[ _-]?TV|Smart[ _-]?TV|BRAVIA|MiBOX|MiTV|SHIELD Android TV|TCL|BeyondTV|Chromecast|TV Bro|PuffinTV|WebOS|Tizen/i.test(ua) ? 'tv' : /Android/i.test(ua) ? 'android' : /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'iphone' : /Windows NT/i.test(ua) ? 'windows' : '';
 if (kind) $('[data-model=' + kind + ']')?.setAttribute('data-here', '');
 if (/^#(instalar(-\w+)?|ajuda|faq)$/.test(location.hash)) location.replace('guia.html' + location.search + (location.hash === '#faq' ? '#perguntas' : location.hash));
 });

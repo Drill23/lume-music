@@ -14,24 +14,28 @@ export default {async fetch(req,env){
  const isAsset=/^\/(?:downloads|estavel\/7\.2\.1)\/(?:SHA256\.txt|Lume-Music-[\w.-]+\.(?:apk|ipa|exe|zip))$/.test(p);
  if(isTV)return new Response(null,{status:302,headers:{Location:'/downloads/Lume-Music-FireStick.apk','Cache-Control':'no-store'}});
  if(p==='/version.json'){
-   // Wait for GitHub to serve the official installer before offering automatic updates.
-   const key=new Request(u.origin+'/version.json?build=70');
+   // Read the manifest dynamically and verify every official release asset before advertising the build.
+   const rawRes=await env.ASSETS.fetch(new Request(u.origin+'/version.json'));
+   if(!rawRes.ok||!rawRes.headers.get('content-type')?.includes('application/json'))return new Response(null,{status:503,headers:priv});
+   const bodyText=await rawRes.text();
+   let manifest;
+   try{manifest=JSON.parse(bodyText)}catch{return new Response(null,{status:503,headers:priv})}
+   const key=new Request(u.origin+'/version.json?build='+encodeURIComponent(String(manifest?.build||0)));
    const cached=await caches.default.match(key);
    if(cached)return cached;
-   let ok=false;
-   try{
-    // Every public link must be ready before advertising the new build.
-    const files=['Android.apk','FireStick.apk','iPhone.ipa','Windows-Instalador.exe'];
-    const checks=await Promise.all(files.map(async file=>{
-     const r=await fetch('https://github.com/Drill23/lume-music/releases/download/v8.0.6/Lume-Music-'+file,{method:'HEAD',redirect:'manual',headers:{'User-Agent':'Lume-Music-Site'},signal:AbortSignal.timeout(5500)});
-     return r.status===200||[301,302,303,307,308].includes(r.status)&&/^https:\/\/(?:release-assets|objects)\.githubusercontent\.com\//i.test(r.headers.get('location')||'')
-    }));
-    ok=checks.every(Boolean)
-   }catch{}
+   const urls=['android','firestick','ios','windows'].map(k=>manifest?.[k]?.url);
+   let ok=urls.every(x=>typeof x==='string'&&x.startsWith('https://github.com/Drill23/lume-music/releases/download/'));
+   if(ok){
+    try{
+     const checks=await Promise.all(urls.map(async url=>{
+      const r=await fetch(url,{method:'HEAD',redirect:'manual',headers:{'User-Agent':'Lume-Music-Site'},signal:AbortSignal.timeout(5500)});
+      return r.status===200||[301,302,303,307,308].includes(r.status)&&/^https:\/\/(?:release-assets|objects)\.githubusercontent\.com\//i.test(r.headers.get('location')||'')
+     }));
+     ok=checks.every(Boolean)
+    }catch{ok=false}
+   }
    if(!ok)return new Response(null,{status:503,headers:{...priv,'Retry-After':'45'}});
-   const r=await env.ASSETS.fetch(key);
-   if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))return new Response(null,{status:503,headers:priv});
-   const result=new Response(r.body,{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'public, max-age=60','Access-Control-Allow-Origin':'*'}});
+   const result=new Response(bodyText,{headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'public, max-age=60','Access-Control-Allow-Origin':'*'}});
    await caches.default.put(key,result.clone()).catch(()=>{});
    return result;
  }
