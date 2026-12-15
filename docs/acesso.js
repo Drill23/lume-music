@@ -164,7 +164,7 @@ window.langReady.then(()=>{
         const r = await getStatus(checked);
         if (order !== checked) return;
         if (r.status === 'paid' && r.code) { order.code = r.code; order.status = 'paid'; saveOrder(); showPaid(r.code); return; }
-        if (r.status === 'canceled') {
+        if (r.status === 'canceled' || r.status === 'expired') {
           stopPoll(); order = null; saveOrder();
           pixBox.hidden = true; btnPaid.hidden = true;
           say(msgPix, T('Pedido cancelado. Se quiser, é só comprar de novo.'), true);
@@ -183,9 +183,7 @@ window.langReady.then(()=>{
         }
       } catch (e) {
         if (e && (e.kind === 'order_not_found' || e.kind === 'not_found') && order === checked) {
-          stopPoll(); order = null; saveOrder();
-          pixBox.hidden = true; btnPaid.hidden = true;
-          return;
+          say(msgPix, T('Não consegui confirmar o estado deste pedido. Guarde o número e tente novamente.'), true);
         }
         /* tenta de novo no próximo ciclo */
       }
@@ -218,19 +216,20 @@ window.langReady.then(()=>{
     vitBuy.addEventListener('click', async () => {
       if (vitBuy.disabled) return;
       if (order?.code) { showPaid(order.code); return; }
-      const input = $('vit-email');
-      const email = input.value.trim().toLowerCase();
-      if (!input.checkValidity() || !/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)*\.[^\s@.]{2,}$/.test(email)) {
-        say(msgBuy, T('Digite um e-mail válido para receber seu código.'), true);
-        input.focus(); return;
-      }
       const label = vitBuy.textContent;
       vitBuy.disabled = true; vitBuy.textContent = T('Preparando…');
       say(msgBuy, '');
       try {
         if (order) {
+          if (order.status === 'pending') showQr();
           await check();
-          if (order?.code || order?.status === 'review') return;
+          return;
+        }
+        const input = $('vit-email');
+        const email = input.value.trim().toLowerCase();
+        if (!input.checkValidity() || !/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)*\.[^\s@.]{2,}$/.test(email)) {
+          say(msgBuy, T('Digite um e-mail válido para receber seu código.'), true);
+          input.focus(); return;
         }
         await createOrder(email);
         schedulePoll();
