@@ -24,8 +24,44 @@
 
 ## Entradas do Diário
 
+### [2026-12-15] v8.0.8 (build 76) — Correção da Animação do Disco de Vinil (e Cassete / Álbum) na TV (Android TV / Fire Stick)
+- **Commit / Tag / Branch:** `3f2a65a` (`tag: v8.0.8`, branch `release/8.0.8`, build 76) e espelho na `main`
+- **Plataformas afetadas:** Android TV / Fire Stick (`android/.../Studio.kt` + `windows/web/studio.html`), Android celular, iOS (`App/Studio.swift` consome o mesmo `studio.html`), Windows (`windows/web/studio.html`), Site (`docs/`).
+- **Pedido / Problema:**
+  - Usuário (Flávio Dantas) reportou com foto que a animação do disco de vinil no palco **Vinil** parou de girar na TV (inclusive em rádio ao vivo `Ao vivo · AAC+ · 64k`, com LED verde aceso, botão `||` em reprodução e braço apoiado no sulco, mas o selo central travado exatamente em `0°`), enquanto no celular continuava funcionando normalmente.
+- **Como funcionava ANTES (`v8.0.1`–`v8.0.7` / builds `62`–`75`, `Studio.kt` + `windows/web/studio.html`):**
+  - Diferente do palco clássico em Compose (`TurntableStage.kt:347` e `CassetteStage.kt:372`, que desde a v6.5 explicitamente giravam o prato e os carretéis mesmo com escala de animação do Android em `0x`), o novo `Studio.kt` (`linha 384`) enviava `"reduced": !ValueAnimator.areAnimatorsEnabled()` para `windows/web/studio.html`, e a WebView da TV também marcava `matchMedia('(prefers-reduced-motion: reduce)')` como `true` sempre que a TV/TV Box/Fire Stick estivesse com **"Remover animações"** ou **"Escala de duração do Animator = 0x"** (muito comum em Android TV/Fire Stick/ROMs de TV).
+  - Em `windows/web/studio.html`, `tick(ts)` abortava imediatamente (`if (document.hidden || canvas.hidden || reduce) return`), `window.lume` não agendava `schedule()` quando `reduce === true`, e as regras CSS `body.calm *` / `@media(prefers-reduced-motion:reduce)` também congelavam o disco do palco **Álbum** (`#pressing i`).
+  - Além disso, `schedule()` não tinha watchdog caso uma WebView de TV derrubasse ou pausasse um `requestAnimationFrame` pendente (deixando `painting = true` preso), `tick(ts)` não protegia contra salto regressivo de timestamp (`dt` negativo / `nextPaint` travado), e `Studio.kt` não chamava `web.onResume()` / `web.resumeTimers()` / `lumeWake()` no evento `ON_RESUME`.
+- **Como funciona AGORA (`v8.0.8` / build `76`):**
+  - **`windows/web/studio.html`**:
+    1. Introduzidos `mechanicalStage(m) = (m === 1 || m === 3)` e `stageCanAnimate() = !reduce || mechanicalStage(pref.mode)`: os palcos mecânicos **Vinil (`mode 1`)** e **Cassete (`mode 3`)** sempre giram enquanto há reprodução (músicas normais e rádio ao vivo `duration = 0`), mesmo com `reduce === true` / `ANIMATOR_DURATION_SCALE = 0x`, restaurando a regra da v6.5 sem alterar a acessibilidade dos demais palcos nem as transições de interface (`body.calm` continua ativa e os 6 palcos visuais `15..20` continuam respeitando `reduced: true`).
+    2. Regra CSS específica para `body.panorama.album #pressing i` mantém o disco do palco **Álbum (`mode 13`)** girando durante a reprodução (e pausado em `.stopped`), mesmo sob `body.calm` / `prefers-reduced-motion`.
+    3. Loop de animação blindado (`stopLoop`, `onRaf`, watchdog `fallbackTimer` + recuperação `rafStalled` + limpeza automática ao pausar/ocultar) para continuar girando mesmo se uma WebView de TV/Fire OS derrubar ou atrasar `requestAnimationFrame`, devolvendo o controle ao VSync assim que `rAF` responder.
+    4. Cálculo de `dt` e `nextPaint` protegido contra saltos regressivos de relógio (`now < lastPaint`), além de `window.lumeWake()` para retomada imediata.
+  - **`android/app/src/main/java/com/adriano/lumemusic/ui/screens/Studio.kt`**:
+    - `StudioPlayer` agora chama `web.onResume()` e `web.resumeTimers()` na criação e observa `Lifecycle.Event.ON_RESUME` para chamar `web.onResume()`, `web.resumeTimers()` e `window.lumeWake&&lumeWake()`, garantindo retomada limpa após protetor de tela, standby ou troca de aplicativo na TV.
+  - **Bump de versão para `8.0.8` (build `76`)** nas 4 plataformas para que o verificador de atualização (`UpdateService.isNewer` — `build > currentBuild`) notifique automaticamente todas as TVs e aparelhos já na `8.0.6 (74)` ou `8.0.7 (75)`.
+- **Invariantes preservados:**
+  - `body.calm` continua removendo transições decorativas, bounce e glass blur sob `reduced: true`.
+  - Palcos visuais WebGL/Canvas (`15..20`, como `Água-viva`) continuam parando com `0` frames quando `reduced: true` (contrato de `windows/tests/palcos.cjs`).
+  - Ao pausar (`playing: false`), o prato desacelera suavemente e encerra todos os timers/rAF (`painting === false`, `fallbackTimer === 0`, zero consumo ocioso).
+  - Todos os 9 assets base64 embutidos em `studio.html` e o script de viewport Android (`studio-viewport.cjs`) seguem 100% íntegros.
+  - Nenhuma alteração em `TvAlbumPlayer.kt`, `AudioPlayer`, `SmartRadio`, `ImportService` ou checkout Pix.
+- **Verificação / Testes executados:**
+  - `node --test android/tests/studio-vinyl-spin.test.mjs` -> **7/7 PASS** (Vinil na TV em rádio ao vivo com `reduced=true` + `prefers-reduced-motion`, Cassete com `reduced=true`, Água-viva pausada com `reduced=true`, recuperação de rAF travado via watchdog, proteção contra `ts` regressivo, parada limpa sem timers ao pausar, CSS do palco Álbum).
+  - Verificação real em **Google Chrome headless** (1280×720, `reduced_motion="reduce"`, HTML exato injetado por `Studio.kt` na TV): Vinil girou de `0.45 -> 2.53 rad` com mudança real de pixels; Cassete girou de `3.42 -> 5.27 rad` com mudança real de pixels; Água-viva com `0` draws sob `reduced=true`; Álbum `labelSpin running` / `paused`; `9/9` assets íntegros; `0` erros JS.
+  - Android & Fire Stick: `./gradlew testDebugUnitTest --no-daemon` -> **BUILD SUCCESSFUL** (incluindo novo `StudioVinylRegressionTest.kt` + 30 suites existentes).
+  - Windows (Go): `go test ./...` -> **PASS**.
+  - Site & Binários: `shasum -a 256 -c SHA256.txt`, `python3 scripts/check-downloads.py`, `node --test scripts/checkout-continuity.test.mjs`.
+- **Receita rápida de Rollback:**
+  - App (código): `git checkout v8.0.7` (commit `da19d0c`, build 75).
+  - Site (`main`): restaurar `docs/` para commit `96fdd23` (`v8.0.7`).
+
+---
+
 ### [2026-12-15] v8.0.7 (build 75) — Importação Ilimitada de Playlists (Spotify, YouTube Music, Deezer, Apple Music, CSV/Texto) em Todas as Plataformas + Diário de Bordo IA + Auditoria Pix
-- **Commit / Tag / Branch:** `da19d0c` (`tag: v8.0.7`, branch `release/8.0.7`, build 75) e espelho na `main`
+- **Commit / Tag / Branch:** branch `release/8.0.7`, tag `v8.0.7` (build 75) e espelho na `main`
 - **Plataformas afetadas:** iOS (`App/`), Android & Fire Stick (`android/`), Windows (`windows/`), Site (`docs/`), Documentação IA (`AGENTS.md`, `CLAUDE.md`, `diario-ia/`).
 - **Pedido / Problema:**
   1. Usuários relataram que, ao importar playlists do Spotify por link, o Lume Music parava em **100 músicas**.

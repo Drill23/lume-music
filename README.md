@@ -2,7 +2,7 @@
 
 **Site:** https://lume-music-enq.pages.dev/ (espelho: https://drill23.github.io/lume-music/)
 
-**Downloads (v8.0.7 · Build 75)** · [iPhone 8.0.7 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.0.7/Lume-Music-iPhone.ipa) · [Android 8.0.7 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.7/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.0.7 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.7/Lume-Music-FireStick.apk) · [Windows 8.0.7 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.0.7/Lume-Music-Windows-Instalador.exe)
+**Downloads (v8.0.8 · Build 76)** · [iPhone 8.0.8 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.0.8/Lume-Music-iPhone.ipa) · [Android 8.0.8 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.8/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.0.8 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.8/Lume-Music-FireStick.apk) · [Windows 8.0.8 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.0.8/Lume-Music-Windows-Instalador.exe)
 
 Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass), **Android e Fire Stick / Android TV** (Kotlin + Jetpack Compose + Media3, pasta `android/`) e **Windows** (Go + WebView2, pasta `windows/`), com 10 Palcos interativos, DSP real, importação ilimitada de playlists e sincronia bidirecional Lume Link.
 
@@ -18,6 +18,10 @@ Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass
 - **[`REGRAS-RECOMENDACAO.md`](./REGRAS-RECOMENDACAO.md)** — As 6 regras permanentes de fila "A seguir", separação de sub-ritmos e firewall de gênero/anime.
 
 ---
+
+## Novidades da versão 8.0.8 (Build 76)
+
+- **Animação do Disco de Vinil, Cassete e Álbum blindada na TV (Android TV / Fire Stick):** corrigido o travamento do disco de vinil em TVs com animações do sistema reduzidas (`ANIMATOR_DURATION_SCALE = 0x` / `prefers-reduced-motion`) ou após protetor de tela/standby, com recuperação automática caso a WebView da TV interrompa `requestAnimationFrame` e retomada limpa em `ON_RESUME` (funcionando em músicas e rádios ao vivo).
 
 ## Novidades da versão 8.0.7 (Build 75)
 

@@ -1,35 +1,35 @@
 {
-  "versionName": "8.0.7",
-  "build": 75,
+  "versionName": "8.0.8",
+  "build": 76,
   "mandatory": false,
-  "notes": "Importação de playlists sem limite de músicas no Spotify, YouTube Music, Deezer, Apple Music, Amazon Music, Tidal e CSV/M3U em todas as plataformas (iPhone, Android, Fire Stick e Windows), com novo importador nativo no Windows e preservação de todos os recursos de áudio, Palcos e Radar.",
+  "notes": "Correção da animação do disco de vinil (e Cassete / Álbum) na TV (Android TV e Fire Stick), mantendo rotação contínua inclusive em rádio ao vivo e em TVs com animações do sistema reduzidas, além da importação ilimitada de playlists em todas as plataformas.",
   "android": {
-    "build": 75,
-    "versionName": "8.0.7",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.7/Lume-Music-Android.apk",
-    "notes": "Android 8.0.7 (build 75) · Importação de playlists sem limite de músicas (Spotify, YouTube Music, Deezer, Apple Music e CSV/M3U), superando o limite anterior de 100 faixas.",
+    "build": 76,
+    "versionName": "8.0.8",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.8/Lume-Music-Android.apk",
+    "notes": "Android 8.0.8 (build 76) · Disco de vinil, Cassete e Álbum com rotação blindada mesmo com animações do sistema reduzidas, além da importação sem limite de músicas.",
     "mandatory": false
   },
   "ios": {
-    "build": 75,
-    "versionName": "8.0.7",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.7/Lume-Music-iPhone.ipa",
-    "notes": "iPhone 8.0.7 (build 75) · Importação de playlists sem limite de músicas (Spotify, YouTube Music, Deezer, Apple Music e CSV/M3U) e suporte a vários links de uma vez.",
+    "build": 76,
+    "versionName": "8.0.8",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.8/Lume-Music-iPhone.ipa",
+    "notes": "iPhone 8.0.8 (build 76) · Disco de vinil, Cassete e Álbum com rotação preservada mesmo com Reduzir Movimento ativo, além da importação de playlists sem limite de músicas.",
     "mandatory": false
   },
   "windows": {
-    "build": 75,
-    "versionName": "8.0.7",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.7/Lume-Music-Windows-Instalador.exe",
-    "notes": "Windows 8.0.7 (build 75) · Novo importador integrado de playlists sem limite de músicas (Spotify, YouTube Music, Deezer, Apple Music, Amazon, Tidal e CSV/M3U) com sincronia bidirecional com o celular.",
+    "build": 76,
+    "versionName": "8.0.8",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.8/Lume-Music-Windows-Instalador.exe",
+    "notes": "Windows 8.0.8 (build 76) · Disco de vinil, Cassete e Álbum sempre fluidos durante a reprodução + importador integrado sem limite de músicas.",
     "mandatory": false
   },
   "firestick": {
-    "versionName": "8.0.7",
-    "build": 75,
+    "versionName": "8.0.8",
+    "build": 76,
     "mandatory": false,
-    "notes": "Android TV e Fire TV Stick 8.0.7 (build 75) · Sincronia completa com playlists gigantes importadas sem limite de músicas, mantendo leveza, modo claro/escuro e Palcos em 1 clique.",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.7/Lume-Music-FireStick.apk"
+    "notes": "Android TV e Fire TV Stick 8.0.8 (build 76) · Corrigida a animação do disco de vinil (e Cassete / Álbum) que parava na TV: agora o disco gira normalmente tocando músicas e rádios ao vivo mesmo com animações do sistema desativadas ou após protetor de tela.",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.8/Lume-Music-FireStick.apk"
   },
   "androidTest": {
     "versionName": "8.0.4",
