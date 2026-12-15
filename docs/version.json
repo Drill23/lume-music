@@ -1,41 +1,41 @@
 {
-  "versionName": "8.0.6",
-  "build": 74,
+  "versionName": "8.0.7",
+  "build": 75,
   "mandatory": false,
-  "notes": "Fila A seguir mais coerente por música e sub-ritmo, trava rígida de gênero no Radar e em Pop, modo claro/escuro e Palcos em 1 clique na TV e no Windows, equalizador e crossfade reais e otimização de memória e fluidez.",
+  "notes": "Importação de playlists sem limite de músicas no Spotify, YouTube Music, Deezer, Apple Music, Amazon Music, Tidal e CSV/M3U em todas as plataformas (iPhone, Android, Fire Stick e Windows), com novo importador nativo no Windows e preservação de todos os recursos de áudio, Palcos e Radar.",
   "android": {
-    "build": 74,
-    "versionName": "8.0.6",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.6/Lume-Music-Android.apk",
-    "notes": "Android 8.0.6 (build 74) · Fila A seguir coerente por música e sub-ritmo, Radar aprimorado sem vazamento entre gêneros e equalizador/transição inteligente reais.",
+    "build": 75,
+    "versionName": "8.0.7",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.7/Lume-Music-Android.apk",
+    "notes": "Android 8.0.7 (build 75) · Importação de playlists sem limite de músicas (Spotify, YouTube Music, Deezer, Apple Music e CSV/M3U), superando o limite anterior de 100 faixas.",
     "mandatory": false
   },
   "ios": {
-    "build": 74,
-    "versionName": "8.0.6",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.6/Lume-Music-iPhone.ipa",
-    "notes": "iPhone 8.0.6 (build 74) · Fila A seguir coerente por música e sub-ritmo (incluindo Funk Automotivo/Mandelão), Radar sem vazamento de gênero e áudio otimizado.",
+    "build": 75,
+    "versionName": "8.0.7",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.7/Lume-Music-iPhone.ipa",
+    "notes": "iPhone 8.0.7 (build 75) · Importação de playlists sem limite de músicas (Spotify, YouTube Music, Deezer, Apple Music e CSV/M3U) e suporte a vários links de uma vez.",
     "mandatory": false
   },
   "windows": {
-    "build": 74,
-    "versionName": "8.0.6",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.6/Lume-Music-Windows-Instalador.exe",
-    "notes": "Windows 8.0.6 (build 74) · Fila A seguir coerente por faixa e sub-ritmo, modo claro e escuro, Palcos em 1 clique e equalizador/crossfade reais.",
+    "build": 75,
+    "versionName": "8.0.7",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.7/Lume-Music-Windows-Instalador.exe",
+    "notes": "Windows 8.0.7 (build 75) · Novo importador integrado de playlists sem limite de músicas (Spotify, YouTube Music, Deezer, Apple Music, Amazon, Tidal e CSV/M3U) com sincronia bidirecional com o celular.",
     "mandatory": false
   },
   "firestick": {
-    "versionName": "8.0.6",
-    "build": 74,
+    "versionName": "8.0.7",
+    "build": 75,
     "mandatory": false,
-    "notes": "Android TV e Fire TV Stick 8.0.6 (build 74) · Muito mais leve e rápido na TV, modo claro e escuro, Palcos em 1 clique, trava rígida de gênero e fila A seguir coerente com a música tocando.",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.6/Lume-Music-FireStick.apk"
+    "notes": "Android TV e Fire TV Stick 8.0.7 (build 75) · Sincronia completa com playlists gigantes importadas sem limite de músicas, mantendo leveza, modo claro/escuro e Palcos em 1 clique.",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.7/Lume-Music-FireStick.apk"
   },
   "androidTest": {
     "versionName": "8.0.4",
     "build": 68,
     "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.4/Lume-Music-Android-Teste-68.apk",
-    "mandatory": false,
-    "notes": "APK de teste · Instala outro app. Mantenha o original. Fila contínua com mais artistas do gênero escolhido, correções nas recomendações da tela inicial, reserva offline opcional com capas e melhorias de fluidez no player."
+    "notes": "APK de teste · Instala outro app. Mantenha o original. Fila contínua com mais artistas do gênero escolhido, correções nas recomendações da tela inicial, reserva offline opcional com capas e melhorias de fluidez no player.",
+    "mandatory": false
   }
 }

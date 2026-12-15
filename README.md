@@ -2,11 +2,29 @@
 
 **Site:** https://lume-music-enq.pages.dev/ (espelho: https://drill23.github.io/lume-music/)
 
-**Downloads** · [iPhone 8.0.4 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.0.4/Lume-Music-iPhone.ipa) · [Android 8.0.2 (APK oficial)](https://lume-music-enq.pages.dev/downloads/Lume-Music-Android.apk) · [Android 8.0.4 (APK de teste)](https://github.com/Drill23/lume-music/releases/download/v8.0.4/Lume-Music-Android-Teste-68.apk)
+**Downloads (v8.0.7 · Build 75)** · [iPhone 8.0.7 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.0.7/Lume-Music-iPhone.ipa) · [Android 8.0.7 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.7/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.0.7 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.7/Lume-Music-FireStick.apk) · [Windows 8.0.7 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.0.7/Lume-Music-Windows-Instalador.exe)
 
-O APK de teste instala **Lume Music Teste 68** separadamente. Mantenha o aplicativo original instalado para preservar os dados locais.
+Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass), **Android e Fire Stick / Android TV** (Kotlin + Jetpack Compose + Media3, pasta `android/`) e **Windows** (Go + WebView2, pasta `windows/`), com 10 Palcos interativos, DSP real, importação ilimitada de playlists e sincronia bidirecional Lume Link.
 
-Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass) e **Android** (Kotlin + Jetpack Compose + Media3, pasta `android/`), com os mesmos palcos analógicos, visualizadores em tempo real e experiência unificada nas duas plataformas.
+---
+
+## 🧭 Diário de Bordo & Registro Vivo de Arquitetura (para IAs e Manutenção)
+
+> **Para qualquer Inteligência Artificial ou desenvolvedor trabalhando neste repositório:** leia estes arquivos **antes** de modificar qualquer função e atualize-os **depois** de toda mudança para nunca quebrar recursos que já funcionam e garantir rollback imediato.
+
+- **[`AGENTS.md`](./AGENTS.md)** (e [`CLAUDE.md`](./CLAUDE.md)) — Protocolo obrigatório de boot, topologia de branches (`main` vs `release/X.Y.Z`), regras invioláveis e checklist pós-alteração.
+- **[`diario-ia/ARQUITETURA-FUNCIONAL.md`](./diario-ia/ARQUITETURA-FUNCIONAL.md)** — Mapa técnico vivo de **todas as funções em produção** (áudio/DSP/crossfade, resolução de streams, rádio/Radar, importação ilimitada, 10 Palcos, letras, offline, backup/Lume Link, Pix/Stripe, i18n, build & assinatura) com arquivos exatos, símbolos e invariantes.
+- **[`diario-ia/DIARIO-DE-BORDO.md`](./diario-ia/DIARIO-DE-BORDO.md)** — Diário cronológico de todas as alterações feitas no app e no site, com **como funcionava ANTES**, **como funciona AGORA**, testes executados e **receita exata de rollback**.
+- **[`REGRAS-RECOMENDACAO.md`](./REGRAS-RECOMENDACAO.md)** — As 6 regras permanentes de fila "A seguir", separação de sub-ritmos e firewall de gênero/anime.
+
+---
+
+## Novidades da versão 8.0.7 (Build 75)
+
+- **Importação de playlists SEM LIMITE de músicas (iPhone, Android, Fire Stick e Windows):** superado o antigo limite de 100 faixas do Spotify (via paginação Pathfinder de 500 faixas/página com fallback automático para embed, testado ao vivo com +5.290 músicas), do YouTube Music (paginação completa via `continuation`), do Deezer (removido o teto de 2.000 faixas) e do Apple Music (`limit=200` em álbuns + extrator SSR).
+- **Novo importador nativo no Windows:** importe links do Spotify, YouTube Music, Deezer, Apple Music, Amazon Music, Tidal, vários links de uma vez ou arquivos CSV/M3U/TXT direto no PC (com sincronização bidirecional para o celular via Lume Link).
+- **Multi-link no iPhone:** suporte a colar vários links de playlist de uma só vez no iOS, em paridade com o Android.
+- **Diário de Bordo & Registro Vivo para IAs no GitHub:** documentação técnica estruturada (`AGENTS.md`, `diario-ia/ARQUITETURA-FUNCIONAL.md`, `diario-ia/DIARIO-DE-BORDO.md`) preservando o histórico completo e receitas de rollback.
 
 ## Novidades da versão 6.3.1
 
