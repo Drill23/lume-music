@@ -1,8 +1,8 @@
-// Lume Music · Computador 8.0.8 — interface "Prisma" (Claude), motor HyperCore (Gemini)
+// Lume Music · Computador 8.0.9 — interface "Prisma" (Claude), motor HyperCore (Gemini)
 'use strict';
 
-const APP_VERSION = '8.0.8';
-const APP_BUILD = 76;
+const APP_VERSION = '8.0.9';
+const APP_BUILD = 77;
 const tr = (...args) => LocaleUI.tr(...args);
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -206,7 +206,7 @@ const S = {
   vol: LS.get('vol', 0.85), muted: false,
   cache: {},
 };
-const hasAccess = (a) => !!(a && a.paired && a.access && (a.access.isLifetime || a.access.token || a.access.hasAccess));
+const hasAccess = (a) => !!(a && a.paired && a.linkVersion === 2 && a.access && (a.access.isLifetime || a.access.token || a.access.hasAccess));
 const planLabel = (a) => (a && a.access && a.access.isLifetime) ? 'Vitalício' : (a && a.access && a.access.plan) ? a.access.plan : 'Acesso ativo';
 const firstName = () => String((S.acc && S.acc.userName) || '').trim().split(/\s+/)[0] || '';
 const forYouLabel = () => LocaleUI.code !== 'pt-BR' ? tr('Para você') : firstName() ? `Feito para ${firstName()}` : 'Feito para você';
@@ -245,6 +245,7 @@ function normalizeAccount(a) {
 let saveT = null;
 function snapshotPlayback() {
   const d = activeDeck();
+  if (S.playing) S.acc.listenedAt = Date.now();
   S.acc.playback = {
     currentTrack: S.cur, queue: S.queue.slice(0, 80), currentIndex: Math.max(0, S.idx),
     currentTime: d && d.getAttribute('src') && isFinite(d.currentTime) ? d.currentTime : (S.resumeAt || 0), isPlaying: S.playing,
@@ -444,7 +445,7 @@ function playList(list, i = 0, ctx = '', seekTo = 0) {
   if (S.shuffle) applyShuffle(true);
   playCurrent(seekTo);
 }
-function playOne(t, ctx) { if(blockedSong(t)) return toast("Artista bloqueado","close"); playList([t], 0, ctx || 'Rádio de ' + mainArtist(t.artist)); extendRadio(true); }
+function playOne(t, ctx) { if(blockedSong(t)) return toast("Artista bloqueado","close"); const pos = S.acc.linkResume?.currentTrack?.id === t.id ? S.acc.linkResume.currentTime : 0; delete S.acc.linkResume; playList([t], 0, ctx || 'Rádio de ' + mainArtist(t.artist), pos > 2 && (!t.duration || pos < t.duration-5) ? pos : 0); extendRadio(true); }
 function togglePlay() {
   if (!S.cur) { const r = tracksOf(S.acc.recentIds); if (r.length) playList(r, 0, 'Recentes'); return; }
   initAudio();
@@ -656,6 +657,7 @@ setInterval(() => {
 function recordPlay(t) {
   const a = S.acc;
   a.tracksById[t.id] = t;
+  a.listenedAt = Date.now(); delete a.linkResume;
   a.recentIds = [t.id].concat(a.recentIds.filter(x => x !== t.id)).slice(0, 150);
   a.playCounts[t.id] = (a.playCounts[t.id] || 0) + 1;
   const f = fpOf(t);
@@ -746,7 +748,7 @@ async function runImportPayload(payload) {
 async function createPlaylist(withTrack) {
   const name = await dialog({ title: 'Nova playlist', sub: 'Dê um nome para a sua playlist.', input: true, value: '', ok: 'Criar' });
   if (!name) return null;
-  const pl = { id: 'pl_' + Date.now().toString(36), name: name.trim().slice(0, 60), trackIds: [] };
+  const pl = { createdAt: Date.now(), updatedAt: Date.now(), id: 'pl_' + Date.now().toString(36), name: name.trim().slice(0, 60), trackIds: [] };
   if (withTrack) { pl.trackIds.push(withTrack.id); S.acc.tracksById[withTrack.id] = withTrack; }
   S.acc.playlists.unshift(pl);
   renderSidePlaylists(); persist();
@@ -756,7 +758,7 @@ async function createPlaylist(withTrack) {
 function addToPlaylist(pl, t) {
   S.acc.tracksById[t.id] = t;
   if (pl.trackIds.indexOf(t.id) >= 0) return toast('Já está em “' + pl.name + '”', 'check');
-  pl.trackIds.push(t.id); renderSidePlaylists(); persist();
+  pl.trackIds.push(t.id); pl.updatedAt = Date.now(); renderSidePlaylists(); persist();
   toast(`Adicionada a “${pl.name}”`, 'check');
 }
 async function download(t) {
@@ -880,7 +882,7 @@ function playlistPicker(t, x, y) {
 }
 function removeFromPlaylist(plId, t) {
   const pl = S.acc.playlists.find(p => p.id === plId); if (!pl) return;
-  pl.trackIds = pl.trackIds.filter(x => x !== t.id); persist(); renderSidePlaylists(); render(); toast('Removida da playlist', 'trash');
+  pl.trackIds = pl.trackIds.filter(x => x !== t.id); pl.updatedAt = Date.now(); persist(); renderSidePlaylists(); render(); toast('Removida da playlist', 'trash');
 }
 
 // ---------------------------------------------------------------- Diálogo e avisos
@@ -1322,10 +1324,10 @@ VIEWS.playlist = async (el, p) => {
   }
   $('#plMore').onclick = (e) => openMenu([
     ...coverActions('playlist:'+pl.id),
-    { label: 'Renomear', icon: 'edit', run: async () => { const n = await dialog({ title: 'Renomear playlist', input: true, value: pl.name, ok: 'Salvar' }); if (n) { pl.name = n.slice(0, 60); persist(); renderSidePlaylists(); render(false); } } },
+    { label: 'Renomear', icon: 'edit', run: async () => { const n = await dialog({ title: 'Renomear playlist', input: true, value: pl.name, ok: 'Salvar' }); if (n) { pl.name = n.slice(0, 60); pl.updatedAt = Date.now(); persist(); renderSidePlaylists(); render(false); } } },
     { label: 'Adicionar tudo à fila', icon: 'queue', run: () => ts.forEach(addToQueue) },
     '-',
-    { label: 'Apagar playlist', icon: 'trash', danger: true, run: async () => { if (await dialog({ title: 'Apagar “' + pl.name + '”?', sub: 'As músicas continuam na sua biblioteca. Só a playlist some.', ok: 'Apagar', danger: true })) { S.acc.playlists = S.acc.playlists.filter(x => x.id !== pl.id); persist(); renderSidePlaylists(); go('library', {}, true); toast('Playlist apagada', 'trash'); } } },
+    { label: 'Apagar playlist', icon: 'trash', danger: true, run: async () => { if (await dialog({ title: 'Apagar “' + pl.name + '”?', sub: 'As músicas continuam na sua biblioteca. Só a playlist some.', ok: 'Apagar', danger: true })) { S.acc.deletedPlaylists = [...(S.acc.deletedPlaylists || []), {id: pl.id, at: Date.now()}]; S.acc.playlists = S.acc.playlists.filter(x => x.id !== pl.id); persist(); renderSidePlaylists(); go('library', {}, true); toast('Playlist apagada', 'trash'); } } },
   ], e.clientX, e.clientY, e.currentTarget);
 };
 
@@ -1512,7 +1514,7 @@ VIEWS.settings = async (el) => {
         <div style="min-width:0;flex:1"><div class="acct-name">${esc(a.userName || 'Sua conta')}</div><div class="acct-sub">Conectado a ${esc(a.sourceDevice || 'seu celular')}</div></div>
         <div class="plan-badge${a.access.isLifetime ? '' : ' trial'}" style="font-size:12.5px;padding:4px 12px">${esc(planLabel(a))}</div></div>
       <div class="field-row"><div><div class="fr-title">Seu nome</div><div class="fr-sub">Aparece na saudação e em “${esc(forYouLabel())}”</div></div><div class="fr-ctrl"><input class="input" id="setName" maxlength="40" value="${esc(a.userName || '')}" placeholder="Como quer ser chamado"></div></div>
-      <div class="field-row"><div><div class="fr-title">Sincronizar com o celular</div><div class="fr-sub">Lê o QR de novo para trazer as curtidas, playlists e a música que está tocando lá agora</div></div><div class="fr-ctrl"><button class="btn btn-ghost btn-sm" id="setRepair">${ic('qr')}Mostrar QR Code</button></div></div>
+      <div class="field-row"><div><div class="fr-title">Sincronizar com o celular</div><div class="fr-sub">Sincronização automática na mesma rede. Leia o QR novamente para trocar o vínculo.</div></div><div class="fr-ctrl"><button class="btn btn-ghost btn-sm" id="setRepair">${ic('qr')}Mostrar QR Code</button></div></div>
       <div class="field-row"><div><div class="fr-title">Desconectar este computador</div><div class="fr-sub">Remove a conta deste PC. Para usar de novo, é só ler o QR com o celular.</div></div><div class="fr-ctrl"><button class="btn btn-danger btn-sm" id="setUnpair">Desconectar</button></div></div>
     </div>
     <div class="set-col">
@@ -1562,7 +1564,12 @@ VIEWS.settings = async (el) => {
   $('#setUnpair').onclick = async () => {
     if (!await dialog({ title: 'Desconectar este computador?', sub: 'A conta sai deste PC. As músicas baixadas continuam na pasta, e você volta lendo o QR com o celular.', ok: 'Desconectar', danger: true })) return;
     try { S.wantPlay = false; clearTimeout(loadTimer); endMix(); activeDeck().pause(); } catch (_) {}
-    S.playing = false; a.paired = false; a.access = {}; persist(true); showGate(false);
+    S.playing = false;
+    clearTimeout(saveT);
+    const res = await fetch('/api/state',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({paired:false,linkVersion:2})}).catch(()=>null);
+    if (!res?.ok) { toast('Não foi possível guardar a biblioteca. Tente novamente.','close'); return; }
+    S.acc = null;
+    location.reload();
   };
   $('#setEq').onclick = openEq;
   $$('#setXf button').forEach(b => b.onclick = () => { pr.crossfadeSeconds = +b.dataset.v; $$('#setXf button').forEach(x => x.classList.toggle('on', x === b)); persist(); });
@@ -2204,10 +2211,59 @@ async function showGate(fromApp) {
   }, 10000);
 }
 function hideGate() { clearInterval(gateRefreshTimer); gateRefreshTimer = null; $('#gate').classList.add('hidden'); document.body.classList.remove('gated'); setTimeout(moveNavIndicator, 60); }
+// Materialize the linked list serially. Leave space for updates and local files.
+let linkDownloading = false;
+async function fetchLinkedDownload() {
+  const a = S.acc;
+  if (!hasAccess(a) || !a.access.isLifetime || linkDownloading || S.playing || !navigator.onLine || navigator.connection?.saveData) return;
+  const pl = a.playlists.find(p=>p.id === 'lume_link_downloads');
+  if (!pl) return;
+  const seen = new Set([...(a.linkAttempted || []), ...a.downloadedIds]);
+  const t = pl.trackIds.filter(id=>!seen.has(id)).map(id=>a.tracksById[id]).find(x=>x && /^[a-zA-Z0-9_-]{1,128}$/.test(x.id) && !x.id.startsWith('device_') && !['Radio','Podcast','Aparelho'].includes(x.sourceService));
+  if (!t) return;
+  linkDownloading = true;
+  try {
+    const r = await fetch('/api/download',{method:'POST',headers:{'Content-Type':'application/json','X-Lume-Automatic':'1'},body:JSON.stringify(t)});
+    if (S.acc !== a || !hasAccess(a) || r.status === 507) return;
+    (a.linkAttempted ||= []).push(t.id);
+    if (r.ok && !a.downloadedIds.includes(t.id)) { a.downloadedIds.unshift(t.id); if (route().v==='offline') render(false); }
+    persist();
+  } catch (_) {} finally { linkDownloading = false; }
+}
 function connectSSE() {
   let es;
   const open = () => {
     es = new EventSource('/api/events');
+    es.addEventListener('library', e => {
+      const a = S.acc;
+      if (!hasAccess(a)) return;
+      const m = JSON.parse(e.data);
+      const union = (left,right) => Array.from(new Set([...left,...right]));
+      for (const field of ['favorites','playlistTracks','recentTracks','downloadedTracks']) {
+        for (const t of m[field] || []) if (!Object.prototype.hasOwnProperty.call(a.tracksById,t.id)) a.tracksById[t.id] = t;
+      }
+      const byId = new Map(a.playlists.map(pl => [pl.id,pl]));
+      for (const pl of m.playlists || []) {
+        if (!pl.trackIds) pl.trackIds = [];
+        if (!byId.has(pl.id) || (pl.updatedAt || 0) > (byId.get(pl.id).updatedAt || 0)) byId.set(pl.id,pl);
+      }
+      const removed = new Map();
+      for (const t of [...(a.deletedPlaylists || []), ...(m.deletedPlaylists || [])]) removed.set(t.id,Math.max(t.at,removed.get(t.id)||0));
+      a.deletedPlaylists = Array.from(removed,([id,at])=>({id,at}));
+      a.playlists = Array.from(byId.values()).filter(pl => !(removed.get(pl.id) > (pl.updatedAt || pl.createdAt || 0)));
+      a.favoriteIds = union(a.favoriteIds,(m.favorites||[]).map(t=>t.id));
+      a.followedArtists = union(a.followedArtists,m.followedArtists||[]);
+      for (const album of m.savedAlbums||[]) if (!a.savedAlbums.some(x=>x.id===album.id)) a.savedAlbums.push(album);
+      for (const [id,count] of Object.entries(m.playCounts||{})) a.playCounts[id] = Math.max(a.playCounts[id]||0,count);
+      a.totalListeningSeconds = Math.max(a.totalListeningSeconds||0,m.totalListeningSeconds||0);
+      const ids = (m.recentTracks||[]).map(t=>t.id);
+      const newer = !S.playing && m.listenedAt > (a.listenedAt||0);
+      if (newer) { a.listenedAt = m.listenedAt; a.linkResume = m.linkResume; }
+      a.recentIds = (newer ? union(ids,a.recentIds) : union(a.recentIds,ids)).slice(0,150);
+      if (m.progressOnly) return;
+      persist(); renderSidePlaylists();
+      if (['library','home','playlist','replay'].includes(route().v)) render(false);
+    });
     es.addEventListener('paired', async (e) => {
       const fresh = normalizeAccount(JSON.parse(e.data));
       const wasIn = hasAccess(S.acc) && !document.body.classList.contains('gated');
@@ -2284,6 +2340,7 @@ async function boot() {
   paintChrome(); paintVolume();
   if (master == null) { $('#deckA').volume = S.vol; $('#deckB').volume = S.vol; }
   connectSSE();
+  setInterval(fetchLinkedDownload,12000);
 
   // Controles
   $$('.nav-item[data-view]').forEach(b => b.onclick = () => go(b.dataset.view));
@@ -2376,7 +2433,7 @@ async function boot() {
 
   // Restaura a sessão (pausada, como no celular)
   const pb = S.acc.playback;
-  if (pb && pb.currentTrack && !blockedSong(pb.currentTrack)) {
+  if (hasAccess(S.acc) && pb && pb.currentTrack && !blockedSong(pb.currentTrack)) {
     S.queue = pb.queue && pb.queue.length ? pb.queue.filter(t=>!blockedSong(t)) : [pb.currentTrack];
     S.idx = Math.max(0, S.queue.findIndex(t => t.id === pb.currentTrack.id)); if (S.queue[S.idx].id !== pb.currentTrack.id) { S.queue.unshift(pb.currentTrack); S.idx = 0; }
     S.cur = S.queue[S.idx]; S.ctx = pb.contextTitle || ''; S.shuffle = !!pb.shuffleEnabled; S.repeat = pb.repeatMode || 'off';

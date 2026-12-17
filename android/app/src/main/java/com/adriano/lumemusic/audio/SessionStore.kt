@@ -41,6 +41,12 @@ object SessionStore {
         } catch (_: Throwable) {}
     }
 
+    @Synchronized
+    fun forget(ctx: Context) {
+        lastWritten = nextSeq()
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().remove(KEY).apply()
+    }
+
     fun load(ctx: Context): SavedSession? = try {
         val json = ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, null)
         if (json.isNullOrEmpty()) null else LumeJson.decodeFromString(SavedSession.serializer(), json)

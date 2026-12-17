@@ -213,7 +213,7 @@ private fun TvRootContent(onExitTvMode: (() -> Unit)?) {
     BackHandler(enabled = mode == TvMode.NOW_PLAYING) { mode = TvMode.SHELL }
     BackHandler(enabled = mode == TvMode.PAIR && !pairFirst) { mode = TvMode.SHELL }
 
-    Box(Modifier.fillMaxSize().onPreviewKeyEvent { handleMediaKey(it) }) {
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent { if (mode == TvMode.PAIR && pairFirst) false else handleMediaKey(it) }) {
         if (mode != TvMode.NOW_PLAYING) TvAurora()
         // Dispose the previous surface immediately, including any Radar work.
         when (mode) {
@@ -423,7 +423,7 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
                 if (dev == null && kind == null) null else Pair(dev ?: L("Seu celular"), kind)
             }
             val tv = LocalTvPalette.current
-            TvText(if (linked != null && !first) L("Conectar outro aparelho") else L("Sua música na TV"), 52f, FontWeight.ExtraBold, tv.ink, Modifier.fillMaxWidth())
+            TvText(if (linked != null && !first) L("Conectar outro aparelho") else if (linked != null) L("Reconecte o celular") else L("Sua música na TV"), 52f, FontWeight.ExtraBold, tv.ink, Modifier.fillMaxWidth())
             if (linked != null && !first) {
                 Row(
                     Modifier.clip(RoundedCornerShape(50)).background(tv.statusOk.copy(alpha = 0.14f)).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -435,7 +435,7 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
                 }
             }
             val steps = listOf(
-                L("Abra o Lume Music no celular"),
+                L("Atualize o Lume Music no celular"),
                 L("Vá em Ajustes › Conectar TV ou Windows"),
                 L("Aponte a câmera para o QR ao lado"),
             )
@@ -457,7 +457,7 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
                     when {
                         denied -> L("Esse celular ainda não tem acesso liberado. Ative o Lume Music nele e leia de novo.")
                         noWifi -> L("Sem Wi-Fi detectado na TV. Conecte à mesma rede do celular — o QR atualiza sozinho.")
-                        else -> if (linked != null && !first) L("Pronto para ler outro celular · Os aparelhos já conectados continuam funcionando") else L("Aguardando o celular · Múltiplos aparelhos liberados (PC + TV)")
+                        else -> if (linked != null && !first) L("Pronto para ler outro celular · Os aparelhos já conectados continuam funcionando") else L("Na mesma rede, leia o QR uma vez para ativar a sincronização.")
                     },
                     19f, FontWeight.SemiBold, tone, Modifier.weight(1f), maxLines = 2,
                 )
@@ -490,7 +490,7 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
                 }
             }
             session?.let {
-                TvText("${it.host}:${it.port}  ·  ${it.token}", 15f, FontWeight.SemiBold, LocalTvPalette.current.inkSubtle, align = TextAlign.Center)
+                TvText(it.host, 15f, FontWeight.SemiBold, LocalTvPalette.current.inkSubtle, align = TextAlign.Center)
             }
         }
     }

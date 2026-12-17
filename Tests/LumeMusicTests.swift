@@ -6,6 +6,18 @@ import SwiftUI
 import WebKit
 @testable import LumeMusic
 final class LumeMusicTests: XCTestCase {
+  func testLinkWindowsTrackAndEnvelope() throws {
+    let old = Data(#"{"id":"sp_test","title":"Canção","artist":"Lume"}"#.utf8)
+    let track = try JSONDecoder().decode(Track.self,from:old)
+    XCTAssertFalse(track.isExplicit)
+    let secret = String(repeating:"a", count:64)
+    let request = try LinkWire.seal(old, secret, "sync")
+    let reply = try LinkWire.seal(old, secret, "reply:" + String(decoding:request.prefix(16),as:UTF8.self))
+    XCTAssertEqual(try LinkWire.open(reply,secret,request),old)
+    XCTAssertThrowsError(try LinkWire.open(reply,secret+"x",request))
+    XCTAssertThrowsError(try LinkWire.open(reply,secret,Data("different".utf8)))
+  }
+
 
   @MainActor func testLiveRadarRotation() async throws {
     guard ProcessInfo.processInfo.environment["LUME_LIVE_TEST"] == "1" else { throw XCTSkip("Opt-in network test") }

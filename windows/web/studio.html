@@ -16,12 +16,10 @@ button:hover{background:var(--g)}
 button:focus-visible,.tv button:focus,.tv input:focus{outline:3px solid var(--fg);outline-offset:4px;box-shadow:0 0 0 7px #0000004d,0 0 1.8em #8e8fff66}
 svg{width:1.5em;height:1.5em;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 [hidden]{display:none!important}
-#bloom,#halo,#mist,#grain{position:fixed;inset:0;pointer-events:none}
+#bloom,#halo,#mist{position:fixed;inset:0;pointer-events:none}
 #bloom{background:radial-gradient(ellipse 80% 100% at 0 5%,var(--a),transparent 85%),radial-gradient(ellipse 80% 95% at 95% 70%,var(--b),transparent 83%);opacity:.33;transition:opacity 1s}
 #halo{inset:-25%;background-size:cover;background-position:center;filter:blur(65px) saturate(1.4);opacity:.23;animation:float 30s ease-in-out infinite alternate}
 #mist{background:linear-gradient(160deg,#080a1515,#08091405 30%,#050714b3 100%)}
-#grain{opacity:.05;background-size:120px 120px}
-body.saver #grain,body.pure #grain,body.tv #grain{display:none}
 @keyframes float{to{transform:translate3d(-4%,4%,0) scale(1.13)}}
 @keyframes enter{from{opacity:0;transform:translateY(18px) scale(.96)}}
 @keyframes beat{to{transform:scaleY(.35)}}
@@ -1076,9 +1074,23 @@ html,body,#shell,#sheet,#buttons,#lyricBar,#readButtons,button{touch-action:mani
  #play:active,#readPlay:active{transform:none!important}
 }
 
+
+/* Android WebView: keep controls on opaque surfaces, without nested backdrop
+   sampling or negative-spread inset shadows over the moving artwork. */
+
+:root body.lg.android-controls:not(.tv) #shell :is(#dock,#scenes,#buttons,#play){
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;isolation:isolate
+}
+:root body.lg.android-controls:not(.tv) #shell #dock{background:#202126;box-shadow:0 0 0 1px #ffffff36}
+:root body.lg.android-controls:not(.tv) #shell #dock #scenes{background:#404145;box-shadow:0 0 0 1px #ffffff45}
+:root body.lg.android-controls:not(.tv) #shell #buttons #play{background:#f8f9fc;box-shadow:0 4px 15px #0004}
+:root body.lg.android-controls.light:not(.tv) #shell #dock{background:#fafbfd}
+:root body.lg.android-controls.light:not(.tv) #shell #dock #scenes{background:#e4ecef}
+:root body.lg.android-controls.light:not(.tv) #shell #buttons #play{background:#181b22}
+:root body.android-controls #shell :is(#dock,#play) lg-glow{display:none}
 </style></head>
 <body>
-<div id="bloom"></div><div id="halo"></div><div id="mist"></div><div id="grain"></div>
+<div id="bloom"></div><div id="halo"></div><div id="mist"></div>
 <div id="shell">
 <header><button class="glass" id="back" aria-label="Fechar"></button><div class="brand"><div class="bars"><i></i><i></i><i></i><i></i></div>Lume Music</div><button id="tune" class="glass" aria-label="Personalizar"></button></header>
 <main id="main">
@@ -1208,8 +1220,7 @@ loud.innerHTML='<button aria-label="Silenciar" id="mute"><svg viewBox="0 0 24 24
 $('gain').oninput=e=>cmd('volume',+e.target.value/100);
 $('mute').onclick=()=>cmd('mute');
 for(const id of ['lyrics','queue','more'])$(id).setAttribute('aria-label',$(id).textContent);
-// Film grain: dithers the large soft gradients so they never show colour bands.
-(()=>{try{const n=document.createElement('canvas');n.width=n.height=120;const g=n.getContext('2d'),d=g.createImageData(120,120);for(let i=0;i<d.data.length;i+=4){const v=Math.random()*255;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=46}g.putImageData(d,0,0);$('grain').style.backgroundImage='url('+n.toDataURL()+')'}catch(e){}})();
+if(window.LumeNative || /Android/i.test(navigator.userAgent)) document.body.classList.add('android-controls');
 function landscape(){
  const next=largeDevice&&(usingTV ? $('shell').clientWidth >= 1.2*$('shell').clientHeight : wideQuery.matches);
  if(next===wide)return;

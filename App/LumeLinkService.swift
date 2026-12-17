@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import SwiftUI
 import UIKit
 
@@ -12,6 +13,7 @@ struct LumeLinkTarget: Equatable {
   let deviceName: String
   let platform: String // "windows" | "tv" | "android"
   let hosts: [String]
+  var linkKey: String? = nil
 
   var candidateHosts: [String] {
     var out: [String] = []
@@ -40,7 +42,7 @@ struct LumeLinkTarget: Equatable {
         .split(separator: ",")
         .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         .filter { !$0.isEmpty }
-      return LumeLinkTarget(host: host, port: port, token: token, deviceName: rawName, platform: platform, hosts: extraHosts)
+      return LumeLinkTarget(host: host, port: port, token: token, deviceName: rawName, platform: platform, hosts: extraHosts, linkKey: q("key"))
     }
 
     // Entrada manual: "192.168.1.50:49821 ABCDEF123456" ou "192.168.1.50 49821 ABCDEF123456"
@@ -91,7 +93,7 @@ struct LumeLinkPayload: Codable {
       self.trackIds = p.trackIds
       self.sourceBadge = p.sourceBadge
       self.createdAt = Int64(p.createdAt.timeIntervalSince1970 * 1000.0)
-      self.updatedAt = Int64((p.updatedAt ?? p.createdAt).timeIntervalSince1970 * 1000.0)
+      self.updatedAt = Int64(((p.updatedAt ?? p.createdAt).timeIntervalSince1970 * 1000.0).rounded())
     }
   }
   struct PreferencesTransfer: Codable {
@@ -118,6 +120,10 @@ struct LumeLinkPayload: Codable {
     var contextTitle: String
   }
 
+  var syncKey: String? = nil
+  var deletedPlaylists: [BackupTombstone] = []
+  var downloadedTracks: [Track] = []
+  var listenedAt: Int64 = 0
   var version: Int = 1
   var sentAt: Double
   var sourceDevice: String
@@ -148,15 +154,16 @@ final class LumeLinkSender: ObservableObject {
 
   private init() {}
 
-  func buildPayload() -> LumeLinkPayload {
+  func buildPayload(full: Bool = true) -> LumeLinkPayload {
     let store = LibraryStore.shared
     let player = AudioPlayer.shared
     let access = AccessService.shared
 
-    let favTracks = store.favoriteIds.compactMap { store.tracksById[$0] }
+    let favTracks = (full ? store.favoriteIds : []).compactMap { store.tracksById[$0] }
     let recTracks = store.recentIds.prefix(120).compactMap { store.tracksById[$0] }
-    let queueSlice = Array(player.queue.prefix(60))
-    let clampedIndex = min(max(0, player.currentIndex), max(0, queueSlice.count - 1))
+    let offset = max(0,player.currentIndex - 20)
+    let queueSlice = Array(player.queue.dropFirst(offset).prefix(60))
+    let clampedIndex = min(max(0, player.currentIndex - offset), max(0, queueSlice.count - 1))
 
     // Coleta 100% das faixas referenciadas em todas as playlists e playCounts (deduplicadas contra favoritos/recentes)
     // para que nenhuma playlist (ex.: 100+ músicas importadas do Spotify) chegue zerada ou incompleta no Windows/TV!
@@ -164,20 +171,23 @@ final class LumeLinkSender: ObservableObject {
     for t in favTracks { coveredIds.insert(t.id) }
     for t in recTracks { coveredIds.insert(t.id) }
     var extraTracks: [Track] = []
-    for pl in store.playlists {
+    for pl in full ? store.playlists : [] {
       for tid in pl.trackIds {
         if coveredIds.insert(tid).inserted, let tr = store.tracksById[tid] {
           extraTracks.append(tr)
         }
       }
     }
-    for tid in store.playCounts.keys {
+    for tid in full ? Array(store.playCounts.keys) : [] {
       if coveredIds.insert(tid).inserted, let tr = store.tracksById[tid] {
         extraTracks.append(tr)
       }
     }
 
     return LumeLinkPayload(
+      deletedPlaylists: store.deletedPlaylists,
+      downloadedTracks: (full ? store.downloadedIds.sorted() : []).compactMap { store.tracksById[$0] }.filter { !$0.deviceAudio },
+      listenedAt: player.isPlaying ? Int64(Date().timeIntervalSince1970 * 1000) : store.linkListenedAt,
       sentAt: Date().timeIntervalSince1970,
       sourceDevice: UIDevice.current.name,
       userName: store.userName,
@@ -193,7 +203,7 @@ final class LumeLinkSender: ObservableObject {
       favorites: favTracks,
       recentTracks: recTracks,
       playlistTracks: extraTracks,
-      playlists: store.playlists.map { LumeLinkPayload.PlaylistTransfer(from: $0) },
+      playlists: (full ? store.playlists : []).map { LumeLinkPayload.PlaylistTransfer(from: $0) },
       followedArtists: store.followedArtists,
       savedAlbums: store.savedAlbums,
       playCounts: store.playCounts,
@@ -240,8 +250,16 @@ final class LumeLinkSender: ObservableObject {
     }
 
     do {
-      let payload = buildPayload()
-      let data = try JSONEncoder().encode(payload)
+      var payload = buildPayload()
+      let secret = UUID().uuidString + UUID().uuidString
+      // New receivers retain the scoped link key, not a reusable phone bearer.
+      if target.linkKey != nil && payload.access.isLifetime { payload.access.token = nil }
+      if target.linkKey != nil, payload.access.isLifetime {
+        guard ownerKey != nil else { throw URLError(.userAuthenticationRequired) }
+        payload.syncKey = secret
+      }
+      let raw = try JSONEncoder().encode(payload)
+      let data = try target.linkKey.map { try LinkWire.seal(raw, $0, "pair") } ?? raw
 
       // Sessão efêmera sem cache/keep-alive antigo para suportar múltiplos pareamentos (Windows + Fire Stick + TVs) em sequência!
       let cfg = URLSessionConfiguration.ephemeral
@@ -267,6 +285,7 @@ final class LumeLinkSender: ObservableObject {
           req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
           req.setValue(target.token, forHTTPHeaderField: "X-Lume-Token")
           req.setValue("close", forHTTPHeaderField: "Connection")
+          if target.linkKey != nil { req.setValue("1", forHTTPHeaderField: "X-Lume-Secure") }
           req.httpBody = data
 
           do {
@@ -275,7 +294,18 @@ final class LumeLinkSender: ObservableObject {
               throw URLError(.badServerResponse)
             }
             if (200..<300).contains(http.statusCode) {
-              applySyncBackIfPresent(respData)
+              let reply = try target.linkKey.map { try LinkWire.open(respData, $0, data) } ?? respData
+              try applySyncBackIfPresent(reply)
+              if payload.syncKey != nil, let owner = ownerKey {
+                var list = peers(owner)
+                list.removeAll { $0.host == candidateHost && $0.port == target.port }
+                list.append(Peer(host: candidateHost, port: target.port, secret: secret))
+                Keychain.set(try JSONEncoder().encode(Array(list.suffix(16))).base64EncodedString(), for: owner)
+                guard peers(owner).contains(where: { $0.secret == secret }) else {
+                  errorMessage = L("Não foi possível guardar a conexão. Leia o QR novamente.")
+                  return false
+                }
+              }
               Haptics.success()
               statusMessage = L("Conta e reprodução enviadas para {0}!", target.deviceName)
               return true
@@ -306,8 +336,76 @@ final class LumeLinkSender: ObservableObject {
   }
 
   /// Sincronia bidirecional: se o Windows/TV devolveu `syncBack` no 200 OK, importa no iPhone playlists e curtidas criadas lá.
+  private struct Peer: Codable { let host: String; let port: Int; let secret: String }
+  private var ownerKey: String? {
+    let a = AccessService.shared
+    guard a.isLifetime, a.hasValidAccess, let code = a.lifetimeCode, !code.isEmpty else { return nil }
+    return "lume.link." + SHA256.hash(data: Data((a.deviceId + code).utf8)).prefix(16).map { String(format:"%02x",$0) }.joined()
+  }
+  private func peers(_ owner: String) -> [Peer] {
+    guard let value = Keychain.get(owner), let d = Data(base64Encoded: value) else { return [] }
+    return (try? JSONDecoder().decode([Peer].self, from:d)) ?? []
+  }
+
+  func monitor() async {
+    var acknowledged: [String:Int] = [:]
+    var remoteRevision: [String:String] = [:]
+    while !Task.isCancelled {
+      if !busy, let owner = ownerKey, !LibraryStore.shared.offlineMode {
+        for peer in peers(owner) {
+          guard !Task.isCancelled, ownerKey == owner, !busy else { break }
+          guard let url = URL(string:"http://\(peer.host):\(peer.port)/lume-link/sync") else { continue }
+          do {
+            let store = LibraryStore.shared
+            let revision = store.linkRevision
+            // A lightweight poll can still receive edits when nothing changed here.
+            var payload: LumeLinkPayload?
+            if acknowledged[peer.secret] != revision || AudioPlayer.shared.isPlaying {
+              var p = buildPayload(full: acknowledged[peer.secret] != revision)
+              p.access = .init(isLifetime:false,hasAccess:false,deviceId:"")
+              if acknowledged[peer.secret] == revision {
+                p.playlists = []; p.playlistTracks = []; p.downloadedTracks = []; p.favorites = []
+                p.followedArtists = []; p.savedAlbums = []; p.deletedPlaylists = []
+                p.playCounts = [:]; p.recentTracks = []
+              }
+              p.playback.queue = []
+              p.playedFingerprints = []
+              p.onboardingGenres = []
+              payload = p
+            }
+            let snapshot = payload
+            let data = try await Task.detached(priority:.utility) {
+              let bytes = try snapshot.map { try JSONEncoder().encode($0) } ?? Data("{}".utf8)
+              return try LinkWire.seal(bytes, peer.secret, "sync")
+            }.value
+            var req = URLRequest(url:url,timeoutInterval:8)
+            req.httpMethod = "POST"; req.httpBody = data
+            req.allowsCellularAccess = false
+            req.setValue(remoteRevision[peer.secret], forHTTPHeaderField:"X-Lume-Revision")
+            req.setValue("1", forHTTPHeaderField:"X-Lume-Secure")
+            let (bytes, response) = try await URLSession.shared.data(for:req)
+            guard !Task.isCancelled, ownerKey == owner, !busy,
+                  (response as? HTTPURLResponse)?.statusCode == 200 else { continue }
+            let reply = try LinkWire.open(bytes,peer.secret,data)
+            try applySyncBackIfPresent(reply)
+            remoteRevision[peer.secret] = (response as? HTTPURLResponse)?.value(forHTTPHeaderField:"X-Lume-Revision")
+            acknowledged[peer.secret] = revision
+          } catch { acknowledged[peer.secret] = nil }
+        }
+      }
+      try? await Task.sleep(for:.seconds(15))
+    }
+  }
+
   private struct PairSyncBackResponse: Decodable {
     struct SyncBack: Decodable {
+      var recentTracks: [Track]?
+      var playCounts: [String:Int]?
+      var totalListeningSeconds: Double?
+      var listenedAt: Int64?
+      var playback: LumeLinkPayload.PlaybackTransfer?
+      var deletedPlaylists: [BackupTombstone]?
+      var downloadedTracks: [Track]?
       var favorites: [Track]?
       var playlistTracks: [Track]?
       var playlists: [IncomingPlaylist]?
@@ -327,13 +425,25 @@ final class LumeLinkSender: ObservableObject {
     var syncBack: SyncBack?
   }
 
-  private func applySyncBackIfPresent(_ data: Data) {
-    guard !data.isEmpty,
-          let resp = try? JSONDecoder().decode(PairSyncBackResponse.self, from: data),
-          let back = resp.syncBack else { return }
+  private func applySyncBackIfPresent(_ data: Data) throws {
+    guard !data.isEmpty else { return }
+    // Older PCs also omit empty album fields.
+    var input = data
+    if var root = try? JSONSerialization.jsonObject(with: data) as? [String:Any],
+       var back = root["syncBack"] as? [String:Any], let albums = back["savedAlbums"] as? [[String:Any]], !albums.isEmpty {
+      back["savedAlbums"] = albums.map { album -> [String:Any] in
+        var a = album
+        for key in ["year","genre","artworkURL"] { if a[key] == nil { a[key] = "" } }
+        if a["tracks"] == nil || a["tracks"] is NSNull { a["tracks"] = [Any]() }
+        return a
+      }
+      root["syncBack"] = back
+      input = try JSONSerialization.data(withJSONObject: root)
+    }
+    guard let back = try JSONDecoder().decode(PairSyncBackResponse.self, from: input).syncBack else { return }
     let converted: [MusicPlaylist] = (back.playlists ?? []).map { p in
       func toDate(_ v: Double?) -> Date {
-        guard let v, v.isFinite, v > 0 else { return Date() }
+        guard let v, v.isFinite, v > 0 else { return Date(timeIntervalSince1970: 0) }
         return Date(timeIntervalSince1970: v > 10_000_000_000 ? v / 1000.0 : v)
       }
       return MusicPlaylist(
@@ -352,7 +462,10 @@ final class LumeLinkSender: ObservableObject {
       playlistTracks: back.playlistTracks ?? [],
       incomingPlaylists: converted,
       followedArtists: back.followedArtists ?? [],
-      savedAlbums: back.savedAlbums ?? []
+      savedAlbums: back.savedAlbums ?? [],
+      deleted: back.deletedPlaylists ?? [], recents: back.recentTracks ?? [],
+      counts: back.playCounts ?? [:], seconds: back.totalListeningSeconds ?? 0,
+      listenedAt: back.listenedAt ?? 0, playback: back.playback, downloads: back.downloadedTracks ?? []
     )
   }
 }
@@ -467,7 +580,7 @@ struct LumeLinkScannerSheet: View {
         .font(Theme.font(24, .bold))
         .foregroundStyle(Theme.text)
 
-      Text(L("Enviar sua conta, biblioteca, playlists, histórico do Lume DNA e o que está tocando agora para este aparelho?"))
+      Text(L("Conectar este aparelho e sincronizar suas playlists, curtidas, histórico e músicas baixadas enquanto os dois apps estiverem abertos na mesma rede?"))
         .font(Theme.font(14.5))
         .foregroundStyle(Theme.secondary)
         .multilineTextAlignment(.center)
@@ -524,11 +637,11 @@ struct LumeLinkScannerSheet: View {
       }
 
       PrismButton(title: L("Continuar")) {
-        if let t = LumeLinkTarget.parse(manualText) {
+        if let t = LumeLinkTarget.parse(manualText), t.linkKey == nil {
           sender.errorMessage = nil
           withAnimation { detected = t }
         } else {
-          sender.errorMessage = L("Código inválido. Escaneie o QR Code ou cole o link completo.")
+          sender.errorMessage = L("Use a câmera do Lume Music para ler o novo QR Code.")
         }
       }
       Spacer(minLength: 0)
@@ -648,5 +761,21 @@ private struct QRScannerCameraView: UIViewControllerRepresentable {
       session.stopRunning()
       onCode?(str)
     }
+  }
+}
+
+// GCM combined = nonce de 12 bytes + JSON cifrado + tag de 16 bytes.
+// A resposta só vale para o nonce da requisição correspondente.
+enum LinkWire {
+  static func key(_ secret: String) -> SymmetricKey {
+    SymmetricKey(data: SHA256.hash(data: Data(secret.utf8)))
+  }
+  static func seal(_ data:Data, _ secret:String, _ purpose:String) throws -> Data {
+    try AES.GCM.seal(data, using:key(secret), authenticating:Data(purpose.utf8)).combined!.base64EncodedData()
+  }
+  static func open(_ data:Data, _ secret:String, _ request:Data) throws -> Data {
+    guard let bytes = Data(base64Encoded:data) else { throw URLError(.cannotDecodeRawData) }
+    return try AES.GCM.open(AES.GCM.SealedBox(combined:bytes),using:key(secret),
+                            authenticating:Data("reply:".utf8) + request.prefix(16))
   }
 }

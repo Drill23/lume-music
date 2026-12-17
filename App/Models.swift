@@ -46,6 +46,22 @@ struct Track: Identifiable, Codable, Hashable {
     return String(format: "tr_%016llx", h)
   }
 
+  // Windows omite false e campos vazios. Não rejeitar uma biblioteca inteira por isso.
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    self.init(id: try c.decode(String.self, forKey: .id),
+              videoId: try c.decodeIfPresent(String.self, forKey: .videoId),
+              title: try c.decode(String.self, forKey: .title),
+              artist: try c.decode(String.self, forKey: .artist),
+              album: try c.decodeIfPresent(String.self, forKey: .album) ?? "",
+              duration: try c.decodeIfPresent(Double.self, forKey: .duration) ?? 0,
+              artworkURL: try c.decodeIfPresent(String.self, forKey: .artworkURL) ?? "",
+              animatedArtworkURL: try c.decodeIfPresent(String.self, forKey: .animatedArtworkURL),
+              sourceService: try c.decodeIfPresent(String.self, forKey: .sourceService) ?? "Lume",
+              isExplicit: try c.decodeIfPresent(Bool.self, forKey: .isExplicit) ?? false)
+    radioGenre = try c.decodeIfPresent(String.self, forKey: .radioGenre)
+  }
+
   var searchQuery: String {
     artist.isEmpty ? title : "\(title) \(artist)"
   }

@@ -151,6 +151,10 @@ object LibraryStore {
         playCounts: Map<String, Int>,
         totalSeconds: Double,
         playlistTracks: List<Track> = emptyList(),
+        deleted: List<DeletedPlaylist> = emptyList(),
+        listenedAt: Long = 0L,
+        playback: com.adriano.lumemusic.link.LumeLinkPlaybackTransfer? = null,
+        downloads: List<Track> = emptyList(),
     ) {
         registerAll(playlistTracks)
         registerAll(favorites)
@@ -159,26 +163,32 @@ object LibraryStore {
             val mergedFav = (favorites.map { it.id } + favoriteIds).distinct()
             favoriteIds = mergedFav
         }
-        if (recents.isNotEmpty()) {
-            val mergedRec = (recents.map { it.id } + recentIds).distinct().take(120)
-            recentIds = mergedRec
-        }
-        if (playlists.isNotEmpty()) {
-            val existingById = this.playlists.associateBy { it.id }
-            val merged = LinkedHashMap<String, MusicPlaylist>()
-            for (pl in playlists) {
-                val prev = existingById[pl.id]
-                val unionIds = if (prev != null) (pl.trackIds + prev.trackIds).distinct() else pl.trackIds.distinct()
-                val cover = pl.artworkURL.ifEmpty {
-                    unionIds.firstNotNullOfOrNull { tracksById[it]?.artworkURL?.takeIf { u -> u.isNotEmpty() } } ?: prev?.artworkURL.orEmpty()
-                }
-                merged[pl.id] = pl.copy(trackIds = unionIds, artworkURL = cover)
+        val newer = listenedAt > linkListenedAt && !com.adriano.lumemusic.audio.AudioPlayer.isPlaying
+        val remote = recents.map { it.id }.toMutableList()
+        if (newer) {
+            linkListenedAt = listenedAt
+            playback?.currentTrack?.let { t ->
+                register(t)
+                remote.add(0,t.id)
+                remoteResume = t.id to playback.currentTime
             }
-            for (local in this.playlists) {
-                if (local.id !in merged) merged[local.id] = local
-            }
-            this.playlists = merged.values.toList()
         }
+        recentIds = (if (newer) remote + recentIds else recentIds + remote).distinct().take(120)
+        val tomb = (deletedPlaylists + deleted).groupBy { it.id }.mapValues { it.value.maxOf { d -> d.at } }
+        deletedPlaylists = tomb.map { DeletedPlaylist(it.key,it.value) }.sortedBy { it.at }.takeLast(500)
+        val merged = this.playlists.associateBy { it.id }.toMutableMap()
+        for (pl in playlists) {
+            val prev = merged[pl.id]
+            if (prev == null || pl.lastChange > prev.lastChange) merged[pl.id] = pl
+        }
+        registerAll(downloads)
+        val mirror = "lume_link_downloads"
+        if (downloads.isNotEmpty() && mirror !in tomb) {
+            val pl = merged[mirror] ?: MusicPlaylist(id=mirror,name="Baixadas · Lume Link",sourceBadge="Lume Link")
+            val ids = (pl.trackIds + downloads.map { it.id }).distinct()
+            if (ids != pl.trackIds) merged[mirror] = pl.copy(trackIds=ids,updatedAt=System.currentTimeMillis())
+        }
+        this.playlists = merged.values.filter { (tomb[it.id] ?: 0L) <= it.lastChange }
         if (followedArtists.isNotEmpty()) {
             this.followedArtists = (followedArtists + this.followedArtists).distinct()
         }
@@ -220,7 +230,40 @@ object LibraryStore {
             else -> LockArtStyle.VINYL
         }
 
-    private val storeFile get() = File(File(appContext.filesDir, "LumeMusic").also { it.mkdirs() }, "library_v1.json")
+    private val storeFile get() = File(File(appContext.filesDir, "LumeMusic").also { it.mkdirs() },
+        appContext.getSharedPreferences("link_profiles",0).getString("file",null) ?: "library_v1.json")
+
+    // A primeira conta conserva o arquivo original. Após Desconectar, outra conta
+    // usa seu próprio arquivo e não recebe de volta listas do dono anterior.
+    fun selectTvProfile(id: String) {
+        val prefs = appContext.getSharedPreferences("link_profiles",0)
+        val first = prefs.getString("first",null)
+        if (first == null) {
+            prefs.edit().putString("first",id).apply()
+            return
+        }
+        val name = if (id == first) "library_v1.json" else "library_$id.json"
+        if (storeFile.name == name) return
+        val next = File(storeFile.parentFile,name)
+        val target = if (next.exists()) LumeJsonLib.decode(next.readText()) else Snapshot()
+        com.adriano.lumemusic.audio.AudioPlayer.leaveTvProfile()
+        DownloadManager.cancelAll()
+        saveJob?.cancel()
+        val old = storeFile
+        val archive = File(old.parentFile,old.name+".switch")
+        archive.writeText(LumeJsonLib.encode(snapshot()))
+        check(archive.renameTo(old))
+        prefs.edit().putString("file",name).apply()
+        ready = false
+        try {
+            load(target)
+            linkListenedAt = 0L
+            remoteResume = null
+            offlineFileSizes = emptyMap()
+            offlineStorageBytes = 0
+        } finally { ready = true }
+        reconcileOfflineFiles()
+    }
     val offlineDir: File get() = File(appContext.filesDir, "OfflineAudio").also { it.mkdirs() }
 
     fun init(context: Context) {
@@ -465,7 +508,19 @@ object LibraryStore {
         save(); LibraryBackup.markChanged()
     }
 
+    var linkListenedAt: Long = 0L
+    private var remoteResume: Pair<String,Double>? = null
+    fun consumeLinkPosition(track: Track): Long {
+        val (id,pos) = remoteResume ?: return 0L
+        if (id != track.id) return 0L
+        remoteResume = null
+        return if (pos > 2 && (track.duration == 0.0 || pos < track.duration - 5)) (pos*1000).toLong() else 0L
+    }
+    fun linkRevision() = listOf(playlists, deletedPlaylists, favoriteIds, recentIds, downloadedIds,
+        followedArtists, savedAlbums, playCounts).hashCode()
     fun recordPlay(track: Track) {
+        remoteResume = null
+        linkListenedAt = System.currentTimeMillis()
         register(track)
         recentIds = (listOf(track.id) + recentIds.filter { it != track.id }).take(120)
         playCounts = playCounts + (track.id to ((playCounts[track.id] ?: 0) + 1))
@@ -747,10 +802,9 @@ object LibraryStore {
 
     // ---------- Persistência ----------
 
-    private fun load() {
+    private fun load(selected: Snapshot? = null) {
         try {
-            if (!storeFile.exists()) return
-            val snap = LumeJsonLib.decode(storeFile.readText())
+            val snap = selected ?: if (storeFile.exists()) LumeJsonLib.decode(storeFile.readText()) else return
             tracksById = snap.tracksById
             favoriteIds = snap.favoriteIds
             recentIds = snap.recentIds
@@ -800,28 +854,33 @@ object LibraryStore {
     }
 
     /** Salva com debounce de 160 ms (como no iOS). Preferências chamam save() direto das telas. */
-    fun save() {
-        if (!ready) return
+    private fun snapshot(): Snapshot {
         val activeIds = buildList {
             com.adriano.lumemusic.audio.AudioPlayer.currentTrack?.id?.let { add(it) }
             for (t in com.adriano.lumemusic.audio.AudioPlayer.queue) add(t.id)
             for (t in com.adriano.lumemusic.audio.AudioPlayer.sessionHistory) add(t.id)
         }
         val persistedTracks = prunedTracks(tracksById, activeIds)
-        val snap = Snapshot(
+        return Snapshot(
             persistedTracks, favoriteIds, recentIds, playlists, downloadedIds.toList(), searchHistory,
             visualizerStyle.raw, soundProfile.raw, animatedArtEnabled, autoTranslateLyrics, followedArtists, playCounts,
             seenReleaseIds.toList(), savedAlbums, customEQGains, crossfadeSeconds, offlineMode, autoDownloadFavorites,
             totalListeningSeconds, turntableFinish.raw, vinylEdition.raw, turntable3D, cassetteStyle.raw, introEnabled,
             playerSurface.raw, lyricsFontScale, lockArtStyle.raw, deletedPlaylists,
         )
+    }
+
+    fun save() {
+        if (!ready) return
+        val snap = snapshot()
+        val destination = storeFile
         saveJob?.cancel()
         saveJob = scope.launch {
             delay(160)
             try {
-                val tmp = File(storeFile.parentFile, "library_v1.json.tmp")
+                val tmp = File(destination.parentFile, destination.name + ".tmp")
                 tmp.writeText(LumeJsonLib.encode(snap))
-                tmp.renameTo(storeFile)
+                if (kotlinx.coroutines.currentCoroutineContext()[Job]?.isActive == true) tmp.renameTo(destination)
             } catch (_: Exception) {}
         }
     }

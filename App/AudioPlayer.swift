@@ -582,7 +582,7 @@ final class AudioPlayer: ObservableObject {
     currentIndex = 0
     radioAnchor = seed
     explicitStart = true
-    startCurrentTrack()
+    startCurrentTrack(resumeAt: LibraryStore.shared.consumeLinkPosition(seed))
   }
 
   /// Toque numa linha/cartão de uma lista. `continuesList`: só telas COERENTES (álbum, artista, playlist, gênero, mix) seguem a

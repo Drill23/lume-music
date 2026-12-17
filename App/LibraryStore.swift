@@ -319,7 +319,25 @@ final class LibraryStore: ObservableObject {
     save()
   }
 
+  var linkListenedAt: Int64 {
+    get { Int64(UserDefaults.standard.double(forKey:"link.listenedAt")) }
+    set { UserDefaults.standard.set(Double(newValue),forKey:"link.listenedAt") }
+  }
+  private var remoteResume: (String, Double)?
+  func consumeLinkPosition(_ track: Track) -> Double {
+    guard let (id, pos) = remoteResume, id == track.id else { return 0 }
+    remoteResume = nil
+    return pos > 2 && (track.duration == 0 || pos < track.duration - 5) ? pos : 0
+  }
+  var linkRevision: Int {
+    var h = Hasher()
+    h.combine(librarySignature); h.combine(recentIds); h.combine(playCounts)
+    h.combine(downloadedIds); h.combine(savedAlbums.map(\.id)); h.combine(deletedPlaylists.map(\.at))
+    return h.finalize()
+  }
   func recordPlay(_ track: Track) {
+    remoteResume = nil
+    linkListenedAt = Self.ms(Date())
     register(track)
     recentIds.removeAll { $0 == track.id }
     recentIds.insert(track.id, at: 0)
@@ -527,7 +545,10 @@ final class LibraryStore: ObservableObject {
     playlistTracks: [Track],
     incomingPlaylists: [MusicPlaylist],
     followedArtists extraArtists: [String] = [],
-    savedAlbums extraAlbums: [AlbumShowcase] = []
+    savedAlbums extraAlbums: [AlbumShowcase] = [],
+    deleted: [BackupTombstone] = [], recents: [Track] = [], counts: [String:Int] = [:],
+    seconds: Double = 0, listenedAt: Int64 = 0, playback: LumeLinkPayload.PlaybackTransfer? = nil,
+    downloads: [Track] = []
   ) {
     var changed = false
     for t in playlistTracks { register(t) }
@@ -545,39 +566,48 @@ final class LibraryStore: ObservableObject {
       }
     }
 
-    if !incomingPlaylists.isEmpty {
-      var updated = playlists
-      for inc in incomingPlaylists {
-        let validIds = inc.trackIds.filter { !$0.isEmpty }
-        if let idx = updated.firstIndex(where: { $0.id == inc.id }) {
-          var seen = Set(updated[idx].trackIds)
-          var extraIds: [String] = []
-          for tid in validIds where seen.insert(tid).inserted {
-            extraIds.append(tid)
-          }
-          if !extraIds.isEmpty {
-            updated[idx].trackIds.append(contentsOf: extraIds)
-            changed = true
-          }
-        } else {
-          let cover = inc.artworkURL.isEmpty
-            ? (validIds.compactMap { tracksById[$0]?.artworkURL }.first(where: { !$0.isEmpty }) ?? "")
-            : inc.artworkURL
-          updated.append(MusicPlaylist(
-            id: inc.id,
-            name: inc.name.isEmpty ? "Playlist" : inc.name,
-            subtitle: inc.subtitle,
-            artworkURL: cover,
-            trackIds: validIds,
-            sourceBadge: inc.sourceBadge.isEmpty ? "Lume" : inc.sourceBadge,
-            createdAt: inc.createdAt,
-            updatedAt: inc.updatedAt
-          ))
-          changed = true
+    let tomb = Dictionary((deletedPlaylists + deleted).map { ($0.id,$0.at) }, uniquingKeysWith:max)
+    let mergedTombs = tomb.map { BackupTombstone(id:$0.key,at:$0.value) }.sorted { $0.id < $1.id }
+    if mergedTombs != deletedPlaylists { deletedPlaylists = mergedTombs; changed = true }
+    var next = playlists
+    var index = Dictionary(next.enumerated().map { ($1.id,$0) }, uniquingKeysWith:min)
+    for item in incomingPlaylists {
+      if let i = index[item.id] {
+        if Self.ms(item.updatedAt ?? item.createdAt) > Self.ms(next[i].updatedAt ?? next[i].createdAt) {
+          next[i] = item
         }
-      }
-      if changed { playlists = updated }
+      } else { index[item.id] = next.count; next.append(item) }
     }
+    next.removeAll { (tomb[$0.id] ?? 0) > Self.ms($0.updatedAt ?? $0.createdAt) }
+    // Remote audio is playable immediately, but is never tagged as a local file.
+    for t in downloads { register(t) }
+    if !downloads.isEmpty {
+      let id = "lume_link_downloads"
+      if let i = next.firstIndex(where: { $0.id == id }) {
+        var seen = Set(next[i].trackIds)
+        let additions = downloads.map(\.id).filter { seen.insert($0).inserted }
+        if !additions.isEmpty { next[i].trackIds += additions; next[i].updatedAt = Date() }
+      } else if tomb[id] == nil {
+        next.append(MusicPlaylist(id:id,name:"Baixadas · Lume Link",trackIds:downloads.map(\.id),sourceBadge:"Lume Link"))
+      }
+    }
+    if next != playlists { playlists = next; changed = true }
+    for t in recents { register(t) }
+    var ids = recents.map(\.id)
+    let newer = listenedAt > linkListenedAt && !AudioPlayer.shared.isPlaying
+    if newer {
+      linkListenedAt = listenedAt
+      if let pb = playback, let t = pb.currentTrack {
+        register(t); ids.insert(t.id,at:0)
+        remoteResume = (t.id,pb.currentTime)
+      }
+    }
+    var seenRec = Set<String>()
+    let history = Array((newer ? ids + recentIds : recentIds + ids).filter { seenRec.insert($0).inserted }.prefix(120))
+    if history != recentIds { recentIds = history; changed = true }
+    let plays = playCounts.merging(counts,uniquingKeysWith:max)
+    if plays != playCounts { playCounts = plays; changed = true }
+    if seconds > totalListeningSeconds { totalListeningSeconds = seconds; changed = true }
 
     if !extraArtists.isEmpty {
       var seen = Set(followedArtists.map { $0.lowercased() })
@@ -595,7 +625,12 @@ final class LibraryStore: ObservableObject {
       }
     }
 
-    if changed { save() }
+    if changed {
+      // Preserve the original edit clock (do not re-stamp an incoming edit as a new local one).
+      refreshBookkeeping()
+      save()
+      NotificationCenter.default.post(name:.lumeLibraryChanged,object:nil)
+    }
   }
 
   func addTrack(_ track: Track, toPlaylist playlistId: String) {

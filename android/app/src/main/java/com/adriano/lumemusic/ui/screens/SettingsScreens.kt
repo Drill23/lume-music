@@ -323,7 +323,7 @@ fun SettingsScreen(bottomInset: Dp) {
                             PrismButton(L("Conectar"), height = 40.dp, modifier = Modifier) {
                                 if (qrSending) return@PrismButton
                                 val target = com.adriano.lumemusic.link.LumeLinkTarget.parse(qrManualInput)
-                                if (target == null) {
+                                if (target == null || target.linkKey != null) {
                                     qrStatusMsg = L("Link ou código inválido.")
                                 } else {
                                     qrSending = true

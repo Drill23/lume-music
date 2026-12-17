@@ -494,7 +494,7 @@ object MusicEngine {
         }
 
         val profiles = orderedClients()
-        val match = withTimeoutOrNull(9_000L) {
+        val match = withTimeoutOrNull(if (com.adriano.lumemusic.BuildConfig.TV_EDITION) 11_000L else 9_000L) {
             coroutineScope {
                 val results = Channel<Pair<StreamClientProfile, ResolvedStream>>(1)
                 // At most two outstanding attempts. Give the last working source a head start.

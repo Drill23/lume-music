@@ -56,6 +56,10 @@ struct LumeMusicApp: App {
       .environment(\.locale, lang.locale)
       .environment(\.layoutDirection, lang.layoutDirection)
       .animation(.easeInOut(duration: 0.3), value: needsCode)
+      .task(id: scenePhase) {
+        guard scenePhase == .active else { return }
+        await LumeLinkSender.shared.monitor()
+      }
       .task {
         LumeExtras.start()
         OfflineReserve.shared.start()

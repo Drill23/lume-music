@@ -121,7 +121,7 @@ object AudioPlayer {
     private var bufferingSince = 0L
     private var stallRetries = 0
     private var lastGoodPlaybackMs = 0L
-    private val startup = StartupWatch()
+    private val startup = StartupWatch(com.adriano.lumemusic.BuildConfig.TV_EDITION)
     private var shouldFadeInNext = false
     private var crossfadeMixJob: Job? = null
     private var auxPrewarmedTrackId: String? = null
@@ -557,7 +557,7 @@ object AudioPlayer {
         contextTitle = context ?: ("Parecidas com " + seed.title)   // chave em português, traduzida na tela (contextLabel)
         radioAnchor = seed
         queue = listOf(seed); originalQueue = queue; currentIndex = 0
-        startCurrentTrack(QueueLogic.Origin.EXPLICIT)
+        startCurrentTrack(QueueLogic.Origin.EXPLICIT, resumeMs = LibraryStore.consumeLinkPosition(seed))
     }
 
     /** Escolhe o modo pela origem do toque: listas coerentes seguem a lista; as misturadas viram "única + rádio". */
@@ -567,7 +567,7 @@ object AudioPlayer {
         } else if (source.continuesList) play(track, queue, context) else playSingle(track, queue, context)
     }
 
-    fun play(track: Track, list: List<Track>? = null, context: String? = null, reserve: Boolean = false) {
+    fun play(track: Track, list: List<Track>? = null, context: String? = null, reserve: Boolean = false, linkResumeMs: Long = 0L) {
         if (MusicStyle.hidden(track)) { errorToast = L("Artista bloqueado"); return }
         reserveQueue = reserve
         radioAnchor = track.takeIf { it.radioGenre != null }
@@ -591,7 +591,7 @@ object AudioPlayer {
             val idx = queue.indexOfFirst { it.id == track.id }
             if (idx >= 0) currentIndex = idx else { queue = listOf(track); currentIndex = 0; originalQueue = queue }
         }
-        startCurrentTrack(QueueLogic.Origin.EXPLICIT)
+        startCurrentTrack(QueueLogic.Origin.EXPLICIT, resumeMs = linkResumeMs)
     }
 
     fun playNextInQueue(track: Track) {
@@ -805,6 +805,21 @@ object AudioPlayer {
         if (index !in queue.indices || index == currentIndex) return
         queue = queue.toMutableList().also { it.removeAt(index) }
         if (index < currentIndex) currentIndex -= 1
+    }
+
+    fun leaveTvProfile() {
+        cancelDualDeckCrossfade()
+        listOf(lyricsJob,artJob,prefetchJob,advanceJob,fadeJob,radioJob,radioMetadataJob).forEach { it?.cancel() }
+        player.stop()
+        player.clearMediaItems()
+        currentTrack = null
+        currentIndex = 0
+        currentArtwork = ""
+        queue = emptyList()
+        originalQueue = emptyList()
+        sessionHistory = emptyList()
+        radioAnchor = null
+        SessionStore.forget(app)
     }
 
     fun clearUpcoming() {

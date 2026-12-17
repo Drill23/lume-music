@@ -47,7 +47,7 @@ object StreamResolver {
         val t = tracks[trackId] ?: throw IOException(L("Faixa desconhecida"))
         lastError = null; lastErrorFor = trackId
         return try { runBlocking {
-            kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+            kotlinx.coroutines.withTimeoutOrNull(if (com.adriano.lumemusic.BuildConfig.TV_EDITION) 14_000L else 12_000L) {
             val vid = MusicEngine.resolveVideoId(t) ?: run { lastError = L("Áudio não encontrado para {0}.", t.title); lastErrorFor = trackId; throw IOException(lastError) }
             val rs = MusicEngine.resolveStream(vid) ?: run { lastError = L("Não foi possível conectar ao stream de áudio."); lastErrorFor = trackId; throw IOException(lastError) }
             onResolved?.invoke(trackId, vid, rs.bitrate, rs.itag, rs.loudnessDb)
@@ -143,7 +143,10 @@ object PlayerHolder {
         val isTv = com.adriano.lumemusic.link.LumeLink.isTvDevice(app)
         val streamClient = DiscNet.streamClient.newBuilder().callTimeout(0, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS).build()
-        val http = OkHttpDataSource.Factory(streamClient).setUserAgent(InnerTube.ANDROID_UA)
+        // Media3 adds the factory User-Agent *after* DataSpec headers. Preserve the
+        // exact profile that passed the range probe, including on redirects/retries.
+        val http = OkHttpDataSource.Factory(streamClient)
+            .setDefaultRequestProperties(mapOf("User-Agent" to InnerTube.ANDROID_UA))
         val base: DataSource.Factory = DefaultDataSource.Factory(app, http)
         val resolving = ResolvingDataSource.Factory(base) resolver@{ spec: DataSpec ->
             var out = spec

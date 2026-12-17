@@ -42,8 +42,8 @@ var webFS embed.FS
 var embeddedCACerts []byte
 
 const (
-	appVersion            = "8.0.8"
-	appBuild              = 76
+	appVersion            = "8.0.9"
+	appBuild              = 77
 	panelAPIBase          = "https://lume-music-painel.adriano-s-almeida.chatgpt.site"
 	streamConfigBuiltDate = "2026-12-09T00:00:00Z"
 )
@@ -116,7 +116,7 @@ type Track struct {
 	ArtworkURL    string  `json:"artworkURL"`
 	VideoID       string  `json:"videoId,omitempty"`
 	SourceService string  `json:"sourceService"`
-	IsExplicit    bool    `json:"isExplicit,omitempty"`
+	IsExplicit    bool    `json:"isExplicit"`
 }
 
 type UserPlaylist struct {
@@ -179,6 +179,10 @@ type PlaybackTransfer struct {
 }
 
 type LumeLinkPayload struct {
+	SyncKey               string           `json:"syncKey,omitempty"`
+	ListenedAt            int64            `json:"listenedAt"`
+	DeletedPlaylists      []LinkDeletion   `json:"deletedPlaylists"`
+	DownloadedTracks      []Track          `json:"downloadedTracks"`
 	Version               int              `json:"version"`
 	SentAt                float64          `json:"sentAt"`
 	SourceDevice          string           `json:"sourceDevice"`
@@ -199,23 +203,28 @@ type LumeLinkPayload struct {
 }
 
 type AccountState struct {
-	Paired                bool             `json:"paired"`
-	SourceDevice          string           `json:"sourceDevice"`
-	UserName              string           `json:"userName"`
-	Access                AccessTransfer   `json:"access"`
-	TracksByID            map[string]Track `json:"tracksById"`
-	FavoriteIDs           []string         `json:"favoriteIds"`
-	RecentIDs             []string         `json:"recentIds"`
-	Playlists             []UserPlaylist   `json:"playlists"`
-	FollowedArtists       []string         `json:"followedArtists"`
-	SavedAlbums           []AlbumShowcase  `json:"savedAlbums"`
-	DownloadedIDs         []string         `json:"downloadedIds"`
-	PlayCounts            map[string]int   `json:"playCounts"`
-	PlayedFingerprints    []string         `json:"playedFingerprints"`
-	OnboardingGenres      []string         `json:"onboardingGenres"`
-	TotalListeningSeconds float64          `json:"totalListeningSeconds"`
-	Preferences           PrefsTransfer    `json:"preferences"`
-	Playback              PlaybackTransfer `json:"playback"`
+	LinkAttempted         []string          `json:"linkAttempted,omitempty"`
+	LinkVersion           int               `json:"linkVersion"`
+	ListenedAt            int64             `json:"listenedAt"`
+	DeletedPlaylists      []LinkDeletion    `json:"deletedPlaylists"`
+	LinkResume            *PlaybackTransfer `json:"linkResume,omitempty"`
+	Paired                bool              `json:"paired"`
+	SourceDevice          string            `json:"sourceDevice"`
+	UserName              string            `json:"userName"`
+	Access                AccessTransfer    `json:"access"`
+	TracksByID            map[string]Track  `json:"tracksById"`
+	FavoriteIDs           []string          `json:"favoriteIds"`
+	RecentIDs             []string          `json:"recentIds"`
+	Playlists             []UserPlaylist    `json:"playlists"`
+	FollowedArtists       []string          `json:"followedArtists"`
+	SavedAlbums           []AlbumShowcase   `json:"savedAlbums"`
+	DownloadedIDs         []string          `json:"downloadedIds"`
+	PlayCounts            map[string]int    `json:"playCounts"`
+	PlayedFingerprints    []string          `json:"playedFingerprints"`
+	OnboardingGenres      []string          `json:"onboardingGenres"`
+	TotalListeningSeconds float64           `json:"totalListeningSeconds"`
+	Preferences           PrefsTransfer     `json:"preferences"`
+	Playback              PlaybackTransfer  `json:"playback"`
 }
 
 // ---------- Stream Client Config (auto-cura idêntica ao iOS/Android) ----------
@@ -289,6 +298,8 @@ var defaultClients = []StreamClient{
 // ---------- App State & Global Services ----------
 
 type App struct {
+	qrKey                  string
+	linkNonces             map[string]bool
 	updates                updateStage
 	songs                  songBuffer
 	mu                     sync.RWMutex
@@ -322,6 +333,10 @@ func newApp() *App {
 	} else {
 		host = "Windows · " + host
 	}
+	private := make([]byte, 32)
+	if _, err := rand.Read(private); err != nil {
+		panic(err)
+	}
 	tokBytes := make([]byte, 6)
 	_, _ = rand.Read(tokBytes)
 
@@ -332,6 +347,7 @@ func newApp() *App {
 		demotedUntil: make(map[string]time.Time),
 		streamCache:  make(map[string]ResolvedStream),
 		videoIDCache: make(map[string]string),
+		qrKey:        hex.EncodeToString(private),
 		pairToken:    strings.ToUpper(hex.EncodeToString(tokBytes)),
 		pairHost:     detectLANIP(),
 		deviceName:   host,
@@ -398,6 +414,14 @@ func (a *App) loadState() {
 		}
 		if len(st.Preferences.CustomEQGains) < 5 {
 			st.Preferences.CustomEQGains = []float64{0, 0, 0, 0, 0}
+		}
+		if st.LinkVersion != 2 {
+			st.Paired = false
+		}
+		if st.Paired && st.Access.IsLifetime {
+			if b, err := os.ReadFile(a.linkPath()); err != nil || len(b) < 32 {
+				st.Paired = false
+			}
 		}
 		a.state = st
 	}
@@ -1433,7 +1457,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 
 	buildQRURL := func(host string, extraHosts []string, port int, tok, dev string) string {
 		escName := strings.ReplaceAll(url.QueryEscape(dev), "+", "%20")
-		qr := fmt.Sprintf("lumelink://pair?host=%s&port=%d&token=%s&name=%s&platform=windows",
+		qr := fmt.Sprintf("lumelink://pair?host=%s&port=%d&token=%s&name=%s&platform=windows&key="+a.qrKey,
 			host, port, tok, escName)
 		if len(extraHosts) > 0 {
 			if len(extraHosts) > 3 {
@@ -1527,9 +1551,9 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			a.mu.RLock()
-			st := a.state
+			st, _ := json.Marshal(a.state)
 			a.mu.RUnlock()
-			writeJSON(w, st)
+			writeJSON(w, json.RawMessage(st))
 			return
 		}
 		if r.Method == http.MethodPost {
@@ -1539,6 +1563,26 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 				return
 			}
 			a.mu.Lock()
+			// Only a successful encrypted QR handshake can set the migration marker.
+			if incoming.Paired && (!a.state.Paired || incoming.LinkVersion != a.state.LinkVersion) {
+				a.mu.Unlock()
+				http.Error(w, "pair", 409)
+				return
+			}
+			if !incoming.Paired {
+				if a.state.Paired && incoming.LinkVersion == 2 && incoming.Access.DeviceID == "" {
+					if err := a.disconnectLocked(); err != nil {
+						a.mu.Unlock()
+						http.Error(w, "library", 500)
+						return
+					}
+				}
+				a.mu.Unlock()
+				writeJSON(w, map[string]any{"ok": true})
+				return
+			}
+			incoming.LinkVersion = a.state.LinkVersion
+			incoming.Access = a.state.Access
 			a.state = incoming
 			a.saveStateLocked()
 			a.mu.Unlock()
@@ -2184,6 +2228,10 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 
 	// Download offline para disco no Windows (%LOCALAPPDATA%\LumeMusic\offline\)
 	mux.HandleFunc("/api/download", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Lume-Automatic") == "1" && !linkHasSpace(a.offlineDir) {
+			http.Error(w, "Pouco espaço disponível", 507)
+			return
+		}
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST required", 405)
 			return
@@ -2640,6 +2688,7 @@ func (a *App) startLumeLinkReceiver() {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		writeJSON(w, map[string]any{"ok": true, "platform": "windows", "host": a.pairHost, "port": a.pairPort})
 	})
+	mux.HandleFunc("/lume-link/sync", a.syncLink)
 	mux.HandleFunc("/lume-link/pair", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Headers", "*")
@@ -2651,24 +2700,43 @@ func (a *App) startLumeLinkReceiver() {
 			http.Error(w, "POST required", 405)
 			return
 		}
-		a.mu.RLock()
-		expected := a.pairToken
-		a.mu.RUnlock()
-		rxTok := r.Header.Get("X-Lume-Token")
-		if rxTok == "" {
-			rxTok = r.URL.Query().Get("token")
-		}
-		if rxTok != expected {
-			http.Error(w, "Token de pareamento inválido", 401)
+		if r.Header.Get("X-Lume-Secure") != "1" {
+			http.Error(w, "Atualize o Lume Music no celular e leia o QR com a câmera do app.", 426)
 			return
 		}
+		buf, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 48<<20))
+		if err != nil {
+			http.Error(w, "size", 413)
+			return
+		}
+		wire := string(buf)
+		key := a.qrKey
+		plain, err := linkOpen(key, "pair", wire)
 		var p LumeLinkPayload
-		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024*1024)).Decode(&p); err != nil {
-			http.Error(w, "Payload inválido: "+err.Error(), 400)
+		if err != nil || !a.acceptNonce(wire[:16]) || json.Unmarshal(plain, &p) != nil ||
+			(!p.Access.HasAccess && !p.Access.IsLifetime && p.Access.Token == "") ||
+			(p.Access.IsLifetime && len(p.SyncKey) < 32) {
+			http.Error(w, "Leia o QR novamente com o Lume Music atualizado.", 403)
 			return
 		}
-
 		a.mu.Lock()
+		prev := a.state.Access
+		if prev.LifetimeCode != "" && prev.LifetimeCode != p.Access.LifetimeCode && (prev.LifetimeOrder == "" || prev.LifetimeOrder != p.Access.LifetimeOrder) {
+			a.mu.Unlock()
+			http.Error(w, "Use o celular vinculado a esta biblioteca.", 409)
+			return
+		}
+		if err := a.restoreProfileLocked(p.Access); err != nil {
+			a.mu.Unlock()
+			http.Error(w, "Não foi possível ler a biblioteca local.", 500)
+			return
+		}
+		if err := os.WriteFile(a.linkPath(), []byte(p.SyncKey), 0600); err != nil {
+			a.mu.Unlock()
+			http.Error(w, "Falha ao salvar o vínculo", 500)
+			return
+		}
+		a.state.LinkVersion = 2
 		if a.state.TracksByID == nil {
 			a.state.TracksByID = map[string]Track{}
 		}
@@ -2724,49 +2792,7 @@ func (a *App) startLumeLinkReceiver() {
 		if p.Playback.CurrentTrack != nil {
 			registerTrack(*p.Playback.CurrentTrack)
 		}
-		a.state.FavoriteIDs = mergeIDs(extractIDs(p.Favorites), a.state.FavoriteIDs)
-		a.state.RecentIDs = mergeIDs(extractIDs(p.RecentTracks), a.state.RecentIDs)
-		if len(p.Playlists) > 0 {
-			existingByID := map[string]UserPlaylist{}
-			for _, ex := range a.state.Playlists {
-				existingByID[ex.ID] = ex
-			}
-			seenPl := map[string]bool{}
-			mergedPlaylists := make([]UserPlaylist, 0, len(p.Playlists)+len(a.state.Playlists))
-			for _, inc := range p.Playlists {
-				if inc.ID == "" {
-					continue
-				}
-				seenPl[inc.ID] = true
-				if prev, ok := existingByID[inc.ID]; ok {
-					inc.TrackIDs = mergeIDs(inc.TrackIDs, prev.TrackIDs)
-					if inc.ArtworkURL == "" {
-						inc.ArtworkURL = prev.ArtworkURL
-					}
-				} else {
-					inc.TrackIDs = mergeIDs(inc.TrackIDs, nil)
-				}
-				mergedPlaylists = append(mergedPlaylists, inc)
-			}
-			// Preserva também playlists criadas apenas no Windows para sincronizar de volta ao celular!
-			for _, ex := range a.state.Playlists {
-				if ex.ID != "" && !seenPl[ex.ID] {
-					mergedPlaylists = append(mergedPlaylists, ex)
-				}
-			}
-			a.state.Playlists = mergedPlaylists
-		}
-		if len(p.FollowedArtists) > 0 {
-			a.state.FollowedArtists = mergeIDs(p.FollowedArtists, a.state.FollowedArtists)
-		}
-		if len(p.SavedAlbums) > 0 {
-			a.state.SavedAlbums = p.SavedAlbums
-		}
-		for k, v := range p.PlayCounts {
-			if v > a.state.PlayCounts[k] {
-				a.state.PlayCounts[k] = v
-			}
-		}
+		a.state.mergeLink(p)
 		a.state.PlayedFingerprints = mergeIDs(p.PlayedFingerprints, a.state.PlayedFingerprints)
 		if len(p.OnboardingGenres) > 0 {
 			a.state.OnboardingGenres = p.OnboardingGenres
@@ -2781,38 +2807,12 @@ func (a *App) startLumeLinkReceiver() {
 		a.state.Playback = p.Playback
 		a.saveStateLocked()
 
-		// Monta retorno bidirecional (syncBack) com playlists/curtidas mescladas do Windows para o celular.
-		syncFavs := make([]Track, 0, len(a.state.FavoriteIDs))
-		coveredSync := map[string]bool{}
-		for _, id := range a.state.FavoriteIDs {
-			if tr, ok := a.state.TracksByID[id]; ok {
-				syncFavs = append(syncFavs, tr)
-				coveredSync[id] = true
-			}
-		}
-		syncPlTracks := make([]Track, 0)
-		for _, pl := range a.state.Playlists {
-			for _, tid := range pl.TrackIDs {
-				if !coveredSync[tid] {
-					if tr, ok := a.state.TracksByID[tid]; ok {
-						syncPlTracks = append(syncPlTracks, tr)
-						coveredSync[tid] = true
-					}
-				}
-			}
-		}
-		syncBack := map[string]any{
-			"favorites":       syncFavs,
-			"playlistTracks":  syncPlTracks,
-			"playlists":       a.state.Playlists,
-			"followedArtists": a.state.FollowedArtists,
-			"savedAlbums":     a.state.SavedAlbums,
-		}
+		syncBack, _ := json.Marshal(a.state.linkSnapshot())
 		stJSON, _ := json.Marshal(a.state)
 		a.mu.Unlock()
 
 		a.broadcastSSE("paired", string(stJSON))
-		writeJSON(w, map[string]any{"ok": true, "device": a.deviceName, "syncBack": syncBack})
+		linkReply(w, key, wire, json.RawMessage(syncBack))
 	})
 
 	go func() {

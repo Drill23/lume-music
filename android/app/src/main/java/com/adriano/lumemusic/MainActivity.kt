@@ -24,6 +24,11 @@ class MainActivity : ComponentActivity() {
 
         UpdateController.configure(this)
         setContent {
+            LaunchedEffect(Unit) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    com.adriano.lumemusic.link.LumeLink.monitor(applicationContext)
+                }
+            }
             LumeTheme {
                 // Atualização independente do backup e da verificação de licença (respeita intervalo sem polling agressivo de 60s).
                 LaunchedEffect(Unit) {

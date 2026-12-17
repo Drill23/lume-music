@@ -172,6 +172,10 @@
 
 ## 8. Persistência da Biblioteca, Backup em Nuvem e Lume Link (Celular ↔ TV / Windows)
 
+### Candidato local 8.0.9 (77) em teste
+O backup 5.2 permanece separado. A troca automática da conta vitalícia ocorre na LAN com os apps abertos. Em cada receptor antigo, a ausência da versão de vínculo 2 força a tela do QR. O celular atualizado lê a chave no QR. Os envelopes AES-GCM de pareamento e sincronização usam chaves distintas, e a resposta está ligada ao nonce da requisição. Em reconexões normais, a câmera não é solicitada outra vez. Se o endereço do receptor mudar, refazer a leitura. O celular guarda os destinos por conta e consulta /lume-link/sync aproximadamente a cada 15 segundos. O cabeçalho X-Lume-Revision evita reenviar listas sem alterações.
+As playlists usam a edição mais recente por ID e lápides de exclusão. Curtidas, artistas e álbuns são unidos. As reproduções usam o maior contador por faixa para evitar duplicação em reenvios. Os recentes e a posição são aplicados sem interromper a reprodução local. A playlist Baixadas · Lume Link reúne referências compartilhadas. TV e PC tentam obter o áudio do catálogo em sequência enquanto estiverem ociosos, com espaço livre. Cada instalação só marca o arquivo como baixado após o download local. Não há cópia de MP3 privados, backup de áudio na nuvem ou sincronização entre redes diferentes.
+
 ### Como funciona hoje
 - **Biblioteca local**: `App/LibraryStore.swift`, `android/.../data/LibraryStore.kt`, `windows/main.go` (`AccountState` + `/api/state`).
 - **Backup na nuvem (`LibraryBackupService.swift` / `LibraryBackup.kt`)**:

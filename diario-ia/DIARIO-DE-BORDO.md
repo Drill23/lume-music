@@ -24,8 +24,16 @@
 
 ## Entradas do Diário
 
+### [2026-12-17] v8.0.9 (77) — Lume Link, áudio de TV e controles de reprodução
+- **Estado** — Candidato local em `test/8.0.9-link`, baseado em `3f2a65a`. Nenhuma publicação ou migração de servidor. Espelho documental em cópia local da main.
+- **Pedido e comportamento anterior** — No Windows, syncBack só existia no pareamento. Omissão de isExplicit e campos de álbuns podia invalidar a decodificação no iPhone. A TV só devolvia ok. Relatos de rádio funcionando sem músicas na TV e pontos na aba Capa e em Play/Pause no Android.
+- **Alterações** — LumeLinkService.swift, LumeLink.kt, LinkWire.kt, LibraryStore nas duas plataformas, windows/main.go, linksync.go e web/app.js implementam vínculo v2, troca periódica e retomada. Os receptores exigem câmera e celular atualizado inclusive para vínculos antigos. A biblioteca sobrevive à atualização. O arquivo de outra conta fica separado em trocas posteriores. PlayerHolder.kt passa o User-Agent padrão antes do perfil específico. StartupWatch e MusicEngine dão mais tempo ao primeiro carregamento na TV. studio.html retira o ruído e simplifica a composição dos controles na WebView Android.
+- **Invariantes** — Sem alterações no plano, validade, QR de compra, backup remoto, licença primária, regras de recomendação, identificador ou assinatura. A sincronização não dá play por conta própria. O envio explícito pelo QR mantém o handoff anterior.
+- **Verificação** — Gradle assembleRelease e testReleaseUnitTest com e sem -PlumeTV=true, suíte Android com 237 aprovados, 1 ignorado. go test ./... e teste de CSV com 5.290 itens no serviço de PC com cliente Swift. QR, leitura de volta e reinício em emulador Android com APK TV de desenvolvimento desta versão, antes da separação de perfis. Cinco testes no simulador iOS incluindo Link, Studio, fila e importação. build-ipa.sh, build-release.sh, SHA-256, check-downloads.py com manifesto local e checkout-continuity.test.mjs. Sem ensaio de áudio na TV afetada nem confirmação visual no Android do vídeo.
+- **Rollback** — Antes de distribuir basta manter v8.0.8. Para desfazer no código, voltar a 3f2a65a e recompilar. Guardar cópias dos perfis e bibliotecas locais antes de testar downgrade. Não desinstalar nem apagar dados.
+
 ### [2026-12-15] v8.0.8 (build 76) — Correção da Animação do Disco de Vinil (e Cassete / Álbum) na TV (Android TV / Fire Stick)
-- **Commit / Tag / Branch:** branch `release/8.0.8`, tag `v8.0.8` (build 76) e espelho na `main`
+- **Commit / Tag / Branch:** `3f2a65a` (`tag: v8.0.8`, branch `release/8.0.8`, build 76) e espelho na `main`
 - **Plataformas afetadas:** Android TV / Fire Stick (`android/.../Studio.kt` + `windows/web/studio.html`), Android celular, iOS (`App/Studio.swift` consome o mesmo `studio.html`), Windows (`windows/web/studio.html`), Site (`docs/`).
 - **Pedido / Problema:**
   - Usuário (Flávio Dantas) reportou com foto que a animação do disco de vinil no palco **Vinil** parou de girar na TV (inclusive em rádio ao vivo `Ao vivo · AAC+ · 64k`, com LED verde aceso, botão `||` em reprodução e braço apoiado no sulco, mas o selo central travado exatamente em `0°`), enquanto no celular continuava funcionando normalmente.
