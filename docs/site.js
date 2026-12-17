@@ -1,4 +1,4 @@
-/* Lume Music 8.0.8 — site "Cinema". Sem bibliotecas. */
+/* Lume Music 8.0.9 — site "Cinema". Sem bibliotecas. */
 (window.langReady || Promise.resolve()).then(() => {
 'use strict';
 const T = window.lumeTranslate || (s => s), d = document, $ = s => d.querySelector(s), all = s => [...d.querySelectorAll(s)];

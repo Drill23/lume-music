@@ -2,7 +2,7 @@
 
 **Site:** https://lume-music-enq.pages.dev/ (espelho: https://drill23.github.io/lume-music/)
 
-**Downloads (v8.0.8 · Build 76)** · [iPhone 8.0.8 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.0.8/Lume-Music-iPhone.ipa) · [Android 8.0.8 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.8/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.0.8 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.8/Lume-Music-FireStick.apk) · [Windows 8.0.8 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.0.8/Lume-Music-Windows-Instalador.exe)
+**Downloads (v8.0.9 · Build 77)** · [iPhone 8.0.9 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.0.9/Lume-Music-iPhone.ipa) · [Android 8.0.9 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.9/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.0.9 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.9/Lume-Music-FireStick.apk) · [Windows 8.0.9 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.0.9/Lume-Music-Windows-Instalador.exe)
 
 Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass), **Android e Fire Stick / Android TV** (Kotlin + Jetpack Compose + Media3, pasta `android/`) e **Windows** (Go + WebView2, pasta `windows/`), com 10 Palcos interativos, DSP real, importação ilimitada de playlists e sincronia bidirecional Lume Link.
 
@@ -18,6 +18,22 @@ Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass
 - **[`REGRAS-RECOMENDACAO.md`](./REGRAS-RECOMENDACAO.md)** — As 6 regras permanentes de fila "A seguir", separação de sub-ritmos e firewall de gênero/anime.
 
 ---
+
+## Novidades da versão 8.0.9 (Build 77)
+
+**Atualize primeiro o Lume Music no celular, sem desinstalar.** Depois atualize o Windows, a Android TV ou o Fire Stick. Em cada um desses aparelhos, será necessário ler o novo QR uma vez, mesmo que já estivesse conectado.
+
+1. Conecte o celular e o outro aparelho à mesma rede.
+2. No Lume Music do celular, abra **Ajustes → Conectar TV ou Windows** e use a câmera do app para ler o QR.
+3. Mantenha os dois apps abertos para sincronizar a biblioteca da conta vitalícia. As alterações podem levar alguns segundos para aparecer.
+
+- Playlists importadas no computador passam a aparecer no celular. O Lume Link também compartilha curtidas, artistas seguidos, álbuns, histórico e posição de reprodução.
+- A playlist **Baixadas · Lume Link** reúne as músicas compartilhadas. A TV e o computador tentam baixar as faixas do catálogo quando estão ociosos e têm espaço livre. Arquivos pessoais ficam no aparelho de origem.
+- Ajustamos a abertura de músicas em TVs com conexão lenta e a aparência dos botões Capa e Play/Pause no Android.
+
+Se o endereço de rede do computador ou da TV mudar, leia o QR novamente.
+
+[Baixar o Lume Music](https://lume-music-enq.pages.dev/#baixar) · [Guia de instalação](https://lume-music-enq.pages.dev/guia.html)
 
 ## Novidades da versão 8.0.8 (Build 76)
 
