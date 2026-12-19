@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <title>Marginália</title>
+  <defs>
+    <linearGradient id="ink" x1="0" x2=".8" y1="0" y2="1">
+      <stop stop-color="#21485a"/><stop offset="1" stop-color="#0b2232"/>
+    </linearGradient>
+    <linearGradient id="spine" x2=".8" y2="1">
+      <stop stop-color="#d6e3dc"/><stop offset="1" stop-color="#90b2b3"/>
+    </linearGradient>
+    <linearGradient id="fold" x2=".8" y2=".6">
+      <stop stop-color="#fffdf1"/><stop offset=".9" stop-color="#f4e6c8"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ink)" d="M0 0h120v120H0z"/>
+  <g fill="url(#spine)">
+    <path d="M23 40Q23 37 26 35L40 27L40 79Q40 82 37 84L23 92Z"/>
+    <path d="M79 33L97 37V88Q97 91 94 90L79 83Z"/>
+  </g>
+  <path fill="url(#fold)" d="M25 36L38 28Q41 26 44 29L64 55L53 74Q51 75 49 72L27 40Q25 37 23 39Q23 37 25 36Z"/>
+  <path fill="#fffaf0" d="M50 73Q52 74 54 70L77 30Q79 27 82 28L96 34Q98 35 97 38L97 44L90 42L70 77Q68 80 65 79L54 75Q51 74 50 73Z"/>
+  <path fill="#ff795d" d="M79 68L97 58V88Q97 91 94 90L79 83Z"/>
+</svg>

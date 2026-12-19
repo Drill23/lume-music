@@ -24,6 +24,14 @@
 
 ## Entradas do Diário
 
+### [2026-12-19] v8.0.11 (79) — Atalhos no site
+
+- **Plataforma** — Site. No cabeçalho, o link de download e o seletor de idiomas passam a ter ao lado os ícones do Lume TV Player e do Marginália.
+- **Arquivos** — `docs/index.html` (grupo `.family-links`), `docs/assets/lume-tv.webp` e `docs/assets/marginalia.svg`.
+- **Invariantes** — Mantidos os 33 destinos anteriores, os instaladores, a versão, o fluxo de pagamento e as chaves de tradução. Os dois nomes próprios permanecem na grafia oficial.
+- **Testes locais** — Conferência do HTML público após substituição do SHA prevista no workflow, 24 idiomas no Chromium em larguras de 320 a 1440 px, 23 dicionários de 455 entradas, checkout pt-BR e en.
+- **Reversão** — Reverter apenas o commit dos atalhos. Na base `faf8887` o site não tinha os dois arquivos de ícone e o grupo de links. Preservar mudanças posteriores e deixar o workflow verificar os instaladores.
+
 ### [2026-12-19] v8.0.11 (79) — Rádios do Rio Grande do Norte
 - **Tag e branch** — `v8.0.11`, `release/8.0.11` sobre `38f5064`. Site em `main` sobre `27ff1f0`.
 - **Plataformas** — iOS, Android, Android TV, Fire Stick, Windows x86/x64 atuais e Legacy, site.

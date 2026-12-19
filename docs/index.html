@@ -5,7 +5,34 @@
 <link rel="preload" as="font" href="fonts/inter.woff2" type="font/woff2" crossorigin="">
 
 <link rel="stylesheet" href="site.css"><link rel="stylesheet" href="idioma.css">
-<script>document.documentElement.setAttribute("data-translating","");setTimeout(()=>document.documentElement.removeAttribute("data-translating"),2000)</script><script defer src="idioma.js"></script></head>
+<script>document.documentElement.setAttribute("data-translating","");setTimeout(()=>document.documentElement.removeAttribute("data-translating"),2000)</script><script defer src="idioma.js"></script>
+<style>
+    .family-links { display:flex; align-items:center; flex:none; gap:3px; }
+    .family-link { display:grid; place-items:center; width:40px; height:40px; border-radius:12px; }
+    .family-link img { display:block; width:32px; height:32px; border-radius:23%; box-shadow:0 0 0 1px #ffffff35, 0 2px 6px #0003; }
+    .family-link:hover, .family-link:focus-visible { background:#ffffff1a; outline:1px solid #ffffff80; }
+    @media(min-width:901px) and (max-width:1100px) {
+      .topo .faixa, .topo nav { gap:12px; }
+      .topo nav { font-size:13px; }
+      .topo .marca { white-space:nowrap; }
+      .topo .nav__actions { gap:6px; }
+      .topo .botao.pequeno svg { display:none; }
+    }
+    @media(max-width:500px) {
+      .topo .faixa, .topo .nav__actions { gap:5px; }
+      .topo .family-links { gap:0; }
+      .topo .locale8 span { display:none!important; }
+      .topo .locale8 { padding:8px; }
+      .topo .botao.pequeno svg { display:none; }
+    }
+    @media(max-width:389px) {
+      .topo .faixa { width:96%; }
+      .topo .marca { font-size:15px; gap:4px; }
+      .topo .family-link { width:36px; }
+      .topo .family-link img { width:29px; height:29px; }
+    }
+</style>
+</head>
 <body id="topo">
 <svg style="display:none" xmlns="http://www.w3.org/2000/svg"><symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"></path></symbol><symbol id="forward" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"></path></symbol><symbol id="playicon" viewBox="0 0 24 24"><path fill="currentColor" d="m7 4 12 8-12 8Z"></path></symbol><symbol id="pauseicon" viewBox="0 0 24 24"><path stroke-width="3" d="M8 5v14m8-14v14"></path></symbol></svg>
 <a class="skip8" href="#conteudo">Ir ao conteúdo</a>
@@ -13,7 +40,11 @@
 <header class="topo" id="cabecalho"><div class="faixa">
 <a class="marca" href="#topo"><img src="assets/note.svg" alt="">Lume Music</a>
 <nav aria-label="Principal"><a href="#palcos">Palcos</a><a href="#novidades">Novidades</a><a href="#telas-grandes">TV e PC</a><a href="#vitalicio">Vitalício</a><a href="guia.html#instalar">Ajuda</a></nav>
-<div class="nav__actions"><a class="botao vidro pequeno" href="#baixar">Baixar <svg><use href="#down"></use></svg></a></div>
+<div class="nav__actions">
+<div class="family-links" translate="no">
+  <a class="family-link" href="https://lume-tv-be0.pages.dev/" title="Lume TV Player" target="_blank" rel="noopener"><img src="assets/lume-tv.webp" alt="Lume TV Player" width="32" height="32"></a>
+  <a class="family-link" href="https://marginalia-livros.adrianoalmeida17.workers.dev/" title="Marginália" target="_blank" rel="noopener"><img src="assets/marginalia.svg" alt="Marginália" width="32" height="32"></a>
+</div><a class="botao vidro pequeno" href="#baixar">Baixar <svg><use href="#down"></use></svg></a></div>
 </div></header>
 
 <main id="conteudo">
