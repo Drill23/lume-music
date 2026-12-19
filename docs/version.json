@@ -1,35 +1,35 @@
 {
-  "versionName": "8.0.10",
-  "build": 78,
+  "versionName": "8.0.11",
+  "build": 79,
   "mandatory": false,
-  "notes": "Em Ajustes, escolha um dos dez estilos do player. A escolha vale para músicas, importações, rádio e podcasts. Atualize seus aparelhos e abra o app no celular para sincronizar o estilo pelo Lume Link.",
+  "notes": "11 novas rádios no Rio Grande do Norte. Em Rádios ao vivo, abra Brasil e escolha Rio Grande do Norte (RN). Instale por cima, sem desinstalar, para preservar sua biblioteca, seus favoritos e os ajustes.",
   "android": {
-    "build": 78,
-    "versionName": "8.0.10",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.10/Lume-Music-Android.apk",
-    "notes": "Em Ajustes, escolha um dos dez estilos do player. A escolha vale para músicas, importações, rádio e podcasts. Atualize seus aparelhos e abra o app no celular para sincronizar o estilo pelo Lume Link.",
+    "build": 79,
+    "versionName": "8.0.11",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.11/Lume-Music-Android.apk",
+    "notes": "11 novas rádios no Rio Grande do Norte. Em Rádios ao vivo, abra Brasil e escolha Rio Grande do Norte (RN). Instale por cima, sem desinstalar, para preservar sua biblioteca, seus favoritos e os ajustes.",
     "mandatory": false
   },
   "ios": {
-    "build": 78,
-    "versionName": "8.0.10",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.10/Lume-Music-iPhone.ipa",
-    "notes": "Em Ajustes, escolha um dos dez estilos do player. A escolha vale para músicas, importações, rádio e podcasts. Atualize seus aparelhos e abra o app no celular para sincronizar o estilo pelo Lume Link.",
+    "build": 79,
+    "versionName": "8.0.11",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.11/Lume-Music-iPhone.ipa",
+    "notes": "11 novas rádios no Rio Grande do Norte. Em Rádios ao vivo, abra Brasil e escolha Rio Grande do Norte (RN). Instale por cima, sem desinstalar, para preservar sua biblioteca, seus favoritos e os ajustes.",
     "mandatory": false
   },
   "windows": {
-    "build": 78,
-    "versionName": "8.0.10",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.10/Lume-Music-Windows-Instalador.exe",
-    "notes": "Em Ajustes, escolha um dos dez estilos do player. A escolha vale para músicas, importações, rádio e podcasts. Atualize seus aparelhos e abra o app no celular para sincronizar o estilo pelo Lume Link.",
+    "build": 79,
+    "versionName": "8.0.11",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.11/Lume-Music-Windows-Instalador.exe",
+    "notes": "11 novas rádios no Rio Grande do Norte. Em Rádios ao vivo, abra Brasil e escolha Rio Grande do Norte (RN). Instale por cima, sem desinstalar, para preservar sua biblioteca, seus favoritos e os ajustes.",
     "mandatory": false
   },
   "firestick": {
-    "versionName": "8.0.10",
-    "build": 78,
+    "versionName": "8.0.11",
+    "build": 79,
     "mandatory": false,
-    "notes": "Em Ajustes, escolha um dos dez estilos do player. A escolha vale para músicas, importações, rádio e podcasts. Atualize seus aparelhos e abra o app no celular para sincronizar o estilo pelo Lume Link.",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.10/Lume-Music-FireStick.apk"
+    "notes": "11 novas rádios no Rio Grande do Norte. Em Rádios ao vivo, abra Brasil e escolha Rio Grande do Norte (RN). Instale por cima, sem desinstalar, para preservar sua biblioteca, seus favoritos e os ajustes.",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.11/Lume-Music-FireStick.apk"
   },
   "androidTest": {
     "versionName": "8.0.4",

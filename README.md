@@ -2,7 +2,7 @@
 
 **Site:** https://lume-music-enq.pages.dev/ (espelho: https://drill23.github.io/lume-music/)
 
-**Downloads (v8.0.10 · Build 78)** · [iPhone 8.0.10 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.0.10/Lume-Music-iPhone.ipa) · [Android 8.0.10 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.10/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.0.10 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.10/Lume-Music-FireStick.apk) · [Windows 8.0.10 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.0.10/Lume-Music-Windows-Instalador.exe)
+**Downloads (v8.0.11 · Build 79)** · [iPhone 8.0.11 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.0.11/Lume-Music-iPhone.ipa) · [Android 8.0.11 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.11/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.0.11 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.11/Lume-Music-FireStick.apk) · [Windows 8.0.11 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.0.11/Lume-Music-Windows-Instalador.exe)
 
 Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass), **Android e Fire Stick / Android TV** (Kotlin + Jetpack Compose + Media3, pasta `android/`) e **Windows** (Go + WebView2, pasta `windows/`), com 10 Palcos interativos, DSP real, importação ilimitada de playlists e sincronia bidirecional Lume Link.
 
@@ -18,6 +18,21 @@ Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass
 - **[`REGRAS-RECOMENDACAO.md`](./REGRAS-RECOMENDACAO.md)** — As 6 regras permanentes de fila "A seguir", separação de sub-ritmos e firewall de gênero/anime.
 
 ---
+
+## Novidades da versão 8.0.11 (Build 79)
+
+**11 rádios do Rio Grande do Norte** no iPhone, Android, Android TV, Fire Stick e Windows.
+
+Em **Rádios ao vivo → Brasil → Rio Grande do Norte (RN)**, encontre as emissoras por cidade.
+
+- **Natal** — 98 FM (98,9), 96 FM (96,7), 97 FM (97,9), 95 Mais FM (95,9), Mix FM (103,9) e 104 FM (104,7).
+- **Parnamirim** — Parnamirim FM (87,7).
+- **Goianinha** — Goianinha FM (87,9).
+- **São José de Mipibu** — Olho D’Água FM (87,9).
+- **Canguaretama** — Manguezal FM (104,9).
+- **Pipa, Tibau do Sul** — Pipa Way (online).
+
+A lista regional está incluída no aplicativo. É preciso internet para ouvir. Atualize por cima da versão atual para manter a biblioteca, os favoritos e os ajustes.
 
 ## Novidades da versão 8.0.10 (Build 78)
 

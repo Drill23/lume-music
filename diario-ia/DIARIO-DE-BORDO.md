@@ -2,16 +2,7 @@
 
 > **Propósito:** Registrar cronologicamente **toda alteração feita no Lume Music** (iOS, Android, Fire Stick/TV, Windows, Site e Painel), explicando **como funcionava antes**, **como funciona agora**, **por que foi feito assim**, **quais testes comprovaram** e **como reverter rapidamente** sem precisar adivinhar nada.
 >
-> **Para IAs futuras:** Ao concluir qualquer alteração, adicione uma nova entrada no **TOPO** da seção `## Entradas do Diário
-
-### [2026-12-19] v8.0.10 (78) — Estilo padrão por conta
-
-- **Antes** — O ajuste clássico oferecia três opções independentes do Studio. A TV entrava em Álbum mesmo com Vinil selecionado. A conta não compartilhava esse ajuste.
-- **Agora** — Dez opções em Ajustes para qualquer origem, inclusive importação, rádio e podcast. O estilo salvo prevalece ao trocar de faixa. A TV abre diretamente o palco escolhido. A edição mais recente é propagada por Lume Link e pelo painel v37.
-- **Arquivos** — LibraryStore, SettingsView, Studio, LumeLinkService, LumeMusicApp e CarModeView no iOS. LibraryStore, SettingsScreens, TvBrowseScreens, Studio, CarModeScreen, MainActivity e LumeLink no Android. stage.go, linksync.go, main.go, web/app.js, master.js e studio.html no Windows. No painel, biblioteca.js e migração aditiva 0009. Áudio, fila, acesso, biblioteca, pedidos e chaves de assinatura preservados.
-- **Testes** — 138 do painel, 237 aprovados e 1 ignorado na suíte Android, builds celular e TV, Go, 8 testes do Studio, 4 no simulador iOS, 10 palcos em Canvas e WebGL, 24 idiomas, 2 de checkout e check-downloads.py. A WebView do teste iOS precisa estar em janela. No teste de movimento reduzido, aguardar os dois callbacks do modo cinema antes da medição. Falta validar visualmente em aparelhos físicos vinculados.
-- **Reversão** — Para reverter a distribuição, restaurar os arquivos rastreados de docs e README.md da main b155038 e marcar v8.0.9 como Latest. Para uma correção instalável por cima, recompilar a base 9db8930 com build superior a 78. Se necessário republicar o Worker v36 mantendo as tabelas aditivas e todas as contas.
-` seguindo o template abaixo, e mantenha este arquivo sincronizado entre `release/*` e `main`.
+> **Para IAs futuras:** Ao concluir qualquer alteração, adicione uma nova entrada no **TOPO** da seção `## Entradas do Diário` seguindo o template abaixo, e mantenha este arquivo sincronizado entre `release/*` e `main`.
 
 ---
 
@@ -32,6 +23,15 @@
 ---
 
 ## Entradas do Diário
+
+### [2026-12-19] v8.0.11 (79) — Rádios do Rio Grande do Norte
+- **Tag e branch** — `v8.0.11`, `release/8.0.11` sobre `38f5064`. Site em `main` sobre `27ff1f0`.
+- **Plataformas** — iOS, Android, Android TV, Fire Stick, Windows x86/x64 atuais e Legacy, site.
+- **Pedido e situação anterior** — As 11 emissoras do RN dependiam dos resultados do diretório externo, sem seleção por estado.
+- **Agora** — `windows/style/radios-rn.json` é compartilhado pelo bundle do iOS, assets Android e go:embed. `WorldRadioView.swift`, `LumeApp.kt`, `WorldRadioScreen.kt`, `windows/potiguar.go`, `main.go` e `web/app.js` oferecem Brasil → Rio Grande do Norte (RN) direto no app. Na busca móvel, 95,0 e 97,0 também encontram 95 Mais (95,9) e 97 FM (97,9) de Natal. Olho D’Água é de São José de Mipibu. Atualizados manifesto, downloads e textos do site.
+- **Preservado** — Diretório, favoritos e IDs existentes, ajustes de palco, fila, credenciais, assinaturas, biblioteca e painel. Sem migração.
+- **Testes** — FFmpeg, reprodução das 11 no AVPlayer em simulador e no Chrome pelo serviço Go no Mac, quatro testes iOS com xcodebuild, testes Gradle e builds dos dois APKs, `go test ./...`, oito testes do Studio, dois do checkout, catálogo idêntico no IPA, APKs e quatro ZIPs, SHA-256 e `scripts/check-downloads.py`. Sem reprodução em dispositivos físicos.
+- **Reversão** — Restaurar docs, README e diário da main `27ff1f0` e marcar v8.0.10 como Latest. Para instalar sobre o build 79, recompilar a fonte `38f5064` com número superior e republicar.
 
 ### [2026-12-19] v8.0.10 (78) — Estilo padrão por conta
 
