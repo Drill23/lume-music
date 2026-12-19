@@ -233,6 +233,8 @@ As playlists usam a edição mais recente por ID e lápides de exclusão. Curtid
 
 ## 11. Pipeline de Build, Assinatura, Verificação e Publicação
 
+O grupo `.family-links` em `docs/index.html` abre os sites do Lume TV Player e do Marginália. Os ícones são internos a `docs/assets/`. O seletor de idiomas continua sendo inserido antes do botão de download. Esses atalhos externos são independentes do checkout e das URLs dos instaladores.
+
 ### Versões & Arquivos que devem andar juntos em toda release (`vX.Y.Z` / build `N`)
 1. **iOS**: `project.yml` (`MARKETING_VERSION` e `CURRENT_PROJECT_VERSION` em `LumeMusic` e `LumeWidget`), depois `xcodegen generate` e `scripts/build-ipa.sh` -> gera `outputs/X.Y.Z/ios/Lume-Music-X.Y.Z-Claude.ipa` (renomear/publicar como `Lume-Music-iPhone.ipa`).
 2. **Android Celular**: `android/app/build.gradle.kts` (`versionCode`, `versionName`), rodar `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew assembleRelease` -> `Lume-Music-Android.apk`.
