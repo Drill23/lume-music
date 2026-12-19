@@ -238,6 +238,12 @@ actor RadioBrowserService {
   private var cachedCountryGenres: [String: [RadioGenreOption]] = [:]
 
   /// Emissoras curadas (inclui emissoras regionais pedidas que não constam no índice padrão).
+  static let potiguar: [RadioStation] = {
+    guard let url = Bundle.main.url(forResource: "radios-rn", withExtension: "json"),
+          let data = try? Data(contentsOf: url) else { return [] }
+    return (try? JSONDecoder().decode([RadioStation].self, from: data)) ?? []
+  }()
+
   static let curatedStations: [RadioStation] = [
     RadioStation(
       id: "curated_98fm_prudente",
@@ -301,6 +307,7 @@ actor RadioBrowserService {
 
   static let brazilGenres: [RadioGenreOption] = [
     .init(id: "", label: N("Todos os gêneros")),
+    .init(id: "br-rn", label: "Rio Grande do Norte (RN)", isLocalizedKey: false),
     .init(id: "pop", label: N("Pop")),
     .init(id: "rock", label: N("Rock")),
     .init(id: "sertanejo", label: N("Sertanejo")),
@@ -445,6 +452,19 @@ actor RadioBrowserService {
     // 1. Emissoras curadas que batem com filtro/busca
     let curatedMatches = matchingCurated(countryCode: isAllCountries ? "" : countryCode, tag: tag, query: q)
 
+    // Regional selection is bundled, independent of directory availability.
+    let regional = Self.potiguar.filter { station in
+      guard tag == "br-rn" || !q.isEmpty || (countryCode == "BR" && tag.isEmpty) else { return false }
+      guard !q.isEmpty else { return true }
+      let normalized = { (s: String) in self.fold(s).replacingOccurrences(of: ",", with: ".")
+        .replacingOccurrences(of: "’", with: "").replacingOccurrences(of: "'", with: "") }
+      var hay = normalized([station.name,station.state,station.country,station.tags,"Rio Grande do Norte RN rádio"].joined(separator:" "))
+      if station.id == "curated_rn_natal_959" { hay += " 95.0" }
+      if station.id == "curated_rn_natal_979" { hay += " 97.0" }
+      return normalized(q).split(separator:" ").allSatisfy { hay.contains($0) }
+    }
+    if tag == "br-rn" || ["rn","rio grande do norte"].contains(fold(q)) { return regional }
+
     // 2. Busca principal no Radio Browser (HTTP + HTTPS — 100% do banco)
     async let primaryRB = queryRadioBrowser(
       countryCode: isAllCountries ? "" : countryCode,
@@ -482,7 +502,7 @@ actor RadioBrowserService {
       collected += await tuneInTask
     }
 
-    return deduplicate(collected)
+    return deduplicate(q.isEmpty ? collected + regional : regional + collected)
   }
 
   /// Resolve uma rádio do TuneIn (tunein:sXXXXX) para a URL direta de áudio (.mp3/.aac/.m3u8).

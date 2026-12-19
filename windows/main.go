@@ -42,8 +42,8 @@ var webFS embed.FS
 var embeddedCACerts []byte
 
 const (
-	appVersion            = "8.0.10"
-	appBuild              = 78
+	appVersion            = "8.0.11"
+	appBuild              = 79
 	panelAPIBase          = "https://lume-music-painel.adriano-s-almeida.chatgpt.site"
 	streamConfigBuiltDate = "2026-12-09T00:00:00Z"
 )
@@ -2367,6 +2367,10 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			country = "BR"
 		}
 		tag := r.URL.Query().Get("tag")
+		if country == "BR" && tag == "br-rn" {
+			writeJSON(w, withPotiguar(nil, country, tag))
+			return
+		}
 		u := fmt.Sprintf("https://de1.api.radio-browser.info/json/stations/search?countrycode=%s&hidebroken=true&order=clickcount&reverse=true&limit=36", url.QueryEscape(country))
 		if tag != "" {
 			u += "&tag=" + url.QueryEscape(tag)
@@ -2375,13 +2379,13 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		req.Header.Set("User-Agent", "LumeMusic/"+appVersion+" (Windows)")
 		resp, err := a.httpClient.Do(req)
 		if err != nil {
-			writeJSON(w, []any{})
+			writeJSON(w, withPotiguar([]map[string]any{}, country, tag))
 			return
 		}
 		defer resp.Body.Close()
 		var stations []map[string]any
 		_ = json.NewDecoder(resp.Body).Decode(&stations)
-		writeJSON(w, stations)
+		writeJSON(w, withPotiguar(stations, country, tag))
 	})
 
 	// Podcasts (Apple Podcasts Search + RSS Episodes)

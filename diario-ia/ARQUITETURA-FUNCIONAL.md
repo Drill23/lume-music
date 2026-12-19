@@ -4,7 +4,7 @@
 >
 > **Regra para IAs:** Antes de adicionar um recurso ou corrigir um bug, localize o subsistema abaixo, leia seus **Invariantes Críticos** e preserve tudo o que já funciona. Depois de alterar qualquer comportamento, atualize a seção correspondente aqui e registre uma entrada em [`diario-ia/DIARIO-DE-BORDO.md`](./DIARIO-DE-BORDO.md).
 
-**Versão de referência documentada** — `8.0.10` (build `78`) sobre a `8.0.9` (build `77`).
+**Versão de referência documentada** — `8.0.11` (build `79`) sobre a `8.0.10` (build `78`).
 
 ---
 
@@ -219,6 +219,8 @@ As playlists usam a edição mais recente por ID e lápides de exclusão. Curtid
 ### Como funciona hoje
 - **Explorar & Paradas**: `ChartsService`, `CatalogExplorerService`, `RegionService` (18 países, 20 gêneros), `windows/explore.go`.
 - **Rádio Mundial**: `WorldRadioView.swift` / `WorldRadioScreen.kt` / `/api/radios` (diretório aberto Radio Browser com metadados ICY ao vivo `liveRadioNowPlaying`).
+  - **Brasil → Rio Grande do Norte (RN)** — O filtro `br-rn` lê 11 entradas de `windows/style/radios-rn.json` sem consultar o diretório. O áudio continua dependendo da internet. Preservar os IDs `curated_rn_*` ao atualizar URLs. A lista geral do Brasil combina o diretório com o catálogo local.
+  - **Integração** — `WorldRadioView.swift` usa o recurso de `project.yml`. `LumeApp.kt` carrega o mesmo JSON nos assets para `WorldRadioScreen.kt` no celular e na TV. No Windows, `web/app.js` envia o filtro a `/api/radios` e `withPotiguar` usa o JSON incorporado em `potiguar.go`. Validar o catálogo nos testes Potiguar das três bases e conferir o áudio ao trocar uma URL.
 - **Podcasts**: `PodcastsView.swift` / `PodcastsScreen.kt` / `/api/podcasts` (parser RSS XML).
 - **Scrobble**: `ListenBrainzService.swift` / `ListenBrainz.kt` (regra: scrobble após 50% ou 240 s ouvidos; ex.: faixa de 200 s exige ≥100 s).
 - **Widget**: `LumeWidget/` (iOS App Group `group.com.adriano.lumemusic` + `WidgetBridge.swift`), `widget/LumeWidget.kt` (Android).

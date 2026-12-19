@@ -24,6 +24,11 @@ class LumeApp : Application(), SingletonImageLoader.Factory {
         com.adriano.lumemusic.i18n.Lang.init(this)
         com.adriano.lumemusic.engine.RegionService.init(this)
         DiscNet.cacheDir = cacheDir
+        runCatching {
+            assets.open("radios-rn.json").bufferedReader().use {
+                com.adriano.lumemusic.ui.screens.RadioBrowserService.loadRegional(it.readText())
+            }
+        }.onFailure { android.util.Log.w("LumeRadio", "Catálogo regional indisponível", it) }
         val isTv = com.adriano.lumemusic.link.LumeLink.isTvDevice(this)
         com.adriano.lumemusic.engine.DiscoveryService.isTv = isTv
         com.adriano.lumemusic.ui.stage.StageTextures.init(this)

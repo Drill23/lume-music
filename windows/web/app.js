@@ -1,8 +1,8 @@
-// Lume Music · Computador 8.0.10 — interface "Prisma" (Claude), motor HyperCore (Gemini)
+// Lume Music · Computador 8.0.11 — interface "Prisma" (Claude), motor HyperCore (Gemini)
 'use strict';
 
-const APP_VERSION = '8.0.10';
-const APP_BUILD = 78;
+const APP_VERSION = '8.0.11';
+const APP_BUILD = 79;
 const tr = (...args) => LocaleUI.tr(...args);
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -1379,17 +1379,18 @@ VIEWS.artist = async (el, p, c) => {
 
 VIEWS.radios = async (el, p, c) => {
   const cc = (p.c || region()).toUpperCase(), tag = p.tag || '';
+  const tags = cc === 'BR' ? [RADIO_TAGS[0], ['br-rn', 'Rio Grande do Norte (RN)'], ...RADIO_TAGS.slice(1)] : RADIO_TAGS;
   const ccs = [['BR', 'Brasil'], ['PT', 'Portugal'], ['US', 'EUA'], ['GB', 'Reino Unido'], ['ES', 'Espanha'], ['MX', 'México'], ['AR', 'Argentina'], ['FR', 'França']];
   el.innerHTML = `<div class="page-head"><div><h1 class="page-title">Rádios ao vivo</h1><div class="page-sub">Estações do mundo inteiro, tocando agora</div></div></div>
     <div class="toolbar"><div class="chips">${ccs.map(([k, l]) => `<button class="chip${k === cc ? ' on' : ''}" data-cc="${k}">${l}</button>`).join('')}</div></div>
-    <div class="toolbar"><div class="chips">${RADIO_TAGS.map(([k, l]) => `<button class="chip${k === tag ? ' on' : ''}" data-tag="${k}">${l}</button>`).join('')}</div></div>
+    <div class="toolbar"><div class="chips">${tags.map(([k, l]) => `<button class="chip${k === tag ? ' on' : ''}" data-tag="${k}">${l}</button>`).join('')}</div></div>
     <div id="radList" class="station-grid">${Array.from({ length: 12 }, () => '<div class="sk" style="height:72px;border-radius:14px"></div>').join('')}</div>`;
-  $$('[data-cc]').forEach(b => b.onclick = () => go('radios', { c: b.dataset.cc, tag }, true));
+  $$('[data-cc]').forEach(b => b.onclick = () => go('radios', { c: b.dataset.cc, tag: tag === 'br-rn' ? '' : tag }, true));
   $$('[data-tag]').forEach(b => b.onclick = () => go('radios', { c: cc, tag: b.dataset.tag }, true));
   const st = await getJSON(`/api/radios?country=${cc}${tag ? '&tag=' + encodeURIComponent(tag) : ''}`, []);
   if (!c.alive()) return;
   const tracks = (st || []).filter(s => s.url_resolved).map(s => ({
-    id: 'rad_' + (s.stationuuid || s.name), title: String(s.name || 'Rádio').trim(), artist: String(s.tags || 'Ao vivo').split(',').slice(0, 3).join(' · ') || 'Ao vivo',
+    id: 'rad_' + (s.stationuuid || s.name), title: String(s.name || 'Rádio').trim(), artist: String(s.stationuuid || '').startsWith('curated_rn_') ? s.state : String(s.tags || 'Ao vivo').split(',').slice(0, 3).join(' · ') || 'Ao vivo',
     album: s.state || '', artworkURL: s.favicon || '', videoId: 'radio:' + s.url_resolved, sourceService: 'Radio', duration: 0,
   }));
   if (!tracks.length) { $('#radList').outerHTML = '<div class="empty"><strong>Nenhuma estação encontrada</strong>Tente outro país ou estilo.</div>'; return; }

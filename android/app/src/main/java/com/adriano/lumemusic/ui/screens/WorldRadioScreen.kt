@@ -83,10 +83,11 @@ import java.util.Locale
 
 // MARK: - 6.2 · Rádios Ao Vivo (Mundial via Radio Browser + TuneIn OPML + ICY/ID3 Ao Vivo)
 
+@kotlinx.serialization.Serializable
 data class RadioStation(
     val id: String,
     val name: String,
-    val streamUrl: String,
+    @kotlinx.serialization.SerialName("streamURL") val streamUrl: String,
     val favicon: String,
     val country: String,
     val countryCode: String,
@@ -222,6 +223,26 @@ object RadioBrowserService {
     private val cachedCountryGenres = HashMap<String, List<RadioGenreOption>>()
 
     /** Emissoras curadas (inclui emissoras regionais pedidas que não constam no índice padrão). */
+    private var potiguar = emptyList<RadioStation>()
+    internal fun loadRegional(json: String) {
+        potiguar = com.adriano.lumemusic.engine.LumeJson.decodeFromString<List<RadioStation>>(json)
+    }
+
+    private fun regionalFilter(raw: String): List<RadioStation> {
+        fun normalize(s: String) = foldText(s).replace(',', '.').replace("’", "").replace("'", "")
+        val words = normalize(raw).split(' ').filter { it.isNotEmpty() }
+        if (words.isEmpty()) return potiguar
+        return potiguar.filter { st ->
+            val alias = when(st.id) {
+                "curated_rn_natal_959" -> "95.0"
+                "curated_rn_natal_979" -> "97.0"
+                else -> ""
+            }
+            val hay = normalize("${st.name} ${st.state} ${st.country} ${st.tags} Rio Grande do Norte RN rádio $alias")
+            words.all { it in hay }
+        }
+    }
+
     val curatedStations = listOf(
         RadioStation(
             id = "curated_98fm_prudente",
@@ -282,6 +303,7 @@ object RadioBrowserService {
 
     val brazilGenres = listOf(
         RadioGenreOption("", N("Todos os gêneros")),
+        RadioGenreOption("br-rn", "Rio Grande do Norte (RN)", false),
         RadioGenreOption("pop", N("Pop")),
         RadioGenreOption("rock", N("Rock")),
         RadioGenreOption("sertanejo", N("Sertanejo")),
@@ -564,6 +586,9 @@ object RadioBrowserService {
                 val isAll = countryCode.isEmpty() || countryCode == "ALL" || countryCode == "WORLD"
                 val cc = if (isAll) "" else countryCode
 
+                if (tag == "br-rn" || foldText(q) in listOf("rn","rio grande do norte")) {
+                    return@coroutineScope regionalFilter(q)
+                }
                 val curated = matchingCurated(cc, tag, q)
                 val primaryDef = async { queryRadioBrowser(cc, tag, q, limit = limit, hideBroken = true) }
                 val tuneInDef = async { if (q.length >= 2) searchTuneIn(q) else emptyList() }
@@ -588,7 +613,11 @@ object RadioBrowserService {
                     collected += tuneInDef.await()
                 }
 
-                deduplicate(collected)
+                when {
+                    q.isNotEmpty() -> deduplicate(regionalFilter(q) + collected)
+                    cc == "BR" && tag.isEmpty() -> deduplicate(collected + potiguar)
+                    else -> deduplicate(collected)
+                }
             }
         }
 
