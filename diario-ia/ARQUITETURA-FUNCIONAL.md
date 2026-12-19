@@ -4,7 +4,7 @@
 >
 > **Regra para IAs:** Antes de adicionar um recurso ou corrigir um bug, localize o subsistema abaixo, leia seus **Invariantes Críticos** e preserve tudo o que já funciona. Depois de alterar qualquer comportamento, atualize a seção correspondente aqui e registre uma entrada em [`diario-ia/DIARIO-DE-BORDO.md`](./DIARIO-DE-BORDO.md).
 
-**Versão de referência documentada** — `8.0.11` (build `79`) sobre a `8.0.10` (build `78`).
+**Versão de referência documentada** — `8.0.12` (build `80`) sobre a `8.0.11` (build `79`).
 
 ---
 
@@ -73,6 +73,12 @@
 ---
 
 ## 3. Rádio Inteligente, Fila "A seguir", Lume DNA (Radar) e Sub-Ritmos
+
+### Ações de faixa na versão 8.0.12
+
+- `App/TrackSwipe.swift` usa reconhecimento horizontal no iOS. `ui/TrackSwipe.kt` usa Compose no Android, OK longo ou Menu no controle e seletor de playlists com foco. Nos carrosséis, o texto responde ao gesto e a capa continua permitindo rolagem. Windows usa Pointer Events em `web/app.js`. A fila do Studio envia `queueNext` e `queueList` junto com os índices e a revisão aos três clientes. O controle de arrastar para reordenar continua disponível. A remoção agora tem controle próprio.
+- `playNextInQueue` move uma faixa sem repetir o mesmo ID, mantém a faixa atual e a ordem relativa das demais, inclusive no aleatório. A esquerda só abre o seletor. Cancelar não grava nada. Não aplicar a rádios ao vivo.
+
 
 ### Como funciona hoje
 - **Arquivos-chave**:
@@ -175,6 +181,13 @@ Ajustes oferece os dez modos de Studio. O campo opcional stage contém mode e at
 ---
 
 ## 8. Persistência da Biblioteca, Backup em Nuvem e Lume Link (Celular ↔ TV / Windows)
+
+### Sincronização de ações de faixa
+
+- `LumeLinkService.swift`, `LumeLink.kt`, `windows/actions.go` e `windows/web/app.js` usam POST `/api/library/actions`. A sessão do celular registra os resumos das credenciais de ações dos receptores vinculados. É necessário abrir o celular atualizado com internet. A credencial de ações é independente da de palco. O painel verifica conta e revogação. A migração aditiva `0010_track_actions` criou `action_peers` e `track_actions`.
+- O cliente envia um evento com UUID, origem, instante, faixa e, para adição, ID e nome da playlist escolhida. O receptor avança o cursor por conta, ignora a própria origem e não retransmite eventos recebidos. Com internet, o envio ocorre ao editar, e há consultas a cada dez segundos com o app ativo. A fila guarda pedidos por 30 minutos no serviço. Adições ficam disponíveis por 30 dias. O reenvio usa o mesmo ID. A fila recebida não inicia áudio sozinha. Arquivos privados do aparelho não viajam pelo serviço.
+- Uma adição parcial não deve substituir um catálogo completo. Uma playlist desconhecida começa com revisão baixa até receber o conteúdo integral pelo Lume Link. Respeitar exclusões e edições mais recentes. A transferência completa de biblioteca e o backup existentes continuam separados.
+
 
 ### Sincronização de palco na versão 8.0.10 (78)
 

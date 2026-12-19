@@ -2,7 +2,7 @@
 
 **Site:** https://lume-music-enq.pages.dev/ (espelho: https://drill23.github.io/lume-music/)
 
-**Downloads (v8.0.11 · Build 79)** · [iPhone 8.0.11 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.0.11/Lume-Music-iPhone.ipa) · [Android 8.0.11 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.11/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.0.11 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.11/Lume-Music-FireStick.apk) · [Windows 8.0.11 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.0.11/Lume-Music-Windows-Instalador.exe)
+**Downloads (v8.0.12 · Build 80)** · [iPhone 8.0.12 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.0.12/Lume-Music-iPhone.ipa) · [Android 8.0.12 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.12/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.0.12 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.12/Lume-Music-FireStick.apk) · [Windows 8.0.12 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.0.12/Lume-Music-Windows-Instalador.exe)
 
 Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass), **Android e Fire Stick / Android TV** (Kotlin + Jetpack Compose + Media3, pasta `android/`) e **Windows** (Go + WebView2, pasta `windows/`), com 10 Palcos interativos, DSP real, importação ilimitada de playlists e sincronia bidirecional Lume Link.
 
@@ -18,6 +18,19 @@ Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass
 - **[`REGRAS-RECOMENDACAO.md`](./REGRAS-RECOMENDACAO.md)** — As 6 regras permanentes de fila "A seguir", separação de sub-ritmos e firewall de gênero/anime.
 
 ---
+
+## Novidades da versão 8.0.12 (Build 80)
+
+**Escolha a próxima música ou salve em uma playlist** sem sair da lista.
+
+- No iPhone e no Android, deslize a música para a direita para tocar a seguir. Deslize para a esquerda e escolha uma das suas playlists. Nos carrosséis, use o título da faixa.
+- No Windows, arraste a faixa com o mouse ou use o menu. O seletor mostra todas as playlists.
+- No Android TV e Fire Stick, segure OK e solte sobre uma música, ou pressione Menu. Escolha a ação com o controle.
+- A fila mantém a música atual, mesmo no aleatório. A programação das rádios ao vivo fica de fora.
+
+Atualize os aparelhos vinculados, inclusive o celular, e abra o Lume Music com internet para sincronizar as ações. A sincronização envia a escolha da próxima faixa e a adição à playlist. Arquivos privados do aparelho continuam locais. A próxima faixa expira na sincronização após 30 minutos para evitar tocar pedidos antigos.
+
+Instale sobre a versão atual, sem desinstalar.
 
 ## Novidades da versão 8.0.11 (Build 79)
 
