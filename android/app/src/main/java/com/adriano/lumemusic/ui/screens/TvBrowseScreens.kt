@@ -585,12 +585,13 @@ internal fun TvNowPlayingScreen(
         }
         return
     }
-    // Álbum keeps the lightweight native path. All other defaults use the shared renderer.
+    // Native modes should not pay for a WebView launch or display a different
+    // cover while it loads. The Palcos button still opens the full Studio.
     val choice = LibraryStore.stage
-    val useStudio = choice != null && choice.mode != 13
-    var studio by remember(choice) { mutableStateOf(initialPalcos || useStudio) }
-    var openScenes by remember { mutableStateOf(initialPalcos) }
-    var classic by remember(choice) { mutableStateOf(false) }
+    val route = tvPlayerRoute(choice?.mode)
+    var studio by remember(choice) { mutableStateOf(initialPalcos || route == TvPlayerRoute.STUDIO) }
+    var openScenes by remember(choice) { mutableStateOf(initialPalcos) }
+    var classic by remember(choice) { mutableStateOf(route == TvPlayerRoute.NATIVE) }
     LaunchedEffect(initialPalcos) {
         if (initialPalcos) {
             studio = true
@@ -600,14 +601,17 @@ internal fun TvNowPlayingScreen(
         }
     }
     if (studio) {
-        StudioPlayer(true, { if (useStudio) onBack() else { studio = false; openScenes = false } }, { studio = false; openScenes = false; classic = true }, openScenes = openScenes)
+        StudioPlayer(true, {
+            if (route == TvPlayerRoute.STUDIO) onBack()
+            else { studio = false; openScenes = false; classic = route == TvPlayerRoute.NATIVE }
+        }, { studio = false; openScenes = false; classic = true }, openScenes = openScenes)
         return
     }
     if (!classic) {
         TvAlbumPlayer(tr, nav, onBack, onOpenArtist, { showScenes -> openScenes = showScenes; studio = true }, { classic = true })
         return
     }
-    BackHandler { if (useStudio) onBack() else classic = false }
+    BackHandler { if (route != TvPlayerRoute.ALBUM) onBack() else classic = false }
     val art = AudioPlayer.currentArtwork.ifBlank { tr.artworkURL }
     var stage by remember(choice,tr.id) { mutableStateOf(choice?.classic() ?: AppModel.playerStyle) }
     var showQueue by remember { mutableStateOf(false) }

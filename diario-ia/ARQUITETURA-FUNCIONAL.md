@@ -4,7 +4,7 @@
 >
 > **Regra para IAs:** Antes de adicionar um recurso ou corrigir um bug, localize o subsistema abaixo, leia seus **Invariantes Críticos** e preserve tudo o que já funciona. Depois de alterar qualquer comportamento, atualize a seção correspondente aqui e registre uma entrada em [`diario-ia/DIARIO-DE-BORDO.md`](./DIARIO-DE-BORDO.md).
 
-**Versão de referência documentada** — `8.0.13` (build `81`) sobre a `8.0.12` (build `80`).
+**Versão de referência documentada** — `8.0.14` (build `82`) sobre a `8.0.13` (build `81`).
 
 ---
 
@@ -135,6 +135,14 @@
 ---
 
 ## 5. Os 10 Palcos Interativos, Visualizadores, Modo Claro/Escuro, TV e Carro
+
+### Abertura do player na versão 8.0.14
+
+- Em Android TV, Fire Stick e TV Box, `TvPlayerRoute.kt` decide o destino antes da primeira composição de `TvNowPlayingScreen`. Sem preferência ou no modo 13, abre `TvAlbumPlayer`. Os modos 0, 1 e 3 abrem diretamente os respectivos componentes de `PlayerStages`, com letra, fila e controle remoto. Não inserir tela de capa antes do vinil ou da fita. A seleção de Palcos continua disponível e os modos 15 a 20 usam Studio.
+- O sinal `ready` do documento permite o envio inicial, mas não comprova o desenho. `window.lume` só confirma com `true` após receber a faixa, aplicar o modo e desenhar numa área com tamanho positivo. Enquanto a área ainda for nula, retorna `false` e permite nova medição, preservando o pedido de abrir Palcos. Evitar depender de `replaceChildren` para iniciar ou limpar uma lista em WebViews antigas.
+- `Studio.kt` espera o retorno positivo e `postVisualStateCallback`. `Studio.swift` só retira o indicador após a confirmação. Em `windows/web/master.js` a janela atual continua visível até a confirmação da nova. Em falha de inicialização ou espera excessiva, os hosts voltam ao player local, preservando reprodução e preferência.
+- Testar `TvPlayerRouteTest`, `StudioLaunchTests` e `windows/tests/studio-startup.cjs` junto com as verificações de animação abaixo.
+
 
 ### Estilo padrão da conta na versão 8.0.10 (78)
 

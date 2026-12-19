@@ -38,12 +38,13 @@ struct StudioView: UIViewRepresentable {
     web.scrollView.contentInsetAdjustmentBehavior = .never
     web.navigationDelegate = bridge
     bridge.web = web
+    web.showLoading()
     if let url = Bundle.main.url(forResource: "studio", withExtension: "html"),
        let html = try? String(contentsOf: url, encoding: .utf8) {
       web.loadHTMLString(html, baseURL: nil)
     }
     DispatchQueue.main.asyncAfter(deadline: .now()+5) { [weak bridge] in
-      if let b = bridge, b.web != nil, b.timer == nil { b.owner.classic() }
+      if let b = bridge, b.web != nil, !b.presented { b.fallback() }
     }
     return web
   }
@@ -61,6 +62,16 @@ struct StudioView: UIViewRepresentable {
 
   /// Keeps the page's --st/--sr/--sb/--sl in step with the real safe area (rotation included).
   final class StudioWebView: WKWebView {
+    private let launchIndicator = UIActivityIndicatorView(style: .large)
+    func showLoading() {
+      launchIndicator.frame = bounds
+      launchIndicator.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      launchIndicator.backgroundColor = backgroundColor
+      launchIndicator.color = backgroundColor == .white ? .darkGray : .white
+      launchIndicator.startAnimating()
+      addSubview(launchIndicator)
+    }
+    func showPlayer() { launchIndicator.stopAnimating(); launchIndicator.removeFromSuperview() }
     private var sent = UIEdgeInsets(top: -1, left: -1, bottom: -1, right: -1)
     static func windowInsets() -> UIEdgeInsets {
       let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -87,6 +98,14 @@ struct StudioView: UIViewRepresentable {
     var useLight = false
     weak var web: WKWebView?
     var timer: Timer?
+    private(set) var presented = false
+    private var failed = false
+    func fallback() {
+      guard web != nil, !failed else { return }
+      failed = true
+      timer?.invalidate()
+      owner.classic()
+    }
     private var key = "", oldQueue = ""
     private var queueRev = 0
     private var visibleCovers: [String?] = []
@@ -106,12 +125,14 @@ struct StudioView: UIViewRepresentable {
       }.store(in: &subscriptions)
       p.$lyrics.sink { [weak self] _ in self?.lyricsDirty = true }.store(in: &subscriptions)
     }
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { owner.classic() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { fallback() }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fallback() }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { fallback() }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
       decisionHandler(action.request.url?.absoluteString == "about:blank" ? .allow : .cancel)
     }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-      guard message.frameInfo.isMainFrame, let m = message.body as? [String:String], let a = m["arg"], web != nil else { return }
+      guard !failed, message.frameInfo.isMainFrame, let m = message.body as? [String:String], let a = m["arg"], web != nil else { return }
       let i = Int(a) ?? -2
       if ["love","prefs","play","next","prev"].contains(m["name"] ?? "") { Haptics.selection() }
       switch m["name"] {
@@ -245,9 +266,14 @@ struct StudioView: UIViewRepresentable {
       }
       guard let d = try? JSONSerialization.data(withJSONObject:data), let json = String(data:d,encoding:.utf8) else { return }
       pending = true
-      web.evaluateJavaScript("window.lume("+json+")") { [weak self] _,error in
-        self?.pending = false
-        if error != nil { self?.owner.classic() }
+      web.evaluateJavaScript("window.lume("+json+")") { [weak self] result,error in
+        guard let self, !self.failed, let view = self.web as? StudioWebView else { return }
+        self.pending = false
+        guard error == nil else { self.fallback(); return }
+        if !self.presented, result as? Bool == true {
+          self.presented = true
+          view.showPlayer()
+        }
       }
     }
   }

@@ -104,12 +104,12 @@ fun StudioPlayer(tv: Boolean, close: () -> Unit, classic: () -> Unit, carStage: 
     val fallback by rememberUpdatedState(classic)
     var bridge by remember { mutableStateOf<StudioBridge?>(null) }
     var createPlayer by remember { mutableStateOf(!tv) }
-    var hasFrame by remember { mutableStateOf(!tv) }
+    var hasFrame by remember { mutableStateOf(false) }
     BackHandler(enabled = carStage == null) {
         if (!hasFrame) exit()
         else bridge?.web?.evaluateJavascript("window.lumeBack && lumeBack()",null) ?: exit()
     }
-    // Paint the current track before the first cold start of the system WebView.
+    // Keep the native loading indicator visible until the current stage is actually drawn.
     LaunchedEffect(tv) {
         if (tv) {
             withFrameNanos { }
@@ -137,7 +137,8 @@ fun StudioPlayer(tv: Boolean, close: () -> Unit, classic: () -> Unit, carStage: 
 
     AndroidView(modifier = Modifier.fillMaxSize().background(studioBgColor),
         factory = { context ->
-            val web = WebView(context)
+            val web = runCatching { WebView(context) }.getOrNull()
+                ?: return@AndroidView android.view.View(context).also { it.post { fallback() } }
             web.layoutParams = android.view.ViewGroup.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
             val b = StudioBridge(web,tv,{ exit() },{ fallback() },{ hasFrame=true },openScenes)
@@ -178,14 +179,19 @@ fun StudioPlayer(tv: Boolean, close: () -> Unit, classic: () -> Unit, carStage: 
                     }.getOrNull()
                 }
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
-                override fun onPageFinished(view: WebView, url: String) { if (tv) {
-                    view.requestFocus()
-                    view.postDelayed({ if (view.isAttachedToWindow) view.evaluateJavascript(
-                        "if(!sheet) document.getElementById('play').focus({preventScroll:true})", null) }, 230)
-                } }
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (b.closed) return
+                    // Older system WebViews can fail before the JS bridge starts.
+                    view.evaluateJavascript("typeof window.lume === 'function'") { ok ->
+                        if (!b.closed && ok != "true") b.fail()
+                    }
+                    if (tv) view.requestFocus()
+                }
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                    if (request.isForMainFrame) b.fail()
+                }
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                    b.stop()
-                    fallback()
+                    b.fail()
                     return true
                 }
             }
@@ -207,7 +213,7 @@ fun StudioPlayer(tv: Boolean, close: () -> Unit, classic: () -> Unit, carStage: 
             // WebView on Fire OS may report zero CSS viewport height during the Compose transition.
             // Resolve viewport lengths from the laid-out fixed shell, including when the screen rotates.
             val template = if (!tv) html else html
-                ?.replace("<body>", """<body class="awaiting">
+                ?.replace("<body>", """<body>
                   <style>
                   /* D-pad focus uses contrast instead of moving the control. */
                   .tv button:focus,.tv input:focus,.tv button:active{transform:none}
@@ -216,17 +222,10 @@ fun StudioPlayer(tv: Boolean, close: () -> Unit, classic: () -> Unit, carStage: 
                   .tv.panorama #verse{height:2.64em}
                   .tv.panorama #verse[hidden]{display:block!important;visibility:hidden}
                   .tv.panorama.cinema #verse{height:4em}
-                  .awaiting #shell{opacity:0;pointer-events:none}
-                  .awaiting:before{content:"Lume Music";position:fixed;inset:0;display:grid;place-items:center;
-                    font:600 18px sans-serif;background:${if (lightPage) "linear-gradient(115deg,#F7F8FF,#D4E6F6)" else "linear-gradient(115deg,#0B0F1A,#152038)"};color:${if (lightPage) "#172E4D" else "#F4F7FC"}}
                   </style>""")
-                ?.replace("renderState(s);if(initialFocus", "renderState(s);if(s.title!=null)body.classList.remove('awaiting');if(initialFocus")
             val page = template?.replace("</body>", """
                 <script>
                 (() => {
-                  if(document.body.classList.contains('awaiting')){
-                    setTimeout(()=>{if(document.body.classList.contains('awaiting'))cmd('classic')},6000)
-                  }
                   const source = document.querySelector('style').textContent;
                   const node = document.createElement('style');
                   document.head.appendChild(node);
@@ -249,30 +248,26 @@ fun StudioPlayer(tv: Boolean, close: () -> Unit, classic: () -> Unit, carStage: 
                 })()
                 </script></body>""")
             if (page != null) web.loadDataWithBaseURL("https://studio.lume.invalid/", page, "text/html", "UTF-8", null)
+            else web.post { b.fail() }
             runCatching {
                 web.onResume()
                 web.resumeTimers()
             }
             web
         })
-    LaunchedEffect(bridge) { delay(6000); if (bridge?.ready != true || !hasFrame) fallback() }
+    LaunchedEffect(bridge) {
+        val current = bridge ?: return@LaunchedEffect
+        delay(5000)
+        if (!hasFrame) current.fail()
+    }
     }
     if (!hasFrame) {
-        val tr = AudioPlayer.currentTrack
-        val splashBg = if (lightPage) Brush.horizontalGradient(listOf(Color(0xFFF7F8FF), Color(0xFFE1F0FA), Color(0xFFCCDFF1)))
-        else Brush.horizontalGradient(listOf(Color(0xFF0B0F1A), Color(0xFF131C30), Color(0xFF090D16)))
-        val splashAccent = if (lightPage) Color(0xFFB22E63) else Color(0xFFFF6BA0)
-        val splashInk = if (lightPage) Color(0xFF172E4D) else Color(0xFFF4F7FC)
-        val splashMuted = if (lightPage) Color(0xFF455C71) else Color(0xFF9FB2C8)
-        Row(Modifier.fillMaxSize().background(splashBg)
-            .padding(horizontal=58.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(34.dp)) {
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                TvText("L U M E   M U S I C",15f,FontWeight.Bold,splashAccent)
-                TvText(tr?.title.orEmpty(),40f,FontWeight.ExtraBold,splashInk,Modifier.fillMaxWidth(),maxLines=2)
-                TvText(tr?.artist.orEmpty(),24f,FontWeight.Medium,splashMuted,Modifier.fillMaxWidth())
-            }
-            if (tr!=null) com.adriano.lumemusic.ui.ArtworkImage(
-                AudioPlayer.currentArtwork.ifEmpty { tr.artworkURL },Modifier.size(258.dp),18.dp,sizePx=520)
+        Box(Modifier.fillMaxSize().background(studioBgColor), contentAlignment = Alignment.Center) {
+            androidx.compose.material3.CircularProgressIndicator(
+                modifier = Modifier.size(36.dp),
+                color = if (lightPage) Color(0xFF26528F) else Color(0xFF90E6DD),
+                strokeWidth = 3.dp,
+            )
         }
     }
     }
@@ -327,6 +322,11 @@ private class StudioBridge(val web: WebView,val tv: Boolean,val close: () -> Uni
     var lightPage = false
     private var insets = ""
     fun stop() { closed = true; web.removeCallbacks(this) }
+    fun fail() {
+        if (closed) return
+        stop()
+        classic()
+    }
     fun setInsets(css: String) { insets = css; if (ready) applyInsets() }
     private fun applyInsets() {
         if (insets.isNotEmpty() && !closed) web.evaluateJavascript(
@@ -346,7 +346,7 @@ private class StudioBridge(val web: WebView,val tv: Boolean,val close: () -> Uni
             when (msg.optString("name")) {
                 "ready" -> if (!ready) { ready=true; PlayerHolder.travel = prefs.getBoolean("travel",false); applyInsets(); run() }
                 "close" -> close()
-                "classic" -> classic()
+                "classic" -> fail()
                 "prefs" -> { prefs.edit().putString("view",a).apply() }
                 "prev" -> p.previousTrack()
                 "next" -> p.nextTrack()
@@ -447,9 +447,16 @@ private class StudioBridge(val web: WebView,val tv: Boolean,val close: () -> Uni
         carStage?.let { data.put("carStage", it) } ?: store.stage?.let {
             data.put("stage",JSONObject().put("mode",it.mode).put("at",it.at))
         }
-        web.evaluateJavascript("window.lume("+data.toString()+")") {
+        web.evaluateJavascript("window.lume("+data.toString()+")") { rendered ->
             pending=false
-            if (tv && !closed && !requestedFrame) {
+            if (closed) return@evaluateJavascript
+            // false = layout still empty. A thrown JS exception returns null.
+            if (rendered == "false") return@evaluateJavascript
+            if (rendered != "true") {
+                fail()
+                return@evaluateJavascript
+            }
+            if (!requestedFrame) {
                 requestedFrame=true
                 web.postVisualStateCallback(1L,object : WebView.VisualStateCallback() {
                     override fun onComplete(requestId: Long) { if (!closed) firstFrame() }

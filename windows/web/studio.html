@@ -26,7 +26,7 @@ svg{width:1.5em;height:1.5em;fill:none;stroke:currentColor;stroke-width:1.75;str
 @keyframes drift{to{transform:translate3d(1.3vw,-1.5vh,0)}}
 .glass,#dock,.chip{background:var(--g);border:1px solid var(--edge);box-shadow:inset 0 1px 0 #ffffff12,0 12px 40px #0002}
 /* The background reaches every edge; content stays inside the safe area (notch, island, gesture bar). */
-#shell{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:calc(var(--st) + 2.4vh) calc(var(--sr) + 6vw) calc(var(--sb) + 3.4vh) calc(var(--sl) + 6vw);animation:enter .52s var(--ease)}
+#shell{position:fixed;top:0;right:0;bottom:0;left:0;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:calc(var(--st) + 2.4vh) calc(var(--sr) + 6vw) calc(var(--sb) + 3.4vh) calc(var(--sl) + 6vw);animation:enter .52s var(--ease)}
 header,.row,#buttons,#dock{display:flex;align-items:center;justify-content:space-between;gap:.6em}
 header,#buttons,#dock,#timeline,.aux{transition:opacity .5s,transform .55s}
 header{min-height:44px}
@@ -1352,7 +1352,7 @@ window.lume=function(s){
  if(s.title!=null){
   $('title').textContent=s.title;$('artist').textContent=s.artist;
   $('title').className=s.title.length>28?'long':s.title.length>14?'medium':'';
-  $('context').replaceChildren();el('span',s.album||tr(song.live?'Ao vivo':'Tocando agora'),$('context'));
+  $('context').textContent='';el('span',s.album||tr(song.live?'Ao vivo':'Tocando agora'),$('context'));
   if(art!==s.art){art=s.art;loaded=false;$('halo').style.backgroundImage='none';img.removeAttribute('src');const src=safe(art)?art:s.brand||'';if(src)img.src=src;else tone=null}
   apply();
  }
@@ -2226,7 +2226,7 @@ function show(which,title){
  $('sheet').hidden=false;$('sheet').classList.toggle('karaoke',which==='lyrics');$('heading').textContent=which==='lyrics'&&song.title?title:tr(title);
  reader.hidden=coverBadge.hidden=which!=='lyrics';
  $('content').classList.remove('timedText');
- $('content').replaceChildren();$('content').scrollTop=0;
+ $('content').textContent='';$('content').scrollTop=0;
  $('close').focus({preventScroll:true})
 }
 function hide(){clearTimeout(resumeReading);resetSwipe();if(lifted)finishMove();queueFocus=null;sheet='';$('sheet').hidden=true;lastMove=Date.now();(lastFocus?.tagName==='BUTTON'?lastFocus:$('play')).focus({preventScroll:true})}
@@ -2526,7 +2526,7 @@ function queue(){
  const activeGrip=document.activeElement?.matches('.grip');
  const desired=queueFocus;queueFocus=null;resetSwipe();
  finishMove();
- if(wasOpen)root.replaceChildren();else show('queue','A seguir');
+ if(wasOpen)root.textContent='';else show('queue','A seguir');
  if(!tracks.length)el('p',tr(song.queueLoading?'Carregando…':'Fila vazia'),root,'note');
  for(const item of tracks){
   const [i,title,artist,url]=item;
@@ -2687,7 +2687,24 @@ setInterval(()=>{
 startGlass();apply();
 let initialFocus=true;
 const renderState=window.lume;
-window.lume=s=>{renderState(s);if(initialFocus&&s.title){initialFocus=false;if(s.openScenes)scenes();else if(s.tv||s.win)$('play').focus({preventScroll:true})}};
+// A loaded document is not yet a rendered player. Hosts wait for this
+// acknowledgment before showing the first frame, including on a zero-size launch.
+let presented=false, pendingScenes=false;
+window.lume=s=>{
+ if(!presented&&s.openScenes)pendingScenes=true;
+ renderState(s);
+ if(presented)return true;
+ if(song.title==null||body.dataset.mode!==String(pref.mode))return false;
+ const wall=$('wall');
+ if(wall.clientWidth<4||wall.clientHeight<4)return false;
+ resize();draw();
+ if(initialFocus){
+  initialFocus=false;
+  if(pendingScenes)scenes();else if(usingTV||song.win)$('play').focus({preventScroll:true});
+ }
+ presented=true;
+ return true;
+};
 document.addEventListener('keydown',()=>{if(document.activeElement===body&&!sheet)$('play').focus({preventScroll:true})},true)
 cmd('ready');
 </script></body></html>
