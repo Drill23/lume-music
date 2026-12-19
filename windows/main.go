@@ -42,8 +42,8 @@ var webFS embed.FS
 var embeddedCACerts []byte
 
 const (
-	appVersion            = "8.0.12"
-	appBuild              = 80
+	appVersion            = "8.0.13"
+	appBuild              = 81
 	panelAPIBase          = "https://lume-music-painel.adriano-s-almeida.chatgpt.site"
 	streamConfigBuiltDate = "2026-12-09T00:00:00Z"
 )
@@ -204,7 +204,7 @@ type LumeLinkPayload struct {
 }
 
 type AccountState struct {
-	Actions json.RawMessage `json:"actions,omitempty"`
+	Actions               json.RawMessage   `json:"actions,omitempty"`
 	Stage                 *PlayerStage      `json:"stage,omitempty"`
 	LinkAttempted         []string          `json:"linkAttempted,omitempty"`
 	LinkVersion           int               `json:"linkVersion"`
@@ -318,6 +318,7 @@ type App struct {
 	pairToken              string
 	pairHost               string
 	pairPort               int
+	pairRevision           uint64
 	deviceName             string
 	sseClients             map[chan string]struct{}
 	httpClient             *http.Client
@@ -1459,59 +1460,25 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		w.WriteHeader(204)
 	})
 
-	buildQRURL := func(host string, extraHosts []string, port int, tok, dev string) string {
-		escName := strings.ReplaceAll(url.QueryEscape(dev), "+", "%20")
-		qr := fmt.Sprintf("lumelink://pair?host=%s&port=%d&token=%s&name=%s&platform=windows&key="+a.qrKey,
-			host, port, tok, escName)
-		if len(extraHosts) > 0 {
-			if len(extraHosts) > 3 {
-				extraHosts = extraHosts[:3]
-			}
-			qr += "&hosts=" + strings.Join(extraHosts, ",")
-		}
-		return qr
-	}
-
 	mux.HandleFunc("/api/pair-info", func(w http.ResponseWriter, r *http.Request) {
-		ips := detectLANIPs()
-		freshIP := ips[0]
-		var extras []string
-		if len(ips) > 1 {
-			extras = ips[1:]
-		}
-		a.mu.Lock()
-		if freshIP != "" && freshIP != "127.0.0.1" {
-			a.pairHost = freshIP
-		}
-		host, port, tok, dev := a.pairHost, a.pairPort, a.pairToken, a.deviceName
-		paired, uname := a.state.Paired, a.state.UserName
-		a.mu.Unlock()
-		qr := buildQRURL(host, extras, port, tok, dev)
+		host, port, qr := a.currentPairURL()
+		a.mu.RLock()
+		defer a.mu.RUnlock()
+		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, map[string]any{
-			"qrUrl":      qr,
-			"host":       host,
-			"port":       port,
-			"token":      tok,
-			"deviceName": dev,
-			"paired":     paired,
-			"userName":   uname,
+			"qrUrl": qr, "host": host, "port": port, "token": a.pairToken,
+			"deviceName": a.deviceName, "paired": a.state.Paired, "userName": a.state.UserName,
+			"pairRevision": a.pairRevision,
 		})
 	})
 
 	mux.HandleFunc("/api/pair-qr.png", func(w http.ResponseWriter, r *http.Request) {
-		ips := detectLANIPs()
-		freshIP := ips[0]
-		var extras []string
-		if len(ips) > 1 {
-			extras = ips[1:]
+		_, _, qr := a.currentPairURL()
+		if qr == "" {
+			http.Error(w, "Sem rede local", http.StatusServiceUnavailable)
+			return
 		}
-		a.mu.Lock()
-		if freshIP != "" && freshIP != "127.0.0.1" {
-			a.pairHost = freshIP
-		}
-		qr := buildQRURL(a.pairHost, extras, a.pairPort, a.pairToken, a.deviceName)
-		a.mu.Unlock()
-		pngBytes, err := qrcode.Encode(qr, qrcode.Medium, 280)
+		pngBytes, err := pairPNG(qr)
 		if err != nil {
 			http.Error(w, err.Error(), 500)
 			return
@@ -2692,11 +2659,49 @@ func (a *App) proxyMediaURL(w http.ResponseWriter, r *http.Request, target strin
 
 // ---------- Lume Link LAN Pairing Receiver (:49821) ----------
 
+// Both phone readers default to Windows. Omit descriptive metadata from
+// the symbol, keeping the full v2 key, token and alternate LAN addresses.
+func pairURL(ips []string, port int, token, key string) string {
+	if len(ips) == 0 || port <= 0 {
+		return ""
+	}
+	qr := fmt.Sprintf("lumelink://pair?host=%s&port=%d&token=%s&key=%s", ips[0], port, token, key)
+	if len(ips) > 4 {
+		ips = ips[:4]
+	}
+	if len(ips) > 1 {
+		qr += "&hosts=" + strings.Join(ips[1:], ",")
+	}
+	return qr
+}
+
+func (a *App) currentPairURL() (string, int, string) {
+	var ips []string
+	for _, ip := range detectLANIPs() {
+		if isPrivateLANIPv4(ip) {
+			ips = append(ips, ip)
+		}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.pairHost = "127.0.0.1"
+	if len(ips) > 0 {
+		a.pairHost = ips[0]
+	}
+	return a.pairHost, a.pairPort, pairURL(ips, a.pairPort, a.pairToken, a.qrKey)
+}
+
+func pairPNG(qr string) ([]byte, error) {
+	// 12 physical pixels per module. fitPairQR derives the grid from this scale.
+	return qrcode.Encode(qr, qrcode.Medium, -12)
+}
+
 func (a *App) startLumeLinkReceiver() {
 	ln, err := net.Listen("tcp", "0.0.0.0:49821")
 	if err != nil {
 		ln, err = net.Listen("tcp", "0.0.0.0:0")
 		if err != nil {
+			time.AfterFunc(5*time.Second, a.startLumeLinkReceiver)
 			return
 		}
 	}
@@ -2704,8 +2709,20 @@ func (a *App) startLumeLinkReceiver() {
 	a.pairPort = ln.Addr().(*net.TCPAddr).Port
 	a.mu.Unlock()
 
+	go func() {
+		_ = http.Serve(ln, a.linkMux())
+		a.mu.Lock()
+		a.pairPort = 0
+		a.mu.Unlock()
+		time.AfterFunc(5*time.Second, a.startLumeLinkReceiver)
+	}()
+}
+
+func (a *App) linkMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/lume-link/ping", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.RLock()
+		defer a.mu.RUnlock()
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		writeJSON(w, map[string]any{"ok": true, "platform": "windows", "host": a.pairHost, "port": a.pairPort})
 	})
@@ -2765,6 +2782,7 @@ func (a *App) startLumeLinkReceiver() {
 			a.state.PlayCounts = map[string]int{}
 		}
 		a.state.Paired = true
+		a.pairRevision++
 		if p.SourceDevice != "" {
 			a.state.SourceDevice = p.SourceDevice
 		}
@@ -2837,9 +2855,7 @@ func (a *App) startLumeLinkReceiver() {
 		linkReply(w, key, wire, json.RawMessage(syncBack))
 	})
 
-	go func() {
-		_ = http.Serve(ln, mux)
-	}()
+	return mux
 }
 
 func extractIDs(list []Track) []string {

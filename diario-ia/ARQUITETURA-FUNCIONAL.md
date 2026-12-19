@@ -4,7 +4,7 @@
 >
 > **Regra para IAs:** Antes de adicionar um recurso ou corrigir um bug, localize o subsistema abaixo, leia seus **Invariantes Críticos** e preserve tudo o que já funciona. Depois de alterar qualquer comportamento, atualize a seção correspondente aqui e registre uma entrada em [`diario-ia/DIARIO-DE-BORDO.md`](./DIARIO-DE-BORDO.md).
 
-**Versão de referência documentada** — `8.0.12` (build `80`) sobre a `8.0.11` (build `79`).
+**Versão de referência documentada** — `8.0.13` (build `81`) sobre a `8.0.12` (build `80`).
 
 ---
 
@@ -182,6 +182,13 @@ Ajustes oferece os dez modos de Studio. O campo opcional stage contém mode e at
 
 ## 8. Persistência da Biblioteca, Backup em Nuvem e Lume Link (Celular ↔ TV / Windows)
 
+### Leitura e confirmação do QR na versão 8.0.13
+
+- `windows/main.go` gera o PNG com 12 pixels por módulo, incluindo a margem. Mantenha esse fator em `fitPairQR` de `windows/web/app.js`. O Windows omite nome e plataforma opcionais. TV conserva `platform=tv`. Os dois mantêm token, chave integral e IPs alternativos. O código só aparece com endereço de rede privada IPv4 e porta ativa.
+- `TvModeScreen.kt` centraliza a matriz com margem mínima de quatro módulos. `ScreenQr.java` usa a luminância da câmera, tenta a leitura normal, reforça traços finos e tenta leitura direta e invertida. O iPhone só encerra a captura ao reconhecer um destino protegido.
+- Câmera e colagem aceitam o link completo com chave em `LumeLinkService.swift` e `LumeLink.kt`. Nunca publicar fotos, links, tokens ou chaves reais. Cada tentativa de pareamento cria um envelope novo para a mesma operação. O Windows usa `pairRevision` em memória para recuperar uma conclusão perdida pelo fluxo de eventos. Uma conta já existente não encerra por si só a tela de pareamento aberta em Ajustes.
+
+
 ### Sincronização de ações de faixa
 
 - `LumeLinkService.swift`, `LumeLink.kt`, `windows/actions.go` e `windows/web/app.js` usam POST `/api/library/actions`. A sessão do celular registra os resumos das credenciais de ações dos receptores vinculados. É necessário abrir o celular atualizado com internet. A credencial de ações é independente da de palco. O painel verifica conta e revogação. A migração aditiva `0010_track_actions` criou `action_peers` e `track_actions`.
@@ -204,7 +211,7 @@ As playlists usam a edição mais recente por ID e lápides de exclusão. Curtid
   - **Regra de mesclagem (`LibraryMerge.merge`)**: união por `id`; em colisão vence o maior `updated` (empate favorece local); tombstone com `at > updated` remove a playlist e impede que volte de outro aparelho.
   - Se o JSON exceder `MAX_BYTES`, reduz automaticamente removendo `artworkUrl`/`album` redundantes (`withArtwork = false`).
 - **Lume Link (`App/LumeLinkService.swift`, `android/.../link/LumeLink.kt`, `windows/main.go` `/lume-link/ping` & `/lume-link/pair`)**:
-  - TV e Windows exibem QR Code local na LAN (`http://<ip>:<porta>/lume-link/pair`).
+  - TV e Windows exibem `lumelink://pair` para conexão local por POST a `http://<ip>:<porta>/lume-link/pair`.
   - No vínculo v2, o celular envia o acesso e a biblioteca em um envelope cifrado. Windows e TV respondem com `syncBack`. A chave de sincronização é separada do token da sessão do celular.
 - Testes automatizados: `LibraryMergeTest.kt`, `AccessSelfTest.swift`.
 

@@ -180,12 +180,18 @@ html[data-theme="light"] .amb-grain { background: linear-gradient(180deg, rgba(2
 .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 0 0 rgba(111,227,193,.6); animation: pulse 1.8s infinite; }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(111,227,193,.55); } 80%, 100% { box-shadow: 0 0 0 10px rgba(111,227,193,0); } }
 .gate-right { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
-.qr-ring { position: relative; width: 292px; height: 292px; display: grid; place-items: center; border-radius: 34px; }
+.qr-ring { position: relative; width: 306px; height: 306px; display: grid; place-items: center; border-radius: 34px; }
 .qr-ring-spin { position: absolute; inset: 0; border-radius: 34px; overflow: hidden; }
 .qr-ring-spin::before { content: ""; position: absolute; inset: -40%; background: var(--prism-cone); animation: spin 6s linear infinite; }
 .qr-ring::after { content: ""; position: absolute; inset: -18px; border-radius: 48px; background: var(--prism-cone); filter: blur(32px); opacity: .32; z-index: -1; }
-.qr-plate { position: relative; width: 276px; height: 276px; border-radius: 28px; background: #fff; display: grid; place-items: center; }
-.qr-plate img { width: 232px; height: 232px; image-rendering: pixelated; }
+.qr-plate { position: relative; width: 294px; height: 294px; border-radius: 28px; background: #fff; display: grid; place-items: center; }
+.qr-plate img, #qrZoom { width: 286px; height: 286px; image-rendering: pixelated; }
+#largeQR { margin:auto; border:0; border-radius:22px; padding:12px; background:white; text-align:center }
+#largeQR::backdrop { background:rgba(0,0,0,.82) }
+#qrZoom { display:block }
+#btnCloseQR { color:#111 }
+.gate-actions { flex-wrap:wrap; justify-content:center }
+.gate-note { max-width:310px; text-align:center }
 @keyframes spin { to { transform: rotate(360deg); } }
 .qr-device { font-size: 13px; color: var(--text-2); font-weight: 600; max-width: 300px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gate-actions { display: flex; gap: 8px; }

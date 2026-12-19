@@ -202,7 +202,7 @@ fun SettingsScreen(bottomInset: Dp) {
                     title = { Text(L("Conectar TV ou Windows"), style = Theme.font(20f, FontWeight.Bold, Theme.text)) },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(L("Aponte a câmera para o QR Code no Lume Music Windows ou TV Android / Fire Stick."), style = Theme.font(13f, color = Theme.secondary))
+                            Text(if (useCamera) L("Aponte a câmera para o QR Code no Lume Music Windows ou TV Android / Fire Stick.") else L("Cole o link completo de “Copiar link” do seu próprio computador. Não compartilhe o link."), style = Theme.font(13f, color = Theme.secondary))
                             if (pairedSuccess) {
                                 Column(
                                     Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -256,7 +256,7 @@ fun SettingsScreen(bottomInset: Dp) {
                                             onError = { cameraErr = it },
                                         ) { code ->
                                             val target = com.adriano.lumemusic.link.LumeLinkTarget.parse(code)
-                                            if (target != null && detectedTarget == null && !qrSending) {
+                                            if (target?.canPair == true && detectedTarget == null && !qrSending) {
                                                 detectedTarget = target
                                                 qrSending = true
                                                 qrStatusMsg = L("Enviando conta para {0}…", target.deviceName)
@@ -305,7 +305,7 @@ fun SettingsScreen(bottomInset: Dp) {
                                 androidx.compose.material3.OutlinedTextField(
                                     value = qrManualInput,
                                     onValueChange = { qrManualInput = it },
-                                    placeholder = { Text("192.168.1.50:49821 CODIGO ou lumelink://...", color = Theme.tertiary) },
+                                    placeholder = { Text("lumelink://pair?...", color = Theme.tertiary) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(14.dp),
                                     colors = lumeDialogFieldColors(),
@@ -323,7 +323,7 @@ fun SettingsScreen(bottomInset: Dp) {
                             PrismButton(L("Conectar"), height = 40.dp, modifier = Modifier) {
                                 if (qrSending) return@PrismButton
                                 val target = com.adriano.lumemusic.link.LumeLinkTarget.parse(qrManualInput)
-                                if (target == null || target.linkKey != null) {
+                                if (target == null || !target.canPair) {
                                     qrStatusMsg = L("Link ou código inválido.")
                                 } else {
                                     qrSending = true
@@ -340,7 +340,7 @@ fun SettingsScreen(bottomInset: Dp) {
                                 }
                             }
                         } else if (detectedTarget == null) {
-                            GlassButton(L("Digitar"), height = 40.dp, modifier = Modifier) { useCamera = false }
+                            GlassButton(L("Colar link"), height = 40.dp, modifier = Modifier) { useCamera = false }
                         }
                     },
                     dismissButton = {

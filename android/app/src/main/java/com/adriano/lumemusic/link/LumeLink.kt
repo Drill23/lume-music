@@ -44,7 +44,7 @@ import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
-import java.net.URLEncoder
+import java.net.URLDecoder
 import java.util.UUID
 
 /** Alvo de pareamento extraído do QR Code `lumelink://pair?...` ou digitado como `IP:porta CODIGO`. */
@@ -60,24 +60,38 @@ data class LumeLinkTarget(
     val candidateHosts: List<String>
         get() = (listOf(host) + hosts).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
+    val localHosts: List<String> get() = candidateHosts.filter { address ->
+        val parts = address.split('.')
+        val ip = parts.mapNotNull { it.toIntOrNull()?.takeIf { n -> n in 0..255 } }
+        ip.size == 4 && ip.joinToString(".") == address && (ip[0] == 10 ||
+            ip[0] == 192 && ip[1] == 168 || ip[0] == 172 && ip[1] in 16..31)
+    }
+
+    val canPair: Boolean get() = linkKey?.matches(Regex("[A-Za-z0-9_-]{32,128}")) == true &&
+        token.matches(Regex("[A-Za-z0-9_-]{6,64}")) && localHosts.isNotEmpty()
+
     companion object {
         fun parse(raw: String): LumeLinkTarget? {
             val trimmed = raw.trim()
             if (trimmed.isEmpty()) return null
-            val u = runCatching { Uri.parse(trimmed) }.getOrNull()
-            if (u != null && u.scheme.equals("lumelink", ignoreCase = true)) {
-                val host = u.getQueryParameter("host")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-                val port = u.getQueryParameter("port")?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
-                val token = u.getQueryParameter("token")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-                val platform = u.getQueryParameter("platform") ?: "windows"
-                val name = (u.getQueryParameter("name") ?: if (platform == "windows") "Lume Music Windows" else "Lume Music TV")
+            if (trimmed.startsWith("lumelink:", ignoreCase = true)) {
+                val u = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return null
+                if (!u.host.equals("pair", ignoreCase = true)) return null
+                val fields = u.rawQuery?.split('&') ?: return null
+                fun query(name: String): String? = fields.firstOrNull { it.startsWith("$name=") }
+                    ?.let { URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+                val host = query("host")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+                val port = query("port")?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+                val token = query("token")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+                val platform = query("platform") ?: "windows"
+                val name = (query("name") ?: if (platform == "windows") "Lume Music Windows" else "Lume Music TV")
                     .replace("+", " ")
-                val extraHosts = u.getQueryParameter("hosts")
+                val extraHosts = query("hosts")
                     ?.split(",")
                     ?.map { it.trim() }
                     ?.filter { it.isNotEmpty() }
                     .orEmpty()
-                return LumeLinkTarget(host, port, token, name, platform, extraHosts, u.getQueryParameter("key"))
+                return LumeLinkTarget(host, port, token, name, platform, extraHosts, query("key"))
             }
             // Entrada manual: "192.168.1.50:49821 ABCDEF123456" ou "192.168.1.50 49821 ABCDEF123456"
             val parts = trimmed.replace('|', ' ').replace(',', ' ').split(Regex("\\s+")).filter { it.isNotBlank() }
@@ -646,22 +660,26 @@ object LumeLink {
 
     suspend fun sendToTarget(target: LumeLinkTarget): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val secret = if (target.linkKey != null && owner() != null) UUID.randomUUID().toString() + UUID.randomUUID().toString() else null
+            val key = target.linkKey ?: error(L("Use o link completo de pareamento."))
+            check(target.canPair) { L("Endereço de pareamento inválido.") }
+            val secret = if (owner() != null) UUID.randomUUID().toString() + UUID.randomUUID().toString() else null
             val raw = json.encodeToString(withContext(Dispatchers.Main) {
                 val p = buildPayload()
+                check(!p.access.isLifetime || secret != null) { L("Confirme o acesso no celular antes de parear.") }
                 if (secret != null) p.copy(syncKey=secret,access=p.access.copy(token=null)) else p
             })
-            val payloadJson = target.linkKey?.let { LinkWire.seal(raw,it,"pair") } ?: raw
-            val bodyBytes = payloadJson.toByteArray(Charsets.UTF_8)
-            val hosts = target.candidateHosts
+            val hosts = target.localHosts
             if (hosts.isEmpty()) error(L("Endereço de pareamento inválido."))
             var lastErr: Throwable? = null
             for (attempt in 1..2) {
                 for (candidateHost in hosts) {
+                    // A retry after a lost reply must have its own nonce.
+                    val payloadJson = LinkWire.seal(raw, key, "pair")
+                    val bodyBytes = payloadJson.toByteArray(Charsets.UTF_8)
                     val req = Request.Builder()
                         .url("http://$candidateHost:${target.port}/lume-link/pair?token=${target.token}")
                         .header("X-Lume-Token", target.token)
-                        .header("X-Lume-Secure", if (target.linkKey != null) "1" else "0")
+                        .header("X-Lume-Secure", "1")
                         .header("Connection", "close")
                         .post(bodyBytes.toRequestBody("application/json; charset=utf-8".toMediaType()))
                         .build()
@@ -670,7 +688,7 @@ object LumeLink {
                             val respBody = resp.body?.string().orEmpty()
                             if (resp.isSuccessful) {
                                 // Sincronia bidirecional: importa de volta playlists/curtidas criadas no Windows/TV.
-                                val reply = target.linkKey?.let { LinkWire.open(respBody,it,"reply:" + payloadJson.take(16)) } ?: respBody
+                                val reply = LinkWire.open(respBody, key, "reply:" + payloadJson.take(16))
                                 val back = json.decodeFromString<PairResponseEnvelope>(reply).syncBack
                                 withContext(Dispatchers.Main) {
                                     if (back != null) applyLibrary(back)
@@ -692,7 +710,7 @@ object LumeLink {
                 }
                 if (attempt < 2) kotlinx.coroutines.delay(500)
             }
-            throw (lastErr ?: java.io.IOException(L("Sem resposta de {0}. Confira se ambos estão no mesmo Wi-Fi.", target.deviceName)))
+            throw java.io.IOException(L("QR reconhecido. Sem resposta de {0}. Confira o Wi-Fi e o firewall da rede privada no PC.", target.deviceName), lastErr)
         }
     }
 
@@ -710,7 +728,7 @@ object LumeLink {
         val ss = serverSocket ?: return false
         val sess = activeSession ?: return false
         if (ss.isClosed) return false
-        val ips = resolveLanIps(context)
+        val ips = resolveLanIps(context).filter { isPrivateLanIpv4(it) }
         if (ips.isEmpty()) return sess.host == "127.0.0.1"
         return sess.host in ips
     }
@@ -772,7 +790,7 @@ object LumeLink {
         val token = UUID.randomUUID().toString().replace("-", "").take(12).uppercase()
         val qrKey = UUID.randomUUID().toString() + UUID.randomUUID().toString()
         val settings = appCtx.getSharedPreferences("lume_link_tv",0)
-        val lanIps = resolveLanIps(appCtx)
+        val lanIps = resolveLanIps(appCtx).filter { isPrivateLanIpv4(it) }
         val ip = lanIps.firstOrNull() ?: "127.0.0.1"
         val wildcard = java.net.InetAddress.getByAddress(byteArrayOf(0, 0, 0, 0))
         val ss = runCatching {
@@ -788,10 +806,8 @@ object LumeLink {
         }
         serverSocket = ss
         val port = ss.localPort
-        val devName = URLEncoder.encode("${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Lume Music TV" }, "UTF-8")
-            .replace("+", "%20")
         val extraHostsParam = if (lanIps.size > 1) "&hosts=${lanIps.drop(1).take(3).joinToString(",")}" else ""
-        val qrUrl = "lumelink://pair?host=$ip&port=$port&token=$token&name=$devName&platform=tv&key=$qrKey$extraHostsParam"
+        val qrUrl = "lumelink://pair?host=$ip&port=$port&token=$token&platform=tv&key=$qrKey$extraHostsParam"
         val session = TvServerSession(qrUrl, ip, port, token)
         activeSession = session
         Log.i(TAG, "Receptor Lume Link TV ativo em $ip:$port (candidatos=$lanIps)")

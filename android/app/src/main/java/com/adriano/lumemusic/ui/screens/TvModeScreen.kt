@@ -477,16 +477,18 @@ private fun TvPairScreen(first: Boolean, onPaired: (LumeLinkPayload) -> Unit, on
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(284.dp).clip(RoundedCornerShape(40.dp)), contentAlignment = Alignment.Center) {
                 Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = spin.value; scaleX = 1.6f; scaleY = 1.6f }.background(sweep))
-                Box(Modifier.size(262.dp).clip(RoundedCornerShape(32.dp)).background(Color.White).padding(18.dp), contentAlignment = Alignment.Center) {
-                    val matrix = remember(session?.qrUrl) { session?.qrUrl?.let { QrMatrix.build(it) } }
+                Box(Modifier.size(262.dp).clip(RoundedCornerShape(32.dp)).background(Color.White), contentAlignment = Alignment.Center) {
+                    val matrix = remember(session?.qrUrl) { session?.takeUnless { it.host == "127.0.0.1" }?.qrUrl?.let { QrMatrix.build(it) } }
                     if (matrix != null) {
                         Canvas(Modifier.fillMaxSize()) {
                             val rows = matrix.size
                             val cols = matrix.firstOrNull()?.size ?: 1
-                            val cw = size.width / cols
-                            val ch = size.height / rows
+                            // Keep four clear modules around the code and align all edges to pixels.
+                            val cell = minOf(size.width.toInt() / (cols + 8), size.height.toInt() / (rows + 8)).toFloat()
+                            val left = ((size.width - cols * cell) / 2).toInt()
+                            val top = ((size.height - rows * cell) / 2).toInt()
                             for (y in 0 until rows) for (x in 0 until cols) {
-                                if (matrix[y][x]) drawRect(Color(0xFF0B0B14), Offset(x * cw, y * ch), Size(cw + 0.6f, ch + 0.6f))
+                                if (matrix[y][x]) drawRect(Color.Black, Offset(left + x * cell, top + y * cell), Size(cell, cell))
                             }
                         }
                     }

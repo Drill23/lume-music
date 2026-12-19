@@ -25,8 +25,8 @@ android {
         val isTvEdition = project.findProperty("lumeTV") == "true" || project.findProperty("lumeArm32") == "true"
         buildConfigField("boolean", "TV_EDITION", isTvEdition.toString())
         manifestPlaceholders["lumeEdition"] = if (isTvEdition) "tv" else "phone"
-        versionCode = 80
-        versionName = "8.0.12"
+        versionCode = 81
+        versionName = "8.0.13"
         vectorDrawables.useSupportLibrary = true
     }
 

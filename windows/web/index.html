@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lume Music</title>
-<link rel="icon" type="image/png" href="/favicon.png?build=80">
-<link rel="stylesheet" href="/styles.css?build=80">
+<link rel="icon" type="image/png" href="/favicon.png?build=81">
+<link rel="stylesheet" href="/styles.css?build=81">
 </head>
 <body class="booting">
 
@@ -81,7 +81,7 @@
   <div class="gate-card">
     <div class="gate-left">
       <div class="gate-brand">
-        <img src="/favicon.png?build=80" alt="" class="gate-logo">
+        <img src="/favicon.png?build=81" alt="" class="gate-logo">
         <div>
           <div class="gate-brand-name">Lume Music</div>
           <div class="gate-brand-sub">para computador</div>
@@ -99,16 +99,18 @@
     <div class="gate-right">
       <div class="qr-ring">
         <div class="qr-ring-spin"></div>
-        <div class="qr-plate"><img id="qrImage" alt="QR Code de conexão" width="232" height="232"></div>
+        <div class="qr-plate"><img id="qrImage" alt="QR Code de conexão" width="286" height="286"></div>
       </div>
       <div class="qr-device" id="qrDevice">—</div>
       <div class="gate-actions">
-        <button class="btn btn-ghost btn-sm hidden" id="btnCopyLink"><svg class="ic"><use href="#i-copy"/></svg>Copiar link</button>
+        <button class="btn btn-ghost btn-sm" id="btnZoomQR">Ampliar QR</button>
+        <button class="btn btn-ghost btn-sm" id="btnCopyLink"><svg class="ic"><use href="#i-copy"/></svg>Copiar link</button>
         <button class="btn btn-ghost btn-sm hidden" id="btnGateBack"><svg class="ic"><use href="#i-left"/></svg>Voltar ao app</button>
       </div>
-      <div class="gate-note"><svg class="ic"><use href="#i-link"/></svg>A conexão é direta pela sua rede, sem passar pela internet.</div>
+      <div class="gate-note"><svg class="ic"><use href="#i-link"/></svg>Use a mesma rede nos dois aparelhos. O link é privado. Não compartilhe.</div>
     </div>
   </div>
+  <dialog id="largeQR" aria-label="QR Code ampliado"><img id="qrZoom" alt="QR Code de conexão"><button class="btn btn-ghost btn-sm" id="btnCloseQR">Fechar</button></dialog>
   <div class="gate-welcome hidden" id="gateWelcome">
     <div class="welcome-check"><svg class="ic"><use href="#i-check"/></svg></div>
     <div class="welcome-title" id="welcomeTitle">Bem-vindo!</div>
@@ -120,7 +122,7 @@
 <div class="shell" id="shell">
   <aside class="sidebar">
     <div class="brand">
-      <img src="/favicon.png?build=80" alt="" class="brand-logo">
+      <img src="/favicon.png?build=81" alt="" class="brand-logo">
       <div class="brand-text"><div class="brand-name">Lume Music</div><div class="brand-sub">Computador</div></div>
       <button id="foldRail" class="rail-toggle" aria-controls="nav" aria-expanded="true" title="Menu lateral (Ctrl+Alt+B)" aria-label="Menu lateral"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="5"/><path d="M9 4v16m8-11-3 3 3 3"/></svg></button>
     </div>
@@ -365,10 +367,10 @@
 <audio id="deckA" crossorigin="anonymous" preload="auto"></audio>
 <audio id="deckB" crossorigin="anonymous" preload="auto"></audio>
 
-<script src="/explore-data.js?build=80"></script>
-<script src="/region.js?build=80"></script>
-<script src="/app.js?build=80"></script>
-<script src="/master.js?build=80"></script>
-<script src="/desktop.js?build=80"></script>
+<script src="/explore-data.js?build=81"></script>
+<script src="/region.js?build=81"></script>
+<script src="/app.js?build=81"></script>
+<script src="/master.js?build=81"></script>
+<script src="/desktop.js?build=81"></script>
 </body>
 </html>

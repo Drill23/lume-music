@@ -20,11 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.google.zxing.BarcodeFormat
-import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
-import com.google.zxing.PlanarYUVLuminanceSource
-import com.google.zxing.common.HybridBinarizer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -176,19 +173,12 @@ fun QrCameraScannerView(
                             busy.set(false)
                             return@setPreviewCallback
                         }
-                        val copy = data.clone()
+                        val copy = data.copyOf(w * h)
                         executor.execute {
                             try {
-                                val src = PlanarYUVLuminanceSource(copy, w, h, 0, 0, w, h, false)
-                                val text = runCatching {
-                                    reader.decodeWithState(BinaryBitmap(HybridBinarizer(src)))?.text
-                                }.getOrNull() ?: runCatching {
-                                    reader.reset()
-                                    // Fallback invertido (QR claro sobre fundo escuro)
-                                    reader.decodeWithState(BinaryBitmap(HybridBinarizer(src.invert())))?.text
-                                }.getOrNull()
+                                val text = ScreenQr.read(reader, copy, w, h)
                                 if (!text.isNullOrBlank() && !closed.get()) {
-                                    main.post { onCode(text) }
+                                    main.post { if (!closed.get()) onCode(text) }
                                 }
                             } catch (_: Throwable) {
                             } finally {

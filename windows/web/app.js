@@ -1,8 +1,8 @@
-// Lume Music · Computador 8.0.12 — interface "Prisma" (Claude), motor HyperCore (Gemini)
+// Lume Music · Computador 8.0.13 — interface "Prisma" (Claude), motor HyperCore (Gemini)
 'use strict';
 
-const APP_VERSION = '8.0.12';
-const APP_BUILD = 80;
+const APP_VERSION = '8.0.13';
+const APP_BUILD = 81;
 const tr = (...args) => LocaleUI.tr(...args);
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -2301,18 +2301,67 @@ if ('mediaSession' in navigator) {
 
 // ---------------------------------------------------------------- Portão / pareamento
 let gateRefreshTimer = null;
+function fitPairQR(img) {
+  if (!img.naturalWidth) return;
+  const grid = img.naturalWidth / 12, scale = window.devicePixelRatio || 1;
+  const limit = img.id === 'qrImage' ? 290 : Math.min(innerWidth - 64, innerHeight - 110, 780);
+  const pixels = Math.max(1, Math.floor(limit * scale / grid));
+  img.style.width = img.style.height = (pixels * grid / scale) + 'px';
+}
+function closePairZoom() {
+  if ($('#largeQR').open) $('#largeQR').close();
+}
+function bindPairControls() {
+  const img = $('#qrImage'), zoom = $('#qrZoom'), dialog = $('#largeQR');
+  for (const el of [img, zoom]) el.onload = () => fitPairQR(el);
+  window.addEventListener('resize', () => { fitPairQR(img); fitPairQR(zoom); });
+  $('#btnZoomQR').onclick = () => {
+    if (!img.naturalWidth) return;
+    zoom.src = img.src;
+    dialog.showModal();
+  };
+  $('#btnCloseQR').onclick = closePairZoom;
+  $('#btnCopyLink').onclick = async () => {
+    if (!S.pair?.qrUrl) return;
+    try {
+      await navigator.clipboard.writeText(S.pair.qrUrl);
+      toast('Link privado copiado. Cole no Lume Music do seu celular.', 'copy');
+    } catch (_) {
+      toast('Não foi possível copiar. Use Ampliar QR.', 'copy');
+    }
+  };
+}
 async function refreshGateQR() {
-  const fresh = await getJSON('/api/pair-info', S.pair || {});
-  if (!fresh) return;
-  const changed = !S.pair || S.pair.host !== fresh.host || S.pair.port !== fresh.port || S.pair.token !== fresh.token;
+  const previous = S.pair;
+  const fresh = await getJSON('/api/pair-info', null);
+  if (!fresh || S.pair !== previous) return;
+  // An interrupted EventSource may miss the completion event. Only accept
+  // a new handshake, never the previous account when opening from Settings.
+  if (previous && fresh.paired && fresh.pairRevision > previous.pairRevision &&
+      $('#gateWelcome').classList.contains('hidden')) {
+    const state = await getJSON('/api/state', null);
+    if (!state || S.pair !== previous || !$('#gateWelcome').classList.contains('hidden') ||
+        $('#gate').classList.contains('hidden')) return;
+    if (state.paired) {
+      S.pair = fresh;
+      return acceptPair(normalizeAccount(state));
+    }
+  }
+  const img = $('#qrImage');
   S.pair = fresh;
-  if (changed) $('#qrImage').src = '/api/pair-qr.png?t=' + Date.now();
-  $('#qrDevice').textContent = fresh.deviceName ? 'Este computador: ' + fresh.deviceName + (fresh.host && fresh.host !== '127.0.0.1' ? ' · ' + fresh.host : '') : '';
-  const noWifi = fresh.host === '127.0.0.1';
-  $('#gateStatus').classList.toggle('err', noWifi);
-  $('#gateStatusText').textContent = noWifi
-    ? 'Conecte o computador ao Wi-Fi para o celular achar ele (atualiza sozinho)'
-    : 'Aguardando o celular · Múltiplos aparelhos permitidos (PC + TV)';
+  const ready = !!fresh.qrUrl;
+  $('#btnCopyLink').disabled = $('#btnZoomQR').disabled = !ready;
+  if (!ready || previous?.qrUrl !== fresh.qrUrl || (img.complete && !img.naturalWidth)) {
+    closePairZoom();
+    if (ready) img.src = '/api/pair-qr.png?t=' + Date.now();
+    else img.removeAttribute('src');
+  }
+  img.classList.toggle("hidden", !ready);
+  $('#qrDevice').textContent = (ready ? fresh.host + ' · ' : '') + (fresh.deviceName || '');
+  $('#gateStatus').classList.toggle('err', !ready);
+  $('#gateStatusText').textContent = ready
+    ? 'Aguardando o celular · Se necessário, permita o Lume Music no firewall da rede privada.'
+    : 'Aguardando a rede local do computador. O QR será atualizado automaticamente.';
 }
 async function showGate(fromApp) {
   S.pair = null;
@@ -2324,9 +2373,9 @@ async function showGate(fromApp) {
   clearInterval(gateRefreshTimer);
   gateRefreshTimer = setInterval(() => {
     if (!$('#gate').classList.contains('hidden') && $('#gateWelcome').classList.contains('hidden')) refreshGateQR();
-  }, 10000);
+  }, 4000);
 }
-function hideGate() { clearInterval(gateRefreshTimer); gateRefreshTimer = null; $('#gate').classList.add('hidden'); document.body.classList.remove('gated'); setTimeout(moveNavIndicator, 60); }
+function hideGate() { closePairZoom(); clearInterval(gateRefreshTimer); gateRefreshTimer = null; $('#gate').classList.add('hidden'); document.body.classList.remove('gated'); setTimeout(moveNavIndicator, 60); }
 // Materialize the linked list serially. Leave space for updates and local files.
 let linkDownloading = false;
 async function fetchLinkedDownload() {
@@ -2346,6 +2395,31 @@ async function fetchLinkedDownload() {
     persist();
   } catch (_) {} finally { linkDownloading = false; }
 }
+async function acceptPair(fresh) {
+  closePairZoom();
+  const wasIn = hasAccess(S.acc) && !document.body.classList.contains('gated');
+  S.acc = fresh;
+  applyTheme(); paintChrome();
+  if (!hasAccess(fresh)) {
+    $('#gateStatus').classList.add('err');
+    $('#gateStatusText').textContent = 'Esse celular ainda não tem acesso liberado. Ative o Lume Music nele e leia de novo.';
+    return;
+  }
+  $('#welcomeTitle').textContent = 'Olá' + (firstName() ? ', ' + firstName() : '') + '!';
+  $('#welcomeSub').textContent = planLabel(fresh) + ' ativo · trazido de ' + (fresh.sourceDevice || 'seu celular');
+  if (!wasIn) { $('#gate').classList.remove('hidden'); $('#gateWelcome').classList.remove('hidden'); await sleep(1700); hideGate(); }
+  else { hideGate(); toast('Sincronizado com ' + (fresh.sourceDevice || 'o celular'), 'phone'); }
+  const pb = fresh.playback;
+  if (pb && pb.currentTrack && !blockedSong(pb.currentTrack)) {
+    S.shuffle = !!pb.shuffleEnabled; S.repeat = pb.repeatMode || 'off'; S.orig = null;
+    const q = pb.queue && pb.queue.length ? pb.queue : [pb.currentTrack];
+    let i = q.findIndex(t => t.id === pb.currentTrack.id); if (i < 0) { q.unshift(pb.currentTrack); i = 0; }
+    S.queue = q.filter(t=>!blockedSong(t)); S.styleAnchor=null; S.idx = S.queue.indexOf(q[i]); S.ctx = pb.contextTitle || 'Do seu celular';
+    playCurrent(pb.currentTime || 0, true);
+  }
+  go('home', {}, true);
+}
+
 function connectSSE() {
   let es;
   const open = () => {
@@ -2389,30 +2463,7 @@ function connectSSE() {
       persist(); renderSidePlaylists();
       if (['library','home','playlist','replay'].includes(route().v)) render(false);
     });
-    es.addEventListener('paired', async (e) => {
-      const fresh = normalizeAccount(JSON.parse(e.data));
-      const wasIn = hasAccess(S.acc) && !document.body.classList.contains('gated');
-      S.acc = fresh;
-      applyTheme(); paintChrome();
-      if (!hasAccess(fresh)) {
-        $('#gateStatus').classList.add('err');
-        $('#gateStatusText').textContent = 'Esse celular ainda não tem acesso liberado. Ative o Lume Music nele e leia de novo.';
-        return;
-      }
-      $('#welcomeTitle').textContent = 'Olá' + (firstName() ? ', ' + firstName() : '') + '!';
-      $('#welcomeSub').textContent = planLabel(fresh) + ' ativo · trazido de ' + (fresh.sourceDevice || 'seu celular');
-      if (!wasIn) { $('#gate').classList.remove('hidden'); $('#gateWelcome').classList.remove('hidden'); await sleep(1700); hideGate(); }
-      else { hideGate(); toast('Sincronizado com ' + (fresh.sourceDevice || 'o celular'), 'phone'); }
-      const pb = fresh.playback;
-      if (pb && pb.currentTrack && !blockedSong(pb.currentTrack)) {
-        S.shuffle = !!pb.shuffleEnabled; S.repeat = pb.repeatMode || 'off'; S.orig = null;
-        const q = pb.queue && pb.queue.length ? pb.queue : [pb.currentTrack];
-        let i = q.findIndex(t => t.id === pb.currentTrack.id); if (i < 0) { q.unshift(pb.currentTrack); i = 0; }
-        S.queue = q.filter(t=>!blockedSong(t)); S.styleAnchor=null; S.idx = S.queue.indexOf(q[i]); S.ctx = pb.contextTitle || 'Do seu celular';
-        playCurrent(pb.currentTime || 0, true);
-      }
-      go('home', {}, true);
-    });
+    es.addEventListener('paired', e => acceptPair(normalizeAccount(JSON.parse(e.data))));
     es.onerror = () => { es.close(); setTimeout(open, 3000); };
   };
   open();
@@ -2515,7 +2566,7 @@ async function boot() {
   $('#btnCloseSide').onclick = () => openSide(S.sideTab);
   $$('#spSeg button').forEach(b => b.onclick = () => { S.sideTab = b.dataset.tab; $$('#spSeg button').forEach(x => x.classList.toggle('on', x === b)); $('#btnQueue').classList.toggle('on', S.sideTab === 'queue'); $('#btnLyrics').classList.toggle('on', S.sideTab === 'lyrics'); lyrIdx = -2; renderSidePanel(); });
   $('#btnEq').onclick = openEq;
-  $('#btnCopyLink').onclick = () => { const u = (S.pair && S.pair.qrUrl) || ''; try { navigator.clipboard.writeText(u); toast('Link copiado', 'copy'); } catch (_) {} };
+  bindPairControls();
   $('#btnGateBack').onclick = hideGate;
   $('#scroller').addEventListener('scroll', () => $('#topbar').classList.toggle('scrolled', $('#scroller').scrollTop > 8), { passive: true });
   ['#deckA', '#deckB'].forEach(sel => {

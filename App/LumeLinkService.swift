@@ -24,11 +24,29 @@ struct LumeLinkTarget: Equatable {
     return out
   }
 
+  // Both camera and paste must use the same protected Lume Link v2 target.
+  static func protectedTarget(_ raw: String) -> LumeLinkTarget? {
+    guard let t = parse(raw), let key = t.linkKey,
+          key.range(of: "^[A-Za-z0-9_-]{32,128}$", options: .regularExpression) != nil,
+          t.token.range(of: "^[A-Za-z0-9_-]{6,64}$", options: .regularExpression) != nil,
+          !t.localHosts.isEmpty else { return nil }
+    return t
+  }
+
+  var localHosts: [String] {
+    candidateHosts.filter { host in
+      let parts = host.components(separatedBy: ".")
+      let ip = parts.compactMap { UInt8($0) }
+      guard ip.count == 4, ip.map({ String($0) }) == parts else { return false }
+      return ip[0] == 10 || (ip[0] == 192 && ip[1] == 168) || (ip[0] == 172 && (16...31).contains(ip[1]))
+    }
+  }
+
   static func parse(_ raw: String) -> LumeLinkTarget? {
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return nil }
     if let url = URL(string: trimmed),
-       url.scheme?.lowercased() == "lumelink",
+       url.scheme?.lowercased() == "lumelink", url.host?.lowercased() == "pair",
        let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
        let items = comps.queryItems {
       func q(_ name: String) -> String? { items.first(where: { $0.name == name })?.value }
@@ -245,8 +263,8 @@ final class LumeLinkSender: ObservableObject {
     statusMessage = L("Conectando a {0}…", target.deviceName)
     defer { busy = false }
 
-    let hostsToTry = target.candidateHosts
-    guard !hostsToTry.isEmpty else {
+    let hostsToTry = target.localHosts
+    guard let key = target.linkKey, key.count >= 32, !hostsToTry.isEmpty else {
       errorMessage = L("Endereço de pareamento inválido.")
       return false
     }
@@ -255,13 +273,12 @@ final class LumeLinkSender: ObservableObject {
       var payload = buildPayload()
       let secret = UUID().uuidString + UUID().uuidString
       // New receivers retain the scoped link key, not a reusable phone bearer.
-      if target.linkKey != nil && payload.access.isLifetime { payload.access.token = nil }
-      if target.linkKey != nil, payload.access.isLifetime {
+      if payload.access.isLifetime {
+        payload.access.token = nil
         guard ownerKey != nil else { throw URLError(.userAuthenticationRequired) }
         payload.syncKey = secret
       }
       let raw = try JSONEncoder().encode(payload)
-      let data = try target.linkKey.map { try LinkWire.seal(raw, $0, "pair") } ?? raw
 
       // Sessão efêmera sem cache/keep-alive antigo para suportar múltiplos pareamentos (Windows + Fire Stick + TVs) em sequência!
       let cfg = URLSessionConfiguration.ephemeral
@@ -287,7 +304,9 @@ final class LumeLinkSender: ObservableObject {
           req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
           req.setValue(target.token, forHTTPHeaderField: "X-Lume-Token")
           req.setValue("close", forHTTPHeaderField: "Connection")
-          if target.linkKey != nil { req.setValue("1", forHTTPHeaderField: "X-Lume-Secure") }
+          req.setValue("1", forHTTPHeaderField: "X-Lume-Secure")
+          // A lost reply must not turn the next attempt into a replay.
+          let data = try LinkWire.seal(raw, key, "pair")
           req.httpBody = data
 
           do {
@@ -296,7 +315,7 @@ final class LumeLinkSender: ObservableObject {
               throw URLError(.badServerResponse)
             }
             if (200..<300).contains(http.statusCode) {
-              let reply = try target.linkKey.map { try LinkWire.open(respData, $0, data) } ?? respData
+              let reply = try LinkWire.open(respData, key, data)
               try applySyncBackIfPresent(reply)
               if payload.syncKey != nil, let owner = ownerKey {
                 var list = peers(owner)
@@ -327,7 +346,7 @@ final class LumeLinkSender: ObservableObject {
 
       let nsErr = lastError as NSError?
       let detail = nsErr?.localizedDescription ?? ""
-      let localNetworkHint = L("Confira se ambos estão no mesmo Wi-Fi e se Rede Local está ativada em Ajustes › Privacidade e Segurança › Rede Local › Lume Music.")
+      let localNetworkHint = L("QR reconhecido. Confira o Wi-Fi, a permissão de Rede Local do Lume Music e o firewall da rede privada no PC.")
       errorMessage = detail.isEmpty
         ? L("Sem resposta de {0}. {1}", target.deviceName, localNetworkHint)
         : L("Sem resposta de {0} ({1}). {2}", target.deviceName, detail, localNetworkHint)
@@ -601,7 +620,7 @@ struct LumeLinkScannerSheet: View {
         }
         if !pairedOK && detected == nil {
           ToolbarItem(placement: .topBarTrailing) {
-            Button(showManual ? L("Câmera") : L("Digitar código")) {
+            Button(showManual ? L("Câmera") : L("Colar link")) {
               withAnimation { showManual.toggle() }
             }
           }
@@ -615,7 +634,7 @@ struct LumeLinkScannerSheet: View {
       ZStack {
         QRScannerCameraView(
           onCode: { code in
-            if let t = LumeLinkTarget.parse(code) {
+            if let t = LumeLinkTarget.protectedTarget(code) {
               Haptics.success()
               withAnimation { detected = t }
             }
@@ -699,12 +718,12 @@ struct LumeLinkScannerSheet: View {
       Text(L("Conectar por endereço manual"))
         .font(Theme.font(20, .bold))
         .foregroundStyle(Theme.text)
-      Text(L("Cole o link `lumelink://...` ou digite IP:porta e código mostrados na tela do Windows ou TV."))
+      Text(L("Cole o link completo de “Copiar link” no seu computador. Só use o link do seu próprio aparelho e não compartilhe."))
         .font(Theme.font(13.5))
         .foregroundStyle(Theme.secondary)
         .multilineTextAlignment(.center)
 
-      TextField("192.168.1.50:49821 CODIGO ou lumelink://...", text: $manualText)
+      TextField("lumelink://pair?...", text: $manualText)
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .padding(14)
@@ -715,7 +734,7 @@ struct LumeLinkScannerSheet: View {
       }
 
       PrismButton(title: L("Continuar")) {
-        if let t = LumeLinkTarget.parse(manualText), t.linkKey == nil {
+        if let t = LumeLinkTarget.protectedTarget(manualText) {
           sender.errorMessage = nil
           withAnimation { detected = t }
         } else {
@@ -747,6 +766,7 @@ private struct QRScannerCameraView: UIViewControllerRepresentable {
     private let session = AVCaptureSession()
     private var preview: AVCaptureVideoPreviewLayer?
     private var fired = false
+    private let cameraQueue = DispatchQueue(label: "lume.link.camera")
 
     override func viewDidLoad() {
       super.viewDidLoad()
@@ -772,6 +792,10 @@ private struct QRScannerCameraView: UIViewControllerRepresentable {
         onDenied?()
         return
       }
+      if device.isFocusModeSupported(.continuousAutoFocus), (try? device.lockForConfiguration()) != nil {
+        device.focusMode = .continuousAutoFocus
+        device.unlockForConfiguration()
+      }
       session.beginConfiguration()
       if session.canSetSessionPreset(.high) { session.sessionPreset = .high }
       guard session.canAddInput(input) else {
@@ -783,13 +807,17 @@ private struct QRScannerCameraView: UIViewControllerRepresentable {
       let output = AVCaptureMetadataOutput()
       guard session.canAddOutput(output) else {
         session.commitConfiguration()
+        onDenied?()
         return
       }
       session.addOutput(output)
       output.setMetadataObjectsDelegate(self, queue: .main)
-      if output.availableMetadataObjectTypes.contains(.qr) {
-        output.metadataObjectTypes = [.qr]
+      guard output.availableMetadataObjectTypes.contains(.qr) else {
+        session.commitConfiguration()
+        onDenied?()
+        return
       }
+      output.metadataObjectTypes = [.qr]
       session.commitConfiguration()
 
       let layer = AVCaptureVideoPreviewLayer(session: session)
@@ -798,19 +826,19 @@ private struct QRScannerCameraView: UIViewControllerRepresentable {
       view.layer.insertSublayer(layer, at: 0)
       preview = layer
 
-      DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-        self?.session.startRunning()
+      if view.window != nil { startCapture() }
+    }
+
+    private func startCapture() {
+      cameraQueue.async { [session] in
+        if !session.isRunning { session.startRunning() }
       }
     }
 
     override func viewDidAppear(_ animated: Bool) {
       super.viewDidAppear(animated)
       preview?.frame = view.bounds
-      if preview != nil && !session.isRunning && !fired {
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-          self?.session.startRunning()
-        }
-      }
+      if preview != nil && !fired { startCapture() }
     }
 
     override func viewDidLayoutSubviews() {
@@ -823,20 +851,15 @@ private struct QRScannerCameraView: UIViewControllerRepresentable {
 
     override func viewWillDisappear(_ animated: Bool) {
       super.viewWillDisappear(animated)
-      if session.isRunning {
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-          self?.session.stopRunning()
-        }
-      }
+      cameraQueue.async { [session] in session.stopRunning() }
     }
 
     func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {
       guard !fired,
-            let obj = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
-            let str = obj.stringValue,
-            str.lowercased().hasPrefix("lumelink://") else { return }
+            let str = metadataObjects.compactMap({ ($0 as? AVMetadataMachineReadableCodeObject)?.stringValue })
+              .first(where: { LumeLinkTarget.protectedTarget($0) != nil }) else { return }
       fired = true
-      session.stopRunning()
+      cameraQueue.async { [session] in session.stopRunning() }
       onCode?(str)
     }
   }
