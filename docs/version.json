@@ -1,35 +1,35 @@
 {
-  "versionName": "8.0.9",
-  "build": 77,
+  "versionName": "8.0.10",
+  "build": 78,
   "mandatory": false,
-  "notes": "O Lume Link sincroniza playlists, curtidas, histórico e posição de reprodução. Melhoramos o início da reprodução na TV e os controles no Android. Atualize o celular primeiro e leia o novo QR em cada TV ou PC. Mantenha os dois apps abertos na mesma rede.",
+  "notes": "Em Ajustes, escolha um dos dez estilos do player. A escolha vale para músicas, importações, rádio e podcasts. Atualize seus aparelhos e abra o app no celular para sincronizar o estilo pelo Lume Link.",
   "android": {
-    "build": 77,
-    "versionName": "8.0.9",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.9/Lume-Music-Android.apk",
-    "notes": "Android · Ajustamos a exibição da capa e dos controles de reprodução. O Lume Link sincroniza playlists, curtidas e histórico. Atualize o celular primeiro e leia o novo QR em cada TV ou PC. Mantenha os dois apps abertos na mesma rede.",
+    "build": 78,
+    "versionName": "8.0.10",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.10/Lume-Music-Android.apk",
+    "notes": "Em Ajustes, escolha um dos dez estilos do player. A escolha vale para músicas, importações, rádio e podcasts. Atualize seus aparelhos e abra o app no celular para sincronizar o estilo pelo Lume Link.",
     "mandatory": false
   },
   "ios": {
-    "build": 77,
-    "versionName": "8.0.9",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.9/Lume-Music-iPhone.ipa",
-    "notes": "iPhone · O Lume Link sincroniza a biblioteca, inclusive playlists importadas no Windows e a posição de reprodução. Atualize o celular primeiro e leia o novo QR em cada TV ou PC. Mantenha os dois apps abertos na mesma rede.",
+    "build": 78,
+    "versionName": "8.0.10",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.10/Lume-Music-iPhone.ipa",
+    "notes": "Em Ajustes, escolha um dos dez estilos do player. A escolha vale para músicas, importações, rádio e podcasts. Atualize seus aparelhos e abra o app no celular para sincronizar o estilo pelo Lume Link.",
     "mandatory": false
   },
   "windows": {
-    "build": 77,
-    "versionName": "8.0.9",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.9/Lume-Music-Windows-Instalador.exe",
-    "notes": "Windows · As playlists importadas no PC também aparecem no celular pelo Lume Link. Atualize o celular primeiro e leia o novo QR em cada TV ou PC. Mantenha os dois apps abertos na mesma rede.",
+    "build": 78,
+    "versionName": "8.0.10",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.10/Lume-Music-Windows-Instalador.exe",
+    "notes": "Em Ajustes, escolha um dos dez estilos do player. A escolha vale para músicas, importações, rádio e podcasts. Atualize seus aparelhos e abra o app no celular para sincronizar o estilo pelo Lume Link.",
     "mandatory": false
   },
   "firestick": {
-    "versionName": "8.0.9",
-    "build": 77,
+    "versionName": "8.0.10",
+    "build": 78,
     "mandatory": false,
-    "notes": "Android TV e Fire Stick · Melhoramos o início da reprodução de músicas em redes lentas e a sincronização pelo Lume Link. Atualize o celular primeiro e leia o novo QR em cada TV ou PC. Mantenha os dois apps abertos na mesma rede.",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.9/Lume-Music-FireStick.apk"
+    "notes": "Em Ajustes, escolha um dos dez estilos do player. A escolha vale para músicas, importações, rádio e podcasts. Atualize seus aparelhos e abra o app no celular para sincronizar o estilo pelo Lume Link.",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.10/Lume-Music-FireStick.apk"
   },
   "androidTest": {
     "versionName": "8.0.4",

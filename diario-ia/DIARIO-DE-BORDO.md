@@ -2,7 +2,16 @@
 
 > **Propósito:** Registrar cronologicamente **toda alteração feita no Lume Music** (iOS, Android, Fire Stick/TV, Windows, Site e Painel), explicando **como funcionava antes**, **como funciona agora**, **por que foi feito assim**, **quais testes comprovaram** e **como reverter rapidamente** sem precisar adivinhar nada.
 >
-> **Para IAs futuras:** Ao concluir qualquer alteração, adicione uma nova entrada no **TOPO** da seção `## Entradas do Diário` seguindo o template abaixo, e mantenha este arquivo sincronizado entre `release/*` e `main`.
+> **Para IAs futuras:** Ao concluir qualquer alteração, adicione uma nova entrada no **TOPO** da seção `## Entradas do Diário
+
+### [2026-12-19] v8.0.10 (78) — Estilo padrão por conta
+
+- **Antes** — O ajuste clássico oferecia três opções independentes do Studio. A TV entrava em Álbum mesmo com Vinil selecionado. A conta não compartilhava esse ajuste.
+- **Agora** — Dez opções em Ajustes para qualquer origem, inclusive importação, rádio e podcast. O estilo salvo prevalece ao trocar de faixa. A TV abre diretamente o palco escolhido. A edição mais recente é propagada por Lume Link e pelo painel v37.
+- **Arquivos** — LibraryStore, SettingsView, Studio, LumeLinkService, LumeMusicApp e CarModeView no iOS. LibraryStore, SettingsScreens, TvBrowseScreens, Studio, CarModeScreen, MainActivity e LumeLink no Android. stage.go, linksync.go, main.go, web/app.js, master.js e studio.html no Windows. No painel, biblioteca.js e migração aditiva 0009. Áudio, fila, acesso, biblioteca, pedidos e chaves de assinatura preservados.
+- **Testes** — 138 do painel, 237 aprovados e 1 ignorado na suíte Android, builds celular e TV, Go, 8 testes do Studio, 4 no simulador iOS, 10 palcos em Canvas e WebGL, 24 idiomas, 2 de checkout e check-downloads.py. A WebView do teste iOS precisa estar em janela. No teste de movimento reduzido, aguardar os dois callbacks do modo cinema antes da medição. Falta validar visualmente em aparelhos físicos vinculados.
+- **Reversão** — Para reverter a distribuição, restaurar os arquivos rastreados de docs e README.md da main b155038 e marcar v8.0.9 como Latest. Para uma correção instalável por cima, recompilar a base 9db8930 com build superior a 78. Se necessário republicar o Worker v36 mantendo as tabelas aditivas e todas as contas.
+` seguindo o template abaixo, e mantenha este arquivo sincronizado entre `release/*` e `main`.
 
 ---
 
@@ -23,6 +32,15 @@
 ---
 
 ## Entradas do Diário
+
+### [2026-12-19] v8.0.10 (78) — Estilo padrão por conta
+
+- **Antes** — O ajuste clássico oferecia três opções independentes do Studio. A TV entrava em Álbum mesmo com Vinil selecionado. A conta não compartilhava esse ajuste.
+- **Agora** — Dez opções em Ajustes para qualquer origem, inclusive importação, rádio e podcast. O estilo salvo prevalece ao trocar de faixa. A TV abre diretamente o palco escolhido. A edição mais recente é propagada por Lume Link e pelo painel v37.
+- **Arquivos** — LibraryStore, SettingsView, Studio, LumeLinkService, LumeMusicApp e CarModeView no iOS. LibraryStore, SettingsScreens, TvBrowseScreens, Studio, CarModeScreen, MainActivity e LumeLink no Android. stage.go, linksync.go, main.go, web/app.js, master.js e studio.html no Windows. No painel, biblioteca.js e migração aditiva 0009. Áudio, fila, acesso, biblioteca, pedidos e chaves de assinatura preservados.
+- **Testes** — 138 do painel, 237 aprovados e 1 ignorado na suíte Android, builds celular e TV, Go, 8 testes do Studio, 4 no simulador iOS, 10 palcos em Canvas e WebGL, 24 idiomas, 2 de checkout e check-downloads.py. A WebView do teste iOS precisa estar em janela. No teste de movimento reduzido, aguardar os dois callbacks do modo cinema antes da medição. Falta validar visualmente em aparelhos físicos vinculados.
+- **Reversão** — Para reverter a distribuição, restaurar os arquivos rastreados de docs e README.md da main b155038 e marcar v8.0.9 como Latest. Para uma correção instalável por cima, recompilar a base 9db8930 com build superior a 78. Se necessário republicar o Worker v36 mantendo as tabelas aditivas e todas as contas.
+
 
 ### [2026-12-17] v8.0.9 (77) — Lume Link, áudio de TV e controles de reprodução
 - **Estado** — Versão `v8.0.9`, branch `release/8.0.9`, binários de `cc0f8f0` com base em `3f2a65a`. Sem migração de servidor.

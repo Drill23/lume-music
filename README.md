@@ -2,7 +2,7 @@
 
 **Site:** https://lume-music-enq.pages.dev/ (espelho: https://drill23.github.io/lume-music/)
 
-**Downloads (v8.0.9 · Build 77)** · [iPhone 8.0.9 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.0.9/Lume-Music-iPhone.ipa) · [Android 8.0.9 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.9/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.0.9 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.9/Lume-Music-FireStick.apk) · [Windows 8.0.9 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.0.9/Lume-Music-Windows-Instalador.exe)
+**Downloads (v8.0.10 · Build 78)** · [iPhone 8.0.10 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.0.10/Lume-Music-iPhone.ipa) · [Android 8.0.10 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.10/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.0.10 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.10/Lume-Music-FireStick.apk) · [Windows 8.0.10 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.0.10/Lume-Music-Windows-Instalador.exe)
 
 Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass), **Android e Fire Stick / Android TV** (Kotlin + Jetpack Compose + Media3, pasta `android/`) e **Windows** (Go + WebView2, pasta `windows/`), com 10 Palcos interativos, DSP real, importação ilimitada de playlists e sincronia bidirecional Lume Link.
 
@@ -18,6 +18,12 @@ Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass
 - **[`REGRAS-RECOMENDACAO.md`](./REGRAS-RECOMENDACAO.md)** — As 6 regras permanentes de fila "A seguir", separação de sub-ritmos e firewall de gênero/anime.
 
 ---
+
+## Novidades da versão 8.0.10 (Build 78)
+
+Escolha o estilo em **Ajustes → Estilo do player** no celular, **Estilo padrão do palco** na TV ou **Palco** no Windows. Os dez estilos valem para músicas, inclusive as importadas, estações de rádio e podcasts. Depois que você fixa o padrão nos ajustes, experimentar outro palco durante a reprodução só muda a faixa atual.
+
+Atualize os aparelhos por cima e abra o app no celular com internet. A conta vinculada pelo Lume Link recebe o estilo mesmo quando os outros aparelhos estão em redes diferentes. Em aparelhos sem vínculo, use o QR. Sem internet, o player mantém a última escolha salva. Ao reconectar, vale a escolha mais recente.
 
 ## Novidades da versão 8.0.9 (Build 77)
 
