@@ -2,7 +2,7 @@
 
 **Site:** https://lume-music-enq.pages.dev/ (espelho: https://drill23.github.io/lume-music/)
 
-**Downloads (v8.0.13 · Build 81)** · [iPhone 8.0.13 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.0.13/Lume-Music-iPhone.ipa) · [Android 8.0.13 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.13/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.0.13 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.13/Lume-Music-FireStick.apk) · [Windows 8.0.13 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.0.13/Lume-Music-Windows-Instalador.exe)
+**Downloads (v8.0.14 · Build 82)** · [iPhone 8.0.14 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.0.14/Lume-Music-iPhone.ipa) · [Android 8.0.14 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.14/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.0.14 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.14/Lume-Music-FireStick.apk) · [Windows 8.0.14 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.0.14/Lume-Music-Windows-Instalador.exe)
 
 Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass), **Android e Fire Stick / Android TV** (Kotlin + Jetpack Compose + Media3, pasta `android/`) e **Windows** (Go + WebView2, pasta `windows/`), com 10 Palcos interativos, DSP real, importação ilimitada de playlists e sincronia bidirecional Lume Link.
 
@@ -18,6 +18,12 @@ Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass
 - **[`REGRAS-RECOMENDACAO.md`](./REGRAS-RECOMENDACAO.md)** — As 6 regras permanentes de fila "A seguir", separação de sub-ritmos e firewall de gênero/anime.
 
 ---
+
+## Novidades da versão 8.0.14 (Build 82)
+
+- Na TV Box, Android TV e Fire Stick, **Vinil**, **Cassete** e **Capa** abrem diretamente no player nativo. O botão **Palcos** continua disponível para experimentar os outros visuais.
+- O player aguarda a primeira imagem do modo escolhido antes de exibir a tela. Corrigimos uma incompatibilidade com versões antigas do WebView que podia deixar a tela azul na abertura.
+- Android, iPhone e Windows também recebem proteção contra abertura incompleta do player. A atualização mantém a preferência de capa da conta e não exige desinstalação.
 
 ## Novidades da versão 8.0.13 (Build 81)
 

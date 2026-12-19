@@ -24,6 +24,15 @@
 
 ## Entradas do Diário
 
+### [2026-12-19] v8.0.14 (82) — Abertura do player sem capa intermediária e sem tela azul
+- **Referência** — `release/8.0.14`, `v8.0.14`, base `abbef87`, site sobre `f664510`.
+- **Plataformas** — TV Box, Android TV, Fire Stick, Android celular, iPhone e Windows 32 e 64 bits, atual e Legacy.
+- **Antes** — A gravação mostrou capa provisória, tela azul por vários segundos e finalmente o vinil do player nativo. A TV iniciava o WebView mesmo com palco nativo disponível. O retorno de uma avaliação de JavaScript que falhou era tratado como quadro pronto. No teste sem `Element.replaceChildren`, o primeiro envio falhou e deixou o player com opacidade zero. A versão do WebView do aparelho filmado é desconhecida.
+- **Agora** — `TvPlayerRoute.kt` e `TvBrowseScreens.kt` abrem o palco nativo diretamente para Capa, Vinil e Cassete. `Studio.kt` remove as duas telas provisórias e verifica o desenho. `windows/web/studio.html` trata a área inicialmente vazia e confirma o modo renderizado. `App/Studio.swift` e `windows/web/master.js` também aguardam essa confirmação e recuperam o player em caso de falha.
+- **Preservado** — Preferência por conta, dez palcos acessíveis, atalhos, animação mecânica, navegação, fila, letras, QR, rádios, biblioteca, regras de recomendação, assinaturas e dados. Sem mudanças no painel.
+- **Testes** — Gradle para ambos os APKs, XCTest com WKWebView no simulador, Go, Node e Playwright. Teste de abertura sem replaceChildren, primeiro layout vazio, troca de música, erro simulado no Windows, GPU e Canvas, 272 verificações de layout, contraste, acessibilidade, letra e toque. Abertura de Vinil, Cassete e Íris em cópia isolada da interface de TV no emulador Android com faixa sintética. As texturas carregam de forma assíncrona. Validação dos oito pacotes e checkout do site. Sem teste físico na TV Box do relato.
+- **Reversão** — Restaurar Latest em `v8.0.13`, reverter o commit de distribuição da main para a base `f664510` e conferir o deploy. Para atualizar sobre instalações existentes, recompilar `abbef87` com versão superior a 8.0.14, build acima de 82 e as mesmas assinaturas. Validar e publicar os oito pacotes antes do manifesto. Nunca desinstalar.
+
 ### [2026-12-19] v8.0.13 (81) — Leitura do QR e reconexão do Lume Link
 - **Referência** — `release/8.0.13`, `v8.0.13`, base `da27416`, site sobre `0a3b0c3`. Windows 32 e 64 bits atual e Legacy, Android, Android TV, Fire Stick e iPhone.
 - **Relato e diagnóstico** — O celular não lia o QR do PC mesmo após reinstalar. A foto foi lida por Vision e Core Image. O ZXing original falhou em duas resoluções. O Windows redimensionava de 280 para 232 px com módulos desiguais. A colagem rejeitava links protegidos. Uma resposta perdida fazia o celular repetir o mesmo envelope, recusado pelo receptor. A rede do usuário não foi testada.

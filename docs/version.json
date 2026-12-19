@@ -1,35 +1,35 @@
 {
-  "versionName": "8.0.13",
-  "build": 81,
+  "versionName": "8.0.14",
+  "build": 82,
   "mandatory": false,
-  "notes": "Melhoramos a leitura do QR e a reconexão do Lume Link. Atualize o celular e o PC ou a TV. No Windows, use Ampliar QR se necessário. No celular, abra Configurações → Conectar TV ou Windows na mesma rede local.",
+  "notes": "Na TV, Vinil, Cassete e Capa abrem diretamente no modo escolhido. Corrigimos a tela azul e melhoramos a abertura do player no celular e no computador.",
   "android": {
-    "build": 81,
-    "versionName": "8.0.13",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.13/Lume-Music-Android.apk",
-    "notes": "Melhoramos a leitura do QR e a reconexão do Lume Link. Atualize o celular e o PC ou a TV. No Windows, use Ampliar QR se necessário. No celular, abra Configurações → Conectar TV ou Windows na mesma rede local.",
+    "build": 82,
+    "versionName": "8.0.14",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.14/Lume-Music-Android.apk",
+    "notes": "Na TV, Vinil, Cassete e Capa abrem diretamente no modo escolhido. Corrigimos a tela azul e melhoramos a abertura do player no celular e no computador.",
     "mandatory": false
   },
   "ios": {
-    "build": 81,
-    "versionName": "8.0.13",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.13/Lume-Music-iPhone.ipa",
-    "notes": "Melhoramos a leitura do QR e a reconexão do Lume Link. Atualize o celular e o PC ou a TV. No Windows, use Ampliar QR se necessário. No celular, abra Configurações → Conectar TV ou Windows na mesma rede local.",
+    "build": 82,
+    "versionName": "8.0.14",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.14/Lume-Music-iPhone.ipa",
+    "notes": "Na TV, Vinil, Cassete e Capa abrem diretamente no modo escolhido. Corrigimos a tela azul e melhoramos a abertura do player no celular e no computador.",
     "mandatory": false
   },
   "windows": {
-    "build": 81,
-    "versionName": "8.0.13",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.13/Lume-Music-Windows-Instalador.exe",
-    "notes": "Melhoramos a leitura do QR e a reconexão do Lume Link. Atualize o celular e o PC ou a TV. No Windows, use Ampliar QR se necessário. No celular, abra Configurações → Conectar TV ou Windows na mesma rede local.",
+    "build": 82,
+    "versionName": "8.0.14",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.14/Lume-Music-Windows-Instalador.exe",
+    "notes": "Na TV, Vinil, Cassete e Capa abrem diretamente no modo escolhido. Corrigimos a tela azul e melhoramos a abertura do player no celular e no computador.",
     "mandatory": false
   },
   "firestick": {
-    "versionName": "8.0.13",
-    "build": 81,
+    "versionName": "8.0.14",
+    "build": 82,
     "mandatory": false,
-    "notes": "Melhoramos a leitura do QR e a reconexão do Lume Link. Atualize o celular e o PC ou a TV. No Windows, use Ampliar QR se necessário. No celular, abra Configurações → Conectar TV ou Windows na mesma rede local.",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.13/Lume-Music-FireStick.apk"
+    "notes": "Na TV, Vinil, Cassete e Capa abrem diretamente no modo escolhido. Corrigimos a tela azul e melhoramos a abertura do player no celular e no computador.",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.14/Lume-Music-FireStick.apk"
   },
   "androidTest": {
     "versionName": "8.0.4",
