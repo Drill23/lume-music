@@ -31,6 +31,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.adriano.lumemusic.data.PlayerStage
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -183,6 +184,7 @@ data class LumeLinkPlaybackTransfer(
 
 @Serializable
 data class LumeLinkPayload(
+    val stage: PlayerStage? = null,
     val syncKey: String? = null,
     val listenedAt: Long = 0L,
     val downloadedTracks: List<Track> = emptyList(),
@@ -379,6 +381,7 @@ object LumeLink {
         }
 
         return LumeLinkPayload(
+            stage = LibraryStore.stage,
             downloadedTracks = LibraryStore.downloadedTracks.filterNot { it.deviceAudio },
             deletedPlaylists = LibraryStore.deletedPlaylists,
             listenedAt = if (AudioPlayer.isPlaying) System.currentTimeMillis() else LibraryStore.linkListenedAt,
@@ -464,12 +467,45 @@ object LumeLink {
             playedFingerprints = emptyList(), preferences = LumeLinkPrefsTransfer(), sourceDevice = "", userName = "")
     }
     private fun applyLibrary(p: LumeLinkPayload) {
+        LibraryStore.mergeStage(p.stage)
         LibraryStore.importFromLumeLink(p.favorites, p.recentTracks, p.playlists.map { it.toMusicPlaylist() },
             p.followedArtists, p.savedAlbums, p.playCounts, p.totalListeningSeconds, p.playlistTracks,
             p.deletedPlaylists, p.listenedAt, p.playback, p.downloadedTracks)
     }
     private val pollClient by lazy { linkClient.newBuilder().connectTimeout(2,java.util.concurrent.TimeUnit.SECONDS)
         .callTimeout(10,java.util.concurrent.TimeUnit.SECONDS).followRedirects(false).build() }
+    private fun stageHex(s: String) = LinkWire.digest(s).joinToString("") { "%02x".format(it) }
+    private fun stageToken(context: Context, tv: Boolean): String? {
+        if (!tv) return Access.service.savedToken()
+        if (!tvAccessValid(context)) return null
+        val secret = context.getSharedPreferences("lume_link_tv",0).getString("syncKey",null) ?: return null
+        return "stage." + stageHex("stage:v1:" + secret)
+    }
+    @Serializable private data class StageResponse(val stage: PlayerStage? = null)
+    suspend fun syncStage(context: Context) {
+        if (LibraryStore.offlineMode) return
+        val tv = isTvDevice(context)
+        val token = stageToken(context,tv) ?: return
+        val body = org.json.JSONObject()
+        if (!tv) {
+            body.put("device",Access.service.deviceId()).put("platform","android")
+            owner()?.let { key ->
+                val roster = context.getSharedPreferences("lume_link_peers",0).getString(key,null) ?: "[]"
+                val hashes = json.decodeFromString<List<Peer>>(roster).map { stageHex("stage." + stageHex("stage:v1:" + it.secret)) }
+                body.put("peers",org.json.JSONArray(hashes))
+            }
+        }
+        LibraryStore.stage?.let { body.put("stage",org.json.JSONObject().put("mode",it.mode).put("at",it.at)) }
+        val response = withContext(Dispatchers.IO) {
+            val request = Request.Builder().url("https://lume-music-painel.adriano-s-almeida.chatgpt.site/api/library/stage")
+                .header("Authorization","Bearer $token").post(body.toString().toRequestBody("application/json".toMediaType())).build()
+            pollClient.newCall(request).execute().use { r ->
+                if (r.isSuccessful) json.decodeFromString<StageResponse>(r.body!!.string()).stage else null
+            }
+        }
+        if (stageToken(context,tv)==token) LibraryStore.mergeStage(response)
+    }
+
     suspend fun monitor(context: Context) {
         app = context.applicationContext
         val tv = isTvDevice(app)
@@ -574,7 +610,10 @@ object LumeLink {
                                 val back = json.decodeFromString<PairResponseEnvelope>(reply).syncBack
                                 withContext(Dispatchers.Main) {
                                     if (back != null) applyLibrary(back)
-                                    if (secret != null) remember(candidateHost,target.port,secret)
+                                    if (secret != null) {
+                                        remember(candidateHost,target.port,secret)
+                                        scope.launch(Dispatchers.Main) { runCatching { syncStage(app) } }
+                                    }
                                 }
                                 return@runCatching L("Conta e reprodução enviadas para {0}!", target.deviceName)
                             }

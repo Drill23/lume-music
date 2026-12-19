@@ -17,7 +17,9 @@ struct CarModeView: View {
   @ObservedObject private var radioFavs = RadioFavoritesStore.shared
   @Environment(\.dismiss) private var dismiss
 
-  @AppStorage("car.stage.v1") private var carStage = 0
+  @AppStorage("car.stage.v1") private var carSelection = 0
+  @State private var carFallback = false
+  private var carStage: Int { carFallback ? 0 : store.stage?.mode ?? carSelection }
   private let stages = [(0,"Capa"),(13,"Álbum"),(1,"Vinil"),(3,"Cassete"),(15,"CD Prisma"),(16,"CD Carpas"),(17,"Espiral"),(18,"Água-viva"),(19,"Betta"),(20,"Íris")]
   @State private var nightSafe = false
   @State private var showQuickDrawer = false
@@ -182,7 +184,7 @@ struct CarModeView: View {
 
       Menu {
         ForEach(stages, id: \.0) { item in
-          Button { carStage = item.0 } label: {
+          Button { carFallback = false; carSelection = item.0; store.selectStage(item.0) } label: {
             if carStage == item.0 { Label(L(item.1), systemImage: "checkmark") }
             else { Text(L(item.1)) }
           }
@@ -312,7 +314,7 @@ struct CarModeView: View {
       ZStack {
         if let tr = player.currentTrack {
           if carStage != 0 && stages.contains(where: { $0.0 == carStage }) {
-            StudioView(close: {}, classic: { carStage = 0 }, carStage: carStage)
+            StudioView(close: {}, classic: { carFallback = true }, carStage: carStage)
               .id(carStage).frame(width: artSide,height: artSide)
               .clipShape(RoundedRectangle(cornerRadius: 24,style: .continuous))
               .allowsHitTesting(false).accessibilityHidden(true)

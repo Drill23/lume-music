@@ -160,6 +160,10 @@ final class LumeMusicTests: XCTestCase {
     let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
     web.navigationDelegate = bridge
     bridge.web = web
+    // WKWebView can suspend image decoding when it has never entered a window.
+    let host = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.first { $0.isKeyWindow })
+    host.addSubview(web)
+    defer { web.removeFromSuperview() }
     defer { StudioView.dismantleUIView(web, coordinator: bridge) }
     let url = try XCTUnwrap(Bundle.main.url(forResource: "studio", withExtension: "html"))
     web.loadHTMLString(try String(contentsOf: url, encoding: .utf8), baseURL: nil)
@@ -190,8 +194,8 @@ final class LumeMusicTests: XCTestCase {
     XCTAssertEqual(upNext, true)
     for mode in [15,16,17,18,19,20,0,1,3,13] {
       let js = """
-      window.lume({id:'fixture',title:'Lume',artist:'Test',time:0,duration:180,playing:false,
-        prefs:JSON.stringify({mode:\(mode),theme:'Adaptativo'})});true
+      window.lume({id:'fixture-\(mode)',stage:{mode:\(mode),at:100},title:'Lume',artist:'Test',time:0,duration:180,playing:false,
+        prefs:JSON.stringify({mode:13,theme:'Adaptativo'})});true
       """
       _ = try await web.evaluateJavaScript(js)
       let loaded = try await waitFor("pref.mode === \(mode) && !artPending && (!artFiles[pref.mode] || texImage?.naturalWidth > 0)")
@@ -588,5 +592,17 @@ extension LumeMusicTests {
     let links = ImportService.extractLinks(in: "https://open.spotify.com/playlist/4rnleEAOdmFAbRcNCgZMpY\nspotify:playlist:37i9dQZF1DXcBWIGoYBM5M")
     XCTAssertEqual(links.count, 2)
     XCTAssertEqual(links[1], "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M")
+  }
+}
+
+extension LumeMusicTests {
+  func testPlayerStageSync() throws {
+    for mode in [0,1,3,13,15,16,17,18,19,20] {
+      let a = PlayerStage(mode:mode, at:40)
+      XCTAssertEqual(try JSONDecoder().decode(PlayerStage.self,from:JSONEncoder().encode(a)),a)
+      XCTAssertTrue(a.wins(over:PlayerStage(mode:20, at:39)))
+      XCTAssertFalse(PlayerStage(mode:4,at:41).wins(over:a))
+      XCTAssertFalse(a.wins(over:a))
+    }
   }
 }

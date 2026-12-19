@@ -428,3 +428,22 @@ test('Album stage CSS keeps peeking vinyl disc spinning under body.calm and paus
     'Album vinyl disc must pause when playback is stopped',
   );
 });
+
+test('Account default wins over stale Studio, follows sources, accepts zero and resets previews', () => {
+  for (const platform of [{tv:true},{win:true},{}]) {
+    const h=createHarness();
+    for (const mode of [1,3,20,0,13,15,16,17,18,19]) {
+      const stage={mode,at:Date.now()+mode};
+      for(const source of ['Spotify','Radio','Podcast','Local']) {
+        h.window.lume({...platform,stage,id:mode+source,source,title:'Teste',artist:'Lume',
+          live:source==='Radio',prefs:JSON.stringify({mode:13,theme:'Adaptativo'})});
+        assert.equal(h.evalExpr('pref.mode'),mode);
+        h.evalExpr("set('mode',3)");
+        h.window.lume({stage,time:10});
+        assert.equal(h.evalExpr('pref.mode'),3);
+      }
+    }
+    h.window.lume({stage:{mode:0,at:4101}});
+    assert.equal(h.evalExpr('pref.mode'),0);
+  }
+});

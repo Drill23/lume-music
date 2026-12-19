@@ -1,8 +1,8 @@
-// Lume Music · Computador 8.0.9 — interface "Prisma" (Claude), motor HyperCore (Gemini)
+// Lume Music · Computador 8.0.10 — interface "Prisma" (Claude), motor HyperCore (Gemini)
 'use strict';
 
-const APP_VERSION = '8.0.9';
-const APP_BUILD = 77;
+const APP_VERSION = '8.0.10';
+const APP_BUILD = 78;
 const tr = (...args) => LocaleUI.tr(...args);
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -179,6 +179,7 @@ const STAGE_LABELS = {"pt-BR": ["CD Prisma", "CD Carpas", "Espiral", "Água-viva
   "ro": ["CD Prismă", "CD Koi", "Spirală", "Meduză", "Betta", "Iris", "Album", "Copertă", "Vinil", "Casetă"],
   "cs": ["CD Hranol", "CD Koi", "Spirála", "Medúza", "Bojovnice", "Duhovka", "Album", "Obal", "Vinyl", "Kazeta"]};
 function stageChoice() {
+  if (STAGE_IDS.includes(S.acc?.stage?.mode)) return S.acc.stage.mode;
   const old = LS.get('studio8', {})?.mode;
   if (STAGE_IDS.includes(old)) return old;
   if ([5, 6].includes(old)) return 0;
@@ -221,6 +222,7 @@ function normalizeAccount(a) {
   a.playlists.forEach(p => { if (!Array.isArray(p.trackIds)) p.trackIds = []; });
   a.playCounts = a.playCounts || {};
   a.access = a.access || {};
+  if (a.stage) S.stageMode = ({1:'vinyl',3:'tape'})[a.stage.mode] || 'cover';
   a.preferences = a.preferences || {};
   const p = a.preferences;
   if (!Array.isArray(p.customEQGains) || p.customEQGains.length < 5) p.customEQGains = [0, 0, 0, 0, 0];
@@ -1578,7 +1580,8 @@ VIEWS.settings = async (el) => {
   $('#setStage').onchange = e => {
     const mode = Number(e.target.value);
     if (!STAGE_IDS.includes(mode)) return;
-    LS.set('studio8', {theme:'Adaptativo', ...LS.get('studio8', {}), mode});
+    S.acc.stage = {mode, at:Math.max(Date.now(), (S.acc.stage?.at || 0)+1)};
+    persist(true);
     S.stageMode = ({1:'vinyl',3:'tape'})[mode] || 'cover';
     LS.set('stageMode', S.stageMode);
   };
@@ -2234,6 +2237,15 @@ function connectSSE() {
   let es;
   const open = () => {
     es = new EventSource('/api/events');
+    es.addEventListener('stage', e => {
+      if (!hasAccess(S.acc)) return;
+      const value = JSON.parse(e.data), old = S.acc.stage;
+      if (!STAGE_IDS.includes(value.mode) || (old && (old.at>value.at || (old.at===value.at && old.mode>=value.mode)))) return;
+      S.acc.stage = value;
+      S.stageMode = ({1:'vinyl',3:'tape'})[value.mode] || 'cover';
+      const select = $('#setStage');
+      if (select) select.value = String(value.mode);
+    });
     es.addEventListener('library', e => {
       const a = S.acc;
       if (!hasAccess(a)) return;
@@ -2335,6 +2347,10 @@ async function boot() {
   const auto = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2) || (navigator.deviceMemory && navigator.deviceMemory <= 2);
   document.body.classList.toggle('lite', LS.get('lite', !!auto));
   S.acc = normalizeAccount(await getJSON('/api/state', {}));
+  if (hasAccess(S.acc) && !S.acc.stage && STAGE_IDS.includes(LS.get('studio8', {})?.mode) && !LS.get('stageMigrated', false)) {
+    S.acc.stage = {mode:stageChoice(),at:1};
+    LS.set('stageMigrated',true);
+  }
   applyTheme();
   if (window.matchMedia) { const mq = window.matchMedia('(prefers-color-scheme: light)'); const f = () => { if (S.acc.preferences.theme === 'system') applyTheme(); }; mq.addEventListener ? mq.addEventListener('change', f) : mq.addListener(f); }
   paintChrome(); paintVolume();

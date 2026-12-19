@@ -29,6 +29,14 @@ class MainActivity : ComponentActivity() {
                     com.adriano.lumemusic.link.LumeLink.monitor(applicationContext)
                 }
             }
+            LaunchedEffect(com.adriano.lumemusic.data.LibraryStore.stage) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    while (true) {
+                        runCatching { com.adriano.lumemusic.link.LumeLink.syncStage(applicationContext) }
+                        delay(45000)
+                    }
+                }
+            }
             LumeTheme {
                 // Atualização independente do backup e da verificação de licença (respeita intervalo sem polling agressivo de 60s).
                 LaunchedEffect(Unit) {

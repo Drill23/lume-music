@@ -29,7 +29,11 @@ struct NowPlayingView: View {
       StudioView(close: { app.showPlayer = false }, classic: { classic = true })
         .ignoresSafeArea()
         .background(Color.black.ignoresSafeArea())
-    } else { legacy }
+    } else {
+      legacy.onChange(of: player.currentTrack?.id) { _, _ in
+        if LibraryStore.shared.stage != nil { classic = false }
+      }
+    }
   }
   private var legacy: some View {
     ZStack {

@@ -2,7 +2,7 @@
 (() => {
   const splash=document.createElement('div');
   splash.id='lumeIntro';
-  splash.innerHTML='<div class="soundprint"><i></i><i></i><i></i><img src="/sigil.png?build=77" alt=""></div><strong>Lume Music</strong>';
+  splash.innerHTML='<div class="soundprint"><i></i><i></i><i></i><img src="/sigil.png?build=78" alt=""></div><strong>Lume Music</strong>';
   splash.onclick=()=>splash.remove();
   if(LS.get('intro8',true)&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
     document.body.append(splash);setTimeout(()=>splash.remove(),1450)
@@ -40,7 +40,7 @@
     secondary=popup;
     popup.document.title='Lume Music';
     const v=popup.document.createElement('iframe');
-    v.style='border:0;position:fixed;inset:0;width:100%;height:100%';v.src='/studio.html?build=77';
+    v.style='border:0;position:fixed;inset:0;width:100%;height:100%';v.src='/studio.html?build=78';
     popup.document.body.replaceChildren(v);
     popup.addEventListener('message',receive);
     v.onload=()=>{previous=null;refresh();v.contentWindow.focus()}
@@ -64,7 +64,7 @@
     let buffer=0;
     for(let i=0;i<a.buffered.length;i++)if(a.buffered.start(i)<=time+.1&&a.buffered.end(i)>=time)buffer=a.buffered.end(i);
     const pref=S.acc.preferences;
-    const data={lang:LocaleUI.code,appearance:document.documentElement.getAttribute('data-theme')||'dark',opaque:document.documentElement.classList.contains('solid'),lowPower:document.body.classList.contains('lite'),volume:S.muted?0:S.vol,time,duration:Number.isFinite(a.duration)?a.duration:t.duration||0,buffer,playing:S.playing,loading:!!S.wantPlay&&a.readyState<3,liked:isFav(t),shuffle:S.shuffle,repeat:S.repeat!=='off',eq:pref.customEQGains,xf:pref.crossfadeSeconds,sleep:minutes};
+    const data={stage:S.acc.stage,lang:LocaleUI.code,appearance:document.documentElement.getAttribute('data-theme')||'dark',opaque:document.documentElement.classList.contains('solid'),lowPower:document.body.classList.contains('lite'),volume:S.muted?0:S.vol,time,duration:Number.isFinite(a.duration)?a.duration:t.duration||0,buffer,playing:S.playing,loading:!!S.wantPlay&&a.readyState<3,liked:isFav(t),shuffle:S.shuffle,repeat:S.repeat!=='off',eq:pref.customEQGains,xf:pref.crossfadeSeconds,sleep:minutes};
     if(analyser&&S.playing){
       analyser.getByteFrequencyData(freq);
       data.bands=Array.from({length:24},(_,i)=>freq[Math.floor(Math.pow(i/24,2)*freq.length)]/255);
@@ -88,7 +88,7 @@
   window.openStudio=(showScenes=false)=>{
     stop();previous=null;startWithScenes=!!showScenes;
     frame=document.createElement('iframe');frame.title='Lume Music • Tocando agora';frame.id='lumeStudio';
-    frame.src='/studio.html?build=77';document.body.append(frame);
+    frame.src='/studio.html?build=78';document.body.append(frame);
     const created=frame;
     frame.onload=()=>{
       if(frame!==created)return;
@@ -107,7 +107,7 @@
       case 'classic':stop();openStage(S.stageMode);return;
       case 'prefs':try{const view=JSON.parse(arg);LS.set('studio8',view);
         const select=document.getElementById('setStage');if(select)select.value=String(view.mode);
-        previous=null}catch{}break;
+        if(!S.acc.stage)previous=null}catch{}break;
       case 'prev':prev();break;
       case 'next':next();break;
       case 'volume':if(Number.isFinite(i))setVolume(i);break;

@@ -90,7 +90,7 @@ fun CarModeScreen() {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("studio8", 0) }
     val stages = remember { mapOf(0 to "Capa",13 to "Álbum",1 to "Vinil",3 to "Cassete",15 to "CD Prisma",16 to "CD Carpas",17 to "Espiral",18 to "Água-viva",19 to "Betta",20 to "Íris") }
-    var carStage by remember { mutableStateOf(prefs.getInt("car.stage.v1",0).takeIf { it in stages } ?: 0) }
+    var carStage by remember(LibraryStore.stage) { mutableStateOf(LibraryStore.stage?.mode ?: prefs.getInt("car.stage.v1",0).takeIf { it in stages } ?: 0) }
     var chooseStage by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var nightSafe by remember { mutableStateOf(false) }
@@ -224,7 +224,7 @@ fun CarModeScreen() {
                     androidx.compose.material3.DropdownMenu(expanded=chooseStage,onDismissRequest={chooseStage=false}) {
                         stages.forEach { (id, label) ->
                             androidx.compose.material3.DropdownMenuItem(text={ Text((if(id==carStage) "✓  " else "")+L(label)) },onClick={
-                                chooseStage=false; carStage=id; prefs.edit().putInt("car.stage.v1",id).apply()
+                                chooseStage=false; carStage=id; LibraryStore.selectStage(id); prefs.edit().putInt("car.stage.v1",id).apply()
                             })
                         }
                     }

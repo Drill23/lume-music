@@ -442,7 +442,9 @@ private class StudioBridge(val web: WebView,val tv: Boolean,val close: () -> Uni
             }
         }
         pending = true
-        carStage?.let { data.put("carStage", it) }
+        carStage?.let { data.put("carStage", it) } ?: store.stage?.let {
+            data.put("stage",JSONObject().put("mode",it.mode).put("at",it.at))
+        }
         web.evaluateJavascript("window.lume("+data.toString()+")") {
             pending=false
             if (tv && !closed && !requestedFrame) {

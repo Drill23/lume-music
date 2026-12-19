@@ -202,6 +202,7 @@ struct StudioView: UIViewRepresentable {
         "sleep":p.sleepTimerOption.rawValue,"quality":p.currentBitrateLabel]
       if p.isPlaying && spectrum.isLive { data["bands"] = spectrum.bands; data["level"] = spectrum.level }
       if let mode = owner.carStage { data["carStage"] = mode }
+      else if let stage = store.stage { data["stage"] = ["mode":Int64(stage.mode),"at":stage.at] }
       let next = t.id+"|"+p.currentArtwork
       if key != next {
         if key.isEmpty { data["prefs"] = UserDefaults.standard.string(forKey:"studio8") ?? "" }

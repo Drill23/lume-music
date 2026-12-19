@@ -120,6 +120,7 @@ struct LumeLinkPayload: Codable {
     var contextTitle: String
   }
 
+  var stage: PlayerStage? = nil
   var syncKey: String? = nil
   var deletedPlaylists: [BackupTombstone] = []
   var downloadedTracks: [Track] = []
@@ -185,6 +186,7 @@ final class LumeLinkSender: ObservableObject {
     }
 
     return LumeLinkPayload(
+      stage: store.stage,
       deletedPlaylists: store.deletedPlaylists,
       downloadedTracks: (full ? store.downloadedIds.sorted() : []).compactMap { store.tracksById[$0] }.filter { !$0.deviceAudio },
       listenedAt: player.isPlaying ? Int64(Date().timeIntervalSince1970 * 1000) : store.linkListenedAt,
@@ -306,6 +308,7 @@ final class LumeLinkSender: ObservableObject {
                   return false
                 }
               }
+              Task { await self.syncStage() }
               Haptics.success()
               statusMessage = L("Conta e reprodução enviadas para {0}!", target.deviceName)
               return true
@@ -345,6 +348,23 @@ final class LumeLinkSender: ObservableObject {
   private func peers(_ owner: String) -> [Peer] {
     guard let value = Keychain.get(owner), let d = Data(base64Encoded: value) else { return [] }
     return (try? JSONDecoder().decode([Peer].self, from:d)) ?? []
+  }
+
+  func syncStage() async {
+    let a = AccessService.shared, store = LibraryStore.shared
+    guard !store.offlineMode, let token = a.token, !token.isEmpty else { return }
+    func digest(_ value: String) -> String {
+      SHA256.hash(data:Data(value.utf8)).map { String(format:"%02x",$0) }.joined()
+    }
+    var body: [String:Any] = ["device":a.deviceId,"platform":AccessConfig.platform,"app":AccessConfig.appVersion]
+    if let owner = ownerKey {
+      body["peers"] = peers(owner).map { digest("stage." + digest("stage:v1:" + $0.secret)) }
+    }
+    if let stage = store.stage { body["stage"] = ["mode":Int64(stage.mode),"at":stage.at] }
+    guard let (status,json) = try? await a.send("POST","/api/library/stage",body:body,bearer:token,timeout:6),
+          status == 200, !Task.isCancelled, token == a.token, let obj = json["stage"] as? [String:Any],
+          let mode = obj["mode"] as? Int, let at = obj["at"] as? NSNumber else { return }
+    store.mergeStage(PlayerStage(mode:mode,at:at.int64Value))
   }
 
   func monitor() async {
@@ -399,6 +419,7 @@ final class LumeLinkSender: ObservableObject {
 
   private struct PairSyncBackResponse: Decodable {
     struct SyncBack: Decodable {
+      var stage: PlayerStage?
       var recentTracks: [Track]?
       var playCounts: [String:Int]?
       var totalListeningSeconds: Double?
@@ -441,6 +462,7 @@ final class LumeLinkSender: ObservableObject {
       input = try JSONSerialization.data(withJSONObject: root)
     }
     guard let back = try JSONDecoder().decode(PairSyncBackResponse.self, from: input).syncBack else { return }
+    LibraryStore.shared.mergeStage(back.stage)
     let converted: [MusicPlaylist] = (back.playlists ?? []).map { p in
       func toDate(_ v: Double?) -> Date {
         guard let v, v.isFinite, v > 0 else { return Date(timeIntervalSince1970: 0) }

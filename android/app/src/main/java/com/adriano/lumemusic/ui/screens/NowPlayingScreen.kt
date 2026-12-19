@@ -103,7 +103,7 @@ import kotlin.math.abs
 fun NowPlayingScreen() {
     val track = AudioPlayer.currentTrack ?: run { AppModel.showPlayer = false; return }
     val pal = AudioPlayer.palette
-    var classic by remember { mutableStateOf(false) }
+    var classic by remember(track.id, LibraryStore.stage) { mutableStateOf(false) }
     // Both players are dark: light system icons while either is open.
     PlayerSystemBars(false)
     if (!classic && AppModel.playerTab != PlayerSurfaceTab.LYRICS) {

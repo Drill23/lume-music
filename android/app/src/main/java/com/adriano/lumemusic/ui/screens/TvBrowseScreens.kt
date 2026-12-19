@@ -541,8 +541,9 @@ internal fun TvSettingsPage(nav: TvNav) {
         item(key = "player") {
             SettingsCard(L("Tocando agora"), "compactdisc") {
                 TvText(L("Estilo padrão do palco"), 18f, FontWeight.SemiBold, tv.inkMuted, Modifier.fillMaxWidth())
-                val styles = listOf(PlayerSurfaceTab.ARTWORK, PlayerSurfaceTab.VINYL, PlayerSurfaceTab.CASSETTE)
-                TvChipRow(styles, key = { it.name }) { t -> TvChip(L(t.raw), AppModel.playerStyle == t, icon = t.icon) { AppModel.playerStyle = t } }
+                TvChipRow(LibraryStore.stages.toList(), key = { it.first.toString() }) { (mode,label) ->
+                    TvChip(L(label), (LibraryStore.stage?.mode ?: 13) == mode) { LibraryStore.selectStage(mode) }
+                }
                 TvText(L("Letras"), 18f, FontWeight.SemiBold, tv.inkMuted, Modifier.fillMaxWidth())
                 TvChipRow(listOf(true, false), key = { it.toString() }) { on ->
                     TvChip(if (on) L("Traduzir sozinho") else L("Só o original"), LibraryStore.autoTranslateLyrics == on, icon = "translate") { LibraryStore.autoTranslateLyrics = on }
@@ -582,10 +583,12 @@ internal fun TvNowPlayingScreen(
         }
         return
     }
-    // No browser process, JS bridge or rendering timeout on the normal TV path.
-    var studio by remember { mutableStateOf(initialPalcos) }
+    // Álbum keeps the lightweight native path. All other defaults use the shared renderer.
+    val choice = LibraryStore.stage
+    val useStudio = choice != null && choice.mode != 13
+    var studio by remember(choice) { mutableStateOf(initialPalcos || useStudio) }
     var openScenes by remember { mutableStateOf(initialPalcos) }
-    var classic by remember { mutableStateOf(false) }
+    var classic by remember(choice) { mutableStateOf(false) }
     LaunchedEffect(initialPalcos) {
         if (initialPalcos) {
             studio = true
@@ -595,16 +598,16 @@ internal fun TvNowPlayingScreen(
         }
     }
     if (studio) {
-        StudioPlayer(true, { studio = false; openScenes = false }, { studio = false; openScenes = false; classic = true }, openScenes = openScenes)
+        StudioPlayer(true, { if (useStudio) onBack() else { studio = false; openScenes = false } }, { studio = false; openScenes = false; classic = true }, openScenes = openScenes)
         return
     }
     if (!classic) {
         TvAlbumPlayer(tr, nav, onBack, onOpenArtist, { showScenes -> openScenes = showScenes; studio = true }, { classic = true })
         return
     }
-    BackHandler { classic = false }
+    BackHandler { if (useStudio) onBack() else classic = false }
     val art = AudioPlayer.currentArtwork.ifBlank { tr.artworkURL }
-    var stage by remember { mutableStateOf(AppModel.playerStyle) }
+    var stage by remember(choice,tr.id) { mutableStateOf(choice?.classic() ?: AppModel.playerStyle) }
     var showQueue by remember { mutableStateOf(false) }
     var queueSeen by remember { mutableStateOf(false) }
     val playFocus = rememberInitialFocus()

@@ -40,6 +40,8 @@ async function check(software) {
       if(document.activeElement.id!=='next')throw Error('TV did not return focus');
     });
     await page.waitForFunction(()=>texImage?.naturalWidth===600&&artMode===18);
+    // Flush the two pending cinema layout callbacks before measuring animation.
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
     await page.evaluate(()=>{lume({reduced:true,opaque:true});window.frameCount=0;const orig=draw;draw=()=>{window.frameCount++;orig()}});
     await page.waitForTimeout(340);
     assert.equal(await page.evaluate(()=>window.frameCount),0);

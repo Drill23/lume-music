@@ -93,7 +93,7 @@ struct SettingsView: View {
   @State private var showLumeLinkScanner = false
 
   private var currentPlayerStyleName: String {
-    if let o = PlayerStyleOption.all.first(where: { $0.style == app.playerStyle }) { return L(o.shortTitle) }
+    if let o = PlayerStage.options.first(where: { $0.0 == (store.stage?.mode ?? 1) }) { return L(o.1) }
     return L("Capa")
   }
 
@@ -521,6 +521,7 @@ private struct AccessDetailScreen: View {
 
 /// Subtela "Estilo do player": as miniaturas de sempre.
 private struct PlayerStyleScreen: View {
+  @ObservedObject private var store = LibraryStore.shared
   var body: some View {
     List {
       Section {
@@ -531,9 +532,15 @@ private struct PlayerStyleScreen: View {
           .id(LumeScrollTop.anchorId)
       }
       Section {
-        PlayerStylePicker()
-          .listRowInsets(EdgeInsets())
-          .listRowBackground(Color.clear)
+        ForEach(PlayerStage.options, id: \.0) { item in
+          Button { store.selectStage(item.0) } label: {
+            HStack {
+              Text(L(item.1)).foregroundStyle(Theme.text)
+              Spacer()
+              if (store.stage?.mode ?? 1) == item.0 { Image(systemName:"checkmark") }
+            }
+          }
+        }
       } footer: {
         Text(L("Escolha como a capa aparece na tela de reprodução."))
       }

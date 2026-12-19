@@ -4,7 +4,7 @@
 >
 > **Regra para IAs:** Antes de adicionar um recurso ou corrigir um bug, localize o subsistema abaixo, leia seus **Invariantes Críticos** e preserve tudo o que já funciona. Depois de alterar qualquer comportamento, atualize a seção correspondente aqui e registre uma entrada em [`diario-ia/DIARIO-DE-BORDO.md`](./DIARIO-DE-BORDO.md).
 
-**Versão de referência documentada** — `8.0.9` (build `77`) sobre a `8.0.8` (build `76`).
+**Versão de referência documentada** — `8.0.10` (build `78`) sobre a `8.0.9` (build `77`).
 
 ---
 
@@ -130,6 +130,10 @@
 
 ## 5. Os 10 Palcos Interativos, Visualizadores, Modo Claro/Escuro, TV e Carro
 
+### Estilo padrão da conta na versão 8.0.10 (78)
+
+Ajustes oferece os dez modos de Studio. O campo opcional stage contém mode e at em milissegundos Unix. Capa usa 0, Vinil 1, Cassete 3, Álbum 13 e os visuais 15 a 20. A TV mantém TvAlbumPlayer para Álbum ou quando ainda não há escolha. O player usa a escolha ao abrir, ao trocar de faixa e ao receber uma revisão nova. Uma prévia em Palcos não regrava o padrão. O arquivo de áudio, a arte individual e os metadados não mudam.
+
 ### Como funciona hoje
 - **10 Palcos**: `Betta`, `Água-viva`, `Íris`, `CD Carpas`, `CD Prisma`, `Espiral`, `Vinil`, `Cassete`, `Álbum`, `Capa`.
 - **iOS**: `App/NowPlayingView.swift`, `App/Studio.swift` (`StudioWebView` carrega `windows/web/studio.html` + `palcos/`), `App/TurntableView.swift`, `App/CassetteView.swift`, `App/VisualizerViews.swift`, `App/CoverFlowView.swift`, `App/CarModeView.swift`, `App/Theme.swift`, `App/PerfGovernor.swift` (modo Eco / 120Hz ProMotion).
@@ -171,6 +175,10 @@
 ---
 
 ## 8. Persistência da Biblioteca, Backup em Nuvem e Lume Link (Celular ↔ TV / Windows)
+
+### Sincronização de palco na versão 8.0.10 (78)
+
+Lume Link v2 inclui stage nos dois sentidos e nas revisões. A rota POST /api/library/stage também aceita a sessão do celular e credenciais exclusivas de palco dos receptores. O celular cadastra os resumos das credenciais derivadas dos vínculos. O servidor verifica a ativação e a revogação. A migração 0009 criou player_stages e stage_peers. O modelo segue o dono do backup. Mudanças disparam envio e há consulta a cada 45 s com o app ativo. Ganha o maior par (at, mode). Versões antigas podem omitir o campo. O aparelho conserva a preferência local quando a rede falha. Só o estilo usa esse caminho entre redes.
 
 ### Lume Link v2 na versão 8.0.9 (77)
 O backup 5.2 permanece separado. A troca automática da conta vitalícia ocorre na LAN com os apps abertos. Em cada receptor antigo, a ausência da versão de vínculo 2 força a tela do QR. O celular atualizado lê a chave no QR. Os envelopes AES-GCM de pareamento e sincronização usam chaves distintas, e a resposta está ligada ao nonce da requisição. Em reconexões normais, a câmera não é solicitada outra vez. Se o endereço do receptor mudar, refazer a leitura. O celular guarda os destinos por conta e consulta /lume-link/sync aproximadamente a cada 15 segundos. O cabeçalho X-Lume-Revision evita reenviar listas sem alterações.

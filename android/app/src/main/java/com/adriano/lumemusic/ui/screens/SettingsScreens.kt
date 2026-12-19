@@ -379,9 +379,9 @@ fun SettingsScreen(bottomInset: Dp) {
             // APARÊNCIA E IDIOMA
             SettingsGroup(L("Aparência e idioma")) {
                 var styleOpen by remember { mutableStateOf(false) }
-                SettingsNavRow("opticaldisc", SettingsTint.indigo, L("Estilo do player"), L(AppModel.playerStyle.raw)) { styleOpen = !styleOpen }
+                SettingsNavRow("opticaldisc", SettingsTint.indigo, L("Estilo do player"), L(s.stages[s.stage?.mode ?: 1] ?: "Vinil")) { styleOpen = !styleOpen }
                 if (styleOpen) {
-                    ChipsRow(listOf(PlayerSurfaceTab.ARTWORK, PlayerSurfaceTab.VINYL, PlayerSurfaceTab.CASSETTE).map { it.raw to it }, AppModel.playerStyle) { AppModel.playerStyle = it }
+                    ChipsRow(s.stages.map { it.value to it.key }, s.stage?.mode ?: 1) { s.selectStage(it) }
                     androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
                 }
                 SettingsDivider()

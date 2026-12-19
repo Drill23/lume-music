@@ -60,6 +60,13 @@ struct LumeMusicApp: App {
         guard scenePhase == .active else { return }
         await LumeLinkSender.shared.monitor()
       }
+      .task(id: scenePhase) {
+        guard scenePhase == .active else { return }
+        while !Task.isCancelled {
+          await LumeLinkSender.shared.syncStage()
+          try? await Task.sleep(for:.seconds(45))
+        }
+      }
       .task {
         LumeExtras.start()
         OfflineReserve.shared.start()

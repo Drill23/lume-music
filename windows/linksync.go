@@ -89,13 +89,14 @@ func (s AccountState) linkSnapshot() LumeLinkPayload {
 	sort.Strings(counts)
 	pb := s.Playback
 	pb.Queue = []Track{}
-	return LumeLinkPayload{Favorites: tracks(s.FavoriteIDs), RecentTracks: tracks(s.RecentIDs), PlaylistTracks: tracks(mergeIDs(ids, counts)),
+	return LumeLinkPayload{Stage: s.Stage, Favorites: tracks(s.FavoriteIDs), RecentTracks: tracks(s.RecentIDs), PlaylistTracks: tracks(mergeIDs(ids, counts)),
 		Playlists: s.Playlists, DeletedPlaylists: s.DeletedPlaylists, DownloadedTracks: tracks(s.DownloadedIDs),
 		PlayCounts: s.PlayCounts, FollowedArtists: s.FollowedArtists, SavedAlbums: s.SavedAlbums,
 		TotalListeningSeconds: s.TotalListeningSeconds, ListenedAt: s.ListenedAt, Playback: pb}
 }
 
 func (s *AccountState) mergeLink(p LumeLinkPayload) {
+	s.Stage = bestStage(s.Stage, p.Stage)
 	if s.TracksByID == nil {
 		s.TracksByID = map[string]Track{}
 	}
@@ -218,6 +219,7 @@ func (a *App) syncLink(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "pair", 403)
 		return
 	}
+	oldStage := a.state.Stage
 	var event []byte
 	if string(plain) != "{}" {
 		a.state.mergeLink(p)
@@ -245,6 +247,9 @@ func (a *App) syncLink(w http.ResponseWriter, r *http.Request) {
 	snapshot.TotalListeningSeconds = seconds
 	back, _ := json.Marshal(snapshot)
 	a.mu.Unlock()
+	if snapshotStage := bestStage(oldStage, p.Stage); snapshotStage != oldStage {
+		a.emitStage(snapshotStage)
+	}
 	if len(event) > 0 {
 		a.broadcastSSE("library", string(event))
 	}

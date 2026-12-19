@@ -1149,7 +1149,7 @@ const themes={Adaptativo:['#80f4df','#99aaff','#07111b'],Aurora:['#76e6ff','#ab6
 let pref={mode:1,theme:'Adaptativo',quality:'Auto',finish:0,size:1,translation:true,saver:false},song={},art='',tracks=[],lines=[],bands=[],mood=0,sceneTime=0,spinning=0,rotation=0,loaded=false,usingTV=false,lastPaint=0,lastMove=Date.now(),k=-2,editing=false,sheet='',lastFocus=null,tilt=0,recordStarted=0;
 const finishes=['Midnight','Heritage','Titanium','Crystal','Gold','Aurora'];
 let loopA=null,loopB=null,lastLoop=0;
-const set=(key,value)=>{pref[key]=value;cmd('prefs',JSON.stringify(pref));apply()};
+const set=(key,value)=>{pref[key]=value;cmd('prefs',JSON.stringify(song.stage?{...pref,mode:song.stage.mode}:pref));apply()};
 const fmt=n=>Math.floor(max(0,n||0)/60)+':'+String(Math.floor(max(0,n||0))%60).padStart(2,'0');
 let reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const canvas=$('scene'),img=$('photo');
@@ -1330,6 +1330,12 @@ window.lume=function(s){
  }
  if(s.volume!=null){$('gain').value=round(s.volume*100);$('sound').setAttribute('d',s.volume?'M16 8Q20 12 16 16M19 5Q26 12 19 19':'M16 9L22 15M22 9L16 15')}
  if(s.prefs){try{let p=JSON.parse(s.prefs); if(p&&themes[p.theme])pref={...pref,...p,mode:resolveStage(p.mode,pref.mode)}}catch(e){}}
+ // Settings pin a stage. Player previews last until the track or account choice changes.
+ const stageChanged=s.stage && stageOrder.includes(s.stage.mode) &&
+   (s.stage.at!==song.stage?.at || s.stage.mode!==song.stage?.mode);
+ const pinned=s.stage||song.stage;
+ if(s.carStage==null && pinned && stageOrder.includes(pinned.mode) &&
+    (stageChanged || (s.id!=null && song.id!==s.id))) pref.mode=pinned.mode;
  if(s.tv!=null){usingTV=s.tv;body.classList.toggle('tv',usingTV)}
  if(s.queue){resetSwipe();if(lifted)finishMove();tracks=s.queue;pendingQueue=false;clearTimeout(queueWait)}
  if(s.lang)locale(s.lang);
@@ -1352,7 +1358,7 @@ window.lume=function(s){
  song=Object.assign(song,s);
  if(s.playing===false)body.classList.remove("quiet");
  if(change){levels.fill(0);low=mid=high=pulse=0;baseline=.12;interact();loopA=loopB=null;bands=[];recordStarted=performance.now();$('frame').animate?.([{opacity:.25,transform:'translateY(12px) scale(.94)'},{opacity:1,transform:'none'}],{duration:reduce?0:500});k=-2}
- if((changedScheme||s.prefs)&&s.title==null)apply();
+ if((changedScheme||s.prefs||stageChanged)&&s.title==null)apply();
  if(s.title!=null){
   $('title').textContent=s.title;$('artist').textContent=s.artist;
   $('title').className=s.title.length>28?'long':s.title.length>14?'medium':'';

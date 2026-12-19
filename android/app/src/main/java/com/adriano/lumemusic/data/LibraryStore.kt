@@ -15,6 +15,21 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import java.io.File
 
+@Serializable
+data class PlayerStage(val mode: Int, val at: Long) {
+    companion object {
+        val options = linkedMapOf(0 to "Capa", 1 to "Vinil", 3 to "Cassete", 13 to "Álbum",
+            15 to "CD Prisma", 16 to "CD Carpas", 17 to "Espiral", 18 to "Água-viva", 19 to "Betta", 20 to "Íris")
+    }
+    fun winsOver(old: PlayerStage?) = mode in options && at in 1L..(System.currentTimeMillis()+300000L) &&
+        (old == null || at > old.at || (at == old.at && mode > old.mode))
+    fun classic() = when (mode) {
+        1 -> PlayerSurfaceTab.VINYL
+        3 -> PlayerSurfaceTab.CASSETTE
+        else -> PlayerSurfaceTab.ARTWORK
+    }
+}
+
 /** Resumo do Lume Replay. */
 data class ReplaySummary(
     val totalPlays: Int,
@@ -55,6 +70,7 @@ private data class Snapshot(
     val lyricsFontScale: Float = 1f,
     val lockArtStyle: String = LockArtStyle.AUTOMATIC.raw,
     val deletedPlaylists: List<DeletedPlaylist> = emptyList(),
+    val stage: PlayerStage? = null,
 )
 
 /**
@@ -125,6 +141,17 @@ object LibraryStore {
     var cassetteStyle by Saved(CassetteStyle.SMOKED_STUDIO)
     var introEnabled by Saved(true)
     var playerSurface by Saved(PlayerSurfaceTab.ARTWORK)
+    var stage by Saved<PlayerStage?>(null)
+        private set
+    val stages get() = PlayerStage.options
+    fun selectStage(mode: Int) {
+        mergeStage(PlayerStage(mode, maxOf(System.currentTimeMillis(), (stage?.at ?: 0L)+1)))
+    }
+    fun mergeStage(next: PlayerStage?) {
+        if (next == null || !next.winsOver(stage)) return
+        stage = next
+        com.adriano.lumemusic.ui.AppModel.playerStyle = next.classic()
+    }
     var lyricsFontScale by Saved(1f)
     /** Arte da tela de bloqueio: Automático (segue o palco), Capa, Vinil ou Fita K7. */
     var lockArtStyle by Saved(LockArtStyle.AUTOMATIC)
@@ -517,7 +544,7 @@ object LibraryStore {
         return if (pos > 2 && (track.duration == 0.0 || pos < track.duration - 5)) (pos*1000).toLong() else 0L
     }
     fun linkRevision() = listOf(playlists, deletedPlaylists, favoriteIds, recentIds, downloadedIds,
-        followedArtists, savedAlbums, playCounts).hashCode()
+        followedArtists, savedAlbums, playCounts, stage).hashCode()
     fun recordPlay(track: Track) {
         remoteResume = null
         linkListenedAt = System.currentTimeMillis()
@@ -830,6 +857,11 @@ object LibraryStore {
             cassetteStyle = CassetteStyle.fromRaw(snap.cassetteStyle)
             introEnabled = snap.introEnabled
             playerSurface = PlayerSurfaceTab.fromRaw(snap.playerSurface)
+            stage = snap.stage?.takeIf { it.winsOver(null) } ?: when (playerSurface) {
+                PlayerSurfaceTab.VINYL -> PlayerStage(1,2)
+                PlayerSurfaceTab.CASSETTE -> PlayerStage(3,2)
+                else -> null
+            }
             lyricsFontScale = snap.lyricsFontScale
             lockArtStyle = LockArtStyle.fromRaw(snap.lockArtStyle)
             deletedPlaylists = snap.deletedPlaylists
@@ -866,7 +898,7 @@ object LibraryStore {
             visualizerStyle.raw, soundProfile.raw, animatedArtEnabled, autoTranslateLyrics, followedArtists, playCounts,
             seenReleaseIds.toList(), savedAlbums, customEQGains, crossfadeSeconds, offlineMode, autoDownloadFavorites,
             totalListeningSeconds, turntableFinish.raw, vinylEdition.raw, turntable3D, cassetteStyle.raw, introEnabled,
-            playerSurface.raw, lyricsFontScale, lockArtStyle.raw, deletedPlaylists,
+            playerSurface.raw, lyricsFontScale, lockArtStyle.raw, deletedPlaylists, stage,
         )
     }
 

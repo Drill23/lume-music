@@ -1,6 +1,28 @@
 import Foundation
 import SwiftUI
 
+struct PlayerStage: Codable, Hashable {
+  let mode: Int
+  let at: Int64
+  static let options = [(0,"Capa"),(1,"Vinil"),(3,"Cassete"),(13,"Álbum"),(15,"CD Prisma"),(16,"CD Carpas"),(17,"Espiral"),(18,"Água-viva"),(19,"Betta"),(20,"Íris")]
+  var classic: PlayerSurfaceTab { mode == 1 ? .vinyl : mode == 3 ? .cassette : .artwork }
+  var valid: Bool { Self.options.contains { $0.0 == mode } && at > 0 && at <= Self.now + 300_000 }
+  static var now: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+  func wins(over other: Self?) -> Bool {
+    valid && (other == nil || at > other!.at || (at == other!.at && mode > other!.mode))
+  }
+  static func restore() -> Self? {
+    let d = UserDefaults.standard
+    if let raw = d.data(forKey: "lume.stage.v1"), let saved = try? JSONDecoder().decode(Self.self, from: raw), saved.valid { return saved }
+    if let mode = ["Capa":0,"Vinil":1,"K7":3][d.string(forKey:"lume.playerStyle") ?? ""] {
+      return Self(mode:mode,at:2)
+    }
+    if let raw = d.string(forKey:"studio8"), let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String:Any],
+       let mode = obj["mode"] as? Int, options.contains(where: { $0.0 == mode }) { return Self(mode:mode,at:1) }
+    return nil
+  }
+}
+
 /// Persistent local store for user library, playlists, favorites, listening history,
 /// resolved videoIds, and offline download metadata.
 @MainActor
@@ -329,9 +351,20 @@ final class LibraryStore: ObservableObject {
     remoteResume = nil
     return pos > 2 && (track.duration == 0 || pos < track.duration - 5) ? pos : 0
   }
+  @Published private(set) var stage = PlayerStage.restore()
+  func selectStage(_ mode: Int) {
+    mergeStage(PlayerStage(mode:mode, at:max(PlayerStage.now,(stage?.at ?? 0)+1)))
+    Task { await LumeLinkSender.shared.syncStage() }
+  }
+  func mergeStage(_ choice: PlayerStage?) {
+    guard let choice, choice.wins(over:stage) else { return }
+    stage = choice
+    UserDefaults.standard.set(try? JSONEncoder().encode(choice),forKey:"lume.stage.v1")
+    AppModel.shared.playerStyle = choice.classic
+  }
   var linkRevision: Int {
     var h = Hasher()
-    h.combine(librarySignature); h.combine(recentIds); h.combine(playCounts)
+    h.combine(stage); h.combine(librarySignature); h.combine(recentIds); h.combine(playCounts)
     h.combine(downloadedIds); h.combine(savedAlbums.map(\.id)); h.combine(deletedPlaylists.map(\.at))
     return h.finalize()
   }

@@ -42,8 +42,8 @@ var webFS embed.FS
 var embeddedCACerts []byte
 
 const (
-	appVersion            = "8.0.9"
-	appBuild              = 77
+	appVersion            = "8.0.10"
+	appBuild              = 78
 	panelAPIBase          = "https://lume-music-painel.adriano-s-almeida.chatgpt.site"
 	streamConfigBuiltDate = "2026-12-09T00:00:00Z"
 )
@@ -179,6 +179,7 @@ type PlaybackTransfer struct {
 }
 
 type LumeLinkPayload struct {
+	Stage                 *PlayerStage     `json:"stage,omitempty"`
 	SyncKey               string           `json:"syncKey,omitempty"`
 	ListenedAt            int64            `json:"listenedAt"`
 	DeletedPlaylists      []LinkDeletion   `json:"deletedPlaylists"`
@@ -203,6 +204,7 @@ type LumeLinkPayload struct {
 }
 
 type AccountState struct {
+	Stage                 *PlayerStage      `json:"stage,omitempty"`
 	LinkAttempted         []string          `json:"linkAttempted,omitempty"`
 	LinkVersion           int               `json:"linkVersion"`
 	ListenedAt            int64             `json:"listenedAt"`
@@ -1535,6 +1537,13 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			delete(a.sseClients, ch)
 			a.mu.Unlock()
 		}()
+		a.mu.RLock()
+		currentStage := a.state.Stage
+		a.mu.RUnlock()
+		if currentStage != nil {
+			data, _ := json.Marshal(currentStage)
+			fmt.Fprintf(w, "event: stage\ndata: %s\n\n", data)
+		}
 		fmt.Fprintf(w, "event: ready\ndata: {\"ok\":true}\n\n")
 		flusher.Flush()
 		for {
@@ -1583,9 +1592,15 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			}
 			incoming.LinkVersion = a.state.LinkVersion
 			incoming.Access = a.state.Access
+			oldStage := a.state.Stage
+			incoming.Stage = bestStage(oldStage, incoming.Stage)
+			changedStage := incoming.Stage != oldStage
 			a.state = incoming
 			a.saveStateLocked()
 			a.mu.Unlock()
+			if changedStage {
+				go a.syncStage()
+			}
 			writeJSON(w, map[string]any{"ok": true})
 			return
 		}
@@ -2812,6 +2827,7 @@ func (a *App) startLumeLinkReceiver() {
 		a.mu.Unlock()
 
 		a.broadcastSSE("paired", string(stJSON))
+		go a.syncStage()
 		linkReply(w, key, wire, json.RawMessage(syncBack))
 	})
 
@@ -2870,6 +2886,12 @@ func main() {
 		}
 	}
 	app.startLumeLinkReceiver()
+	go func() {
+		for {
+			app.syncStage()
+			time.Sleep(45 * time.Second)
+		}
+	}()
 
 	// Porta preferida fixa 18870 (com fallback para porta livre)
 	ln, err := net.Listen("tcp", "127.0.0.1:18870")
