@@ -24,6 +24,14 @@
 
 ## Entradas do Diário
 
+### [2026-12-19] v8.0.13 (81) — Leitura do QR e reconexão do Lume Link
+- **Referência** — `release/8.0.13`, `v8.0.13`, base `da27416`, site sobre `0a3b0c3`. Windows 32 e 64 bits atual e Legacy, Android, Android TV, Fire Stick e iPhone.
+- **Relato e diagnóstico** — O celular não lia o QR do PC mesmo após reinstalar. A foto foi lida por Vision e Core Image. O ZXing original falhou em duas resoluções. O Windows redimensionava de 280 para 232 px com módulos desiguais. A colagem rejeitava links protegidos. Uma resposta perdida fazia o celular repetir o mesmo envelope, recusado pelo receptor. A rede do usuário não foi testada.
+- **Agora** — `windows/main.go` e `windows/web/{index.html,app.js,styles.css}` geram QR compacto com escala inteira, ampliação, cópia e confirmação alternativa por revisão. `TvModeScreen.kt` alinha os módulos. `QrScannerView.kt` e `ScreenQr.java` recuperam traços finos. `SettingsScreens.kt`, `LumeLink.kt` e `App/LumeLinkService.swift` aceitam o link protegido e renovam o envelope a cada envio. A câmera iOS continua ativa diante de código inválido.
+- **Preservado** — Vínculo v2, proteção contra repetição, chaves de sincronização, biblioteca, recomendações, ações, capas e rádios. Sem mudança no painel ou banco.
+- **Verificação** — A nova leitura Android reconheceu a foto em ambas as resoluções. Cinco testes no simulador iOS. Gradle nos dois APKs, matriz da TV e links antigos e compactos. Testes Go de preservação de playlist, resposta perdida e rejeição de reenvio idêntico. Chromium com 100%, 125%, 150%, 175% e 200% em visor normal e ampliado, lidos por ZXing e leitores Apple. Teste sem evento de conclusão e recuperação de rede. Sem ensaio no equipamento do cliente.
+- **Reversão** — Marcar `v8.0.12` como Latest, reverter na main o commit de distribuição desta versão sobre `0a3b0c3` e validar o deploy. Para atualização por cima dos apps, reconstruir `da27416` com versão superior a 8.0.13, build acima de 81 e mesmas assinaturas. Revalidar os oito pacotes, publicar a release e depois o manifesto. Preservar os dados.
+
 ### [2026-12-19] v8.0.12 (80) — Tocar a seguir e escolher playlist
 - **Referência** — `release/8.0.12`, `v8.0.12`, base `3d410f1`, site sobre `438f1dc`, painel versão 42.
 - **Plataformas** — iPhone, Android, Android TV, Fire Stick, Windows, downloads, serviço da conta.
