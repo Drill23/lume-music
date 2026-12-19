@@ -360,7 +360,7 @@ private class StudioBridge(val web: WebView,val tv: Boolean,val close: () -> Uni
                         p.jumpToQueueIndex(i)
                     else oldQueue = ""
                 }
-                "remove", "move" -> {
+                "remove", "move", "queueNext", "queueList" -> {
                     val args = a.split(",")
                     if (args.size != 3) return@post
                     val from = args[0].toIntOrNull() ?: return@post
@@ -370,7 +370,9 @@ private class StudioBridge(val web: WebView,val tv: Boolean,val close: () -> Uni
                     val valid = args[2].toIntOrNull() == queueRev && signature == oldQueue
                     oldQueue = ""
                     if (valid && from in range && to in range) {
-                        if (msg.optString("name") == "remove") p.removeFromQueue(from)
+                        if (msg.optString("name") == "queueNext") p.playNextInQueue(p.queue[from])
+                        else if (msg.optString("name") == "queueList" && p.queue[from].sourceService!="Radio") com.adriano.lumemusic.ui.AppModel.playlistPickerTrack=p.queue[from]
+                        else if (msg.optString("name") == "remove") p.removeFromQueue(from)
                         else if (from != to) p.moveQueue(from, to)
                         if (!tv) web.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                     }

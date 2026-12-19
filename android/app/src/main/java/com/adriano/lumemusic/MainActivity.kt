@@ -29,6 +29,14 @@ class MainActivity : ComponentActivity() {
                     com.adriano.lumemusic.link.LumeLink.monitor(applicationContext)
                 }
             }
+            LaunchedEffect("trackActions") {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    while (true) {
+                        runCatching { com.adriano.lumemusic.link.LumeLink.syncActions(applicationContext) }
+                        delay(10000)
+                    }
+                }
+            }
             LaunchedEffect(com.adriano.lumemusic.data.LibraryStore.stage) {
                 lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (true) {

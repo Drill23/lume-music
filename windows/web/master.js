@@ -2,7 +2,7 @@
 (() => {
   const splash=document.createElement('div');
   splash.id='lumeIntro';
-  splash.innerHTML='<div class="soundprint"><i></i><i></i><i></i><img src="/sigil.png?build=79" alt=""></div><strong>Lume Music</strong>';
+  splash.innerHTML='<div class="soundprint"><i></i><i></i><i></i><img src="/sigil.png?build=80" alt=""></div><strong>Lume Music</strong>';
   splash.onclick=()=>splash.remove();
   if(LS.get('intro8',true)&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
     document.body.append(splash);setTimeout(()=>splash.remove(),1450)
@@ -40,7 +40,7 @@
     secondary=popup;
     popup.document.title='Lume Music';
     const v=popup.document.createElement('iframe');
-    v.style='border:0;position:fixed;inset:0;width:100%;height:100%';v.src='/studio.html?build=79';
+    v.style='border:0;position:fixed;inset:0;width:100%;height:100%';v.src='/studio.html?build=80';
     popup.document.body.replaceChildren(v);
     popup.addEventListener('message',receive);
     v.onload=()=>{previous=null;refresh();v.contentWindow.focus()}
@@ -88,7 +88,7 @@
   window.openStudio=(showScenes=false)=>{
     stop();previous=null;startWithScenes=!!showScenes;
     frame=document.createElement('iframe');frame.title='Lume Music • Tocando agora';frame.id='lumeStudio';
-    frame.src='/studio.html?build=79';document.body.append(frame);
+    frame.src='/studio.html?build=80';document.body.append(frame);
     const created=frame;
     frame.onload=()=>{
       if(frame!==created)return;
@@ -117,12 +117,14 @@
       case 'repeat':cycleRepeat();break;
       case 'love':toggleFav(S.cur);break;
       case 'seek':if(isFinite(i)&&isFinite(activeDeck().duration))activeDeck().currentTime=clamp(i,0,activeDeck().duration);break;
-      case 'remove':case 'move':{
+      case 'queueNext':case 'queueList':case 'remove':case 'move':{
         const [from,to,rev]=String(arg).split(',').map(Number);
         const visible=S.queue.slice(S.idx+1,S.idx+41);
         const valid=rev===queueRev&&qKey===S.idx+':'+visible.map(t=>t.id).join('|');
         qKey=null;count=0;
         if(!valid||![from,to].every(j=>Number.isInteger(j)&&j>S.idx&&j<=S.idx+visible.length))break;
+        if(name==='queueNext'){playNextInQueue(S.queue[from]);break}
+        if(name==='queueList'){if(!isLive(S.queue[from]))playlistPicker(S.queue[from],innerWidth/2,innerHeight/2);break}
         if(name==='remove'){S.queue.splice(from,1);S.prewarmId=null;renderSidePanel();persist()}
         else reorderUpcoming(from,to);
         break

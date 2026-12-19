@@ -591,6 +591,16 @@ object LibraryStore {
         return pl
     }
 
+    fun receiveAddition(t:Track, id:String, name:String, at:Long) {
+        if (deletedPlaylists.any { it.id==id }) return
+        val pl=playlists.firstOrNull { it.id==id }
+        if (pl!=null && (t.id in pl.trackIds || pl.updatedAt>at)) return
+        register(t)
+        playlists=if (pl==null) playlists + MusicPlaylist(id=id,name=name,artworkURL=t.artworkURL,trackIds=listOf(t.id),createdAt=1L,updatedAt=1L)
+            else playlists.map { if (it.id==id) it.copy(trackIds=it.trackIds+t.id,artworkURL=it.artworkURL.ifEmpty { t.artworkURL }) else it }
+        save(); LibraryBackup.markChanged()
+    }
+
     fun addTrack(track: Track, playlistId: String) {
         register(track)
         val idx = playlists.indexOfFirst { it.id == playlistId }
@@ -604,6 +614,7 @@ object LibraryStore {
         )
         playlists = playlists.toMutableList().also { it[idx] = updated }
         save(); LibraryBackup.markChanged()
+        com.adriano.lumemusic.link.LumeLink.record(track,updated)
     }
 
     fun removeTrack(trackId: String, playlistId: String) {

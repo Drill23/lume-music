@@ -492,35 +492,39 @@ private fun BestArtistCard(a: ArtistInfo, onClick: () -> Unit) {
 @Composable
 private fun BestSongCard(t: Track, onClick: () -> Unit) {
     val art = RoundedCornerShape(14.dp)
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp).pressable(0.98f) { Haptics.medium(); onClick() }.glass(RoundedCornerShape(24.dp)).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        TrackArtwork(t, Modifier.size(84.dp).shadow(8.dp, art, ambientColor = Theme.shadow, spotColor = Theme.shadow), 14.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(t.title, style = Theme.font(19f, FontWeight.Bold, Theme.text), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(L("Música · {0}", t.artist), style = Theme.font(14f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Box(Modifier.size(46.dp).clip(CircleShape).background(Theme.prismDiagonal).border(0.8.dp, Color.White.copy(0.5f), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(sf("play.fill"), L("Tocar"), tint = Theme.onPrism, modifier = Modifier.size(18.dp))
+    com.adriano.lumemusic.ui.SwipeSong(t) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).pressable(0.98f) { Haptics.medium(); onClick() }.glass(RoundedCornerShape(24.dp)).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            TrackArtwork(t, Modifier.size(84.dp).shadow(8.dp, art, ambientColor = Theme.shadow, spotColor = Theme.shadow), 14.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(t.title, style = Theme.font(19f, FontWeight.Bold, Theme.text), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(L("Música · {0}", t.artist), style = Theme.font(14f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Box(Modifier.size(46.dp).clip(CircleShape).background(Theme.prismDiagonal).border(0.8.dp, Color.White.copy(0.5f), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(sf("play.fill"), L("Tocar"), tint = Theme.onPrism, modifier = Modifier.size(18.dp))
+            }
         }
     }
 }
 
 @Composable
 private fun LyricHitCard(h: LyricSearchHit, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().pressable(0.98f) { Haptics.medium(); onClick() }.glass(RoundedCornerShape(20.dp)).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        TrackArtwork(h.track, Modifier.size(54.dp), 10.dp)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(h.track.title, style = Theme.font(15.5f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(h.track.artist, style = Theme.font(13f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (h.snippet.isNotEmpty()) Text("“${h.snippet}”", style = Theme.font(12.5f, FontWeight.Medium, Theme.accent), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Box(Modifier.size(34.dp).glass(CircleShape), contentAlignment = Alignment.Center) {
-            Icon(sf("play.fill"), null, tint = Theme.text, modifier = Modifier.size(14.dp))
+    com.adriano.lumemusic.ui.SwipeSong(h.track) {
+        Row(
+            Modifier.fillMaxWidth().pressable(0.98f) { Haptics.medium(); onClick() }.glass(RoundedCornerShape(20.dp)).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            TrackArtwork(h.track, Modifier.size(54.dp), 10.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(h.track.title, style = Theme.font(15.5f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(h.track.artist, style = Theme.font(13f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (h.snippet.isNotEmpty()) Text("“${h.snippet}”", style = Theme.font(12.5f, FontWeight.Medium, Theme.accent), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Box(Modifier.size(34.dp).glass(CircleShape), contentAlignment = Alignment.Center) {
+                Icon(sf("play.fill"), null, tint = Theme.text, modifier = Modifier.size(14.dp))
+            }
         }
     }
 }

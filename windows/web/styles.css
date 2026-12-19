@@ -1064,3 +1064,12 @@ html[data-theme] body.lite :is(.shell .player,.studio-card,.sidebar,.side-panel)
 .imp-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
 .imp-check{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;color:var(--text-2);cursor:pointer;user-select:none}
 .imp-file-btn{cursor:pointer}
+
+.ctx{max-height:calc(100vh - 24px);overflow-y:auto}
+.trow,.card[data-i],.qrow.now{touch-action:pan-y;user-select:none}
+.swipe-right,.swipe-left{position:relative;overflow:visible;z-index:3}
+.swipe-right:before,.swipe-left:before{display:grid;place-items:center;position:absolute;top:50%;transform:translateY(-50%);height:46px;width:54px;background:#48dcaa;color:#102820;border-radius:12px;font-size:23px;font-weight:700;opacity:.64;pointer-events:none}
+.swipe-right:before{content:"≡+";right:calc(100% + 5px)}
+.swipe-left:before{content:"＋";left:calc(100% + 5px);background:#67d4ff}
+.swipe-ready:before{opacity:1}
+.qrow.queue-swipe{background:#42ddae22}

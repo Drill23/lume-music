@@ -2,6 +2,8 @@
 
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.ui.songRemote
+
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -248,6 +250,7 @@ private fun TvRootContent(onExitTvMode: (() -> Unit)?) {
                     onPalcosConsumed = { launchPalcos = false },
                 )
         }
+        com.adriano.lumemusic.ui.TvSongActions()
         TvToastHost(Modifier.align(Alignment.BottomCenter))
         TvUpdateDialog()
     }
@@ -572,7 +575,7 @@ private fun TvTrackShelf(title: String, tracks: List<Track>, nav: TvNav, cover: 
     val cur = AudioPlayer.currentTrack?.id
     TvShelf(title, subtitle) {
         items(tracks, key = { it.id }) { tr ->
-            TvPoster(tr.artworkURL, tr.title, tr.artist, cover, playing = cur == tr.id, onClick = { nav.playSingle(tr, tracks, title) })
+            TvPoster(tr.artworkURL, tr.title, tr.artist, cover, song = tr, playing = cur == tr.id, onClick = { nav.playSingle(tr, tracks, title) })
         }
     }
 }
@@ -832,7 +835,7 @@ private fun TvForYouPage(nav: TvNav) {
             }
         }
         items(items, key = { it.track.id }) { it0 ->
-            TvPoster(it0.track.artworkURL, it0.track.title, it0.track.artist, m.gridCover, playing = cur == it0.track.id, onClick = {
+            TvPoster(it0.track.artworkURL, it0.track.title, it0.track.artist, m.gridCover, song = it0.track, playing = cur == it0.track.id, onClick = {
                 nav.playSingle(it0.track, tracks, if (chip.id == "all") L("Feito para você") else chip.title)
             })
         }
@@ -951,7 +954,7 @@ private fun TvSearchPage(nav: TvNav) {
             TvEmpty("magnifyingglass", L("Nada encontrado"), L("Tente outro nome de música ou artista."))
         }
         items(results, key = { it.id }) { tr ->
-            TvPoster(tr.artworkURL, tr.title, tr.artist, m.gridCover, playing = cur == tr.id, onClick = { nav.playSingle(tr, results, query.trim()) })
+            TvPoster(tr.artworkURL, tr.title, tr.artist, m.gridCover, song = tr, playing = cur == tr.id, onClick = { nav.playSingle(tr, results, query.trim()) })
         }
     }
 }

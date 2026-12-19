@@ -2,6 +2,8 @@
 
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.ui.songRemote
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -307,7 +309,7 @@ internal fun TvLibraryPage(nav: TvNav) {
                 }
             }
             items(tracks, key = { it.id }) { tr ->
-                TvPoster(tr.artworkURL, tr.title, tr.artist, m.gridCover, playing = cur == tr.id, onClick = {
+                TvPoster(tr.artworkURL, tr.title, tr.artist, m.gridCover, song = tr, playing = cur == tr.id, onClick = {
                     if (tab == LibTab.LIKES || tab == LibTab.RECENTS) nav.playSingle(tr, tracks, ctxTitle)
                     else nav.play(tr, tracks, ctxTitle)
                 })

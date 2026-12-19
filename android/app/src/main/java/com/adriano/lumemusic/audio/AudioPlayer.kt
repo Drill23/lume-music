@@ -594,19 +594,26 @@ object AudioPlayer {
         startCurrentTrack(QueueLogic.Origin.EXPLICIT, resumeMs = linkResumeMs)
     }
 
-    fun playNextInQueue(track: Track) {
+    fun playNextInQueue(track: Track, remote:Boolean=false) {
+        if(track.sourceService=="Radio" || track.videoId?.startsWith("radio:")==true || currentTrack?.id==track.id) return
+        if(remote && currentTrack?.sourceService=="Radio") return
         if (MusicStyle.hidden(track)) { errorToast = L("Artista bloqueado"); return }
         LibraryStore.register(track)
-        if (queue.isEmpty()) { play(track); return }
-        val cur = currentTrack?.id
-        val q = queue.toMutableList()
-        q.removeAll { it.id == track.id && it.id != cur }
-        val ci = q.indexOfFirst { it.id == cur }.let { if (it < 0) currentIndex else it }
-        q.add(minOf(q.size, ci + 1), track)
-        queue = q
-        currentIndex = q.indexOfFirst { it.id == cur }.coerceAtLeast(0)
+        if(!remote) {
+            com.adriano.lumemusic.link.LumeLink.record(track)
+            com.adriano.lumemusic.ui.AppModel.showToast(L("Toca a seguir: {0}", track.title))
+        }
+        if (queue.isEmpty()) {
+            if(!remote) play(track)
+            else { queue=listOf(track); originalQueue=queue; currentIndex=0; currentTrack=track; saveSession() }
+            return
+        }
+        val (updated,index)=QueueLogic.moveNext(queue,currentIndex,track)
+        queue=updated
+        currentIndex=index
         scheduleNextTrackPrefetch()
-        Haptics.light()
+        saveSession()
+        if (!remote) Haptics.light()
     }
 
     fun addToQueue(track: Track) {

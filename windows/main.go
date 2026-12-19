@@ -42,8 +42,8 @@ var webFS embed.FS
 var embeddedCACerts []byte
 
 const (
-	appVersion            = "8.0.11"
-	appBuild              = 79
+	appVersion            = "8.0.12"
+	appBuild              = 80
 	panelAPIBase          = "https://lume-music-painel.adriano-s-almeida.chatgpt.site"
 	streamConfigBuiltDate = "2026-12-09T00:00:00Z"
 )
@@ -204,6 +204,7 @@ type LumeLinkPayload struct {
 }
 
 type AccountState struct {
+	Actions json.RawMessage `json:"actions,omitempty"`
 	Stage                 *PlayerStage      `json:"stage,omitempty"`
 	LinkAttempted         []string          `json:"linkAttempted,omitempty"`
 	LinkVersion           int               `json:"linkVersion"`
@@ -1437,6 +1438,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func (a *App) registerAppRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/track-actions", a.trackActions)
 	sub, _ := fs.Sub(webFS, "web")
 	fileSrv := http.FileServer(http.FS(sub))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

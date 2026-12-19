@@ -482,6 +482,70 @@ object LumeLink {
         return "stage." + stageHex("stage:v1:" + secret)
     }
     @Serializable private data class StageResponse(val stage: PlayerStage? = null)
+    @Serializable private data class Action(val source:String, val id:String, val at:Long, val track:Track,
+        val playlistId:String?=null, val playlistName:String?=null, val seq:Long=0)
+    @Serializable private data class Feed(val events:List<Action>)
+    private var syncingActions=false
+    private fun actionToken(context:Context):String? {
+        if (!isTvDevice(context)) return Access.service.savedToken()
+        if (!tvAccessValid(context)) return null
+        val key=context.getSharedPreferences("lume_link_tv",0).getString("syncKey",null) ?: return null
+        return "actions."+stageHex("actions:v1:"+key)
+    }
+    fun record(t:Track, pl:MusicPlaylist?=null) {
+        if (!::app.isInitialized || t.deviceAudio || t.sourceService=="Radio" || t.videoId?.startsWith("radio:")==true) return
+        val token=actionToken(app) ?: return
+        val d=app.getSharedPreferences("actions_"+stageHex(token),0)
+        val source=d.getString("source",null) ?: java.util.UUID.randomUUID().toString()
+        val a=Action(source,java.util.UUID.randomUUID().toString(),System.currentTimeMillis(),t,pl?.id,pl?.name)
+        val pending=json.decodeFromString<List<Action>>(d.getString("pending",null) ?: "[]")
+        d.edit().putString("source",source).putString("pending",json.encodeToString(pending+a)).apply()
+        scope.launch(Dispatchers.Main) { runCatching { syncActions(app) } }
+    }
+
+    suspend fun syncActions(context:Context) {
+        if (syncingActions || LibraryStore.offlineMode) return
+        val token=actionToken(context) ?: return
+        val d=context.getSharedPreferences("actions_"+stageHex(token),0)
+        fun pending()=json.decodeFromString<List<Action>>(d.getString("pending",null) ?: "[]")
+        syncingActions=true
+        try {
+            repeat(10) {
+                val first=pending().firstOrNull()
+                val body=org.json.JSONObject().put("cursor",d.getLong("cursor",0L))
+                if (first!=null) {
+                    val event=org.json.JSONObject(json.encodeToString(first))
+                    if(first.playlistId==null) { event.remove("playlistId"); event.remove("playlistName") }
+                    body.put("action",event)
+                }
+                if (!isTvDevice(context)) {
+                    body.put("device",Access.service.deviceId()).put("platform","android")
+                    owner()?.let { key ->
+                        val data=context.getSharedPreferences("lume_link_peers",0).getString(key,null) ?: "[]"
+                        body.put("peers",org.json.JSONArray(json.decodeFromString<List<Peer>>(data).map { stageHex("actions."+stageHex("actions:v1:"+it.secret)) }))
+                    }
+                }
+                val response=withContext(Dispatchers.IO) {
+                    val req=Request.Builder().url("https://lume-music-painel.adriano-s-almeida.chatgpt.site/api/library/actions")
+                        .header("Authorization","Bearer $token").post(body.toString().toRequestBody("application/json".toMediaType())).build()
+                    pollClient.newCall(req).execute().use { r ->
+                        when(r.code) { 200 -> json.decodeFromString<Feed>(r.body!!.string()); 400 -> Feed(emptyList()); else -> null }
+                    }
+                } ?: return
+                if (token!=actionToken(context)) return
+                for (a in response.events) {
+                    if (a.source!=d.getString("source",null)) {
+                        if (a.playlistId!=null && a.playlistName!=null) LibraryStore.receiveAddition(a.track,a.playlistId,a.playlistName,a.at)
+                        else AudioPlayer.playNextInQueue(a.track,remote=true)
+                    }
+                    d.edit().putLong("cursor",a.seq).apply()
+                }
+                if(first!=null) d.edit().putString("pending",json.encodeToString(pending().drop(1))).apply()
+                if (pending().isEmpty() && response.events.size<50) return
+            }
+        } finally { syncingActions=false }
+    }
+
     suspend fun syncStage(context: Context) {
         if (LibraryStore.offlineMode) return
         val tv = isTvDevice(context)

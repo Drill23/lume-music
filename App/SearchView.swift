@@ -753,7 +753,7 @@ struct SearchView: View {
       .glass(28, tint: Theme.sky.opacity(0.11), interactive: true)
     }
     .buttonStyle(PressableStyle(scale: 0.98))
-    .contextMenu { TrackMenuItems(track: hit.track) }
+    .contextMenu { TrackMenuItems(track: hit.track) }.trackSwipe(hit.track)
   }
 
   // MARK: Melhor resultado
@@ -855,7 +855,7 @@ struct SearchView: View {
           .glass(24, interactive: true)
           .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
-        .buttonStyle(PressableStyle(scale: 0.98))
+        .buttonStyle(PressableStyle(scale: 0.98)).trackSwipe(t)
         .padding(.horizontal, 20)
       }
     }

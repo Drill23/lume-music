@@ -24,6 +24,15 @@
 
 ## Entradas do Diário
 
+### [2026-12-19] v8.0.12 (80) — Tocar a seguir e escolher playlist
+- **Referência** — `release/8.0.12`, `v8.0.12`, base `3d410f1`, site sobre `438f1dc`, painel versão 42.
+- **Plataformas** — iPhone, Android, Android TV, Fire Stick, Windows, downloads, serviço da conta.
+- **Pedido e situação anterior** — Faltavam gestos nas listas. Na fila, deslizar podia apagar uma faixa. Windows oferecia só 14 playlists. A ação de tocar em seguida era local.
+- **Agora** — A direita prioriza a música e a esquerda abre todas as playlists. TV oferece OK longo e Menu. Gestos em TrackSwipe.swift, TrackSwipe.kt, componentes, Studio e app.js. AudioPlayer, QueueLogic e app.js preservam a ordem das outras faixas. LumeLinkService, LumeLink, actions.go e o painel sincronizam operações incrementais com cursor por conta. AGENTS.md registra a regra permanente de paridade e sincronização bidirecional.
+- **Preservado** — Rádios ao vivo, critérios de recomendação e bloqueio, reprodução local, lista de favoritos, biblioteca existente, estilos do player, IDs, assinaturas e atalhos entre sites.
+- **Verificação** — Testes de fila, palco e estilos no simulador de iPhone, testes Gradle e builds dos APKs, Go e Studio, 148 testes no painel, Chrome no Mac com 22 playlists e resposta de sincronização simulada, checkout e conferência de pacotes. Sem validação ponta a ponta em aparelhos físicos.
+- **Reversão** — Restaurar os arquivos da main em `438f1dc` e marcar `v8.0.11` como Latest. Recompilar `3d410f1` com build superior a 80 para instalar sobre a nova versão. A rota é opcional para clientes antigos. Se necessário, reimplantar a versão 41 do painel mantendo as tabelas e os dados.
+
 ### [2026-12-19] v8.0.11 (79) — Atalhos no site
 
 - **Plataforma** — Site. No cabeçalho, o link de download e o seletor de idiomas passam a ter ao lado os ícones do Lume TV Player e do Marginália.

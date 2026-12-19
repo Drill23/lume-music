@@ -864,22 +864,24 @@ private fun CarQuickDrawer(selectedTab: String, onSelectTab: (String) -> Unit, o
 
 @Composable
 private fun CarTrackRow(track: Track, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(0.08f))
-            .pressable(0.97f) { Haptics.medium(); onClick() }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        TrackArtwork(track, Modifier.size(50.dp), 12.dp)
-        Column(Modifier.weight(1f)) {
-            Text(track.title, style = Theme.font(16.5f, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.artist, style = Theme.font(13.5f, color = Color.White.copy(0.72f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    com.adriano.lumemusic.ui.SwipeSong(track) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color.White.copy(0.08f))
+                .pressable(0.97f) { Haptics.medium(); onClick() }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            TrackArtwork(track, Modifier.size(50.dp), 12.dp)
+            Column(Modifier.weight(1f)) {
+                Text(track.title, style = Theme.font(16.5f, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.artist, style = Theme.font(13.5f, color = Color.White.copy(0.72f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(sf("play.fill"), null, tint = Theme.lavender, modifier = Modifier.size(18.dp))
         }
-        Icon(sf("play.fill"), null, tint = Theme.lavender, modifier = Modifier.size(18.dp))
     }
 }
 

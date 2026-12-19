@@ -1,8 +1,8 @@
-// Lume Music · Computador 8.0.11 — interface "Prisma" (Claude), motor HyperCore (Gemini)
+// Lume Music · Computador 8.0.12 — interface "Prisma" (Claude), motor HyperCore (Gemini)
 'use strict';
 
-const APP_VERSION = '8.0.11';
-const APP_BUILD = 79;
+const APP_VERSION = '8.0.12';
+const APP_BUILD = 80;
 const tr = (...args) => LocaleUI.tr(...args);
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -486,12 +486,122 @@ function applyShuffle(on) {
 }
 function toggleShuffle() { S.shuffle = !S.shuffle; applyShuffle(S.shuffle); paintModes(); renderSidePanel(); toast(S.shuffle ? 'Aleatório ligado' : 'Aleatório desligado', 'shuffle'); persist(); }
 function cycleRepeat() { S.repeat = S.repeat === 'off' ? 'all' : (S.repeat === 'all' ? 'one' : 'off'); paintModes(); toast(S.repeat === 'off' ? 'Repetir desligado' : S.repeat === 'all' ? 'Repetindo a fila' : 'Repetindo esta música', 'repeat'); persist(); }
-function playNextInQueue(t) {
-  if(blockedSong(t)) return toast("Artista bloqueado","close");
-  if (!S.cur) return playOne(t);
-  S.queue.splice(S.idx + 1, 0, t); if (S.orig) S.orig.push(t);
-  toast('Toca em seguida: ' + t.title, 'queue'); renderSidePanel(); persist();
+function playNextInQueue(t, remote=false) {
+  if (!t || isLive(t) || (remote && isLive(S.cur)) || t.id===S.cur?.id) return;
+  if (blockedSong(t)) { if(!remote) toast('Artista bloqueado','close'); return; }
+  if (!remote) recordAction(t);
+  if (!S.cur) {
+    if(!remote) return playOne(t);
+    S.cur=t; S.queue=[t]; S.idx=0; S.resumeAt=0; onTrackChanged();
+  } else {
+    const past=S.queue.slice(0,S.idx).filter(x=>x.id!==t.id);
+    S.queue=past.concat([S.cur,t],S.queue.slice(S.idx+1).filter(x=>x.id!==t.id));
+    S.idx=past.length;
+    if (S.orig && !S.orig.some(x=>x.id===t.id)) S.orig.push(t);
+  }
+  S.prewarmId=null;
+  if(!remote) toast('Toca em seguida: '+t.title,'queue');
+  renderSidePanel();persist();
 }
+
+function actionID() { return Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join(''); }
+function outbox(){
+  if(!S.acc.actions) S.acc.actions={source:actionID(),cursor:0,pending:[]};
+  return S.acc.actions;
+}
+function recordAction(t,pl) {
+  if(!hasAccess(S.acc)||isLive(t)||t.sourceService==='Aparelho'||t.id.startsWith('device_')) return;
+  const box=outbox();
+  box.pending.push({id:actionID(),at:Date.now(),source:box.source,track:t,playlistId:pl?.id,playlistName:pl?.name});
+  persist(true); syncActions();
+}
+let pollingActions=false;
+async function syncActions() {
+  if(pollingActions || !hasAccess(S.acc) || LS.get('offlineMode',false))return;
+  pollingActions=true;
+  try {
+    const account=S.acc,box=outbox();
+    for(let i=0;i<10;i++){
+      const action=box.pending[0];
+      const res=await fetch('/api/track-actions',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({profile:account.access.deviceId||'',action,cursor:box.cursor})});
+      if(!res.ok){
+        if(res.status===400 && action && account===S.acc){box.pending.shift();persist()}
+        return;
+      }
+      const {events}=await res.json();
+      if(account!==S.acc || !Array.isArray(events))return;
+      let changed=false;
+      for(const e of events) {
+        const t=e.track;
+        if(e.source!==box.source && !isLive(t)) {
+          if(!e.playlistId) playNextInQueue(t,true);
+          else if(!(account.deletedPlaylists||[]).some(x=>x.id===e.playlistId)){
+            let pl=account.playlists.find(p=>p.id===e.playlistId);
+            if(!pl) {
+              pl={id:e.playlistId,name:e.playlistName,trackIds:[],createdAt:1,updatedAt:1};
+              account.playlists.unshift(pl);
+            }
+            if(!pl.trackIds.includes(t.id) && (pl.updatedAt||0)<=e.at) {
+              account.tracksById[t.id]=t; pl.trackIds.push(t.id);changed=true;
+            }
+          }
+        }
+        box.cursor=e.seq;
+      }
+      if(action)box.pending.shift();
+      if (changed) {renderSidePlaylists();if(['library','playlist'].includes(route().v))render(false)}
+      if(action||events.length)persist(true);
+      if(!box.pending.length && events.length<50)return;
+    }
+  }catch(_){ /* Pending changes survive offline playback. */ }
+  finally { pollingActions=false; }
+}
+
+function swipeAction(t,dx,e){
+  if(!t||isLive(t))return;
+  if(dx>0) playNextInQueue(t); else playlistPicker(t,e.clientX,e.clientY);
+}
+function swipeHint(row,x) {
+  row.style.transform='translateX('+clamp(x,-114,114)+'px)';
+  row.classList.toggle('swipe-right',x>0);row.classList.toggle('swipe-left',x<0);
+  row.classList.toggle('swipe-ready',Math.abs(x)>=64);
+}
+let songDrag=null, suppressSong=null;
+document.addEventListener('pointerdown',e=>{
+  const row=e.target.closest('.trow,.card[data-i],.qrow.now');
+  if(!row||e.button!==0||!e.isPrimary||e.target.closest('.tr-acts,[data-artist]'))return;
+  const list=LISTS[row.closest('[data-list]')?.dataset.list];
+  const t=row.matches('.qrow.now')?S.cur:rowTrack(row);
+  if(!t || (list?.o?.onClick && !isLive(t)))return;
+  songDrag={row,t,x:e.clientX,y:e.clientY,p:e.pointerId};
+},true);
+document.addEventListener('dragstart',e=>{if(songDrag)e.preventDefault()},true);
+document.addEventListener('pointermove',e=>{
+  const d=songDrag;if(!d||e.pointerId!==d.p)return;
+  const x=e.clientX-d.x,y=e.clientY-d.y;
+  if(!d.active){
+    if(Math.abs(y)>8 && Math.abs(y)>=Math.abs(x)){songDrag=null;return}
+    if(Math.abs(x)<10||Math.abs(x)<Math.abs(y)*1.4||!d.row.isConnected)return;
+    d.active=true;d.row.setPointerCapture(d.p);
+  }
+  e.preventDefault();if(!isLive(d.t))swipeHint(d.row,x);
+},true);
+function finishSongSwipe(e){
+  const d=songDrag;
+  if(!d||d.p!==e.pointerId||e.type==='lostpointercapture'&&e.target!==d.row)return;
+  songDrag=null;if(!d.active)return;
+  swipeHint(d.row,0);d.row.style.transform='';
+  suppressSong={row:d.row,until:Date.now()+360};
+  const dx=e.clientX-d.x;
+  if(d.row.isConnected && e.type==='pointerup' && Math.abs(dx)>=64)swipeAction(d.t,dx,e);
+}
+for(const ev of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(ev,finishSongSwipe,true);
+document.addEventListener('click',e=>{
+  if(suppressSong&&Date.now()<suppressSong.until&&suppressSong.row.contains(e.target)){
+    e.preventDefault();e.stopImmediatePropagation();suppressSong=null;
+  }
+},true);
 function addToQueue(t) {
   if(blockedSong(t)) return toast("Artista bloqueado","close");
   if (!S.cur) return playOne(t);
@@ -753,6 +863,7 @@ async function createPlaylist(withTrack) {
   const pl = { createdAt: Date.now(), updatedAt: Date.now(), id: 'pl_' + Date.now().toString(36), name: name.trim().slice(0, 60), trackIds: [] };
   if (withTrack) { pl.trackIds.push(withTrack.id); S.acc.tracksById[withTrack.id] = withTrack; }
   S.acc.playlists.unshift(pl);
+  if(withTrack) recordAction(withTrack,pl);
   renderSidePlaylists(); persist();
   toast(withTrack ? `Adicionada a “${pl.name}”` : 'Playlist criada', 'check');
   return pl;
@@ -760,7 +871,7 @@ async function createPlaylist(withTrack) {
 function addToPlaylist(pl, t) {
   S.acc.tracksById[t.id] = t;
   if (pl.trackIds.indexOf(t.id) >= 0) return toast('Já está em “' + pl.name + '”', 'check');
-  pl.trackIds.push(t.id); pl.updatedAt = Date.now(); renderSidePlaylists(); persist();
+  pl.trackIds.push(t.id); pl.updatedAt = Date.now(); recordAction(t,pl); renderSidePlaylists(); persist();
   toast(`Adicionada a “${pl.name}”`, 'check');
 }
 async function download(t) {
@@ -850,6 +961,7 @@ function openMenu(items, x, y, anchor) {
   m.innerHTML = items.map((it, i) => it === '-' ? '<div class="ctx-sep"></div>' : it.label && it.header ? `<div class="ctx-label">${esc(it.label)}</div>` :
     `<button class="ctx-item${it.danger ? ' danger' : ''}" data-k="${i}">${ic(it.icon || 'right')}<span class="ellipsis">${esc(it.label)}</span></button>`).join('');
   m.classList.remove('hidden');
+  m.scrollTop=0;
   const r = m.getBoundingClientRect();
   const W = window.innerWidth, H = window.innerHeight;
   m.style.left = clamp(x, 8, W - r.width - 8) + 'px';
@@ -879,7 +991,7 @@ function playlistPicker(t, x, y) {
   const pls = S.acc.playlists;
   const items = [{ header: true, label: 'Adicionar a…' }, { label: 'Nova playlist', icon: 'plus', run: () => createPlaylist(t) }];
   if (pls.length) items.push('-');
-  pls.slice(0, 14).forEach(p => items.push({ label: p.name, icon: 'library', run: () => addToPlaylist(p, t) }));
+  pls.forEach(p => items.push({ label: p.name, icon: 'library', run: () => addToPlaylist(p, t) }));
   openMenu(items, x, y);
 }
 function removeFromPlaylist(plId, t) {
@@ -1838,8 +1950,8 @@ function bindQueue(body) {
         r.classList.add('queue-lift');r.style.transform='translateY('+offset+'px)';
         rows.forEach(n=>{const j=+n.dataset.q;if(n!==r)n.style.transform=j>i&&j<=d.to?'translateY(-100%)':j<i&&j>=d.to?'translateY(100%)':''})
       }else{
-        d.remove=Math.abs(dx)>=Math.min(170,r.offsetWidth*.46);
-        r.style.transform='translateX('+dx+'px)';r.classList.toggle('queue-cut',d.remove);
+        if(isLive(track))return; d.dx=dx;swipeHint(r,dx);
+
         r.classList.add('queue-swipe')
       }
     };
@@ -1848,10 +1960,10 @@ function bindQueue(body) {
       const d=pointer;pointer=null;
       if(!d.axis)return;
       block=Date.now()+400;
-      rows.forEach(n=>{n.style.transform='';n.classList.remove('queue-lift','queue-swipe','queue-cut')});
+      rows.forEach(n=>{n.style.transform='';n.classList.remove('queue-lift','queue-swipe','swipe-left','swipe-right','swipe-ready')});
       if(e.type!=='pointerup'||!valid())return;
       if(d.axis==='move')reorderUpcoming(i,d.to);
-      else if(d.remove)drop();
+      else if(Math.abs(d.dx)>=64)swipeAction(track,d.dx,e);
       else grip.focus({preventScroll:true})
     };
     r.onpointerup=r.onpointercancel=r.onlostpointercapture=end
@@ -2461,6 +2573,7 @@ async function boot() {
   go('home', {}, true);
   if (!hasAccess(S.acc)) await showGate(false);
   document.body.classList.remove('booting');
+  syncActions();setInterval(syncActions,10000);
   rafId = requestAnimationFrame(frame);
   setTimeout(moveNavIndicator, 80);
 }

@@ -598,18 +598,27 @@ final class AudioPlayer: ObservableObject {
     }
   }
 
-  func playNextInQueue(_ track: Track) {
+  func playNextInQueue(_ track: Track, remote: Bool = false) {
+    guard track.acceptsSwipe else { return }
+    if remote && currentTrack?.acceptsSwipe == false { return }
     if MusicStyle.hidden(track) { errorToast = L("Artista bloqueado"); return }
     LibraryStore.shared.register(track)
+    if currentTrack?.id == track.id { return }
+    if !remote {
+      LumeLinkSender.shared.record(track)
+      AppModel.shared.showToast(L("Toca a seguir: {0}",track.title))
+    }
     if queue.isEmpty {
+      if remote {
+        queue=[track]; originalQueue=queue; currentIndex=0; currentTrack=track
+        saveLastSession()
+        return
+      }
       play(track)
       return
     }
     let currentId = currentTrack?.id
-    if currentId == track.id {
-      Haptics.light()
-      return
-    }
+    clearStandby()
     queue = queue.enumerated().compactMap { idx, item in
       (item.id == track.id && idx != currentIndex) ? nil : item
     }
@@ -621,7 +630,9 @@ final class AudioPlayer: ObservableObject {
     let safeIdx = min(queue.count, currentIndex + 1)
     queue.insert(track, at: safeIdx)
     if !originalQueue.contains(where: { $0.id == track.id }) { originalQueue.append(track) }
-    Haptics.light()
+    scheduleNextTrackPrefetch()
+    saveLastSession()
+    if !remote { Haptics.light() }
   }
 
   func addToQueue(_ track: Track) {

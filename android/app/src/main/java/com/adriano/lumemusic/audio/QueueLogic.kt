@@ -9,6 +9,12 @@ import kotlin.random.Random
  * histórico do botão "voltar", aleatório sem repetição, deduplicação, fim antecipado e crédito de "ouvida de verdade".
  */
 object QueueLogic {
+    fun moveNext(queue:List<Track>, index:Int, track:Track):Pair<List<Track>,Int> {
+        if (index !in queue.indices || track.id==queue[index].id) return queue to index
+        val before=queue.take(index).filterNot { it.id==track.id }
+        return (before + queue[index] + track + queue.drop(index+1).filterNot { it.id==track.id }) to before.size
+    }
+
     const val HISTORY_MAX = 100
     const val EARLY_END_MARGIN_SEC = 8.0
     const val MIN_DURATION_FOR_EARLY_CHECK_SEC = 30.0

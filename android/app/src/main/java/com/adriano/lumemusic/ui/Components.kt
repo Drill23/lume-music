@@ -302,41 +302,43 @@ fun TrackRow(track: Track, rank: Int? = null, queue: List<Track>? = null, showAr
     val active by remember(track.id) { androidx.compose.runtime.derivedStateOf { AudioPlayer.currentTrack?.id == track.id } }
     val downloaded by remember(track.id, track.videoId) { androidx.compose.runtime.derivedStateOf { LibraryStore.isDownloaded(track) } }
     val progress by remember(track.id) { androidx.compose.runtime.derivedStateOf { DownloadManager.progressById[track.id] } }
-    Row(
-        Modifier.fillMaxWidth().defaultMinHeight()
-            .then(if (active) Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(14.dp)).background(Theme.fill) else Modifier)
-            .pressable(0.985f) { Haptics.light(); if (onPlay != null) onPlay() else AudioPlayer.playFrom(track, queue, source) }
-            .padding(start = if (active) 10.dp else 20.dp, end = if (active) 0.dp else 8.dp, top = 5.dp, bottom = 5.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (rank != null) {
-            val c = chartRankColor(rank)
-            Text("$rank", style = Theme.font(14.5f, FontWeight.Bold, c), modifier = Modifier.width(26.dp), textAlign = TextAlign.Center)
-        }
-        if (showArtwork) {
-            Box(Modifier.size(50.dp).border(0.5.dp, Theme.hairline, RoundedCornerShape(9.dp))) {
-                TrackArtwork(track, Modifier.fillMaxSize(), 9.dp)
-                if (active) Box(Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp)).background(Color.Black.copy(0.38f)), contentAlignment = Alignment.Center) {
-                    Icon(sf("waveform"), null, tint = Color.White, modifier = Modifier.size(20.dp))
+    com.adriano.lumemusic.ui.SwipeSong(track) {
+        Row(
+            Modifier.fillMaxWidth().defaultMinHeight()
+                .then(if (active) Modifier.padding(horizontal = 10.dp).clip(RoundedCornerShape(14.dp)).background(Theme.fill) else Modifier)
+                .pressable(0.985f) { Haptics.light(); if (onPlay != null) onPlay() else AudioPlayer.playFrom(track, queue, source) }
+                .padding(start = if (active) 10.dp else 20.dp, end = if (active) 0.dp else 8.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (rank != null) {
+                val c = chartRankColor(rank)
+                Text("$rank", style = Theme.font(14.5f, FontWeight.Bold, c), modifier = Modifier.width(26.dp), textAlign = TextAlign.Center)
+            }
+            if (showArtwork) {
+                Box(Modifier.size(50.dp).border(0.5.dp, Theme.hairline, RoundedCornerShape(9.dp))) {
+                    TrackArtwork(track, Modifier.fillMaxSize(), 9.dp)
+                    if (active) Box(Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp)).background(Color.Black.copy(0.38f)), contentAlignment = Alignment.Center) {
+                        Icon(sf("waveform"), null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(track.title, style = Theme.font(15.5f, if (active) FontWeight.SemiBold else FontWeight.Medium, if (active) Theme.accent else Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (track.isExplicit) Icon(sf("e.square.fill"), null, tint = Theme.tertiary, modifier = Modifier.size(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(track.title, style = Theme.font(15.5f, if (active) FontWeight.SemiBold else FontWeight.Medium, if (active) Theme.accent else Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (track.isExplicit) Icon(sf("e.square.fill"), null, tint = Theme.tertiary, modifier = Modifier.size(12.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (downloaded) Icon(sf("arrow.down.circle.fill"), null, tint = Theme.secondary, modifier = Modifier.size(12.dp))
+                    Text(track.artist, style = Theme.font(13.5f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (downloaded) Icon(sf("arrow.down.circle.fill"), null, tint = Theme.secondary, modifier = Modifier.size(12.dp))
-                Text(track.artist, style = Theme.font(13.5f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val prog = progress
+            if (prog != null) Box(Modifier.size(18.dp).drawBehind {
+                drawArc(Theme.accentStatic, -90f, (360f * prog.toFloat()), false, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round))
+            })
+            Box(Modifier.size(width = 44.dp, height = Chrome.minTouch).pressable(0.85f) { AppModel.showTrackMenu(track, queue, source) }.semantics { contentDescription = L("Mais opções") }, contentAlignment = Alignment.Center) {
+                Icon(sf("ellipsis"), null, tint = Theme.secondary, modifier = Modifier.size(19.dp))
             }
-        }
-        val prog = progress
-        if (prog != null) Box(Modifier.size(18.dp).drawBehind {
-            drawArc(Theme.accentStatic, -90f, (360f * prog.toFloat()), false, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round))
-        })
-        Box(Modifier.size(width = 44.dp, height = Chrome.minTouch).pressable(0.85f) { AppModel.showTrackMenu(track, queue, source) }.semantics { contentDescription = L("Mais opções") }, contentAlignment = Alignment.Center) {
-            Icon(sf("ellipsis"), null, tint = Theme.secondary, modifier = Modifier.size(19.dp))
         }
     }
 }
@@ -380,9 +382,11 @@ fun TallTrackCard(track: Track, rank: Int? = null, queue: List<Track>, width: Dp
             if (rank != null) Text("$rank", style = Theme.rounded(12.5f, FontWeight.Bold, Color.White),
                 modifier = Modifier.padding(8.dp).background(Color.Black.copy(0.52f), RoundedCornerShape(50)).border(0.6.dp, Color.White.copy(0.28f), RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 3.dp))
         }
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(track.title, style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.artist, style = Theme.font(12.5f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        com.adriano.lumemusic.ui.SwipeSong(track) {
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(track.title, style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.artist, style = Theme.font(12.5f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

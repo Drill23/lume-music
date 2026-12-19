@@ -195,10 +195,12 @@ fun ContinueCard(track: Track, queue: List<Track>, resumeAt: Double? = null, onP
                 contentAlignment = Alignment.Center,
             ) { Icon(sf("play.fill"), null, tint = hex(0x16131F), modifier = Modifier.size(18.dp)) }
         }
-        Column(Modifier.width(side), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(track.title, style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.artist, style = Theme.font(13f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (remaining != null) Text(remaining, style = Theme.font(12.5f, color = Theme.tertiary), maxLines = 1)
+        com.adriano.lumemusic.ui.SwipeSong(track) {
+            Column(Modifier.width(side), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(track.title, style = Theme.font(14.5f, FontWeight.SemiBold, Theme.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.artist, style = Theme.font(13f, color = Theme.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (remaining != null) Text(remaining, style = Theme.font(12.5f, color = Theme.tertiary), maxLines = 1)
+            }
         }
     }
 }

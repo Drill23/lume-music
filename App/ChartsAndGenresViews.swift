@@ -954,7 +954,7 @@ struct DownloadsCenterView: View {
                   .monospacedDigit()
               }
             }
-            .swipeActions(edge: .trailing) {
+            .contextMenu {
               Button(role: .destructive) {
                 store.removeDownload(tr.id)
                 app.showToast(L("Download removido"))

@@ -173,7 +173,7 @@ struct TrackMenuItems: View {
 
   var body: some View {
     Button { player.playFromList(track, queue: queue, continuesList: continuesList) } label: { Label(L("Tocar agora"), systemImage: "play.fill") }
-    Button { player.playNextInQueue(track); app.showToast(L("Toca a seguir: {0}", track.title)) } label: { Label(L("Tocar a seguir"), systemImage: "text.line.first.and.arrowtriangle.forward") }
+    Button { player.playNextInQueue(track) } label: { Label(L("Tocar a seguir"), systemImage: "text.line.first.and.arrowtriangle.forward") }
     Button { player.addToQueue(track); app.showToast(L("Adicionada à fila")) } label: { Label(L("Adicionar à fila"), systemImage: "text.line.last.and.arrowtriangle.forward") }
     Button { player.startRadio(from: track) } label: { Label(L("Iniciar rádio"), systemImage: "dot.radiowaves.left.and.right") }
     Divider()
@@ -270,6 +270,7 @@ struct TrackRow: View {
       if let onPlay { onPlay() } else { AudioPlayer.shared.playFromList(track, queue: queue, continuesList: continuesList) }
     }
     .contextMenu { TrackMenuItems(track: track, queue: queue, continuesList: continuesList) }
+    .trackSwipe(track)
   }
 
   private func rankColor(_ rank: Int) -> Color { ChartRank.color(rank) }
@@ -451,7 +452,7 @@ struct TallTrackCard: View {
             .foregroundStyle(.white)
             .lineLimit(2)
             .multilineTextAlignment(.leading)
-            .minimumScaleFactor(0.8)
+            .minimumScaleFactor(0.8).trackSwipe(track)
         }
         .padding(12)
       }
@@ -500,7 +501,7 @@ struct PlayCard: View {
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
         .lumeCardShadow(cornerRadius: 20, radius: 10, y: 6, opacity: 0.45)
         Text(track.title).font(Theme.font(13.5, .medium)).foregroundStyle(Theme.text).lineLimit(1)
-          .frame(width: size, alignment: .leading)
+          .frame(width: size, alignment: .leading).trackSwipe(track)
         Text(track.artist).font(Theme.font(12.5)).foregroundStyle(Theme.secondary).lineLimit(1)
           .frame(width: size, alignment: .leading)
       }

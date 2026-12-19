@@ -23,10 +23,12 @@ struct NowPlayingView: View {
   /// Palcos que o deslize alterna (o Letra tem botão próprio no rodapé).
   private static let swipeStyles: [PlayerSurfaceTab] = [.artwork, .vinyl, .cassette]
 
+  @State private var studioPick: Track?
   @State private var classic = false
   var body: some View {
     if !classic && mode != .lyrics && player.currentTrack != nil && !app.debugOpenQueue {
-      StudioView(close: { app.showPlayer = false }, classic: { classic = true })
+      StudioView(close: { app.showPlayer = false }, classic: { classic = true }, pick: { studioPick = $0 })
+        .sheet(item:$studioPick) { AddToPlaylistSheet(track:$0) }
         .ignoresSafeArea()
         .background(Color.black.ignoresSafeArea())
     } else {
@@ -1069,8 +1071,7 @@ struct QueueSheet: View {
                 QueueRow(track: player.queue[idx], current: false)
                   .contentShape(Rectangle())
                   .onTapGesture { player.jumpToQueueIndex(idx) }
-                  .swipeActions(edge: .leading) { removeUpcoming(idx) }
-                  .swipeActions(edge: .trailing) { removeUpcoming(idx) }
+                  .contextMenu { removeUpcoming(idx) }
               }
             }
             .onMove { from, to in
@@ -1188,6 +1189,7 @@ private struct QueueRow: View {
         Text(track.formattedDuration).font(Theme.font(12.5)).foregroundStyle(Theme.secondary).monospacedDigit()
       }
     }
+    .trackSwipe(track)
     .listRowBackground(Color.white.opacity(0.06))
   }
 }
@@ -1716,7 +1718,8 @@ struct AddToPlaylistSheet: View {
   private func create() {
     let clean = newName.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !clean.isEmpty else { return }
-    store.createPlaylist(name: clean, tracks: [track])
+    let pl = store.createPlaylist(name: clean, tracks: [track])
+    LumeLinkSender.shared.record(track,playlist:pl)
     Haptics.success()
     AppModel.shared.showToast(L("Playlist “{0}” criada", clean))
     dismiss()

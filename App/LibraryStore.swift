@@ -666,6 +666,24 @@ final class LibraryStore: ObservableObject {
     }
   }
 
+  func receiveAddition(_ t: Track, id: String, name: String, at: Int64) {
+    guard !deletedPlaylists.contains(where: { $0.id == id }) else { return }
+    let date = Date(timeIntervalSince1970:0.001)
+    if let i = playlists.firstIndex(where: { $0.id == id }) {
+      guard !playlists[i].trackIds.contains(t.id), Self.ms(playlists[i].updatedAt ?? playlists[i].createdAt) <= at else { return }
+      playlists[i].trackIds.append(t.id)
+      // An incremental change must never outrank a complete Lume Link snapshot.
+      if playlists[i].updatedAt == nil { playlists[i].updatedAt = playlists[i].createdAt }
+      if playlists[i].artworkURL.isEmpty { playlists[i].artworkURL = t.artworkURL }
+    } else {
+      playlists.append(MusicPlaylist(id:id,name:name,artworkURL:t.artworkURL,trackIds:[t.id],createdAt:date,updatedAt:date))
+    }
+    register(t)
+    refreshBookkeeping()
+    save()
+    NotificationCenter.default.post(name:.lumeLibraryChanged,object:nil)
+  }
+
   func addTrack(_ track: Track, toPlaylist playlistId: String) {
     register(track)
     guard let idx = playlists.firstIndex(where: { $0.id == playlistId }) else { return }
@@ -675,6 +693,7 @@ final class LibraryStore: ObservableObject {
         playlists[idx].artworkURL = track.artworkURL
       }
       save()
+      LumeLinkSender.shared.record(track,playlist:playlists[idx])
     }
   }
 

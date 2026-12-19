@@ -850,7 +850,7 @@ struct CarModeView: View {
       .frame(minHeight: 68)
       .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
-    .buttonStyle(.plain)
+    .buttonStyle(.plain).trackSwipe(tr)
   }
 
   private func drawerEmpty(_ text: String) -> some View {

@@ -1183,7 +1183,7 @@ extension CoverFlowBack {
       .frame(height: 40)
       .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
+    .buttonStyle(.plain).trackSwipe(t)
   }
 
   static func totalDuration(_ tracks: [Track]) -> String {
@@ -1246,7 +1246,7 @@ struct CoverFlowTrackPanel: View {
             ForEach(Array(tracks.uniqueById().enumerated()), id: \.element.id) { i, t in
               row(number: i + 1, title: t.title, subtitle: nil, duration: t.formattedDuration, active: player.currentTrack?.id == t.id) {
                 player.play(t, in: tracks)
-              }
+              }.trackSwipe(t)
             }
           }
           .padding(.vertical, 4)
@@ -1269,7 +1269,7 @@ struct CoverFlowTrackPanel: View {
               row(number: i + 1, title: t.title, subtitle: t.artist, duration: t.formattedDuration,
                   active: i == current || player.currentTrack?.id == t.id) {
                 player.playSingle(t, fallbackList: all)
-              }
+              }.trackSwipe(t)
               .id(it.id)
             }
           }

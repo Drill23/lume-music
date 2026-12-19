@@ -7,6 +7,7 @@ struct StudioView: UIViewRepresentable {
   let close: () -> Void
   let classic: () -> Void
   var carStage: Int? = nil
+  var pick: (Track) -> Void = { AppModel.shared.playlistPickerTrack = $0 }
   @Environment(\.colorScheme) private var scheme
   @AppStorage("lume.appearance") private var appearance = "system"
   private var useLight: Bool {
@@ -154,7 +155,7 @@ struct StudioView: UIViewRepresentable {
         guard i > p.currentIndex, i <= p.currentIndex + 40, p.queue.indices.contains(i),
               queueSignature == oldQueue else { queueDirty = true; return }
         p.jumpToQueueIndex(i)
-      case "remove", "move":
+      case "remove", "move", "queueNext", "queueList":
         let args = a.split(separator: ",", omittingEmptySubsequences: false)
         guard args.count == 3, let from = Int(args[0]), let to = Int(args[1]), let rev = Int(args[2]) else { return }
         let valid = rev == queueRev && queueSignature == oldQueue
@@ -163,7 +164,11 @@ struct StudioView: UIViewRepresentable {
         guard valid, from > p.currentIndex, to > p.currentIndex,
               p.queue.indices.contains(from), p.queue.indices.contains(to),
               from <= p.currentIndex + 40, to <= p.currentIndex + 40 else { return }
-        if m["name"] == "remove" {
+        if m["name"] == "queueNext" || m["name"] == "queueList" {
+          let track = p.queue[from]
+          guard track.acceptsSwipe else { return }
+          if m["name"] == "queueNext" { p.playNextInQueue(track) } else { owner.pick(track) }
+        } else if m["name"] == "remove" {
           p.removeFromQueue(at: IndexSet(integer: from))
         } else if from != to {
           p.moveQueue(from: IndexSet(integer: from), to: to > from ? to + 1 : to)

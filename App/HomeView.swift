@@ -414,7 +414,7 @@ private struct ContinueCard: View {
               .lineLimit(1)
           }
         }
-        .frame(width: side, alignment: .leading)
+        .frame(width: side, alignment: .leading).trackSwipe(track)
       }
     }
     .buttonStyle(PressableStyle())

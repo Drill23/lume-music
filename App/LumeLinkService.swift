@@ -350,6 +350,62 @@ final class LumeLinkSender: ObservableObject {
     return (try? JSONDecoder().decode([Peer].self, from:d)) ?? []
   }
 
+  private var syncingActions = false
+  private func actionHash(_ value:String) -> String {
+    SHA256.hash(data:Data(value.utf8)).map { String(format:"%02x",$0) }.joined()
+  }
+  private func actionKey(_ token:String) -> String { "track.actions." + actionHash(token) }
+
+  func record(_ t: Track, playlist: MusicPlaylist? = nil) {
+    guard t.acceptsSwipe, !t.deviceAudio, let token=AccessService.shared.token, !token.isEmpty,
+          let data=try? JSONEncoder().encode(t), let track=try? JSONSerialization.jsonObject(with:data) else { return }
+    let d=UserDefaults.standard, key=actionKey(token)
+    let source=d.string(forKey:key+".source") ?? UUID().uuidString
+    d.set(source,forKey:key+".source")
+    var event:[String:Any]=["track":track,"at":PlayerStage.now,"id":UUID().uuidString,"source":source]
+    if let playlist { event["playlistId"]=playlist.id; event["playlistName"]=playlist.name }
+    var pending=d.array(forKey:key) ?? []
+    if let raw=try? JSONSerialization.data(withJSONObject:event) { pending.append(raw) }
+    d.set(pending,forKey:key)
+    Task { await syncActions() }
+  }
+
+  func syncActions() async {
+    let a=AccessService.shared, store=LibraryStore.shared
+    guard !syncingActions, !store.offlineMode, let token=a.token, !token.isEmpty else { return }
+    syncingActions=true
+    defer { syncingActions=false }
+    let d=UserDefaults.standard, key=actionKey(token)
+    for _ in 0..<10 {
+      var body:[String:Any]=["device":a.deviceId,"platform":AccessConfig.platform,"app":AccessConfig.appVersion,"cursor":d.integer(forKey:key+".cursor")]
+      if let owner=ownerKey {
+        body["peers"]=peers(owner).map { actionHash("actions."+actionHash("actions:v1:"+$0.secret)) }
+      }
+      let raw=d.array(forKey:key)?.first as? Data
+      if let raw { body["action"]=try? JSONSerialization.jsonObject(with:raw) }
+      guard let (status,json)=try? await a.send("POST","/api/library/actions",body:body,bearer:token,timeout:7),
+            token==a.token, !Task.isCancelled else { return }
+      guard status==200, let events=json["events"] as? [[String:Any]] else {
+        if status==400,raw != nil { d.set(Array((d.array(forKey:key) ?? []).dropFirst()),forKey:key) }
+        return
+      }
+      for event in events {
+        guard let seq=event["seq"] as? Int, let obj=event["track"] as? [String:Any],
+              let data=try? JSONSerialization.data(withJSONObject:obj), let t=try? JSONDecoder().decode(Track.self,from:data),
+              let at=event["at"] as? Int64 else { return }
+        if event["source"] as? String != d.string(forKey:key+".source") {
+          if let id=event["playlistId"] as? String,let name=event["playlistName"] as? String {
+            store.receiveAddition(t,id:id,name:name,at:at)
+          } else { AudioPlayer.shared.playNextInQueue(t,remote:true) }
+        }
+        d.set(seq,forKey:key+".cursor")
+      }
+      var pending=d.array(forKey:key) ?? []
+      if raw != nil && !pending.isEmpty { pending.removeFirst(); d.set(pending,forKey:key) }
+      if pending.isEmpty && events.count<50 { break }
+    }
+  }
+
   func syncStage() async {
     let a = AccessService.shared, store = LibraryStore.shared
     guard !store.offlineMode, let token = a.token, !token.isEmpty else { return }

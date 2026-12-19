@@ -833,21 +833,23 @@ private fun totalDuration(tracks: List<Track>): String {
 @Composable
 private fun BackRow(i: Int, t: Track, tracks: List<Track>) {
     val playing = AudioPlayer.currentTrack?.id == t.id
-    Row(
-        Modifier.fillMaxWidth().height(44.dp).pressable(0.99f) { Haptics.light(); AudioPlayer.play(t, tracks) }.padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(Modifier.width(20.dp), contentAlignment = Alignment.CenterEnd) {
-            if (playing) Icon(sf("waveform"), null, tint = Theme.rose, modifier = Modifier.size(14.dp))
-            else Text("${i + 1}", style = Theme.font(12f, FontWeight.Medium, Color.White.copy(0.5f)))
-        }
-        Text(
-            t.title,
-            style = Theme.font(14f, if (playing) FontWeight.SemiBold else FontWeight.Medium, if (playing) Theme.rose else Color.White),
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-        )
-        if (t.formattedDuration.isNotEmpty()) {
-            Text(t.formattedDuration, style = Theme.font(12f, color = Color.White.copy(0.5f)))
+    com.adriano.lumemusic.ui.SwipeSong(t) {
+        Row(
+            Modifier.fillMaxWidth().height(44.dp).pressable(0.99f) { Haptics.light(); AudioPlayer.play(t, tracks) }.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.width(20.dp), contentAlignment = Alignment.CenterEnd) {
+                if (playing) Icon(sf("waveform"), null, tint = Theme.rose, modifier = Modifier.size(14.dp))
+                else Text("${i + 1}", style = Theme.font(12f, FontWeight.Medium, Color.White.copy(0.5f)))
+            }
+            Text(
+                t.title,
+                style = Theme.font(14f, if (playing) FontWeight.SemiBold else FontWeight.Medium, if (playing) Theme.rose else Color.White),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            if (t.formattedDuration.isNotEmpty()) {
+                Text(t.formattedDuration, style = Theme.font(12f, color = Color.White.copy(0.5f)))
+            }
         }
     }
 }
@@ -874,7 +876,7 @@ private fun CoverFlowTrackPanel(items: List<CoverFlowItem>, sel: Int, store: Cov
             LazyColumn(Modifier.fillMaxSize(), state = state) {
                 itemsIndexed(items, key = { n, it -> "$n|${it.id}" }) { n, it ->
                     val t = it.track ?: return@itemsIndexed
-                    PanelRow(n + 1, t.title, t.artist, t.formattedDuration, n == i || AudioPlayer.currentTrack?.id == t.id) { AudioPlayer.playSingle(t, all) }
+                    com.adriano.lumemusic.ui.SwipeSong(t) { PanelRow(n + 1, t.title, t.artist, t.formattedDuration, n == i || AudioPlayer.currentTrack?.id == t.id) { AudioPlayer.playSingle(t, all) } }
                 }
             }
         } else {
@@ -884,7 +886,7 @@ private fun CoverFlowTrackPanel(items: List<CoverFlowItem>, sel: Int, store: Cov
                 tracks == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp), strokeWidth = 2.dp) }
                 tracks.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(L("Sem faixas disponíveis"), style = Theme.font(14f, color = Color.White.copy(0.6f))) }
                 else -> LazyColumn(Modifier.fillMaxSize()) {
-                    itemsIndexed(tracks, key = { n, t -> "${n}|${t.id}" }) { n, t -> PanelRow(n + 1, t.title, null, t.formattedDuration, AudioPlayer.currentTrack?.id == t.id) { AudioPlayer.play(t, tracks) } }
+                    itemsIndexed(tracks, key = { n, t -> "${n}|${t.id}" }) { n, t -> com.adriano.lumemusic.ui.SwipeSong(t) { PanelRow(n + 1, t.title, null, t.formattedDuration, AudioPlayer.currentTrack?.id == t.id) { AudioPlayer.play(t, tracks) } } }
                 }
             }
         }

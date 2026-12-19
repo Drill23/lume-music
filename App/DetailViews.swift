@@ -957,7 +957,7 @@ private struct PlaylistRecommendationsSection: View {
       .buttonStyle(.plain)
       .accessibilityLabel(L("Adicionar {0} à playlist", tr.title))
     }
-    .padding(.vertical, 7)
+    .padding(.vertical, 7).trackSwipe(tr)
   }
 
   private func addTrack(_ tr: Track) {

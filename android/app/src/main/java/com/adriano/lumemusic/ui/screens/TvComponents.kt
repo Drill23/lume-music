@@ -2,6 +2,8 @@
 
 package com.adriano.lumemusic.ui.screens
 
+import com.adriano.lumemusic.ui.songRemote
+
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.lerp
@@ -617,6 +619,7 @@ fun TvPoster(
     cover: Dp,
     modifier: Modifier = Modifier,
     playing: Boolean = false,
+    song: Track? = null,
     focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
 ) {
@@ -627,6 +630,7 @@ fun TvPoster(
     val badge = if (st.focused) 1f else 0f
     Column(
         modifier
+            .then(if (song!=null) Modifier.songRemote(song,onClick) else Modifier)
             .width(cover + 16.dp)
             .tvFocusTarget(st, focusRequester, onClick)
             .padding(8.dp),
@@ -676,6 +680,7 @@ fun TvTrackRow(
         modifier
             .fillMaxWidth()
             .height(64.dp)
+            .songRemote(track,onClick)
             .tvFocusable(shape, st, focusRequester, onClick)
             .clip(shape)
             .then(

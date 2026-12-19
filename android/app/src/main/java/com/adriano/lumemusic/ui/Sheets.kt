@@ -194,7 +194,7 @@ fun TrackMenuSheet(track: Track, queue: List<Track>?, onDismiss: () -> Unit) {
             SheetCard {
                 MenuRow("play.fill", L("Tocar agora")) { AudioPlayer.playFrom(track, queue, AppModel.menuSource); onDismiss() }
                 SheetDivider()
-                MenuRow("text.line.first.and.arrowtriangle.forward", L("Tocar a seguir")) { AudioPlayer.playNextInQueue(track); AppModel.showToast(L("Toca a seguir: {0}", track.title)); onDismiss() }
+                MenuRow("text.line.first.and.arrowtriangle.forward", L("Tocar a seguir")) { AudioPlayer.playNextInQueue(track); onDismiss() }
                 SheetDivider()
                 MenuRow("text.line.last.and.arrowtriangle.forward", L("Adicionar à fila")) { AudioPlayer.addToQueue(track); AppModel.showToast(L("Adicionada à fila")); onDismiss() }
                 SheetDivider()
@@ -227,6 +227,7 @@ fun AddToPlaylistSheet(track: Track, onDismiss: () -> Unit) {
                     if (trimmed.isEmpty()) return
                     closeKeyboard()
                     val pl = LibraryStore.createPlaylist(trimmed, tracks = listOf(track))
+                    com.adriano.lumemusic.link.LumeLink.record(track,pl)
                     AppModel.showToast(L("Adicionada a “{0}”", pl.name))
                     onDismiss()
                 }
@@ -343,8 +344,10 @@ fun QueueSheet(onDismiss: () -> Unit) {
                             .pointerInput(q, cur, i) {
                                 detectHorizontalDragGestures(
                                     onDragEnd = {
-                                        if (kotlin.math.abs(swipe) >= size.width * .46f) erase()
-                                        else reveal = kotlin.math.abs(swipe) > 34.dp.toPx()
+                                        if (stillHere() && t.sourceService!="Radio") {
+                                            if (swipe>=64.dp.toPx()) AudioPlayer.playNextInQueue(t)
+                                            else if (swipe<=-64.dp.toPx()) { onDismiss(); AppModel.playlistPickerTrack=t }
+                                        }
                                         swipe = 0f
                                     },
                                     onDragCancel = { swipe = 0f },
@@ -355,9 +358,9 @@ fun QueueSheet(onDismiss: () -> Unit) {
                             }
                         Box(Modifier.fillMaxWidth().height(62.dp).zIndex(if (held == i) 2f else 0f)) {
                             if (swipe != 0f) {
-                                Box(Modifier.matchParentSize().background(Theme.danger.copy(.2f)).padding(horizontal = 14.dp),
+                                Box(Modifier.matchParentSize().background(Theme.accent.copy(.2f)).padding(horizontal = 14.dp),
                                     contentAlignment = if (swipe > 0) Alignment.CenterStart else Alignment.CenterEnd) {
-                                    Icon(sf("trash"), remove, tint = Theme.danger)
+                                    Icon(sf(if(swipe>0) "text.line.first.and.arrowtriangle.forward" else "text.badge.plus"), null, tint=Theme.accent)
                                 }
                             }
                             Row(
