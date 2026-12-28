@@ -1,35 +1,35 @@
 {
-  "versionName": "8.0.14",
-  "build": 82,
+  "versionName": "8.1.0",
+  "build": 83,
   "mandatory": false,
-  "notes": "Na TV, Vinil, Cassete e Capa abrem diretamente no modo escolhido. Corrigimos a tela azul e melhoramos a abertura do player no celular e no computador.",
+  "notes": "Compartilhe uma playlist por link ou importe a seleção de um amigo. No Vitalício, as alterações sincronizam automaticamente entre o celular, o PC e a TV vinculados. Atualize e abra o app no celular com internet primeiro. Instale por cima, sem desinstalar. No Android, corrigimos o fechamento do teclado ao digitar o e-mail para pagar por Pix.",
   "android": {
-    "build": 82,
-    "versionName": "8.0.14",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.14/Lume-Music-Android.apk",
-    "notes": "Na TV, Vinil, Cassete e Capa abrem diretamente no modo escolhido. Corrigimos a tela azul e melhoramos a abertura do player no celular e no computador.",
+    "build": 83,
+    "versionName": "8.1.0",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.1.0/Lume-Music-Android.apk",
+    "notes": "Compartilhe uma playlist por link ou importe a seleção de um amigo. No Vitalício, as alterações sincronizam automaticamente entre o celular, o PC e a TV vinculados. Atualize e abra o app no celular com internet primeiro. Instale por cima, sem desinstalar. No Android, corrigimos o fechamento do teclado ao digitar o e-mail para pagar por Pix.",
     "mandatory": false
   },
   "ios": {
-    "build": 82,
-    "versionName": "8.0.14",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.14/Lume-Music-iPhone.ipa",
-    "notes": "Na TV, Vinil, Cassete e Capa abrem diretamente no modo escolhido. Corrigimos a tela azul e melhoramos a abertura do player no celular e no computador.",
+    "build": 83,
+    "versionName": "8.1.0",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.1.0/Lume-Music-iPhone.ipa",
+    "notes": "Compartilhe uma playlist por link ou importe a seleção de um amigo. No Vitalício, as alterações sincronizam automaticamente entre o celular, o PC e a TV vinculados. Atualize e abra o app no celular com internet primeiro. Instale por cima, sem desinstalar.",
     "mandatory": false
   },
   "windows": {
-    "build": 82,
-    "versionName": "8.0.14",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.14/Lume-Music-Windows-Instalador.exe",
-    "notes": "Na TV, Vinil, Cassete e Capa abrem diretamente no modo escolhido. Corrigimos a tela azul e melhoramos a abertura do player no celular e no computador.",
+    "build": 83,
+    "versionName": "8.1.0",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.1.0/Lume-Music-Windows-Instalador.exe",
+    "notes": "Compartilhe uma playlist por link ou importe a seleção de um amigo. No Vitalício, as alterações sincronizam automaticamente entre o celular, o PC e a TV vinculados. Atualize e abra o app no celular com internet primeiro. Instale por cima, sem desinstalar. Na versão portátil, cole o link em Importar.",
     "mandatory": false
   },
   "firestick": {
-    "versionName": "8.0.14",
-    "build": 82,
+    "versionName": "8.1.0",
+    "build": 83,
     "mandatory": false,
-    "notes": "Na TV, Vinil, Cassete e Capa abrem diretamente no modo escolhido. Corrigimos a tela azul e melhoramos a abertura do player no celular e no computador.",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.0.14/Lume-Music-FireStick.apk"
+    "notes": "Compartilhe uma playlist por link ou importe a seleção de um amigo. No Vitalício, as alterações sincronizam automaticamente entre o celular, o PC e a TV vinculados. Atualize e abra o app no celular com internet primeiro. Instale por cima, sem desinstalar. Use o QR Code da playlist na TV para compartilhar com amigos.",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.1.0/Lume-Music-FireStick.apk"
   },
   "androidTest": {
     "versionName": "8.0.4",

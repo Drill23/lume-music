@@ -2,7 +2,7 @@
 
 **Site:** https://lume-music-enq.pages.dev/ (espelho: https://drill23.github.io/lume-music/)
 
-**Downloads (v8.0.14 · Build 82)** · [iPhone 8.0.14 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.0.14/Lume-Music-iPhone.ipa) · [Android 8.0.14 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.14/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.0.14 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.0.14/Lume-Music-FireStick.apk) · [Windows 8.0.14 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.0.14/Lume-Music-Windows-Instalador.exe)
+**Downloads (v8.1.0 · Build 83)** · [iPhone 8.1.0 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.1.0/Lume-Music-iPhone.ipa) · [Android 8.1.0 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.1.0/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.1.0 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.1.0/Lume-Music-FireStick.apk) · [Windows 8.1.0 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.1.0/Lume-Music-Windows-Instalador.exe)
 
 Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass), **Android e Fire Stick / Android TV** (Kotlin + Jetpack Compose + Media3, pasta `android/`) e **Windows** (Go + WebView2, pasta `windows/`), com 10 Palcos interativos, DSP real, importação ilimitada de playlists e sincronia bidirecional Lume Link.
 
@@ -18,6 +18,13 @@ Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass
 - **[`REGRAS-RECOMENDACAO.md`](./REGRAS-RECOMENDACAO.md)** — As 6 regras permanentes de fila "A seguir", separação de sub-ritmos e firewall de gênero/anime.
 
 ---
+
+## Novidades da versão 8.1.0 (Build 83)
+
+- **Playlists por link.** Abra a playlist e escolha **Compartilhar**. Quem receber o link pode ver as faixas e importar uma cópia no Lume Music. O link vale por até 30 dias e pode ser cancelado. A página também oferece CSV e busca por faixa no Spotify, Apple Music, YouTube Music e Deezer.
+- **Sincronização automática.** Com o Vitalício, edite sua playlist no celular, no PC ou na TV. As mudanças aparecem nos demais aparelhos vinculados quando estão online. A biblioteca inclui favoritos, histórico e posição de reprodução. Os arquivos de áudio locais ficam no aparelho de origem.
+- **Teclado no Android.** Corrigimos o fechamento do teclado ao digitar o e-mail para pagar por Pix. Também ajustamos os campos de código e recuperação de compra.
+- **Como atualizar.** Instale por cima, sem desinstalar. Atualize o celular primeiro e abra o aplicativo com internet. Depois atualize o PC e a TV. Vínculos Vitalício v2 continuam válidos. Leia o QR Code de vínculo apenas quando solicitado.
 
 ## Novidades da versão 8.0.14 (Build 82)
 
