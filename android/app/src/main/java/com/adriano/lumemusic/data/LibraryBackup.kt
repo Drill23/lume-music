@@ -216,6 +216,13 @@ object LibraryBackup {
         if (prefs.getBoolean("dirty", false)) schedule()   // mudou e o app fechou antes do backup
     }
 
+    internal fun profileChanged() {
+        if(!ready)return
+        debounce?.cancel()
+        lastBackupAt=0L
+        prefs.edit().remove("lastBackupAt").remove("restoredAt").remove("lastAutoTry").remove("dirty").apply()
+    }
+
     // ---------------- Gatilhos ----------------
 
     /** A biblioteca mudou (playlist, faixa, curtida, seguir): backup 20 s depois da última mudança. */
@@ -251,7 +258,9 @@ object LibraryBackup {
     fun onLifetimeActivated() {
         if (!ready) return
         prefs.edit().remove("restoredAt").apply()
-        scope.launch { restore() }
+        scope.launch {
+            if (withContext(Dispatchers.Main) { LibraryStore.prepareMobileProfile() }) restore()
+        }
     }
 
     // ---------------- Operações ----------------
@@ -260,8 +269,9 @@ object LibraryBackup {
 
     private fun session(): Session? {
         val svc = try { Access.service } catch (_: Throwable) { return null }
-        if (svc.state.value !is AccessState.Active) return null
+        if (svc.state.value !is AccessState.Active || !LibraryStore.mobileProfileReady()) return null
         val token = svc.savedToken() ?: return null
+        if ((svc.state.value as? AccessState.Active)?.info?.token!=token) return null
         val base = svc.effectiveApiBase().takeIf { it.isNotEmpty() } ?: return null
         return Session(base, token, svc.deviceId())
     }
@@ -281,11 +291,13 @@ object LibraryBackup {
                 val r = restoreLocked(s)
                 if (r is BackupOutcome.Failed || r is BackupOutcome.Skipped) return if (manual) r else BackupOutcome.Skipped
             }
-            var payload = withContext(Dispatchers.Main) { LibraryStore.exportLibrary() }
+            val payload = withContext(Dispatchers.Main) { if(session()?.token==s.token) LibraryStore.exportLibrary() else null }
+                ?: return BackupOutcome.Skipped
             var json = body(s, payload.toJsonObject())
             if (json.toByteArray().size > MAX_BYTES + 2_000) json = body(s, payload.toJsonObject(withArtwork = false))
             val r = try { http.post("${s.base}/api/library/backup", json, s.token, 20_000) }
             catch (_: IOException) { return if (manual) BackupOutcome.Failed(L("Sem conexão. Tente de novo mais tarde.")) else BackupOutcome.Skipped }
+            if(session()?.token!=s.token) return BackupOutcome.Skipped
             when {
                 r.code == 200 -> {
                     val savedAt = (parse(r.body)?.get("savedAt") as? JsonPrimitive)?.longOrNull ?: System.currentTimeMillis()
@@ -313,6 +325,7 @@ object LibraryBackup {
     private suspend fun restoreLocked(s: Session): BackupOutcome {
         val r = try { http.post("${s.base}/api/library/restore", body(s, null), s.token, 20_000) }
         catch (_: IOException) { return BackupOutcome.Failed(L("Sem conexão. Tente de novo mais tarde.")) }
+        if(session()?.token!=s.token) return BackupOutcome.Skipped
         if (r.code != 200) return BackupOutcome.Failed(errorMessage(r.body) ?: L("O painel ainda não está disponível. Tente mais tarde."))
         val o = parse(r.body)
         if (o == null || (o["ok"] as? JsonPrimitive)?.content != "true") return BackupOutcome.Failed(L("Resposta inesperada do painel."))
@@ -321,10 +334,12 @@ object LibraryBackup {
         var changed = false
         if (remote != null) {
             changed = withContext(Dispatchers.Main) {
+                if(session()?.token!=s.token) return@withContext false
                 val merged = LibraryMerge.merge(LibraryStore.exportLibrary(), remote)
                 LibraryStore.applyMerged(merged)
             }
         }
+        if(session()?.token!=s.token) return BackupOutcome.Skipped
         prefs.edit().putLong("restoredAt", System.currentTimeMillis()).apply()
         if (savedAt != null && savedAt > lastBackupAt) { lastBackupAt = savedAt; prefs.edit().putLong("lastBackupAt", savedAt).apply() }
         if (changed) markChanged()   // o que veio de lá ainda não está no backup deste aparelho

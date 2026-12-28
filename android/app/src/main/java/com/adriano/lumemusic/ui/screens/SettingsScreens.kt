@@ -100,6 +100,9 @@ fun SettingsScreen(bottomInset: Dp) {
     val s = LibraryStore
     val ctx = LocalContext.current
     var confirmCache by remember { mutableStateOf(false) }
+    var confirmDisconnect by remember {mutableStateOf(false)}
+    var disconnecting by remember {mutableStateOf(false)}
+    var confirmHistory by remember {mutableStateOf(false)}
     var lastCrash by remember { mutableStateOf(com.adriano.lumemusic.platform.CrashReporter.lastCrash(ctx)) }
     var showCrash by remember { mutableStateOf(false) }
     var showNameDialog by remember { mutableStateOf(false) }
@@ -145,6 +148,16 @@ fun SettingsScreen(bottomInset: Dp) {
                     qrManualInput = ""
                     showQrLinkDialog = true
                 }
+                if ((accessState as? com.adriano.lumemusic.access.AccessState.Active)?.info?.lifetime==true &&
+                    !com.adriano.lumemusic.link.LumeLink.isTvDevice(ctx)) {
+                    SettingsDivider()
+                    SettingsActionRow("xmark.circle.fill",SettingsTint.red,
+                        if(disconnecting) L("Aguarde…") else L("Desconectar dispositivos vinculados"),titleColor=Theme.danger) {
+                        if(!disconnecting)confirmDisconnect=true
+                    }
+                }
+                val status=com.adriano.lumemusic.link.CloudLibrary.status
+                if(status.isNotBlank()) Text(status,style=Theme.font(13f,color=Theme.secondary),modifier=Modifier.padding(horizontal=16.dp,vertical=10.dp))
             }
             if (showNameDialog) {
                 var draft by remember { mutableStateOf(s.userName) }
@@ -445,6 +458,8 @@ fun SettingsScreen(bottomInset: Dp) {
                 SettingsDivider()
                 SettingsNavRow("arrow.down.circle", SettingsTint.mint, L("Central de Downloads"), s.offlineStorageFormatted) { AppModel.push(LumeRoute.Downloads) }
                 SettingsDivider()
+                SettingsActionRow("clock",SettingsTint.red,L("Limpar histórico de reprodução"),titleColor=Theme.danger) {confirmHistory=true}
+                SettingsDivider()
                 SettingsActionRow("trash", SettingsTint.red, L("Limpar cache de imagens e letras"), titleColor = Theme.danger) { confirmCache = true }
             }
 
@@ -479,6 +494,33 @@ fun SettingsScreen(bottomInset: Dp) {
             }
         }
         }
+    }
+    if(confirmHistory || confirmDisconnect) {
+        val revoke=confirmDisconnect
+        fun dismiss() {confirmDisconnect=false;confirmHistory=false}
+        AlertDialog(
+            onDismissRequest={dismiss()},containerColor=Theme.canvasRaised,
+            title={ Text(if(revoke)L("Desconectar dispositivos vinculados") else L("Limpar histórico de reprodução"),color=Theme.text) },
+            text={ Text(if(revoke)L("As TVs e os computadores deixarão de sincronizar. Para reconectar, leia o QR novamente.")
+                else L("Apagar músicas recentes e estatísticas desta conta em todos os dispositivos?"),color=Theme.secondary) },
+            dismissButton={TextButton({dismiss()}){Text(L("Cancelar"),color=Theme.secondary)}},
+            confirmButton={TextButton({
+                dismiss()
+                if(!revoke) s.clearListeningHistory()
+                else {
+                    disconnecting=true
+                    linkScope.launch {
+                        try {
+                            com.adriano.lumemusic.link.CloudLibrary.disconnect(ctx.applicationContext)
+                            AppModel.showToast(L("Dispositivos desconectados."))
+                        } catch(e:kotlinx.coroutines.CancellationException){throw e}
+                        catch(e:Exception) {AppModel.showToast((e as? com.adriano.lumemusic.link.LibraryIssue)?.text
+                            ?: L("Não foi possível concluir. Tente novamente."))}
+                        finally {disconnecting=false}
+                    }
+                }
+            }) {Text(if(revoke)L("Desconectar") else L("Limpar"),color=Theme.danger)}}
+        )
     }
     val crashText = lastCrash
     if (showCrash && crashText != null) AlertDialog(

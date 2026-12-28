@@ -95,6 +95,7 @@ data class MusicPlaylist(
     val createdAt: Long = System.currentTimeMillis(),
     /** Última alteração (ms). 0 = playlist antiga, vale [createdAt]. Usado na mesclagem do backup da biblioteca. */
     val updatedAt: Long = 0L,
+    val partial: Boolean = false,
 ) {
     val lastChange: Long get() = maxOf(updatedAt, createdAt)
 }

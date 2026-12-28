@@ -271,6 +271,18 @@ final class AudioPlayer: ObservableObject {
     }
   }
 
+  func leaveLibraryProfile() {
+    playGen &+= 1
+    loadTask?.cancel(); startupCheck?.cancel(); resumeTask?.cancel()
+    lyricsTask?.cancel(); artTask?.cancel(); lockArtTask?.cancel(); prefetchTask?.cancel()
+    cancelFadeOut();clearStandby();cleanupPlayerObservers()
+    wasPlayingBeforeInterruption=false
+    player=nil;isPlaying=false;isLoading=false;currentTrack=nil
+    currentIndex=0;queue=[];originalQueue=[];sessionHistory=[];radioAnchor=nil
+    LastSessionStore.shared.clear()
+    updateNowPlaying()
+  }
+
   private func handleRouteOldDeviceUnavailable() {
     wasPlayingBeforeInterruption = false
     cancelFadeOut()

@@ -29,6 +29,19 @@ class MainActivity : ComponentActivity() {
                     com.adriano.lumemusic.link.LumeLink.monitor(applicationContext)
                 }
             }
+            LaunchedEffect("library") {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    com.adriano.lumemusic.link.CloudLibrary.monitor(applicationContext)
+                }
+            }
+            LaunchedEffect("accessLibrary") {
+                com.adriano.lumemusic.access.Access.service.state.collect {
+                    if (com.adriano.lumemusic.data.LibraryStore.prepareMobileProfile()) {
+                        com.adriano.lumemusic.data.LibraryBackup.onAppOpen()
+                    }
+                    com.adriano.lumemusic.link.CloudLibrary.changed()
+                }
+            }
             LaunchedEffect("trackActions") {
                 lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (true) {
@@ -101,6 +114,7 @@ class MainActivity : ComponentActivity() {
                             RootScreen()
                         }
                         if (!isTv && savedInstanceState == null) com.adriano.lumemusic.ui.screens.StudioIntro()
+                        com.adriano.lumemusic.ui.screens.PlaylistDialogs.Host(isTv)
                         }
                     }
                 }
@@ -120,6 +134,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         try { com.adriano.lumemusic.audio.AudioPlayer.saveSession() } catch (_: Throwable) {}
         try { com.adriano.lumemusic.data.LibraryBackup.onBackground() } catch (_: Exception) {}
+        runCatching { com.adriano.lumemusic.link.CloudLibrary.onBackground(applicationContext) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -131,6 +146,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handleDeepLink(i: Intent?) {
         val uri = i?.data ?: return
+        if(com.adriano.lumemusic.ui.screens.PlaylistDialogs.open(uri.toString())) {
+            i.data=null
+            return
+        }
         val shared = com.adriano.lumemusic.audio.QueueShareCodec.decode(uri)
         if (shared != null && shared.second.isNotEmpty()) {
             val (name, tracks) = shared

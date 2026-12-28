@@ -10,7 +10,7 @@ const u=new URL(r.request().url());
 if(u.pathname==='/api/stream'){
 if(real)return r.continue();
 fails++;return r.fulfill({status:502,body:"offline"})}
-if(u.pathname.startsWith('/api/'))return r.fulfill({json:u.pathname==='/api/state'?{paired:true,access:{hasAccess:true}}:[]})
+if(u.pathname.startsWith('/api/'))return r.fulfill({json:u.pathname==='/api/state'?{paired:true,linkVersion:2,access:{hasAccess:true}}:[]})
 if(u.hostname==='127.0.0.1')return r.continue()
 return r.abort()
 });

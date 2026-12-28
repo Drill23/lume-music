@@ -228,6 +228,7 @@ struct ImportHubPanel: View {
   /// Abre a folha do serviço automaticamente (depuração).
   var initialService: ImportServiceKind? = nil
 
+  @State private var invitation:PlaylistInvitation?
   @State private var sheetService: ImportServiceKind?
   @State private var pickingFile = false
   @State private var pickingFolder = false
@@ -251,11 +252,16 @@ struct ImportHubPanel: View {
       }
     }
     .animation(.spring(response: 0.45, dampingFraction: 0.86), value: coordinator.phase)
+    .sheet(item:$invitation) { ReceivePlaylistSheet(invitation:$0) }
     .sheet(item: $sheetService) { kind in
       ServiceLinkSheet(
         kind: kind,
         onSubmitInput: { text, alsoFav in
           sheetService = nil
+          if PlaylistLinks.isOurs(text) {
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.35) { invitation=PlaylistInvitation(raw:text,favorites:alsoFav) }
+            return
+          }
           if !ImportService.looksLikeCSV(text) && (ImportService.firstLink(in: text) != nil || text.lowercased().hasPrefix("spotify:")) {
             coordinator.runLink(text, alsoFavorite: alsoFav)
           } else {
@@ -298,6 +304,9 @@ struct ImportHubPanel: View {
 
   private var grid: some View {
     VStack(spacing: 10) {
+      GlassButton(title:L("Importar por link do Lume Music"),systemImage:"link",height:52) {
+        invitation=PlaylistInvitation()
+      }
       GlassButton(title: L("Importar pastas do iPhone"), systemImage: "folder.fill", height: 52) {
         pickingFolder = true
       }

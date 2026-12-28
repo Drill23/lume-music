@@ -597,6 +597,7 @@ struct PlaylistView: View {
   @ObservedObject private var store = LibraryStore.shared
   @ObservedObject private var app = AppModel.shared
   @Environment(\.dismiss) private var dismiss
+  @State private var sharePlaylist:MusicPlaylist?
   @State private var showRename = false
   @State private var renameText = ""
   @State private var confirmDelete = false
@@ -617,6 +618,7 @@ struct PlaylistView: View {
     .lumeDetailChrome(title: L(playlist?.name ?? ""), threshold: 250) {
       if playlist != nil {
         Menu {
+          Button { sharePlaylist=playlist } label: { Label(L("Compartilhar playlist"),systemImage:"square.and.arrow.up") }
           Button {
             renameText = playlist?.name ?? ""
             showRename = true
@@ -637,14 +639,12 @@ struct PlaylistView: View {
         .accessibilityLabel(L("Mais opções da playlist"))
       }
     }
+    .sheet(item:$sharePlaylist) { SharePlaylistSheet(playlist:$0) }
     .alert(L("Renomear playlist"), isPresented: $showRename) {
       TextField(L("Nome da playlist"), text: $renameText)
       Button(L("Salvar")) {
         let new = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !new.isEmpty, let idx = store.playlists.firstIndex(where: { $0.id == playlistId }) {
-          store.playlists[idx].name = new
-          store.save()
-        }
+        store.renamePlaylist(playlistId,to:new)
       }
       Button(L("Cancelar"), role: .cancel) {}
     }

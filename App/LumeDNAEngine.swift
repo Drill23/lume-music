@@ -65,6 +65,7 @@ final class LumeDNAEngine: ObservableObject {
 
   @Published private(set) var playedCount: Int = 0
   private var persistedFingerprints: Set<String> = []
+  private var profileGeneration=0
   private var sessionSkippedFingerprints: Set<String> = []
   private var shownOrder: [String] = []
   private var cache: [String: (items: [DNADiscoveryItem], at: Date)] = [:]
@@ -121,6 +122,7 @@ final class LumeDNAEngine: ObservableObject {
       if let tr = store.tracksById[id] { tracks.append((tr.title, tr.artist)) }
     }
     guard !tracks.isEmpty else { return }
+    let generation=profileGeneration
     let existing = persistedFingerprints
     Task.detached(priority: .utility) { [weak self] in
       var fresh: [String] = []
@@ -130,7 +132,7 @@ final class LumeDNAEngine: ObservableObject {
       }
       guard !fresh.isEmpty else { return }
       await MainActor.run { [weak self] in
-        guard let self else { return }
+        guard let self,self.profileGeneration==generation else { return }
         let before = self.persistedFingerprints.count
         self.persistedFingerprints.formUnion(fresh)
         if self.persistedFingerprints.count != before {
@@ -157,6 +159,13 @@ final class LumeDNAEngine: ObservableObject {
     Array(persistedFingerprints.prefix(Self.maxStoredFingerprints))
   }
 
+  func switchLibrary(_ fingerprints:[String]) {
+    profileGeneration &+= 1
+    persistedFingerprints=Set(fingerprints);playedCount=persistedFingerprints.count
+    sessionSkippedFingerprints.removeAll();shownOrder=[];cache.removeAll();cachedChipsKey="";cachedChips=[]
+    persistFingerprints()
+    hydrateFromLibraryAsync()
+  }
   func importFingerprints(_ list: [String]) {
     guard !list.isEmpty else { return }
     persistedFingerprints.formUnion(list)

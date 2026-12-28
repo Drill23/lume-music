@@ -88,8 +88,14 @@ func (s AccountState) linkSnapshot() LumeLinkPayload {
 	}
 	sort.Strings(counts)
 	pb := s.Playback
+	// A paused local queue may predate a progress report from another device.
+	if s.HistoryClearedAt > 0 && s.ListenedAt <= s.HistoryClearedAt {
+		pb = PlaybackTransfer{}
+	} else if !pb.IsPlaying && s.LinkResume != nil && s.LinkResume.CurrentTrack != nil {
+		pb = PlaybackTransfer{CurrentTrack: s.LinkResume.CurrentTrack, CurrentTime: s.LinkResume.CurrentTime}
+	}
 	pb.Queue = []Track{}
-	return LumeLinkPayload{Stage: s.Stage, Favorites: tracks(s.FavoriteIDs), RecentTracks: tracks(s.RecentIDs), PlaylistTracks: tracks(mergeIDs(ids, counts)),
+	return LumeLinkPayload{HistoryClearedAt: s.HistoryClearedAt, Marks: s.Marks, Stage: s.Stage, Favorites: tracks(s.FavoriteIDs), RecentTracks: tracks(s.RecentIDs), PlaylistTracks: tracks(mergeIDs(ids, counts)),
 		Playlists: s.Playlists, DeletedPlaylists: s.DeletedPlaylists, DownloadedTracks: tracks(s.DownloadedIDs),
 		PlayCounts: s.PlayCounts, FollowedArtists: s.FollowedArtists, SavedAlbums: s.SavedAlbums,
 		TotalListeningSeconds: s.TotalListeningSeconds, ListenedAt: s.ListenedAt, Playback: pb}
@@ -127,11 +133,27 @@ func (s *AccountState) mergeLink(p LumeLinkPayload) {
 	index := map[string]int{}
 	merged := []UserPlaylist{}
 	for _, pl := range append(s.Playlists, p.Playlists...) {
-		if pl.ID == "" || float64(tomb[pl.ID]) > pl.UpdatedAt && float64(tomb[pl.ID]) > pl.CreatedAt {
+		if pl.ID == "" || tomb[pl.ID] > 0 && float64(tomb[pl.ID]) >= pl.UpdatedAt && float64(tomb[pl.ID]) >= pl.CreatedAt {
 			continue
 		}
 		if i, ok := index[pl.ID]; ok {
-			if pl.UpdatedAt > merged[i].UpdatedAt {
+			old := merged[i]
+			if old.Partial || pl.Partial {
+				primary, secondary := pl, old
+				if pl.Partial && (!old.Partial || old.UpdatedAt >= pl.UpdatedAt) {
+					primary, secondary = old, pl
+				}
+				primary.TrackIDs = mergeIDs(primary.TrackIDs, secondary.TrackIDs)
+				if primary.UpdatedAt < secondary.UpdatedAt {
+					primary.UpdatedAt = secondary.UpdatedAt
+				}
+				merged[i] = primary
+			} else if pl.UpdatedAt > old.UpdatedAt {
+				for _, id := range old.TrackIDs {
+					if _, known := s.TracksByID[id]; !known {
+						pl.TrackIDs = mergeIDs(pl.TrackIDs, []string{id})
+					}
+				}
 				merged[i] = pl
 			}
 		} else {
@@ -163,6 +185,19 @@ func (s *AccountState) mergeLink(p LumeLinkPayload) {
 			s.SavedAlbums = append(s.SavedAlbums, a)
 			albums[a.ID] = true
 		}
+	}
+	s.reconcileEdits(p.Marks)
+	if p.HistoryClearedAt < s.HistoryClearedAt {
+		return
+	}
+	if p.HistoryClearedAt > s.HistoryClearedAt {
+		s.HistoryClearedAt = p.HistoryClearedAt
+		s.PlayedFingerprints = nil
+		s.RecentIDs = nil
+		s.PlayCounts = map[string]int{}
+		s.TotalListeningSeconds = 0
+		s.ListenedAt = 0
+		s.LinkResume = nil
 	}
 	ids := extractIDs(p.RecentTracks)
 	if p.ListenedAt > s.ListenedAt && !s.Playback.IsPlaying {
@@ -222,12 +257,13 @@ func (a *App) syncLink(w http.ResponseWriter, r *http.Request) {
 	oldStage := a.state.Stage
 	var event []byte
 	if string(plain) != "{}" {
+		previousClear := a.state.HistoryClearedAt
 		a.state.mergeLink(p)
 		a.saveStateLocked()
-		if len(p.Playlists)+len(p.Favorites)+len(p.RecentTracks)+len(p.DeletedPlaylists)+len(p.DownloadedTracks)+len(p.FollowedArtists)+len(p.SavedAlbums) > 0 {
+		if p.HistoryClearedAt > previousClear || len(p.Playlists)+len(p.Favorites)+len(p.RecentTracks)+len(p.DeletedPlaylists)+len(p.DownloadedTracks)+len(p.FollowedArtists)+len(p.SavedAlbums) > 0 {
 			event, _ = json.Marshal(a.state.linkSnapshot())
-		} else if p.Playback.CurrentTrack != nil {
-			event, _ = json.Marshal(map[string]any{"recentTracks": []Track{*p.Playback.CurrentTrack}, "listenedAt": p.ListenedAt, "linkResume": p.Playback, "progressOnly": true})
+		} else if p.Playback.CurrentTrack != nil && p.HistoryClearedAt >= a.state.HistoryClearedAt {
+			event, _ = json.Marshal(map[string]any{"recentTracks": []Track{*p.Playback.CurrentTrack}, "listenedAt": p.ListenedAt, "linkResume": p.Playback, "progressOnly": true, "historyClearedAt": p.HistoryClearedAt})
 		}
 	}
 	snapshot := a.state.linkSnapshot()
@@ -240,7 +276,7 @@ func (a *App) syncLink(w http.ResponseWriter, r *http.Request) {
 	rev := base64.RawURLEncoding.EncodeToString(hash[:12])
 	w.Header().Set("X-Lume-Revision", rev)
 	if r.Header.Get("X-Lume-Revision") == rev {
-		snapshot = LumeLinkPayload{}
+		snapshot = LumeLinkPayload{HistoryClearedAt: a.state.HistoryClearedAt}
 	}
 	snapshot.ListenedAt = clock
 	snapshot.Playback = playback

@@ -344,6 +344,7 @@ fun ImportHubPanel(
             onDismiss = { sheetKind = null },
             onSubmit = { raw, alsoFav ->
                 sheetKind = null
+                if(PlaylistDialogs.open(raw,alsoFav)) return@ServiceLinkSheet
                 val hasLink = !ImportService.isTable(raw) && (ImportService.firstLink(raw) != null || raw.trim().lowercase().startsWith("spotify:"))
                 val svc = if (hasLink) (ImportService.serviceNameForLink(raw) ?: kind.title) else kind.title
                 scope.launch {
@@ -372,6 +373,7 @@ fun ImportHubPanel(
 private fun ServiceGrid(onTap: (ImportServiceKind) -> Unit) {
     val others = remember { ImportServiceKind.entries.filter { it != ImportServiceKind.DEVICE } }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        GlassButton(L("Importar por link do Lume Music"), "link") { PlaylistDialogs.paste() }
         // Destaque 1-toque: Músicas do celular (equivalente ao card do Apple Music no iPhone)
         Row(
             Modifier.fillMaxWidth().heightIn(min = 76.dp).pressable(0.98f) { onTap(ImportServiceKind.DEVICE) }

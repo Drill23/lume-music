@@ -42,8 +42,8 @@ var webFS embed.FS
 var embeddedCACerts []byte
 
 const (
-	appVersion            = "8.0.14"
-	appBuild              = 82
+	appVersion            = "8.1.0"
+	appBuild              = 83
 	panelAPIBase          = "https://lume-music-painel.adriano-s-almeida.chatgpt.site"
 	streamConfigBuiltDate = "2026-12-09T00:00:00Z"
 )
@@ -120,6 +120,7 @@ type Track struct {
 }
 
 type UserPlaylist struct {
+	Partial     bool     `json:"partial,omitempty"`
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
 	Subtitle    string   `json:"subtitle,omitempty"`
@@ -179,6 +180,8 @@ type PlaybackTransfer struct {
 }
 
 type LumeLinkPayload struct {
+	HistoryClearedAt      int64            `json:"historyClearedAt,omitempty"`
+	Marks                 []CloudMark      `json:"marks,omitempty"`
 	Stage                 *PlayerStage     `json:"stage,omitempty"`
 	SyncKey               string           `json:"syncKey,omitempty"`
 	ListenedAt            int64            `json:"listenedAt"`
@@ -204,6 +207,9 @@ type LumeLinkPayload struct {
 }
 
 type AccountState struct {
+	HistoryClearedAt      int64             `json:"historyClearedAt,omitempty"`
+	CloudPrefs            json.RawMessage   `json:"cloudPrefs,omitempty"`
+	Marks                 []CloudMark       `json:"marks,omitempty"`
 	Actions               json.RawMessage   `json:"actions,omitempty"`
 	Stage                 *PlayerStage      `json:"stage,omitempty"`
 	LinkAttempted         []string          `json:"linkAttempted,omitempty"`
@@ -301,6 +307,7 @@ var defaultClients = []StreamClient{
 // ---------- App State & Global Services ----------
 
 type App struct {
+	cloudTransport         http.RoundTripper // nil uses the standard transport
 	qrKey                  string
 	linkNonces             map[string]bool
 	updates                updateStage
@@ -1439,6 +1446,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func (a *App) registerAppRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/cloud/", a.cloudBridge)
 	mux.HandleFunc("/api/track-actions", a.trackActions)
 	sub, _ := fs.Sub(webFS, "web")
 	fileSrv := http.FileServer(http.FS(sub))
@@ -1542,7 +1550,7 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 			}
 			a.mu.Lock()
 			// Only a successful encrypted QR handshake can set the migration marker.
-			if incoming.Paired && (!a.state.Paired || incoming.LinkVersion != a.state.LinkVersion) {
+			if incoming.Paired && (!a.state.Paired || incoming.LinkVersion != a.state.LinkVersion || incoming.Access.DeviceID != a.state.Access.DeviceID || incoming.Access.LifetimeCode != a.state.Access.LifetimeCode || incoming.Access.LifetimeOrder != a.state.Access.LifetimeOrder) {
 				a.mu.Unlock()
 				http.Error(w, "pair", 409)
 				return
@@ -2759,7 +2767,10 @@ func (a *App) linkMux() *http.ServeMux {
 		}
 		a.mu.Lock()
 		prev := a.state.Access
-		if prev.LifetimeCode != "" && prev.LifetimeCode != p.Access.LifetimeCode && (prev.LifetimeOrder == "" || prev.LifetimeOrder != p.Access.LifetimeOrder) {
+		samePurchase := prev.IsLifetime && p.Access.IsLifetime && ((prev.LifetimeCode != "" && prev.LifetimeCode == p.Access.LifetimeCode) ||
+			(prev.LifetimeOrder != "" && prev.LifetimeOrder == p.Access.LifetimeOrder))
+		differentDevice := a.state.Paired && prev.DeviceID != "" && prev.DeviceID != p.Access.DeviceID
+		if !samePurchase && (differentDevice || prev.LifetimeCode != "" || prev.LifetimeOrder != "") {
 			a.mu.Unlock()
 			http.Error(w, "Use o celular vinculado a esta biblioteca.", 409)
 			return
@@ -2786,7 +2797,7 @@ func (a *App) linkMux() *http.ServeMux {
 		if p.SourceDevice != "" {
 			a.state.SourceDevice = p.SourceDevice
 		}
-		if p.UserName != "" {
+		if p.UserName != "" && len(a.state.CloudPrefs) == 0 {
 			a.state.UserName = p.UserName
 		}
 		a.state.Access = p.Access
@@ -2836,10 +2847,10 @@ func (a *App) linkMux() *http.ServeMux {
 		if len(p.OnboardingGenres) > 0 {
 			a.state.OnboardingGenres = p.OnboardingGenres
 		}
-		if p.TotalListeningSeconds > a.state.TotalListeningSeconds {
-			a.state.TotalListeningSeconds = p.TotalListeningSeconds
+		// Keep existing settings and edit clocks when the same profile is linked again.
+		if len(a.state.CloudPrefs) == 0 {
+			a.state.Preferences = p.Preferences
 		}
-		a.state.Preferences = p.Preferences
 		if a.state.Preferences.Theme == "" {
 			a.state.Preferences.Theme = "dark"
 		}
@@ -2894,6 +2905,9 @@ func main() {
 		return
 	}
 
+	if !*noLaunch && flag.NArg() == 1 {
+		queueSharedPlaylist(appDataDir(), flag.Arg(0))
+	}
 	if !*noLaunch && !ensureSingleInstance() {
 		return
 	}

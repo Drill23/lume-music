@@ -102,6 +102,7 @@ struct LumeLinkPayload: Codable {
     var sourceBadge: String
     var createdAt: Int64
     var updatedAt: Int64
+    var partial: Bool?
 
     init(from p: MusicPlaylist) {
       self.id = p.id
@@ -110,7 +111,8 @@ struct LumeLinkPayload: Codable {
       self.artworkURL = p.artworkURL
       self.trackIds = p.trackIds
       self.sourceBadge = p.sourceBadge
-      self.createdAt = Int64(p.createdAt.timeIntervalSince1970 * 1000.0)
+      self.partial = p.partial
+      self.createdAt = Int64((p.createdAt.timeIntervalSince1970 * 1000.0).rounded())
       self.updatedAt = Int64(((p.updatedAt ?? p.createdAt).timeIntervalSince1970 * 1000.0).rounded())
     }
   }
@@ -139,6 +141,8 @@ struct LumeLinkPayload: Codable {
   }
 
   var stage: PlayerStage? = nil
+  var marks: [CloudMark]? = nil
+  var historyClearedAt: Int64? = nil
   var syncKey: String? = nil
   var deletedPlaylists: [BackupTombstone] = []
   var downloadedTracks: [Track] = []
@@ -205,9 +209,11 @@ final class LumeLinkSender: ObservableObject {
 
     return LumeLinkPayload(
       stage: store.stage,
+      marks: full ? store.cloudMarks : nil,
+      historyClearedAt: store.historyClearedAt,
       deletedPlaylists: store.deletedPlaylists,
       downloadedTracks: (full ? store.downloadedIds.sorted() : []).compactMap { store.tracksById[$0] }.filter { !$0.deviceAudio },
-      listenedAt: player.isPlaying ? Int64(Date().timeIntervalSince1970 * 1000) : store.linkListenedAt,
+      listenedAt: player.isPlaying ? EditClock.next(store.linkListenedAt,store.historyClearedAt) : store.linkListenedAt,
       sentAt: Date().timeIntervalSince1970,
       sourceDevice: UIDevice.current.name,
       userName: store.userName,
@@ -257,7 +263,9 @@ final class LumeLinkSender: ObservableObject {
   }
 
   func pair(with target: LumeLinkTarget) async -> Bool {
-    guard !busy else { return false }
+    let access=AccessService.shared
+    guard !busy,access.prepareLibrary() else { return false }
+    let pairingProfile=access.libraryProfile
     busy = true
     errorMessage = nil
     statusMessage = L("Conectando a {0}…", target.deviceName)
@@ -305,6 +313,7 @@ final class LumeLinkSender: ObservableObject {
           req.setValue(target.token, forHTTPHeaderField: "X-Lume-Token")
           req.setValue("close", forHTTPHeaderField: "Connection")
           req.setValue("1", forHTTPHeaderField: "X-Lume-Secure")
+          guard pairingProfile==access.libraryProfile,access.prepareLibrary() else {return false}
           // A lost reply must not turn the next attempt into a replay.
           let data = try LinkWire.seal(raw, key, "pair")
           req.httpBody = data
@@ -315,6 +324,7 @@ final class LumeLinkSender: ObservableObject {
               throw URLError(.badServerResponse)
             }
             if (200..<300).contains(http.statusCode) {
+              guard pairingProfile==access.libraryProfile,access.prepareLibrary() else {return false}
               let reply = try LinkWire.open(respData, key, data)
               try applySyncBackIfPresent(reply)
               if payload.syncKey != nil, let owner = ownerKey {
@@ -327,6 +337,7 @@ final class LumeLinkSender: ObservableObject {
                   return false
                 }
               }
+              CloudLibrary.shared.changed()
               Task { await self.syncStage() }
               Haptics.success()
               statusMessage = L("Conta e reprodução enviadas para {0}!", target.deviceName)
@@ -361,7 +372,7 @@ final class LumeLinkSender: ObservableObject {
   private struct Peer: Codable { let host: String; let port: Int; let secret: String }
   private var ownerKey: String? {
     let a = AccessService.shared
-    guard a.isLifetime, a.hasValidAccess, let code = a.lifetimeCode, !code.isEmpty else { return nil }
+    guard a.isLifetime, a.hasValidAccess, a.prepareLibrary(), let code = a.lifetimeCode, !code.isEmpty else { return nil }
     return "lume.link." + SHA256.hash(data: Data((a.deviceId + code).utf8)).prefix(16).map { String(format:"%02x",$0) }.joined()
   }
   private func peers(_ owner: String) -> [Peer] {
@@ -369,6 +380,29 @@ final class LumeLinkSender: ObservableObject {
     return (try? JSONDecoder().decode([Peer].self, from:d)) ?? []
   }
 
+  private func peerHashes(_ scope:String,_ owner:String) -> [String]? {
+    // A transient Keychain failure must not clear the last valid list of receivers.
+    guard let value=Keychain.get(owner), let raw=Data(base64Encoded:value),
+          let list=try? JSONDecoder().decode([Peer].self,from:raw),list.count<=16,
+          list.allSatisfy({$0.secret.count>=32 && (1...65535).contains($0.port)}) else { return nil }
+    return list.map { actionHash(scope+"."+actionHash(scope+":v1:"+$0.secret)) }
+  }
+
+  func libraryPeers() -> [String]? {
+    ownerKey.flatMap {peerHashes("library",$0)}
+  }
+
+  func disconnect(_ revoke:([String]) async throws -> Bool) async throws {
+    guard !busy,let owner=ownerKey else {throw LibraryIssue(L("Não foi possível concluir. Tente novamente."))}
+    busy=true
+    defer {busy=false}
+    let stored=Keychain.get(owner)
+    let hashes=["library","stage","actions"].flatMap {peerHashes($0,owner) ?? []}
+    guard try await revoke(hashes),ownerKey==owner,Keychain.get(owner)==stored,
+          Keychain.remove(owner),Keychain.get(owner)==nil else {
+      throw LibraryIssue(L("Não foi possível concluir. Tente novamente."))
+    }
+  }
   private var syncingActions = false
   private func actionHash(_ value:String) -> String {
     SHA256.hash(data:Data(value.utf8)).map { String(format:"%02x",$0) }.joined()
@@ -376,12 +410,12 @@ final class LumeLinkSender: ObservableObject {
   private func actionKey(_ token:String) -> String { "track.actions." + actionHash(token) }
 
   func record(_ t: Track, playlist: MusicPlaylist? = nil) {
-    guard t.acceptsSwipe, !t.deviceAudio, let token=AccessService.shared.token, !token.isEmpty,
+    guard t.acceptsSwipe, !t.deviceAudio, AccessService.shared.prepareLibrary(),let token=AccessService.shared.token, !token.isEmpty,
           let data=try? JSONEncoder().encode(t), let track=try? JSONSerialization.jsonObject(with:data) else { return }
     let d=UserDefaults.standard, key=actionKey(token)
     let source=d.string(forKey:key+".source") ?? UUID().uuidString
     d.set(source,forKey:key+".source")
-    var event:[String:Any]=["track":track,"at":PlayerStage.now,"id":UUID().uuidString,"source":source]
+    var event:[String:Any]=["track":track,"at":playlist?.lastChangeMs ?? PlayerStage.now,"id":UUID().uuidString,"source":source]
     if let playlist { event["playlistId"]=playlist.id; event["playlistName"]=playlist.name }
     var pending=d.array(forKey:key) ?? []
     if let raw=try? JSONSerialization.data(withJSONObject:event) { pending.append(raw) }
@@ -391,15 +425,13 @@ final class LumeLinkSender: ObservableObject {
 
   func syncActions() async {
     let a=AccessService.shared, store=LibraryStore.shared
-    guard !syncingActions, !store.offlineMode, let token=a.token, !token.isEmpty else { return }
+    guard !syncingActions, a.prepareLibrary(),!store.offlineMode, let token=a.token, !token.isEmpty else { return }
     syncingActions=true
     defer { syncingActions=false }
     let d=UserDefaults.standard, key=actionKey(token)
     for _ in 0..<10 {
       var body:[String:Any]=["device":a.deviceId,"platform":AccessConfig.platform,"app":AccessConfig.appVersion,"cursor":d.integer(forKey:key+".cursor")]
-      if let owner=ownerKey {
-        body["peers"]=peers(owner).map { actionHash("actions."+actionHash("actions:v1:"+$0.secret)) }
-      }
+      if let owner=ownerKey,let hashes=peerHashes("actions",owner) { body["peers"]=hashes }
       let raw=d.array(forKey:key)?.first as? Data
       if let raw { body["action"]=try? JSONSerialization.jsonObject(with:raw) }
       guard let (status,json)=try? await a.send("POST","/api/library/actions",body:body,bearer:token,timeout:7),
@@ -427,14 +459,9 @@ final class LumeLinkSender: ObservableObject {
 
   func syncStage() async {
     let a = AccessService.shared, store = LibraryStore.shared
-    guard !store.offlineMode, let token = a.token, !token.isEmpty else { return }
-    func digest(_ value: String) -> String {
-      SHA256.hash(data:Data(value.utf8)).map { String(format:"%02x",$0) }.joined()
-    }
+    guard a.prepareLibrary(),!store.offlineMode, let token = a.token, !token.isEmpty else { return }
     var body: [String:Any] = ["device":a.deviceId,"platform":AccessConfig.platform,"app":AccessConfig.appVersion]
-    if let owner = ownerKey {
-      body["peers"] = peers(owner).map { digest("stage." + digest("stage:v1:" + $0.secret)) }
-    }
+    if let owner=ownerKey,let hashes=peerHashes("stage",owner) { body["peers"]=hashes }
     if let stage = store.stage { body["stage"] = ["mode":Int64(stage.mode),"at":stage.at] }
     guard let (status,json) = try? await a.send("POST","/api/library/stage",body:body,bearer:token,timeout:6),
           status == 200, !Task.isCancelled, token == a.token, let obj = json["stage"] as? [String:Any],
@@ -448,7 +475,7 @@ final class LumeLinkSender: ObservableObject {
     while !Task.isCancelled {
       if !busy, let owner = ownerKey, !LibraryStore.shared.offlineMode {
         for peer in peers(owner) {
-          guard !Task.isCancelled, ownerKey == owner, !busy else { break }
+          guard !Task.isCancelled,ownerKey==owner,!busy,peers(owner).contains(where:{$0.secret==peer.secret}) else {break}
           guard let url = URL(string:"http://\(peer.host):\(peer.port)/lume-link/sync") else { continue }
           do {
             let store = LibraryStore.shared
@@ -463,6 +490,12 @@ final class LumeLinkSender: ObservableObject {
                 p.followedArtists = []; p.savedAlbums = []; p.deletedPlaylists = []
                 p.playCounts = [:]; p.recentTracks = []
               }
+              let local = p.playback.currentTrack.map { CloudPosition(currentTrack:$0,currentTime:p.playback.currentTime) }
+              let position = CloudPosition.latest(local,store.cloudResume,playing:p.playback.isPlaying,
+                listened:store.linkListenedAt,cleared:store.historyClearedAt)
+              p.playback.currentTrack = position?.currentTrack
+              p.playback.currentTime = position?.currentTime ?? 0
+              if position == nil { p.playback.isPlaying = false }
               p.playback.queue = []
               p.playedFingerprints = []
               p.onboardingGenres = []
@@ -473,13 +506,14 @@ final class LumeLinkSender: ObservableObject {
               let bytes = try snapshot.map { try JSONEncoder().encode($0) } ?? Data("{}".utf8)
               return try LinkWire.seal(bytes, peer.secret, "sync")
             }.value
+            guard !busy,ownerKey==owner,peers(owner).contains(where:{$0.secret==peer.secret}) else {break}
             var req = URLRequest(url:url,timeoutInterval:8)
             req.httpMethod = "POST"; req.httpBody = data
             req.allowsCellularAccess = false
             req.setValue(remoteRevision[peer.secret], forHTTPHeaderField:"X-Lume-Revision")
             req.setValue("1", forHTTPHeaderField:"X-Lume-Secure")
             let (bytes, response) = try await URLSession.shared.data(for:req)
-            guard !Task.isCancelled, ownerKey == owner, !busy,
+            guard !Task.isCancelled, ownerKey == owner, !busy,peers(owner).contains(where:{$0.secret==peer.secret}),
                   (response as? HTTPURLResponse)?.statusCode == 200 else { continue }
             let reply = try LinkWire.open(bytes,peer.secret,data)
             try applySyncBackIfPresent(reply)
@@ -501,6 +535,8 @@ final class LumeLinkSender: ObservableObject {
       var listenedAt: Int64?
       var playback: LumeLinkPayload.PlaybackTransfer?
       var deletedPlaylists: [BackupTombstone]?
+      var marks: [CloudMark]?
+      var historyClearedAt: Int64?
       var downloadedTracks: [Track]?
       var favorites: [Track]?
       var playlistTracks: [Track]?
@@ -517,6 +553,7 @@ final class LumeLinkSender: ObservableObject {
       var sourceBadge: String?
       var createdAt: Double?
       var updatedAt: Double?
+      var partial: Bool?
     }
     var syncBack: SyncBack?
   }
@@ -551,7 +588,7 @@ final class LumeLinkSender: ObservableObject {
         trackIds: p.trackIds ?? [],
         sourceBadge: p.sourceBadge ?? "Lume",
         createdAt: toDate(p.createdAt),
-        updatedAt: p.updatedAt.map(toDate)
+        updatedAt: p.updatedAt.map(toDate),partial:p.partial
       )
     }
     LibraryStore.shared.mergeFromLumeLink(
@@ -562,7 +599,7 @@ final class LumeLinkSender: ObservableObject {
       savedAlbums: back.savedAlbums ?? [],
       deleted: back.deletedPlaylists ?? [], recents: back.recentTracks ?? [],
       counts: back.playCounts ?? [:], seconds: back.totalListeningSeconds ?? 0,
-      listenedAt: back.listenedAt ?? 0, playback: back.playback, downloads: back.downloadedTracks ?? []
+      listenedAt: back.listenedAt ?? 0, playback: back.playback, downloads: back.downloadedTracks ?? [], edits:back.marks ?? [],clearedAt:back.historyClearedAt ?? 0
     )
   }
 }

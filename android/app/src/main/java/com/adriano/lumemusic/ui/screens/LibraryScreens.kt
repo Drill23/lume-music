@@ -374,7 +374,10 @@ fun PlaylistScreen(id: String, bottomInset: Dp) {
     com.adriano.lumemusic.ui.RegisterScrollTop(listState)
     Column(Modifier.fillMaxSize()) {
         DetailHeader(pl?.name ?: L("Playlist"), listState, 230.dp) {
-            GlassIconButton("trash", size = 42.dp, desc = L("Excluir")) { confirm = true }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if(pl!=null) GlassIconButton("square.and.arrow.up", size=42.dp, desc=L("Compartilhar playlist")) { PlaylistDialogs.share(pl.id) }
+                GlassIconButton("trash", size = 42.dp, desc = L("Excluir")) { confirm = true }
+            }
         }
         if (pl == null) { EmptyState("music.note.list", L("Playlist não encontrada"), ""); return@Column }
         val tracks = LibraryStore.tracks(pl)

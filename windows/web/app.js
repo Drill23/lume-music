@@ -1,8 +1,8 @@
-// Lume Music · Computador 8.0.14 — interface "Prisma" (Claude), motor HyperCore (Gemini)
+// Lume Music · Computador 8.1.0 — interface "Prisma" (Claude), motor HyperCore (Gemini)
 'use strict';
 
-const APP_VERSION = '8.0.14';
-const APP_BUILD = 82;
+const APP_VERSION = '8.1.0';
+const APP_BUILD = 83;
 const tr = (...args) => LocaleUI.tr(...args);
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -221,6 +221,7 @@ function normalizeAccount(a) {
   ['favoriteIds', 'recentIds', 'playlists', 'followedArtists', 'savedAlbums', 'downloadedIds', 'playedFingerprints', 'onboardingGenres'].forEach(k => { if (!Array.isArray(a[k])) a[k] = []; });
   a.playlists.forEach(p => { if (!Array.isArray(p.trackIds)) p.trackIds = []; });
   a.playCounts = a.playCounts || {};
+  LumeLibrary.reconcile(a);
   a.access = a.access || {};
   if (a.stage) S.stageMode = ({1:'vinyl',3:'tape'})[a.stage.mode] || 'cover';
   a.preferences = a.preferences || {};
@@ -238,6 +239,7 @@ function normalizeAccount(a) {
     if (p.customEQGains.every(g => g === 0)) p.customEQGains = named.slice();
     else p.soundProfile = 'Personalizado';
   }
+  LumeLibrary.capturePrefs(a);
   a.playback = a.playback || {};
   if (!Array.isArray(a.playback.queue)) a.playback.queue = [];
   return a;
@@ -247,7 +249,11 @@ function normalizeAccount(a) {
 let saveT = null;
 function snapshotPlayback() {
   const d = activeDeck();
-  if (S.playing) S.acc.listenedAt = Date.now();
+  if (S.playing) {
+    S.acc.listenedAt = LumeLibrary.nextTime(Date.now(),S.acc.listenedAt,S.acc.historyClearedAt);
+    // The new timestamp belongs to the audio that is actually playing on this PC.
+    delete S.acc.linkResume;
+  }
   S.acc.playback = {
     currentTrack: S.cur, queue: S.queue.slice(0, 80), currentIndex: Math.max(0, S.idx),
     currentTime: d && d.getAttribute('src') && isFinite(d.currentTime) ? d.currentTime : (S.resumeAt || 0), isPlaying: S.playing,
@@ -256,6 +262,7 @@ function snapshotPlayback() {
 }
 function persist(now) {
   if (!S.acc) return;
+  if (LumeLibrary.capturePrefs(S.acc)) AccountLibrary.soon();
   snapshotPlayback();
   clearTimeout(saveT);
   const send = () => fetch('/api/state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(S.acc) }).catch(() => {});
@@ -510,14 +517,14 @@ function outbox(){
   return S.acc.actions;
 }
 function recordAction(t,pl) {
-  if(!hasAccess(S.acc)||isLive(t)||t.sourceService==='Aparelho'||t.id.startsWith('device_')) return;
+  if(!hasAccess(S.acc)||!S.acc.access.isLifetime||isLive(t)||t.sourceService==='Aparelho'||t.id.startsWith('device_')) return;
   const box=outbox();
-  box.pending.push({id:actionID(),at:Date.now(),source:box.source,track:t,playlistId:pl?.id,playlistName:pl?.name});
+  box.pending.push({id:actionID(),at:pl?.updatedAt||Date.now(),source:box.source,track:t,playlistId:pl?.id,playlistName:pl?.name});
   persist(true); syncActions();
 }
 let pollingActions=false;
 async function syncActions() {
-  if(pollingActions || !hasAccess(S.acc) || LS.get('offlineMode',false))return;
+  if(pollingActions || !hasAccess(S.acc) || !S.acc.access.isLifetime || LS.get('offlineMode',false))return;
   pollingActions=true;
   try {
     const account=S.acc,box=outbox();
@@ -536,21 +543,12 @@ async function syncActions() {
         const t=e.track;
         if(e.source!==box.source && !isLive(t)) {
           if(!e.playlistId) playNextInQueue(t,true);
-          else if(!(account.deletedPlaylists||[]).some(x=>x.id===e.playlistId)){
-            let pl=account.playlists.find(p=>p.id===e.playlistId);
-            if(!pl) {
-              pl={id:e.playlistId,name:e.playlistName,trackIds:[],createdAt:1,updatedAt:1};
-              account.playlists.unshift(pl);
-            }
-            if(!pl.trackIds.includes(t.id) && (pl.updatedAt||0)<=e.at) {
-              account.tracksById[t.id]=t; pl.trackIds.push(t.id);changed=true;
-            }
-          }
+          else if(LumeLibrary.receiveAddition(account,e)) changed=true;
         }
         box.cursor=e.seq;
       }
       if(action)box.pending.shift();
-      if (changed) {renderSidePlaylists();if(['library','playlist'].includes(route().v))render(false)}
+      if (changed) {LumeLibrary.reconcile(account);AccountLibrary.soon();renderSidePlaylists();if(['library','playlist'].includes(route().v))render(false)}
       if(action||events.length)persist(true);
       if(!box.pending.length && events.length<50)return;
     }
@@ -769,7 +767,7 @@ setInterval(() => {
 function recordPlay(t) {
   const a = S.acc;
   a.tracksById[t.id] = t;
-  a.listenedAt = Date.now(); delete a.linkResume;
+  a.listenedAt = LumeLibrary.nextTime(Date.now(),a.listenedAt,a.historyClearedAt); delete a.linkResume; AccountLibrary.soon();
   a.recentIds = [t.id].concat(a.recentIds.filter(x => x !== t.id)).slice(0, 150);
   a.playCounts[t.id] = (a.playCounts[t.id] || 0) + 1;
   const f = fpOf(t);
@@ -785,6 +783,7 @@ function toggleFav(t, btn) {
   if (i >= 0) { a.favoriteIds.splice(i, 1); toast('Removida das curtidas', 'heart'); }
   else { a.favoriteIds.unshift(t.id); toast('Adicionada às curtidas', 'heartf'); }
   if (btn) { btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop'); }
+  LumeLibrary.mark(a,'favorite',t.id,i>=0); AccountLibrary.soon();
   paintFavs(); persist();
 }
 function paintFavs() {
@@ -803,6 +802,15 @@ function openImportModal() {
 async function runImportPayload(payload) {
   const st = $('#impStatus'), btn = $('#impRun');
   const alsoFav = !!$('#impFav')?.checked;
+  const key=LumeLibrary.keyOf(payload.input);
+  if(key){
+    $('#importModal').classList.add('hidden');
+    if(await AccountLibrary.receive(key,alsoFav)) $('#impInput').value='';
+    return;
+  }
+  if(/lumemusic:\/\/playlist|lume-music-painel\.adriano-s-almeida\.chatgpt\.site\/p\//i.test(payload.input)){
+    st.textContent='Cole apenas um link de playlist válido do Lume Music.'; st.classList.remove('hidden');return;
+  }
   btn.disabled = true;
   st.textContent = 'Importando todas as músicas da playlist… playlists grandes podem levar alguns segundos.';
   st.classList.remove('hidden');
@@ -839,7 +847,8 @@ async function runImportPayload(payload) {
         createdAt: now,
         updatedAt: now,
       };
-      S.acc.playlists.unshift(pl);
+      if(alsoFav)LumeLibrary.markFavorites(S.acc,ids,now);
+      S.acc.playlists.unshift(pl); AccountLibrary.soon();
       lastPl = pl;
       totalTracks += ids.length;
     }
@@ -861,17 +870,19 @@ async function createPlaylist(withTrack) {
   const name = await dialog({ title: 'Nova playlist', sub: 'Dê um nome para a sua playlist.', input: true, value: '', ok: 'Criar' });
   if (!name) return null;
   const pl = { createdAt: Date.now(), updatedAt: Date.now(), id: 'pl_' + Date.now().toString(36), name: name.trim().slice(0, 60), trackIds: [] };
-  if (withTrack) { pl.trackIds.push(withTrack.id); S.acc.tracksById[withTrack.id] = withTrack; }
   S.acc.playlists.unshift(pl);
-  if(withTrack) recordAction(withTrack,pl);
+  if (withTrack) { S.acc.tracksById[withTrack.id] = withTrack; LumeLibrary.editTrack(S.acc,pl,withTrack.id,false); }
+  AccountLibrary.soon(); if(withTrack) recordAction(withTrack,pl);
   renderSidePlaylists(); persist();
   toast(withTrack ? `Adicionada a “${pl.name}”` : 'Playlist criada', 'check');
   return pl;
 }
 function addToPlaylist(pl, t) {
+  pl=S.acc.playlists.find(p=>p.id===pl.id);
+  if(!pl)return;
   S.acc.tracksById[t.id] = t;
   if (pl.trackIds.indexOf(t.id) >= 0) return toast('Já está em “' + pl.name + '”', 'check');
-  pl.trackIds.push(t.id); pl.updatedAt = Date.now(); recordAction(t,pl); renderSidePlaylists(); persist();
+  LumeLibrary.editTrack(S.acc,pl,t.id,false); AccountLibrary.soon(); recordAction(t,pl); renderSidePlaylists(); persist();
   toast(`Adicionada a “${pl.name}”`, 'check');
 }
 async function download(t) {
@@ -996,7 +1007,7 @@ function playlistPicker(t, x, y) {
 }
 function removeFromPlaylist(plId, t) {
   const pl = S.acc.playlists.find(p => p.id === plId); if (!pl) return;
-  pl.trackIds = pl.trackIds.filter(x => x !== t.id); pl.updatedAt = Date.now(); persist(); renderSidePlaylists(); render(); toast('Removida da playlist', 'trash');
+  LumeLibrary.editTrack(S.acc,pl,t.id,true); AccountLibrary.soon(); persist(); renderSidePlaylists(); render(); toast('Removida da playlist', 'trash');
 }
 
 // ---------------------------------------------------------------- Diálogo e avisos
@@ -1004,7 +1015,7 @@ function dialog(o) {
   return new Promise(res => {
     const d = $('#dlg'), inp = $('#dlgInput');
     $('#dlgTitle').textContent = o.title || ''; $('#dlgSub').textContent = o.sub || '';
-    inp.classList.toggle('hidden', !o.input); inp.value = o.value || '';
+    inp.readOnly=!!o.readOnly; inp.classList.toggle('hidden', !o.input); inp.value = o.value || '';
     const ok = $('#dlgOk'); ok.textContent = o.ok || 'Salvar';
     ok.className = 'btn ' + (o.danger ? 'btn-danger' : 'btn-prism');
     d.classList.remove('hidden');
@@ -1115,7 +1126,10 @@ document.addEventListener('click', (e) => { const g = e.target.closest('[data-go
 
 VIEWS.home = async (el, p, c) => {
   const a = S.acc, recents = tracksOf(a.recentIds), favs = tracksOf(a.favoriteIds);
-  const heroT = S.cur || (a.playback && a.playback.currentTrack) || recents[0];
+  // Offer the most recent listening position without disturbing the local player.
+  const resume = !S.playing && a.linkResume?.currentTrack && !blockedSong(a.linkResume.currentTrack)
+    ? a.linkResume.currentTrack : null;
+  const heroT = resume || S.cur || (a.playback && a.playback.currentTrack) || recents[0];
   const reg = region();
   const quick = [];
   quick.push({ title: 'Músicas curtidas', sub: `${favs.length} músicas`, icon: 'heartf', go: ['library', { tab: 'favs' }] });
@@ -1131,7 +1145,7 @@ VIEWS.home = async (el, p, c) => {
       <div style="min-width:0">
         <div class="hero-kicker">${S.cur && S.playing ? eqbars.replace('eqbars', 'eqbars show') + ' Tocando agora' : 'Continuar de onde parou'}</div>
         <div class="hero-title">${esc(heroT.title)}</div>
-        <div class="hero-sub">${esc(heroT.artist)}${S.ctx ? ' · ' + esc(S.ctx) : ''}</div>
+        <div class="hero-sub">${esc(heroT.artist)}${!resume && S.ctx ? ' · ' + esc(S.ctx) : ''}</div>
         <div class="hero-actions">
           <button class="btn btn-prism" id="heroPlay">${ic(S.cur && S.playing ? 'pause' : 'play')}${S.cur && S.playing ? 'Pausar' : 'Continuar'}</button>
           <button class="btn btn-ghost" id="heroStage">${ic('disc')}Tocando agora</button>
@@ -1149,8 +1163,22 @@ VIEWS.home = async (el, p, c) => {
     ${a.followedArtists.length ? `<section class="section">${secHead('Artistas que você segue', '', ['library', { tab: 'artists' }])}<div class="shelf" id="homeArtists"></div></section>` : ''}
   `;
   if (heroT) {
-    $('#heroPlay').onclick = () => { if (S.cur) togglePlay(); else playList([heroT].concat((a.playback.queue || []).filter(t => t.id !== heroT.id)), 0, a.playback.contextTitle || 'Continuar', a.playback.currentTime || 0); setTimeout(() => route().v === 'home' && render(false), 250); };
-    $('#heroStage').onclick = () => { if (!S.cur) playList([heroT], 0, 'Continuar', a.playback.currentTime || 0); openStage(); };
+    const resumeHere = () => {
+      if (!resume || S.playing || a!==S.acc || a.linkResume?.currentTrack?.id!==resume.id) return false;
+      const pos=a.linkResume.currentTime;
+      delete a.linkResume;
+      const remaining=(a.playback.queue || []).filter(t=>t.id!==resume.id);
+      playList([resume,...remaining],0,'Continuar',pos>2 && (!resume.duration || pos<resume.duration-5) ? pos : 0);
+      return true;
+    };
+    $('#heroPlay').onclick = () => {
+      if (!resumeHere()) {
+        if (S.cur) togglePlay();
+        else playList([heroT].concat((a.playback.queue || []).filter(t => t.id !== heroT.id)), 0, a.playback.contextTitle || 'Continuar', a.playback.currentTime || 0);
+      }
+      setTimeout(() => route().v === 'home' && render(false), 250);
+    };
+    $('#heroStage').onclick = () => { if (!resumeHere() && !S.cur) playList([heroT], 0, 'Continuar', a.playback.currentTime || 0); openStage(); };
     $('#heroRadio').onclick = () => playOne(heroT, 'Rádio de ' + heroT.title);
   }
   $$('#quick [data-q]').forEach(b => b.onclick = () => { const q = quick[+b.dataset.q]; if (q.track) playOne(q.track, 'Recentes'); else go(q.go[0], q.go[1] || {}); });
@@ -1437,11 +1465,15 @@ VIEWS.playlist = async (el, p) => {
     };
   }
   $('#plMore').onclick = (e) => openMenu([
+    ...(S.acc.access.isLifetime ? [
+      { label:'Compartilhar por link', icon:'copy', run:()=>AccountLibrary.send(pl) },
+      { label:'Cancelar links da playlist', icon:'close', run:()=>AccountLibrary.send(pl,true) }
+    ] : []),
     ...coverActions('playlist:'+pl.id),
-    { label: 'Renomear', icon: 'edit', run: async () => { const n = await dialog({ title: 'Renomear playlist', input: true, value: pl.name, ok: 'Salvar' }); if (n) { pl.name = n.slice(0, 60); pl.updatedAt = Date.now(); persist(); renderSidePlaylists(); render(false); } } },
+    { label: 'Renomear', icon: 'edit', run: async () => { const n = await dialog({ title: 'Renomear playlist', input: true, value: pl.name, ok: 'Salvar' }); if (n) { const live=S.acc.playlists.find(x=>x.id===pl.id); if(!live)return; LumeLibrary.rename(S.acc,live.id,n); AccountLibrary.soon(); persist(); renderSidePlaylists(); render(false); } } },
     { label: 'Adicionar tudo à fila', icon: 'queue', run: () => ts.forEach(addToQueue) },
     '-',
-    { label: 'Apagar playlist', icon: 'trash', danger: true, run: async () => { if (await dialog({ title: 'Apagar “' + pl.name + '”?', sub: 'As músicas continuam na sua biblioteca. Só a playlist some.', ok: 'Apagar', danger: true })) { S.acc.deletedPlaylists = [...(S.acc.deletedPlaylists || []), {id: pl.id, at: Date.now()}]; S.acc.playlists = S.acc.playlists.filter(x => x.id !== pl.id); persist(); renderSidePlaylists(); go('library', {}, true); toast('Playlist apagada', 'trash'); } } },
+    { label: 'Apagar playlist', icon: 'trash', danger: true, run: async () => { if (await dialog({ title: 'Apagar “' + pl.name + '”?', sub: 'As músicas continuam na sua biblioteca. Só a playlist some.', ok: 'Apagar', danger: true })) { LumeLibrary.deletePlaylist(S.acc,pl.id); AccountLibrary.soon(); persist(); renderSidePlaylists(); go('library', {}, true); toast('Playlist apagada', 'trash'); } } },
   ], e.clientX, e.clientY, e.currentTarget);
 };
 
@@ -1466,6 +1498,7 @@ VIEWS.artist = async (el, p, c) => {
   $('#arFollow').onclick = () => {
     if (following()) S.acc.followedArtists = S.acc.followedArtists.filter(x => artistKey(x) !== artistKey(name));
     else S.acc.followedArtists.unshift(name);
+    LumeLibrary.mark(S.acc,'artist',name,!following()); AccountLibrary.soon();
     persist(); $('#arFollow').innerHTML = following() ? ic('check') + 'Seguindo' : ic('plus') + 'Seguir';
     toast(following() ? 'Seguindo ' + name : 'Deixou de seguir', following() ? 'check' : 'close');
   };
@@ -1606,7 +1639,8 @@ VIEWS.replay = async (el) => {
   const byArt = {}; Object.keys(a.playCounts).forEach(id => { const t = a.tracksById[id]; if (t) { const n = mainArtist(t.artist); byArt[n] = (byArt[n] || 0) + a.playCounts[id]; } });
   const topArt = Object.keys(byArt).sort((x, y) => byArt[y] - byArt[x]).slice(0, 12);
   el.innerHTML = collHeader({ kicker: 'Seu Replay', title: 'O que você mais ouviu', desc: 'Somando o celular e o computador, desde o primeiro play.', g: 'linear-gradient(135deg,#AD8CFF,#7CC8FF)', icon: 'chart', actions: playBtns() })
-    + `<div class="stats"><div class="stat prism"><div class="stat-v">${mins.toLocaleString('pt-BR')}</div><div class="stat-l">minutos ouvidos</div></div>
+    + `<button class="sec-link" id="clearListens">Limpar histórico de reprodução</button>
+    <div class="stats"><div class="stat prism"><div class="stat-v">${mins.toLocaleString('pt-BR')}</div><div class="stat-l">minutos ouvidos</div></div>
       <div class="stat"><div class="stat-v">${plays.toLocaleString('pt-BR')}</div><div class="stat-l">plays</div></div>
       <div class="stat"><div class="stat-v">${a.playedFingerprints.length.toLocaleString('pt-BR')}</div><div class="stat-l">músicas diferentes</div></div>
       <div class="stat"><div class="stat-v">${a.favoriteIds.length.toLocaleString('pt-BR')}</div><div class="stat-l">curtidas</div></div></div>
@@ -1614,6 +1648,11 @@ VIEWS.replay = async (el) => {
     <section class="section">${secHead('Suas mais tocadas')}${trackList(top, 'Seu Replay', { albumHead: 'Plays', albumCol: t => a.playCounts[t.id] + (a.playCounts[t.id] === 1 ? ' play' : ' plays'), empty: 'Ouça algumas músicas e volte aqui.', emptyTitle: 'Ainda sem dados' })}</section>`;
   if ($('#rpArt')) renderArtistCards($('#rpArt'), topArt);
   bindPlayBtns(top, 'Seu Replay');
+  $('#clearListens').onclick=async()=>{
+    if(await dialog({title:'Limpar histórico de reprodução?',sub:'Isso remove as músicas recentes e as estatísticas nos aparelhos desta conta. As playlists e curtidas continuam salvas.',ok:'Limpar',danger:true}) && S.acc===a) {
+      LumeLibrary.clearHistory(a); AccountLibrary.soon(); persist(true); render(false);
+    }
+  };
 };
 
 VIEWS.settings = async (el) => {
@@ -1629,7 +1668,7 @@ VIEWS.settings = async (el) => {
         <div style="min-width:0;flex:1"><div class="acct-name">${esc(a.userName || 'Sua conta')}</div><div class="acct-sub">Conectado a ${esc(a.sourceDevice || 'seu celular')}</div></div>
         <div class="plan-badge${a.access.isLifetime ? '' : ' trial'}" style="font-size:12.5px;padding:4px 12px">${esc(planLabel(a))}</div></div>
       <div class="field-row"><div><div class="fr-title">Seu nome</div><div class="fr-sub">Aparece na saudação e em “${esc(forYouLabel())}”</div></div><div class="fr-ctrl"><input class="input" id="setName" maxlength="40" value="${esc(a.userName || '')}" placeholder="Como quer ser chamado"></div></div>
-      <div class="field-row"><div><div class="fr-title">Sincronizar com o celular</div><div class="fr-sub">Sincronização automática na mesma rede. Leia o QR novamente para trocar o vínculo.</div></div><div class="fr-ctrl"><button class="btn btn-ghost btn-sm" id="setRepair">${ic('qr')}Mostrar QR Code</button></div></div>
+      <div class="field-row"><div><div class="fr-title">Biblioteca da conta</div><div class="fr-sub" id="cloudStatus">${esc(AccountLibrary.label())}</div><div class="fr-sub">Use o QR apenas para trocar o vínculo.</div></div><div class="fr-ctrl"><button class="btn btn-ghost btn-sm" id="setRepair">${ic('qr')}Mostrar QR Code</button></div></div>
       <div class="field-row"><div><div class="fr-title">Desconectar este computador</div><div class="fr-sub">Remove a conta deste PC. Para usar de novo, é só ler o QR com o celular.</div></div><div class="fr-ctrl"><button class="btn btn-danger btn-sm" id="setUnpair">Desconectar</button></div></div>
     </div>
     <div class="set-col">
@@ -2398,7 +2437,7 @@ async function fetchLinkedDownload() {
 async function acceptPair(fresh) {
   closePairZoom();
   const wasIn = hasAccess(S.acc) && !document.body.classList.contains('gated');
-  S.acc = fresh;
+  S.acc = fresh; AccountLibrary.soon();
   applyTheme(); paintChrome();
   if (!hasAccess(fresh)) {
     $('#gateStatus').classList.add('err');
@@ -2444,22 +2483,26 @@ function connectSSE() {
       const byId = new Map(a.playlists.map(pl => [pl.id,pl]));
       for (const pl of m.playlists || []) {
         if (!pl.trackIds) pl.trackIds = [];
-        if (!byId.has(pl.id) || (pl.updatedAt || 0) > (byId.get(pl.id).updatedAt || 0)) byId.set(pl.id,pl);
+        const old=byId.get(pl.id);
+        if(old && (pl.partial || old.partial)){
+          const base=pl.partial && !old.partial ? old : pl;
+          byId.set(pl.id,{...base,trackIds:union(base.trackIds,base===pl?old.trackIds:pl.trackIds),updatedAt:Math.max(pl.updatedAt||0,old.updatedAt||0)});
+        }else if (!old || (pl.updatedAt || 0) > (old.updatedAt || 0)) {
+          pl.trackIds=union(pl.trackIds,(old?.trackIds||[]).filter(id=>!a.tracksById[id]));
+          byId.set(pl.id,pl);
+        }
       }
       const removed = new Map();
       for (const t of [...(a.deletedPlaylists || []), ...(m.deletedPlaylists || [])]) removed.set(t.id,Math.max(t.at,removed.get(t.id)||0));
       a.deletedPlaylists = Array.from(removed,([id,at])=>({id,at}));
-      a.playlists = Array.from(byId.values()).filter(pl => !(removed.get(pl.id) > (pl.updatedAt || pl.createdAt || 0)));
+      a.playlists = Array.from(byId.values()).filter(pl => !removed.has(pl.id) || removed.get(pl.id) < Math.max(pl.updatedAt||0,pl.createdAt||0));
       a.favoriteIds = union(a.favoriteIds,(m.favorites||[]).map(t=>t.id));
       a.followedArtists = union(a.followedArtists,m.followedArtists||[]);
       for (const album of m.savedAlbums||[]) if (!a.savedAlbums.some(x=>x.id===album.id)) a.savedAlbums.push(album);
-      for (const [id,count] of Object.entries(m.playCounts||{})) a.playCounts[id] = Math.max(a.playCounts[id]||0,count);
-      a.totalListeningSeconds = Math.max(a.totalListeningSeconds||0,m.totalListeningSeconds||0);
-      const ids = (m.recentTracks||[]).map(t=>t.id);
-      const newer = !S.playing && m.listenedAt > (a.listenedAt||0);
-      if (newer) { a.listenedAt = m.listenedAt; a.linkResume = m.linkResume; }
-      a.recentIds = (newer ? union(ids,a.recentIds) : union(a.recentIds,ids)).slice(0,150);
+      LumeLibrary.history(a,m,S.playing);
+      LumeLibrary.reconcile(a,m.marks);
       if (m.progressOnly) return;
+      AccountLibrary.soon();
       persist(); renderSidePlaylists();
       if (['library','home','playlist','replay'].includes(route().v)) render(false);
     });
@@ -2624,6 +2667,7 @@ async function boot() {
   go('home', {}, true);
   if (!hasAccess(S.acc)) await showGate(false);
   document.body.classList.remove('booting');
+  AccountLibrary.start();
   syncActions();setInterval(syncActions,10000);
   rafId = requestAnimationFrame(frame);
   setTimeout(moveNavIndicator, 80);

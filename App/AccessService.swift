@@ -42,6 +42,7 @@ struct AccessInfo: Codable, Equatable {
   var activatedAt: Double?
   /// "LM-XXXXXX" quando o código veio de uma compra.
   var purchase: String?
+  var trial: Bool? = nil
 
   var expiresDate: Date? { expires.map { Date(timeIntervalSince1970: $0 / 1000) } }
   var stillValid: Bool { stillValid(at: Date()) }
@@ -386,7 +387,9 @@ final class AccessService: ObservableObject {
       "code": code, "device": deviceId, "platform": AccessConfig.platform,
       "app": AccessConfig.appVersion, "name": UIDevice.current.name,
     ]
+    let previousSession=token
     let (status, json) = try await send("POST", "/api/access/activate", body: body)
+    guard previousSession==token else { throw CancellationError() }
     guard status == 200, (json["ok"] as? Bool) == true, let tok = json["token"] as? String else {
       let msg = (json["message"] as? String) ?? Self.defaultMessage(status)
       throw AccessError(code: (json["error"] as? String) ?? "error", message: msg, isDenial: status >= 400 && status < 500)
@@ -407,7 +410,9 @@ final class AccessService: ObservableObject {
     var body: [String: Any] = ["device": deviceId, "platform": AccessConfig.platform, "app": AccessConfig.appVersion, "name": UIDevice.current.name]
     if let code { body["code"] = code }
     if let order { body["order"] = order }
+    let previousSession=token
     let (status, json) = try await send("POST", "/api/purchase/restore", body: body)
+    guard previousSession==token else { throw CancellationError() }
     if status == 200, (json["ok"] as? Bool) == true, let tok = json["token"] as? String {
       return adopt(json, token: tok, fallbackCode: code ?? lifetimeCode ?? "")
     }
@@ -442,7 +447,9 @@ final class AccessService: ObservableObject {
       body["code"] = code; body["pin"] = p
     }
     guard panelAvailable else { throw AccessError(code: "no_panel", message: L("O painel ainda não está disponível."), isDenial: false) }
+    let previousSession=token
     let (status, json) = try await send("POST", "/api/purchase/transfer", body: body)
+    guard previousSession==token else { throw CancellationError() }
     guard status == 200, (json["ok"] as? Bool) == true, let tok = json["token"] as? String else {
       let msg = (json["message"] as? String) ?? Self.defaultMessage(status)
       throw AccessError(code: (json["error"] as? String) ?? "error", message: msg, isDenial: status >= 400 && status < 500)
@@ -460,7 +467,9 @@ final class AccessService: ObservableObject {
   private func activateForRestore(_ code: String) async throws -> AccessInfo {
     let body: [String: Any] = ["code": code, "device": deviceId, "platform": AccessConfig.platform,
                                "app": AccessConfig.appVersion, "name": UIDevice.current.name]
+    let previousSession=token
     let (status, json) = try await send("POST", "/api/access/activate", body: body)
+    guard previousSession==token else { throw CancellationError() }
     guard status == 200, (json["ok"] as? Bool) == true, let tok = json["token"] as? String else {
       let msg = (json["message"] as? String) ?? Self.defaultMessage(status)
       throw AccessError(code: (json["error"] as? String) ?? "error", message: msg, isDenial: status >= 400 && status < 500)
@@ -556,13 +565,16 @@ final class AccessService: ObservableObject {
     guard gateEnabled, !mock else { return .disabled }
     let body: [String: Any] = ["device": deviceId, "hw": hardwareFingerprint, "platform": AccessConfig.platform, "app": AccessConfig.appVersion]
     do {
+      let previousSession=token
       let (status, json) = try await send("POST", "/api/trial/start", body: body, timeout: 8)
+      if previousSession != token { if let existing=info {return .started(existing)}; return .disabled }
       let err = (json["error"] as? String) ?? ""
       if status == 200, (json["ok"] as? Bool) == true {
         if (json["enabled"] as? Bool) == false { trialDisabled = true; return .disabled }
         if let tok = json["token"] as? String {
           var j = json
           if (j["lifetime"] as? Bool) == nil { j["lifetime"] = false }
+          j["trial"]=true
           let i = adopt(j, token: tok, fallbackCode: "")
           defaults.removeObject(forKey: "lume.trial.graceStart")
           lockedMessage = nil
@@ -652,6 +664,7 @@ final class AccessService: ObservableObject {
     let body: [String: Any] = ["device": deviceId, "app": AccessConfig.appVersion, "platform": AccessConfig.platform]
     do {
       let (status, json) = try await send("POST", "/api/access/check", body: body, bearer: tok)
+      guard token==tok else {return}
       if status == 200, (json["ok"] as? Bool) == true {
         var updated = Self.parseInfo(json, fallbackCode: current.code)
         if updated.code.isEmpty { updated.code = current.code }
@@ -660,6 +673,7 @@ final class AccessService: ObservableObject {
           updated.lifetime = true; updated.expires = nil; updated.planKind = "lifetime"; updated.planValue = nil
         }
         if updated.purchase == nil { updated.purchase = current.purchase }
+        if updated.code==current.code && !updated.lifetime { updated.trial=current.trial ?? updated.trial }
         rememberLifetime(updated)
         store(updated)
         lockedMessage = nil
@@ -678,6 +692,7 @@ final class AccessService: ObservableObject {
       // outros status (404, 429, 5xx, corpo estranho): tolerância
     } catch {
       // rede/timeout: Vitalício sempre continua livre; teste grátis tem tolerância de 48h offline
+      guard token==tok else {return}
       if trialOfflineExpired {
         lockedMessage = L("Conecte-se à internet para confirmar seu acesso.")
       }
@@ -782,8 +797,21 @@ final class AccessService: ObservableObject {
 
   // MARK: Rede / persistência
 
+  var libraryProfile:LibraryProfile? {
+    guard let i=info, !i.code.isEmpty || i.trial==true else {return nil}
+    // Earlier clients did not persist the trial flag. Accept the two exact legacy panel formats.
+    let message=i.message ?? ""
+    let legacy=i.trial==nil && i.planKind=="days" &&
+      (i.note=="Teste automático" || (i.note==nil && message.range(of:"^Você tem [0-9]+ dias? grátis[.]$",options:.regularExpression) != nil))
+    return LibraryProfile(device:deviceId,code:i.code,lifetime:i.lifetime,trial:i.trial==true || legacy)
+  }
+  @discardableResult func prepareLibrary()->Bool {
+    guard let profile=libraryProfile else {return false}
+    return LibraryStore.shared.selectProfile(profile)
+  }
   private func store(_ i: AccessInfo) {
     info = i
+    if isShared { prepareLibrary() }
     if let data = try? JSONEncoder().encode(i) { defaults.set(data, forKey: "lume.access.info") }
   }
 
@@ -800,7 +828,8 @@ final class AccessService: ObservableObject {
       message: j["message"] as? String,
       note: note,
       activatedAt: num(j["activatedAt"]),
-      purchase: ((j["purchase"] as? String) ?? (j["order"] as? String)).flatMap { $0.isEmpty ? nil : $0 }
+      purchase: ((j["purchase"] as? String) ?? (j["order"] as? String)).flatMap { $0.isEmpty ? nil : $0 },
+      trial:j["trial"] as? Bool
     )
   }
 
@@ -896,10 +925,13 @@ enum Keychain {
     }
   }
 
-  static func remove(_ key: String, alsoFallback: Bool = true) {
+  @discardableResult static func remove(_ key: String, alsoFallback: Bool = true) -> Bool {
     let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key]
-    SecItemDelete(q as CFDictionary)
+    let status=SecItemDelete(q as CFDictionary)
+    // Always clear the local fallback on sign-out. A failed secure deletion still
+    // returns false, so a device cannot report a successful Keychain revocation.
     if alsoFallback { UserDefaults.standard.removeObject(forKey: "kc.\(key)") }
+    return status == errSecSuccess || status == errSecItemNotFound
   }
 }
 

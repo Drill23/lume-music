@@ -6,6 +6,7 @@ struct LumeMusicApp: App {
   @UIApplicationDelegateAdaptor(OrientationAppDelegate.self) private var orientationDelegate
   @State private var showOnboarding = !Onboarding.isDone && !ProcessInfo.processInfo.arguments.contains("-LMDebugCarMode") || Onboarding.debugForced
   @State private var showIntro = LibraryStore.shared.introEnabled && Onboarding.isDone && !Onboarding.debugForced && !ProcessInfo.processInfo.arguments.contains("-LMDebugCarMode")
+  @State private var invitation:PlaylistInvitation?
   @StateObject private var access = AccessService.shared
   @StateObject private var popups = Popups.shared
   @StateObject private var lang = LanguageManager.shared
@@ -51,6 +52,16 @@ struct LumeMusicApp: App {
           .zIndex(200)
       }
       .sheet(isPresented: $popups.showUpgrade) { UpgradeView() }
+      .sheet(item:Binding(get:{ (needsCode || showOnboarding || showIntro || popups.showUpgrade) ? nil : invitation },
+                          set:{ invitation=$0 })) { value in ReceivePlaylistSheet(invitation:value) }
+      .task(id:scenePhase) {
+        guard scenePhase == .active else { return }
+        await CloudLibrary.shared.monitor()
+      }
+      .onChange(of:access.info,initial:true) { _,_ in
+        if access.prepareLibrary() { CloudLibrary.shared.changed() }
+      }
+      .onReceive(NotificationCenter.default.publisher(for:.lumeLifetimeAdopted)) { _ in CloudLibrary.shared.changed() }
       .background(Theme.canvas.ignoresSafeArea())
       .preferredColorScheme(scheme)
       .environment(\.locale, lang.locale)
@@ -87,6 +98,7 @@ struct LumeMusicApp: App {
       }
       .onChange(of: scenePhase) { _, phase in
         PerfGovernor.shared.syncScenePhase(phase)
+        if phase == .background { CloudLibrary.shared.onBackground() }
         if phase == .active {
           OfflineReserve.shared.refresh()
           Task { await UpdateService.shared.checkWhenActive() }
@@ -102,6 +114,10 @@ struct LumeMusicApp: App {
       }
       .onOpenURL { url in
         guard url.scheme?.lowercased() == "lumemusic" else { return }
+        if url.host?.lowercased()=="playlist" {
+          invitation=PlaylistInvitation(raw:url.absoluteString)
+          return
+        }
         if let shared = QueueShareCodec.decode(url: url), let first = shared.tracks.first {
           for tr in shared.tracks { LibraryStore.shared.register(tr) }
           AudioPlayer.shared.play(first, in: shared.tracks, context: shared.name)

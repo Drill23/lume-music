@@ -26,9 +26,17 @@ class StreamSelfHealingTest {
         // Simula promoção de 'ios' seguida de falha real -> deve rebaixar 'ios' e não deixá-lo em 1º
         MusicEngine.recordWinnerClient("ios")
         assertEquals("ios", MusicEngine.orderedClients().first().id)
+        // Synthetic success metadata exercises the failure path without fetching media.
+        val field = MusicEngine::class.java.getDeclaredField("streamClientByVideoId").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val clientsById = field.get(MusicEngine) as MutableMap<String, String>
+        clientsById["fixture-local"] = "ios"
+        MusicEngine.reportStreamFailed("fixture-local")
+        assertNotEquals("ios", MusicEngine.orderedClients().first().id)
     }
 
     @Test fun liveOfficialYouTubeMusicTrackReturnsPlayable206Beyond1MB() = runBlocking {
+        org.junit.Assume.assumeTrue("Teste externo opcional", System.getenv("LUME_LIVE_TEST") == "1")
         // Mesma faixa oficial do YouTube Music que quebrou no print do usuário ('Sweet Like Candy' -> k25Z3iRrCoI)
         val vid = "k25Z3iRrCoI"
         MusicEngine.invalidateStream(vid)

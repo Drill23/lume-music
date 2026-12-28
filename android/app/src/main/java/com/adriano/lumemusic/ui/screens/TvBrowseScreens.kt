@@ -173,6 +173,8 @@ private fun TvTrackListPage(
                 if (tracks.isNotEmpty()) nav.play(tracks.first(), tracks, context)
             }
             TvButton(L("Aleatório"), Modifier.fillMaxWidth(), icon = "shuffle") { nav.shuffle(tracks, context) }
+            if(coverKey?.startsWith("playlist:")==true)
+                TvButton(L("Compartilhar"),Modifier.fillMaxWidth(),icon="square.and.arrow.up") { PlaylistDialogs.share(coverKey.removePrefix("playlist:")) }
             if (styleChange != null) TvButton(L("Trocar estilo"), Modifier.fillMaxWidth()) { styleChange() }
             if (coverKey != null) Personalize(coverKey, artist, true, tracks.map { it.artworkURL })
         }
@@ -282,6 +284,7 @@ internal fun TvLibraryPage(nav: TvNav) {
             Column {
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TvPageHeader(L("Sua biblioteca"), L("{0} curtidas · {1} playlists", favs.size, playlists.size), Modifier.weight(1f), icon = "square.stack.fill")
+                    if(tab==LibTab.PLAYLISTS)TvButton(L("Importar por link"),icon="link") { PlaylistDialogs.paste() }
                     if (tracks.isNotEmpty()) {
                         TvButton(L("Tocar tudo"), icon = "play.fill", primary = true) { nav.play(tracks.first(), tracks, ctxTitle) }
                         TvButton(L("Aleatório"), icon = "shuffle") { nav.shuffle(tracks, ctxTitle) }
@@ -488,8 +491,9 @@ internal fun TvSettingsPage(nav: TvNav) {
                         TvText(user.ifEmpty { L("Lume Music TV") }, 22f, FontWeight.Bold, tv.ink, Modifier.fillMaxWidth())
                         TvBadge(badge, prism)
                     }
-                    TvButton(L("Parear de novo (QR)"), icon = "qrcode", primary = true, onClick = nav.pair)
+                    TvButton(L("Trocar vínculo (QR)"), icon = "qrcode", primary = true, onClick = nav.pair)
                 }
+                if(paired) TvText(com.adriano.lumemusic.link.CloudLibrary.status,17f,FontWeight.Medium,tv.inkMuted,Modifier.fillMaxWidth())
                 TvText(
                     if (paired && device != null) L("Celular pareado: {0}", device) else if (paired) L("Celular pareado") else L("Nenhum celular pareado ainda"),
                     18f, FontWeight.Medium, tv.inkMuted, Modifier.fillMaxWidth(),

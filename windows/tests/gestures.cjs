@@ -12,7 +12,7 @@ const out=process.env.LUME_LYRIC_SHOTS;
  const errors=[];p.on('pageerror',e=>errors.push(e.message));
  await p.route('**/*',r=>{
   const u=new URL(r.request().url());
-  if(u.pathname.startsWith('/api/'))return r.fulfill({json:u.pathname==='/api/state'?{paired:true,access:{hasAccess:true}}:[]});
+  if(u.pathname.startsWith('/api/'))return r.fulfill({json:u.pathname==='/api/state'?{paired:true,linkVersion:2,access:{hasAccess:true}}:[]});
   if(u.origin===url)return r.continue();
   return r.abort()
  });
@@ -47,11 +47,15 @@ const out=process.env.LUME_LYRIC_SHOTS;
  await reset();await gesture(await at('.songName',2),0,-d*1.35);assert.deepEqual(await msgs(),[]);
  for(const dir of [-1,1]){
   await reset();const q=await at('.songName',1);q.x=dir<0?262:62;
-  await gesture(q,dir*195,2);assert.deepEqual(await msgs(),[['remove','5,5,12']])
+  await gesture(q,dir*195,2);
+  // Both gestures are non-destructive. Left asks for a playlist, right queues next.
+  assert.deepEqual(await msgs(),[[dir<0?'queueList':'queueNext','5,5,12']])
  }
  await reset();await gesture(await at('.songName'),-67,0);
- assert.deepEqual(await msgs(),[]);assert.equal(await p.locator('.discard:visible').count(),1);
- await p.waitForTimeout(420);await p.locator('.discard:visible').tap();
+ assert.deepEqual(await msgs(),[]);assert.equal(await p.locator('.discard:visible').count(),0);
+ await p.waitForTimeout(420);await p.locator('.grip').first().tap();
+ assert.equal(await p.locator('.discard:visible').count(),1);
+ await p.locator('.discard:visible').tap();
  assert.deepEqual(await msgs(),[['remove','4,4,12']]);
  await reset();const box=await p.locator('#content').boundingBox();const top=await at('.grip');
  await gesture(top,0,box.y+box.height-8-top.y,360);

@@ -15,6 +15,7 @@ class PodcastsTest {
     }
 
     @Test fun livePodcastsByLanguageAndRealRssEpisodes() = runBlocking {
+        org.junit.Assume.assumeTrue("Teste externo opcional", System.getenv("LUME_LIVE_TEST") == "1")
         val brShows = PodcastsService.shows("br", "", "")
         println("=== TOP PODCASTS BR (${brShows.size}) ===")
         brShows.take(5).forEachIndexed { i, s -> println("  ${i + 1}. ${s.title} — ${s.author}") }

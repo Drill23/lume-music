@@ -33,6 +33,12 @@ final class LibraryBackupService: ObservableObject {
     if t > 0 { lastBackupAt = Date(timeIntervalSince1970: t) }
   }
 
+  func profileChanged() {
+    debounce?.cancel()
+    lastBackupAt=nil
+    for key in [Key.last,Key.dirty,Key.nextAuto,Key.restoredFor] {defaults.removeObject(forKey:key)}
+  }
+
   // MARK: Disparos
 
   /// Chamado uma vez na abertura: liga os observadores (mudança na biblioteca, vitalício ativado, fundo/primeiro plano).
@@ -57,7 +63,7 @@ final class LibraryBackupService: ObservableObject {
   /// Sessão de acesso ativa (teste ou vitalício) e painel disponível.
   var sessionReady: Bool {
     let a = AccessService.shared
-    return a.panelAvailable && !a.mock && a.hasValidAccess && a.token != nil
+    return a.panelAvailable && !a.mock && a.hasValidAccess && a.token != nil && a.prepareLibrary()
   }
 
   /// Abertura / volta ao app com o painel já conhecido: restaura (uma vez por dia) se ainda não há a marca
@@ -133,6 +139,7 @@ final class LibraryBackupService: ObservableObject {
   @discardableResult
   func backupNow(manual: Bool) async -> BackupOutcome {
     guard sessionReady, !running else { return .unavailable }
+    let startedFor=identity
     running = true
     busy = manual
     defer { running = false; busy = false }
@@ -149,7 +156,7 @@ final class LibraryBackupService: ObservableObject {
     }
 
     let access = AccessService.shared
-    guard let token = access.token else { return .unavailable }
+    guard startedFor==identity,sessionReady,let token = access.token else { return .unavailable }
     let lib = LibraryStore.shared.exportBackup()
     guard let data = lib.fittedJSON(), let libObj = try? JSONSerialization.jsonObject(with: data) else {
       let m = L("Sua biblioteca ficou grande demais para o backup.")
@@ -159,6 +166,7 @@ final class LibraryBackupService: ObservableObject {
     let body: [String: Any] = ["device": access.deviceId, "platform": AccessConfig.platform, "app": AccessConfig.appVersion, "library": libObj]
     do {
       let (status, json) = try await access.send("POST", "/api/library/backup", body: body, bearer: token, timeout: 20)
+      guard token==access.token,sessionReady,startedFor==identity else {return .unavailable}
       if status == 200, (json["ok"] as? Bool) == true {
         let ms = (json["savedAt"] as? Double) ?? (json["savedAt"] as? Int).map(Double.init)
         let when = ms.map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date()
@@ -195,6 +203,7 @@ final class LibraryBackupService: ObservableObject {
     let body: [String: Any] = ["device": access.deviceId, "platform": AccessConfig.platform, "app": AccessConfig.appVersion]
     do {
       let (status, json) = try await access.send("POST", "/api/library/restore", body: body, bearer: token, timeout: 20)
+      guard token==access.token,sessionReady else {return .unavailable}
       guard status == 200, (json["ok"] as? Bool) == true else {
         if manual { message = L("O backup ainda não está disponível. Tente de novo mais tarde.") }
         return .failed
@@ -237,9 +246,7 @@ final class LibraryBackupService: ObservableObject {
 
   /// Marca de "restaurado neste aparelho", por identidade (teste/código manual vs. cada pedido vitalício).
   private var identity: String {
-    let a = AccessService.shared
-    guard a.isLifetime else { return "d" }
-    return "p:" + (a.lifetimeOrder ?? a.lifetimeCode ?? "")
+    AccessService.shared.libraryProfile?.id ?? ""
   }
   private var hasRestoredHere: Bool { defaults.string(forKey: Key.restoredFor) == identity }
   private func markRestoredHere() { defaults.set(identity, forKey: Key.restoredFor) }

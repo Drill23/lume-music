@@ -86,6 +86,7 @@ class QueueCoherenceRegressionTest {
     }
 
     @Test fun liveRadioCoherenceForReportedSongs() = runBlocking {
+        org.junit.Assume.assumeTrue("Teste externo opcional", System.getenv("LUME_LIVE_TEST") == "1")
         // 1) Automotivo Sentabilidade Das Taradas — dj vitinho br
         val autoSeed = track("dj vitinho br", "Automotivo Sentabilidade Das Taradas", videoId = "EBxCojcp7oI")
         val autoQueue = MusicStyle.followCoherent(

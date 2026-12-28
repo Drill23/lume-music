@@ -98,6 +98,7 @@ struct MusicPlaylist: Identifiable, Codable, Hashable {
   var createdAt: Date
   /// 5.2: última alteração (nome ou faixas). Opcional para ler bibliotecas antigas; o LibraryStore preenche.
   var updatedAt: Date?
+  var partial: Bool?
 
   init(
     id: String = UUID().uuidString,
@@ -107,8 +108,10 @@ struct MusicPlaylist: Identifiable, Codable, Hashable {
     trackIds: [String] = [],
     sourceBadge: String = "Lume",
     createdAt: Date = Date(),
-    updatedAt: Date? = nil
+    updatedAt: Date? = nil,
+    partial: Bool? = nil
   ) {
+    self.partial = partial
     self.updatedAt = updatedAt
     self.id = id
     self.name = name

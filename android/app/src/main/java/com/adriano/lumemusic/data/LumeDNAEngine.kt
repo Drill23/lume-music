@@ -84,9 +84,22 @@ object LumeDNAEngine {
     fun init(context: Context) {
         appCtx = context.applicationContext
         val prefs = appCtx!!.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val saved = prefs.getStringSet(KEY_FINGERPRINTS, null)
-        if (saved != null) synchronized(persisted) { persisted.addAll(saved) }
-        hydrateFromLibrary()
+        synchronized(persisted) {
+            prefs.getStringSet(KEY_FINGERPRINTS, null)?.let { persisted.addAll(it) }
+            hydrateFromLibrary()
+        }
+    }
+
+    internal fun switchLibrary(context: Context, fingerprints: List<String>) {
+        synchronized(persisted) {
+            appCtx = context.applicationContext
+            persisted.clear()
+            persisted.addAll(fingerprints.take(MAX_STORED))
+            hydrateFromLibrary()
+            persist()
+        }
+        synchronized(sessionSkipped) { sessionSkipped.clear() }
+        synchronized(cache) { cache.clear() }
     }
 
     fun normalizeText(raw: String): String {
@@ -135,9 +148,11 @@ object LumeDNAEngine {
 
     private fun persist() {
         val ctx = appCtx ?: return
-        val copy = synchronized(persisted) { persisted.take(MAX_STORED).toSet() }
-        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putStringSet(KEY_FINGERPRINTS, copy).apply()
+        synchronized(persisted) {
+            val copy = persisted.take(MAX_STORED).toSet()
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putStringSet(KEY_FINGERPRINTS, copy).apply()
+        }
     }
 
     fun hasPlayed(track: Track): Boolean = hasPlayed(track, fingerprint(track))

@@ -2,7 +2,7 @@
 (() => {
   const splash=document.createElement('div');
   splash.id='lumeIntro';
-  splash.innerHTML='<div class="soundprint"><i></i><i></i><i></i><img src="/sigil.png?build=82" alt=""></div><strong>Lume Music</strong>';
+  splash.innerHTML='<div class="soundprint"><i></i><i></i><i></i><img src="/sigil.png?build=83" alt=""></div><strong>Lume Music</strong>';
   splash.onclick=()=>splash.remove();
   if(LS.get('intro8',true)&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
     document.body.append(splash);setTimeout(()=>splash.remove(),1450)
@@ -41,7 +41,7 @@
     secondary=popup;
     popup.document.title='Lume Music';
     const v=popup.document.createElement('iframe');
-    v.style='border:0;position:fixed;inset:0;width:100%;height:100%';v.src='/studio.html?build=82';
+    v.style='border:0;position:fixed;inset:0;width:100%;height:100%';v.src='/studio.html?build=83';
     v.style.visibility='hidden';
     popup.document.body.replaceChildren(v);
     popup.addEventListener('message',receive);
@@ -118,7 +118,7 @@
       previous=null;refresh();
       if(frame===created)poll=setInterval(refresh,105)
     };
-    created.src='/studio.html?build=82';document.body.append(created)
+    created.src='/studio.html?build=83';document.body.append(created)
   };
   function receive(e){
     if(!frame||e.origin!==location.origin)return;

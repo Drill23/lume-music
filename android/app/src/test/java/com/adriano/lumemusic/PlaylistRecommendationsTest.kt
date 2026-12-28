@@ -16,6 +16,7 @@ class PlaylistRecommendationsTest {
     }
 
     @Test fun livePlaylistRecommendationsForSingleArtistAndRefresh() = runBlocking {
+        org.junit.Assume.assumeTrue("Teste externo opcional", System.getenv("LUME_LIVE_TEST") == "1")
         val seed = newTrack(title = "Sugar", artist = "Maroon 5", duration = 235.0)
         val firstBatch = SuggestionService.playlistRecommendations(
             tracks = listOf(seed),
@@ -52,6 +53,7 @@ class PlaylistRecommendationsTest {
     }
 
     @Test fun liveEmptyPlaylistByTitleReturnsRelevantTracks() = runBlocking {
+        org.junit.Assume.assumeTrue("Teste externo opcional", System.getenv("LUME_LIVE_TEST") == "1")
         val recs = SuggestionService.playlistRecommendations(
             tracks = emptyList(),
             playlistName = "Maroon 5",

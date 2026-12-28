@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.Forward30
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Key
@@ -207,6 +208,7 @@ fun sf(name: String): ImageVector = when (name) {
     "e.square.fill" -> Icons.Rounded.Square
     "text.line.first.and.arrowtriangle.forward" -> Icons.AutoMirrored.Rounded.PlaylistAdd
     "text.line.last.and.arrowtriangle.forward" -> Icons.AutoMirrored.Rounded.PlaylistAdd
+    "envelope", "envelope.fill" -> Icons.Rounded.Email
     "doc.on.doc" -> Icons.Rounded.ContentCopy
     "lock.fill" -> Icons.Rounded.Lock
     "key.fill" -> Icons.Rounded.Key

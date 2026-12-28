@@ -43,6 +43,7 @@ class LumeApp : Application(), SingletonImageLoader.Factory {
         Access.init(this)
         AudioPlayer.init(this)
         com.adriano.lumemusic.data.LibraryBackup.init(this)
+        if(!isTv) LibraryStore.prepareMobileProfile(includeSaved=true)
         com.adriano.lumemusic.data.ListenBrainz.init(this)
     }
 

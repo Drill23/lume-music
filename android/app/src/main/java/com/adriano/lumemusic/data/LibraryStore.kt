@@ -2,6 +2,23 @@ package com.adriano.lumemusic.data
 
 import com.adriano.lumemusic.i18n.L
 import android.content.Context
+import com.adriano.lumemusic.link.CloudEdits
+import com.adriano.lumemusic.link.editClock
+import com.adriano.lumemusic.link.canSync
+import com.adriano.lumemusic.link.CloudLibrary
+import com.adriano.lumemusic.link.CloudMark
+import com.adriano.lumemusic.link.LibraryOwner
+import com.adriano.lumemusic.link.LumeLink
+import com.adriano.lumemusic.link.mobileOwner
+import com.adriano.lumemusic.link.profileFile
+import com.adriano.lumemusic.access.Access
+import com.adriano.lumemusic.access.AccessState
+import com.adriano.lumemusic.link.CloudPrefs
+import com.adriano.lumemusic.link.CloudTick
+import com.adriano.lumemusic.link.LumeLinkPlaybackTransfer
+import com.adriano.lumemusic.link.inAccountOrder
+import com.adriano.lumemusic.link.preservePrivate
+import com.adriano.lumemusic.link.safeCatalogId
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -71,6 +88,12 @@ private data class Snapshot(
     val lockArtStyle: String = LockArtStyle.AUTOMATIC.raw,
     val deletedPlaylists: List<DeletedPlaylist> = emptyList(),
     val stage: PlayerStage? = null,
+    val cloudMarks:List<CloudMark> = emptyList(),
+    val linkListenedAt:Long = 0L,
+    val resume:LumeLinkPlaybackTransfer? = null,
+    val historyClearedAt:Long = 0L,
+    val cloudPrefs:CloudPrefs = CloudPrefs(),
+    val profilePlayed:List<String>? = null,
 )
 
 /**
@@ -104,6 +127,23 @@ object LibraryStore {
     var totalListeningSeconds by mutableStateOf(0.0); private set
     /** Lápides de playlists apagadas (backup da biblioteca). */
     var deletedPlaylists by mutableStateOf<List<DeletedPlaylist>>(emptyList()); private set
+    var cloudMarks:List<CloudMark> = emptyList()
+        private set
+    private fun mark(kind:String,id:String,removed:Boolean,list:String?=null,after:Long=0):Long {
+        val m=CloudMark(kind,id,0,removed,list)
+        val at=editClock(after,cloudMarks.firstOrNull {it.key==m.key}?.at ?: 0)
+        if(kind=="artist" || safeCatalogId(id)) cloudMarks=CloudEdits(cloudMarks,listOf(m.copy(at=at))).marks
+        return at
+    }
+    private fun applyEdits(incoming:List<CloudMark>) {
+        if(cloudMarks.isEmpty() && incoming.isEmpty()) return
+        val edits=CloudEdits(cloudMarks,incoming)
+        cloudMarks=edits.marks
+        favoriteIds=favoriteIds.filterNot { edits.removed("favorite",it) }
+        followedArtists=followedArtists.filterNot { edits.removed("artist",it) }.distinctBy {it.lowercase()}
+        savedAlbums=savedAlbums.filterNot { edits.removed("album",it.id) }
+        playlists=playlists.map { edits.playlist(it,tracksById) }
+    }
     var offlineStorageBytes by mutableStateOf(0L); private set
     var offlineFileSizes by mutableStateOf<Map<String, Long>>(emptyMap()); private set
     @Volatile private var downloadedIdByVideoId: Map<String, String> = emptyMap()
@@ -159,12 +199,49 @@ object LibraryStore {
     var userName by mutableStateOf("")
         private set
 
+    var historyClearedAt=0L
+        private set
+    var cloudPrefs=CloudPrefs()
+        private set
+    private var applyingPrefs=false
+    private var signedOut=false
+    private fun capturePrefs() {
+        if(!signedOut) cloudPrefs=cloudPrefs.capture(userName,crossfadeSeconds,soundProfile.raw,effectiveEQGains)
+    }
+    private fun applyPrefs(remote:CloudPrefs) {
+        val next=cloudPrefs.merging(remote)
+        if(next==cloudPrefs) return
+        applyingPrefs=true
+        try {
+            cloudPrefs=next
+            next.name?.let { if(it.value!=userName) updateUserName(it.value) }
+            next.fade?.let { crossfadeSeconds=it.value }
+            next.sound?.let {
+                soundProfile=SoundProfile.fromRaw(it.value)
+                if(soundProfile==SoundProfile.CUSTOM) customEQGains=it.gains
+            }
+            com.adriano.lumemusic.audio.AudioPlayer.refreshAudioPrefs()
+        } finally { applyingPrefs=false }
+    }
+    fun pairPreferences(raw:String,seconds:Double,profile:SoundProfile,gains:List<Float>) {
+        signedOut=false
+        val preset=if(profile==SoundProfile.CUSTOM) gains else profile.defaultGains
+        val seed=CloudPrefs().capture(raw,seconds,profile.raw,preset)
+        val current=cloudPrefs
+        cloudPrefs=CloudPrefs()
+        applyPrefs(seed.merging(current))
+    }
+    fun forgetDisplayName() {
+        signedOut=true
+        updateUserName("")
+    }
     fun updateUserName(raw: String) {
         val clean = raw.trim()
         userName = clean
         if (ready) {
             appContext.getSharedPreferences("lume_profile", Context.MODE_PRIVATE)
                 .edit().putString("userName", clean).apply()
+            if(!signedOut) save()
         }
     }
 
@@ -182,15 +259,24 @@ object LibraryStore {
         listenedAt: Long = 0L,
         playback: com.adriano.lumemusic.link.LumeLinkPlaybackTransfer? = null,
         downloads: List<Track> = emptyList(),
+        edits: List<CloudMark> = emptyList(),
+        canonical:Boolean = false,
+        clearedAt:Long=0L,
+        prefs:CloudPrefs?=null,
     ) {
+        prefs?.let { applyPrefs(it) }
+        if(clearedAt>historyClearedAt) resetHistory(clearedAt)
+        val history=clearedAt==historyClearedAt
+        val beforeCatalog=tracksById
         registerAll(playlistTracks)
         registerAll(favorites)
         registerAll(recents)
         if (favorites.isNotEmpty()) {
-            val mergedFav = (favorites.map { it.id } + favoriteIds).distinct()
-            favoriteIds = mergedFav
+            val ids = favorites.map { it.id }
+            favoriteIds = if (canonical) (favoriteIds + ids).distinct().inAccountOrder(ids) { it }
+                else (ids + favoriteIds).distinct()
         }
-        val newer = listenedAt > linkListenedAt && !com.adriano.lumemusic.audio.AudioPlayer.isPlaying
+        val newer = history && listenedAt > maxOf(linkListenedAt,historyClearedAt) && !com.adriano.lumemusic.audio.AudioPlayer.isPlaying
         val remote = recents.map { it.id }.toMutableList()
         if (newer) {
             linkListenedAt = listenedAt
@@ -200,13 +286,14 @@ object LibraryStore {
                 remoteResume = t.id to playback.currentTime
             }
         }
-        recentIds = (if (newer) remote + recentIds else recentIds + remote).distinct().take(120)
+        if(history) recentIds = (if (newer) remote + recentIds else recentIds + remote).distinct().take(120)
         val tomb = (deletedPlaylists + deleted).groupBy { it.id }.mapValues { it.value.maxOf { d -> d.at } }
         deletedPlaylists = tomb.map { DeletedPlaylist(it.key,it.value) }.sortedBy { it.at }.takeLast(500)
         val merged = this.playlists.associateBy { it.id }.toMutableMap()
         for (pl in playlists) {
             val prev = merged[pl.id]
-            if (prev == null || pl.lastChange > prev.lastChange) merged[pl.id] = pl
+            if (prev == null || prev.partial || pl.partial || pl.lastChange > prev.lastChange || (canonical && pl.lastChange==prev.lastChange))
+                merged[pl.id] = preservePrivate(pl,prev,beforeCatalog)
         }
         registerAll(downloads)
         val mirror = "lume_link_downloads"
@@ -215,20 +302,26 @@ object LibraryStore {
             val ids = (pl.trackIds + downloads.map { it.id }).distinct()
             if (ids != pl.trackIds) merged[mirror] = pl.copy(trackIds=ids,updatedAt=System.currentTimeMillis())
         }
-        this.playlists = merged.values.filter { (tomb[it.id] ?: 0L) <= it.lastChange }
+        this.playlists = merged.values.filter { (tomb[it.id] ?: -1L) < it.lastChange }
+        if (canonical) this.playlists = this.playlists.inAccountOrder(playlists.map { it.id }) { it.id }
         if (followedArtists.isNotEmpty()) {
-            this.followedArtists = (followedArtists + this.followedArtists).distinct()
+            this.followedArtists = if (canonical)
+                (this.followedArtists + followedArtists).distinctBy { it.lowercase() }
+                    .inAccountOrder(followedArtists.map { it.lowercase() }) { it.lowercase() }
+                else (followedArtists + this.followedArtists).distinct()
         }
         if (savedAlbums.isNotEmpty()) {
-            this.savedAlbums = (savedAlbums + this.savedAlbums).distinctBy { it.id }
+            val albums = (this.savedAlbums + savedAlbums).distinctBy { it.id }
+            this.savedAlbums = if (canonical) albums.inAccountOrder(savedAlbums.map { it.id }) { it.id } else albums
         }
-        if (playCounts.isNotEmpty()) {
+        if (history && playCounts.isNotEmpty()) {
             val m = this.playCounts.toMutableMap()
             for ((k, v) in playCounts) m[k] = maxOf(m[k] ?: 0, v)
             this.playCounts = m
         }
-        if (totalSeconds > totalListeningSeconds) totalListeningSeconds = totalSeconds
-        save()
+        if (history && totalSeconds > totalListeningSeconds) totalListeningSeconds = totalSeconds
+        applyEdits(edits)
+        persistState(!canonical)
     }
 
     /** 6.0: ajuste fino de sincronia das letras por faixa (em segundos). */
@@ -262,33 +355,71 @@ object LibraryStore {
 
     // A primeira conta conserva o arquivo original. Após Desconectar, outra conta
     // usa seu próprio arquivo e não recebe de volta listas do dono anterior.
-    fun selectTvProfile(id: String) {
-        val prefs = appContext.getSharedPreferences("link_profiles",0)
-        val first = prefs.getString("first",null)
-        if (first == null) {
-            prefs.edit().putString("first",id).apply()
+    @Volatile private var boundMobile:String?=null
+    private fun mobileAccount(includeSaved:Boolean=false):LibraryOwner? {
+        val service=Access.service
+        val info=(service.state.value as? AccessState.Active)?.info
+            ?: (if(includeSaved) service.savedInfo() else null) ?: return null
+        if(info.code.isBlank() && !info.trial) return null
+        return mobileOwner(service.deviceId(),info.code,info.lifetime,info.trial)
+    }
+    /** All switches run on Main, before capture. A failed archive/restore keeps sync closed. */
+    internal fun prepareMobileProfile(includeSaved:Boolean=false):Boolean {
+        if(!ready || LumeLink.isTvDevice(appContext))return false
+        val account=mobileAccount(includeSaved) ?: return false
+        if(boundMobile==account.id) return true
+        boundMobile=null
+        return runCatching {
+            val prefs=appContext.getSharedPreferences("link_profiles",0)
+            val previous=prefs.getString("active",null)
+            val promote=account.promote?.takeIf { it==previous }
+            selectTvProfile(account.id,promote)
+            signedOut=false
+            boundMobile=account.id
+            if(previous!=null && previous!=account.id && promote==null) LibraryBackup.profileChanged()
+            true
+        }.getOrDefault(false)
+    }
+    internal fun mobileProfileReady():Boolean {
+        val active=boundMobile ?: return false
+        return mobileAccount()?.id==active
+    }
+    internal val activeProfile get()=boundMobile
+
+    private val fileLock=Any()
+    fun selectTvProfile(id:String,promote:String?=null) {
+        val prefs=appContext.getSharedPreferences("link_profiles",0)
+        val first=prefs.getString("first",null)
+        val name=profileFile(id,first,promote) {prefs.getString("slot."+it,null)}
+        require(name=="library_v1.json" || Regex("library_[a-f0-9]{64}(_new)?[.]json").matches(name))
+        val old=storeFile
+        val next=File(old.parentFile,name)
+        val change=prefs.edit().putString("active",id).putString("file",name)
+        if(first==null || first==promote) change.putString("first",id)
+        if(promote!=null && first!=promote) {
+            // Non-primary profiles need a durable alias too. Retire the old slot.
+            change.putString("slot."+id,name).putString("slot."+promote,"library_"+promote+"_new.json")
+        }
+        if(old==next) {
+            check(change.commit())
             return
         }
-        val name = if (id == first) "library_v1.json" else "library_$id.json"
-        if (storeFile.name == name) return
-        val next = File(storeFile.parentFile,name)
-        val target = if (next.exists()) LumeJsonLib.decode(next.readText()) else Snapshot()
+        val target=if(next.exists()) LumeJsonLib.decode(next.readText()) else Snapshot()
+        saveJob?.cancel()
+        val archive=File(old.parentFile,old.name+".switch")
+        archive.writeText(LumeJsonLib.encode(snapshot().copy(profilePlayed=LumeDNAEngine.exportFingerprints())))
+        synchronized(fileLock) { check(archive.renameTo(old)) }
         com.adriano.lumemusic.audio.AudioPlayer.leaveTvProfile()
         DownloadManager.cancelAll()
-        saveJob?.cancel()
-        val old = storeFile
-        val archive = File(old.parentFile,old.name+".switch")
-        archive.writeText(LumeJsonLib.encode(snapshot()))
-        check(archive.renameTo(old))
-        prefs.edit().putString("file",name).apply()
-        ready = false
+        check(change.commit())
+        ready=false
         try {
             load(target)
-            linkListenedAt = 0L
-            remoteResume = null
-            offlineFileSizes = emptyMap()
-            offlineStorageBytes = 0
-        } finally { ready = true }
+            LumeDNAEngine.switchLibrary(appContext,target.profilePlayed.orEmpty())
+            offlineFileSizes=emptyMap()
+            offlineStorageBytes=0
+            appContext.getSharedPreferences("lume_profile",0).edit().putString("userName",userName).apply()
+        } finally { ready=true }
         reconcileOfflineFiles()
     }
     val offlineDir: File get() = File(appContext.filesDir, "OfflineAudio").also { it.mkdirs() }
@@ -300,7 +431,8 @@ object LibraryStore {
         load()
         reconcileOfflineFiles()
         runCatching {
-            userName = appContext.getSharedPreferences("lume_profile", Context.MODE_PRIVATE).getString("userName", "").orEmpty()
+            userName = cloudPrefs.name?.value ?: appContext.getSharedPreferences("lume_profile", Context.MODE_PRIVATE).getString("userName", "").orEmpty()
+            capturePrefs()
         }
         scope.launch(kotlinx.coroutines.Dispatchers.Default) { LumeDNAEngine.init(appContext) }
         runCatching {
@@ -397,6 +529,7 @@ object LibraryStore {
         }
 
     private fun reconcileOfflineFiles() {
+        val targetFile=storeFile
         val snapshotIds = downloadedIds
         val knownIds = snapshotIds + tracksById.keys
         scope.launch {
@@ -419,6 +552,7 @@ object LibraryStore {
             }
             dir.listFiles()?.forEach { if (it.name.endsWith(".part") || it.name.endsWith(".strip.tmp")) it.delete() }
             kotlinx.coroutines.withContext(Dispatchers.Main) {
+                if(storeFile!=targetFile) return@withContext
                 val newlyAdded = downloadedIds - snapshotIds
                 val merged = valid + newlyAdded
                 var changed = false
@@ -518,6 +652,7 @@ object LibraryStore {
             Haptics.success()
             if (autoDownloadFavorites && !isDownloaded(track)) DownloadManager.download(track)
         }
+        mark("favorite",track.id,track.id !in favoriteIds)
         save(); LibraryBackup.markChanged()
     }
 
@@ -532,11 +667,26 @@ object LibraryStore {
         }
         if (toPrepend.isEmpty()) return
         favoriteIds = toPrepend + favoriteIds
+        val now=System.currentTimeMillis()
+        val prior=cloudMarks.filter { it.kind=="favorite" }.associate { it.id to it.at }
+        cloudMarks=CloudEdits(cloudMarks,toPrepend.filter(::safeCatalogId).map {
+            CloudMark("favorite",it,editClock(prior[it] ?: 0,now=now),false)
+        }).marks
         save(); LibraryBackup.markChanged()
     }
 
     var linkListenedAt: Long = 0L
     private var remoteResume: Pair<String,Double>? = null
+    internal fun cloudResume()=remoteResume?.let { (id,pos) ->
+        tracksById[id]?.let {LumeLinkPlaybackTransfer(currentTrack=it,currentTime=pos)}
+    }
+    internal fun receiveTick(t:CloudTick) {
+        if(t.at<=maxOf(linkListenedAt,historyClearedAt) || !tracksById.containsKey(t.id) ||
+            com.adriano.lumemusic.audio.AudioPlayer.isPlaying) return
+        linkListenedAt=t.at
+        remoteResume=t.id to t.seconds
+        persistState(false)
+    }
     fun consumeLinkPosition(track: Track): Long {
         val (id,pos) = remoteResume ?: return 0L
         if (id != track.id) return 0L
@@ -544,10 +694,10 @@ object LibraryStore {
         return if (pos > 2 && (track.duration == 0.0 || pos < track.duration - 5)) (pos*1000).toLong() else 0L
     }
     fun linkRevision() = listOf(playlists, deletedPlaylists, favoriteIds, recentIds, downloadedIds,
-        followedArtists, savedAlbums, playCounts, stage).hashCode()
+        followedArtists, savedAlbums, playCounts, stage, cloudMarks,historyClearedAt).hashCode()
     fun recordPlay(track: Track) {
         remoteResume = null
-        linkListenedAt = System.currentTimeMillis()
+        linkListenedAt = editClock(linkListenedAt,historyClearedAt)
         register(track)
         recentIds = (listOf(track.id) + recentIds.filter { it != track.id }).take(120)
         playCounts = playCounts + (track.id to ((playCounts[track.id] ?: 0) + 1))
@@ -572,6 +722,7 @@ object LibraryStore {
             savedAlbums = listOf(copy) + savedAlbums
             Haptics.success()
         }
+        mark("album",album.id,!isAlbumSaved(album.id))
         save()
     }
 
@@ -592,12 +743,18 @@ object LibraryStore {
     }
 
     fun receiveAddition(t:Track, id:String, name:String, at:Long) {
-        if (deletedPlaylists.any { it.id==id }) return
+        if (!t.canSync() || at<=0 || deletedPlaylists.any { it.id==id }) return
+        val stamp=minOf(at,System.currentTimeMillis()+300_000L)
+        val prior=cloudMarks.firstOrNull {it.kind=="track" && it.list==id && it.id==t.id}
+        if (prior!=null && prior.at>=stamp) return
         val pl=playlists.firstOrNull { it.id==id }
-        if (pl!=null && (t.id in pl.trackIds || pl.updatedAt>at)) return
+        if(prior==null && pl!=null && !pl.partial && t.id !in pl.trackIds && pl.lastChange>stamp) return
         register(t)
-        playlists=if (pl==null) playlists + MusicPlaylist(id=id,name=name,artworkURL=t.artworkURL,trackIds=listOf(t.id),createdAt=1L,updatedAt=1L)
-            else playlists.map { if (it.id==id) it.copy(trackIds=it.trackIds+t.id,artworkURL=it.artworkURL.ifEmpty { t.artworkURL }) else it }
+        cloudMarks=CloudEdits(cloudMarks,listOf(CloudMark("track",t.id,stamp,false,id))).marks
+        playlists=if (pl==null) playlists + MusicPlaylist(id=id,name=name,artworkURL=t.artworkURL,trackIds=listOf(t.id),
+            createdAt=1L,updatedAt=stamp,partial=true)
+        else playlists.map { if (it.id==id) it.copy(trackIds=(it.trackIds+t.id).distinct(),
+            updatedAt=maxOf(it.lastChange,stamp),artworkURL=it.artworkURL.ifEmpty { t.artworkURL }) else it }
         save(); LibraryBackup.markChanged()
     }
 
@@ -610,7 +767,7 @@ object LibraryStore {
         val updated = pl.copy(
             trackIds = pl.trackIds + track.id,
             artworkURL = if (pl.artworkURL.isEmpty() && track.artworkURL.isNotEmpty()) track.artworkURL else pl.artworkURL,
-            updatedAt = System.currentTimeMillis(),
+            updatedAt = mark("track",track.id,false,playlistId,pl.lastChange),
         )
         playlists = playlists.toMutableList().also { it[idx] = updated }
         save(); LibraryBackup.markChanged()
@@ -618,19 +775,28 @@ object LibraryStore {
     }
 
     fun removeTrack(trackId: String, playlistId: String) {
-        playlists = playlists.map { if (it.id == playlistId) it.copy(trackIds = it.trackIds.filter { t -> t != trackId }, updatedAt = System.currentTimeMillis()) else it }
+        val list=playlists.firstOrNull {it.id==playlistId && trackId in it.trackIds} ?: return
+        val at=mark("track",trackId,true,playlistId,list.lastChange)
+        playlists = playlists.map { if (it.id == playlistId) it.copy(trackIds = it.trackIds.filter { t -> t != trackId }, updatedAt = at) else it }
         save(); LibraryBackup.markChanged()
     }
 
     fun deletePlaylist(playlistId: String) {
-        if (playlists.none { it.id == playlistId }) return
+        val list=playlists.firstOrNull { it.id==playlistId } ?: return
+        val prior=deletedPlaylists.filter { it.id==playlistId }.maxOfOrNull { it.at } ?: 0L
+        val at=editClock(list.lastChange,prior)
         playlists = playlists.filter { it.id != playlistId }
-        deletedPlaylists = (deletedPlaylists.filter { it.id != playlistId } + DeletedPlaylist(playlistId, System.currentTimeMillis())).takeLast(500)
+        deletedPlaylists = (deletedPlaylists.filter { it.id != playlistId } + DeletedPlaylist(playlistId, at)).takeLast(500)
         save(); LibraryBackup.markChanged()
     }
 
     fun renamePlaylist(playlistId: String, name: String) {
-        playlists = playlists.map { if (it.id == playlistId) it.copy(name = name, updatedAt = System.currentTimeMillis()) else it }
+        val clean=name.trim()
+        val list=playlists.firstOrNull { it.id==playlistId } ?: return
+        if(clean.isEmpty()) return
+        val now=editClock(list.lastChange,cloudMarks.firstOrNull {it.kind=="rename" && it.id==playlistId}?.at ?: 0L)
+        cloudMarks=CloudEdits(cloudMarks,listOf(CloudMark("rename",playlistId,now,false,name=clean))).marks
+        playlists = playlists.map { if (it.id == playlistId) it.copy(name = clean, updatedAt = now) else it }
         save(); LibraryBackup.markChanged()
     }
 
@@ -641,7 +807,7 @@ object LibraryStore {
                 if (from !in ids.indices) return@map it
                 val item = ids.removeAt(from)
                 ids.add(to.coerceIn(0, ids.size), item)
-                it.copy(trackIds = ids, updatedAt = System.currentTimeMillis())
+                it.copy(trackIds = ids, updatedAt = editClock(it.lastChange))
             }
         }
         save(); LibraryBackup.markChanged()
@@ -742,6 +908,7 @@ object LibraryStore {
         for (f in m.followed) if (fol.none { it.equals(f, ignoreCase = true) }) fol.add(f)
         followedArtists = fol
 
+        applyEdits(emptyList())
         val changed = before != listOf(playlists, favoriteIds, followedArtists, deletedPlaylists)
         if (changed) save()
         return changed
@@ -756,6 +923,7 @@ object LibraryStore {
         if (clean.isEmpty()) return
         if (isFollowing(clean)) followedArtists = followedArtists.filter { ArtistAliases.key(it) != ArtistAliases.key(clean) }
         else { followedArtists = listOf(clean) + followedArtists; Haptics.success() }
+        mark("artist",clean,!isFollowing(clean))
         save(); LibraryBackup.markChanged()
     }
 
@@ -770,7 +938,15 @@ object LibraryStore {
 
     fun clearSearchHistory() { searchHistory = emptyList(); save() }
 
-    fun clearListeningHistory() { recentIds = emptyList(); playCounts = emptyMap(); totalListeningSeconds = 0.0; save() }
+    private fun resetHistory(at:Long) {
+        historyClearedAt=at
+        recentIds=emptyList()
+        playCounts=emptyMap()
+        totalListeningSeconds=0.0
+        linkListenedAt=0L
+        remoteResume=null
+    }
+    fun clearListeningHistory() { resetHistory(editClock(linkListenedAt,historyClearedAt)); save() }
 
     // ---------- Derivados ----------
 
@@ -876,8 +1052,15 @@ object LibraryStore {
             lyricsFontScale = snap.lyricsFontScale
             lockArtStyle = LockArtStyle.fromRaw(snap.lockArtStyle)
             deletedPlaylists = snap.deletedPlaylists
+            cloudMarks=snap.cloudMarks
+            historyClearedAt=snap.historyClearedAt
+            cloudPrefs=snap.cloudPrefs
+            userName=cloudPrefs.name?.value.orEmpty()
+            linkListenedAt=snap.linkListenedAt
+            remoteResume=snap.resume?.let { p->p.currentTrack?.let { it.id to p.currentTime } }
+            applyEdits(emptyList())
             rebuildDownloadIndexes()
-        } catch (_: Exception) {}
+        } catch (e: Exception) { if(selected!=null) throw e }
     }
 
     /** Keep every user-referenced track intact; drop unbounded transient browse entries above 600 tracks. */
@@ -909,21 +1092,27 @@ object LibraryStore {
             visualizerStyle.raw, soundProfile.raw, animatedArtEnabled, autoTranslateLyrics, followedArtists, playCounts,
             seenReleaseIds.toList(), savedAlbums, customEQGains, crossfadeSeconds, offlineMode, autoDownloadFavorites,
             totalListeningSeconds, turntableFinish.raw, vinylEdition.raw, turntable3D, cassetteStyle.raw, introEnabled,
-            playerSurface.raw, lyricsFontScale, lockArtStyle.raw, deletedPlaylists, stage,
+            playerSurface.raw, lyricsFontScale, lockArtStyle.raw, deletedPlaylists, stage, cloudMarks, linkListenedAt, cloudResume(),historyClearedAt,cloudPrefs,
         )
     }
 
-    fun save() {
-        if (!ready) return
+    fun save() = persistState(true)
+    private fun persistState(notifyCloud:Boolean) {
+        if (!ready || applyingPrefs) return
+        capturePrefs()
+        if(notifyCloud) CloudLibrary.changed()
         val snap = snapshot()
         val destination = storeFile
         saveJob?.cancel()
         saveJob = scope.launch {
             delay(160)
             try {
-                val tmp = File(destination.parentFile, destination.name + ".tmp")
-                tmp.writeText(LumeJsonLib.encode(snap))
-                if (kotlinx.coroutines.currentCoroutineContext()[Job]?.isActive == true) tmp.renameTo(destination)
+                val tmp = File.createTempFile(destination.name, ".tmp",destination.parentFile)
+                try {
+                    tmp.writeText(LumeJsonLib.encode(snap))
+                    val job=kotlinx.coroutines.currentCoroutineContext()[Job]
+                    synchronized(fileLock) { if (job?.isActive == true) tmp.renameTo(destination) }
+                } finally {tmp.delete()}
             } catch (_: Exception) {}
         }
     }

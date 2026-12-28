@@ -4,6 +4,7 @@ import com.adriano.lumemusic.i18n.L
 import com.adriano.lumemusic.ui.rememberImeVisible
 import com.adriano.lumemusic.ui.rememberKeyboardCloser
 import com.adriano.lumemusic.ui.keyboardDismissing
+import com.adriano.lumemusic.ui.blockTouchesBehind
 import com.adriano.lumemusic.ui.KeyboardOkButton
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -47,6 +48,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -349,16 +352,35 @@ fun UpgradeSheet() {
     val order = UpgradeModel.order
     val close = { UpgradeModel.closeUpgrade() }
     val scope = rememberCoroutineScope()
-    GlassOverlay(onDismiss = close, sheet = true) {
-        CloseRow(close)
-        HeaderIcon("sparkles")
-        Title(L("Lume Vitalício"))
+    // A real window isolates the field from RootScreen.keyboardDismissing. Its
+    // automatic bring-into-view scroll must never be interpreted as a dismissal.
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current
+    // Keep the header stable across IME resizing, and re-evaluate after a rotation.
+    val compact = remember(screen.screenWidthDp) { screen.screenHeightDp < 790 }
+    InputDialog(onDismiss = close, sheet = true, compact = compact, header = {
+        if (compact) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(Modifier.align(Alignment.CenterStart).size(48.dp), contentAlignment = Alignment.Center) {
+                    PrismIcon("sparkles", 26.dp)
+                }
+                Text(L("Lume Vitalício"), modifier = Modifier.padding(horizontal = 48.dp),
+                    style = Theme.font(20f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center)
+                CloseRow(close)
+            }
+        } else CloseRow(close)
+    }) {
+        val closeIme = rememberKeyboardCloser()
+        if (!compact) {
+            HeaderIcon("sparkles")
+            Title(L("Lume Vitalício"))
+        }
         val matchingOrderPrice = order?.takeIf { it.isStripe == (UpgradeModel.selectedMethod == "stripe") }?.amountText?.ifBlank { null }
         Text(com.adriano.lumemusic.access.PurchaseService.localizedPrice(matchingOrderPrice ?: UpgradeModel.activePriceText), style = Theme.rounded(40f, FontWeight.Bold, Theme.text))
         Body(L("pagamento único"), Theme.tertiary, 13f)
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
             for (b in listOf(L("Para sempre no seu aparelho"), L("Todas as atualizações"), L("Sem mensalidade"))) {
-                Row(Modifier.height(30.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.heightIn(min = if (compact) 24.dp else 30.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PrismIcon("checkmark", 18.dp)
                     Text(b, style = Theme.font(16f, FontWeight.Medium, Theme.text))
                 }
@@ -373,11 +395,11 @@ fun UpgradeSheet() {
                     val active = UpgradeModel.selectedMethod == id
                     val shape = RoundedCornerShape(15.dp)
                     Box(
-                        Modifier.weight(1f).heightIn(min = 42.dp).pressable(0.96f) { Haptics.light(); UpgradeModel.selectMethod(id) }
+                        Modifier.weight(1f).heightIn(min = 42.dp).pressable(0.96f) { closeIme(); Haptics.light(); UpgradeModel.selectMethod(id) }
                             .then(if (active) Modifier.clip(shape).background(Theme.prismDiagonal) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(label, style = Theme.font(13f, FontWeight.SemiBold, if (active) Theme.onPrism else Theme.text), maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 6.dp))
+                        Text(label, style = Theme.font(13f, FontWeight.SemiBold, if (active) Theme.onPrism else Theme.text), maxLines = 2, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp))
                     }
                 }
             }
@@ -405,6 +427,7 @@ fun UpgradeSheet() {
                     if (UpgradeModel.selectedMethod == "pix") L("Gerar Pix para pagar") else L("Tentar de novo"),
                     if (UpgradeModel.selectedMethod == "pix") "qrcode" else "arrow.clockwise",
                 ) {
+                    closeIme()
                     Haptics.light()
                     scope.launch {
                         val o = UpgradeModel.loadOrder()
@@ -423,7 +446,7 @@ fun UpgradeSheet() {
                 Body(L("Pagamento internacional seguro via Cartão ou Google Pay. Assim que confirmar, volte ao app e o vitalício libera na hora."), Theme.secondary, 13.5f)
             }
             else -> {
-                PrismButton(L("Gerar Pix para pagar"), "qrcode") { Haptics.light(); scope.launch { UpgradeModel.loadOrder("pix") } }
+                PrismButton(L("Gerar Pix para pagar"), "qrcode") { closeIme(); Haptics.light(); scope.launch { UpgradeModel.loadOrder("pix") } }
                 Body(L("O recibo e o código serão enviados a esse e-mail após a aprovação do Pix."), Theme.secondary, 13.5f)
             }
         }
@@ -435,35 +458,35 @@ private fun PixEmailField() {
     val closeKeyboard = rememberKeyboardCloser()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(L("E-mail para gerar o Pix"), style = Theme.font(13f, FontWeight.SemiBold, Theme.secondary), modifier = Modifier.padding(start = 4.dp))
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Theme.canvasRaised)
-                .border(1.dp, Theme.text.copy(0.10f), RoundedCornerShape(14.dp))
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(sf("envelope.fill"), null, tint = Theme.accent, modifier = Modifier.size(18.dp))
-            androidx.compose.foundation.text.BasicTextField(
-                value = UpgradeModel.buyerEmail,
-                onValueChange = { UpgradeModel.buyerEmail = it.trim() },
-                keyboardActions = KeyboardActions(onDone = { closeKeyboard() }),
-                singleLine = true,
-                textStyle = Theme.font(15f, FontWeight.Medium, Theme.text),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(Theme.accent),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
-                modifier = Modifier.weight(1f).height(48.dp),
-                decorationBox = { inner ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-                    if (UpgradeModel.buyerEmail.isEmpty()) Text(L("seuemail@exemplo.com"), style = Theme.font(15f, color = Theme.tertiary), maxLines = 1)
-                    inner()
+        BasicTextField(
+            value = UpgradeModel.buyerEmail,
+            // Keep composing text and cursor untouched. loadOrder normalizes once on submit.
+            onValueChange = { UpgradeModel.buyerEmail = it },
+            keyboardActions = KeyboardActions(onDone = { closeKeyboard() }),
+            singleLine = true,
+            textStyle = Theme.font(15f, FontWeight.Medium, Theme.text),
+            cursorBrush = SolidColor(Theme.accent),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Email, imeAction = ImeAction.Done,
+                autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None,
+            ),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
+                .clip(RoundedCornerShape(14.dp)).background(Theme.canvas)
+                .border(1.dp, Theme.text.copy(0.14f), RoundedCornerShape(14.dp)),
+            decorationBox = { inner ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(sf("envelope.fill"), null, tint = Theme.accent, modifier = Modifier.size(18.dp))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (UpgradeModel.buyerEmail.isEmpty()) Text(L("seuemail@exemplo.com"), style = Theme.font(15f, color = Theme.tertiary), maxLines = 1)
+                        inner()
                     }
-                },
-            )
-        }
+                }
+            },
+        )
     }
 }
 
@@ -471,9 +494,26 @@ private fun PixEmailField() {
 private fun PixSection(order: PurchaseOrder, hasCheckout: Boolean) {
     val pix = order.pix ?: return
     val automatic = pix.automatic
-    Text(if (hasCheckout) L("Ou pague com Pix") else L("Pague com Pix"), style = Theme.font(18f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center)
-    QrCode(pix.copiaECola)
-    CopyButton(L("Copiar Pix copia e cola"), pix.copiaECola, prism = !hasCheckout)
+    // Reveal the complete code and copy control once per order. Never use
+    // text focus or keyboard visibility as a reason to scroll the email form.
+    val target = remember(order.orderId) { BringIntoViewRequester() }
+    var revealed by remember(order.orderId) { mutableStateOf(false) }
+    val typing = rememberImeVisible()
+    LaunchedEffect(target, typing) {
+        if (typing || revealed) return@LaunchedEffect
+        androidx.compose.runtime.withFrameNanos { }
+        target.bringIntoView()
+        revealed = true
+    }
+    Column(
+        Modifier.fillMaxWidth().bringIntoViewRequester(target),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(if (hasCheckout) L("Ou pague com Pix") else L("Pague com Pix"), style = Theme.font(18f, FontWeight.Bold, Theme.text), textAlign = TextAlign.Center)
+        QrCode(pix.copiaECola)
+        CopyButton(L("Copiar Pix copia e cola"), pix.copiaECola, prism = !hasCheckout)
+    }
     if (automatic) {
         val scope = rememberCoroutineScope()
         WaitingIndicator()
@@ -569,12 +609,15 @@ private fun Confetti() {
 // ============================================================ PIN de recuperação
 
 /**
- * A janela do PIN tem foco próprio. Os gestos e a rolagem da tela principal não podem
+ * A janela do Pix e do PIN tem foco próprio. Os gestos e a rolagem da tela principal não podem
  * dispensar seu teclado. O rodapé permanece acima do IME, mesmo em telas baixas.
  */
 @Composable
-private fun RecoveryInputDialog(
+private fun InputDialog(
     onDismiss: (() -> Unit)?,
+    sheet: Boolean = false,
+    compact: Boolean = false,
+    header: @Composable () -> Unit = {},
     actions: @Composable ColumnScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -587,21 +630,31 @@ private fun RecoveryInputDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
+        if (sheet) {
+            // A sibling behind the form handles taps on the backdrop only.
+            val close = rememberKeyboardCloser()
+            val typing = rememberImeVisible()
+            Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) {
+                if (typing) close() else onDismiss?.invoke()
+            })
+        }
         Box(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(16.dp),
-            contentAlignment = Alignment.Center,
+            contentAlignment = if (sheet) Alignment.BottomCenter else Alignment.Center,
         ) {
             val shape = RoundedCornerShape(30.dp)
             Column(
                 Modifier.widthIn(max = 440.dp).fillMaxWidth().shadow(24.dp, shape)
-                    .clip(shape).background(Theme.canvasRaised).padding(22.dp),
+                    .clip(shape).background(Theme.canvasRaised)
+                    .then(if (sheet) Modifier.blockTouchesBehind() else Modifier).padding(if (compact) 18.dp else 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
             ) {
+                header()
                 Column(
                     Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
                     content = content,
                 )
                 actions()
@@ -725,7 +778,7 @@ fun PinScreen() {
         if (reset) { save(first); return }
         step = 2; error = null
     }
-    RecoveryInputDialog(
+    InputDialog(
         onDismiss = if (mandatory) null else ({ UpgradeModel.pinMode = null }),
         actions = {
             if (!done && step == 2) {
@@ -851,7 +904,7 @@ private fun PinRecoveryDialog(
         else finish()
     }
     LaunchedEffect(Unit) { if (!askId) lookup() }
-    RecoveryInputDialog(
+    InputDialog(
         onDismiss = onClose,
         actions = {
             if (step == "answer") {
@@ -926,7 +979,7 @@ fun ForgotPinDialog() {
             else -> { error = L("Resposta incorreta."); answer = "" }
         }
     }
-    RecoveryInputDialog(
+    InputDialog(
         onDismiss = close,
         actions = {
             val closeKeyboard = rememberKeyboardCloser()
@@ -1033,7 +1086,7 @@ fun RecoverSheet() {
         }
     }
     val info = success
-    RecoveryInputDialog(
+    InputDialog(
         onDismiss = close,
         actions = {
             if (info != null) {
@@ -1132,8 +1185,7 @@ fun RevealCodeDialog() {
             }
         }
     }
-    GlassOverlay(onDismiss = close) {
-        CloseRow(close)
+    InputDialog(onDismiss = close, header = { CloseRow(close) }) {
         HeaderIcon("lock.fill")
         Title(L("Digite seu PIN"))
         Body(L("Para ver seu código vitalício, digite o PIN de 6 números que você criou."))
@@ -1150,8 +1202,7 @@ fun RevealCodeDialog() {
 fun CodeEntryDialog() {
     val close = { UpgradeModel.showCodeEntry = false }
     var info by remember { mutableStateOf<com.adriano.lumemusic.access.AccessInfo?>(null) }
-    GlassOverlay(onDismiss = close) {
-        CloseRow(close)
+    InputDialog(onDismiss = close, header = { CloseRow(close) }) {
         val i = info
         if (i != null) {
             AccessSuccessView(i, L("Continuar")) { close(); UpgradeModel.onActivated(i) }
@@ -1188,8 +1239,7 @@ fun RestoreDialog() {
             }
         }
     }
-    GlassOverlay(onDismiss = close) {
-        CloseRow(close)
+    InputDialog(onDismiss = close, header = { CloseRow(close) }) {
         val info = ok
         if (info != null) {
             HeaderIcon("checkmark.seal.fill")
@@ -1435,8 +1485,7 @@ private fun EmailRecoveryDialog(enroll: Boolean, automatic: Boolean, close: () -
         }
     }
     LaunchedEffect(Unit) { if (enroll && !automatic) submit("status") }
-    GlassOverlay(onDismiss = close) {
-        CloseRow(close)
+    InputDialog(onDismiss = close, header = { CloseRow(close) }) {
         Title(L(if (register) "E-mail de recuperação" else "Esqueci meu código"))
         if (done) {
             Body(L(if (register) "E-mail confirmado." else "Se o e-mail estiver cadastrado, enviaremos seu código. Confira também o spam."))

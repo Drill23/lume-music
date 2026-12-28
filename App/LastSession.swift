@@ -53,6 +53,7 @@ final class LastSessionStore: ObservableObject {
   }
 
   func clear() {
+    saveTask?.cancel()
     UserDefaults.standard.removeObject(forKey: Self.key)
     session = nil
   }

@@ -137,6 +137,7 @@ data class LumeLinkPlaylistTransfer(
     val sourceBadge: String = "Lume",
     val createdAt: Double? = null,
     val updatedAt: Double? = null,
+    val partial: Boolean = false,
 ) {
     fun toMusicPlaylist(): MusicPlaylist {
         fun toEpochMs(v: Double?): Long {
@@ -152,6 +153,7 @@ data class LumeLinkPlaylistTransfer(
             sourceBadge = sourceBadge.ifBlank { "Lume" },
             createdAt = toEpochMs(createdAt),
             updatedAt = if (updatedAt != null && updatedAt > 0.0) toEpochMs(updatedAt) else 0L,
+            partial = partial,
         )
     }
 
@@ -165,6 +167,7 @@ data class LumeLinkPlaylistTransfer(
             sourceBadge = p.sourceBadge,
             createdAt = p.createdAt.toDouble(),
             updatedAt = if (p.updatedAt > 0L) p.updatedAt.toDouble() else null,
+            partial = p.partial,
         )
     }
 }
@@ -199,6 +202,8 @@ data class LumeLinkPlaybackTransfer(
 @Serializable
 data class LumeLinkPayload(
     val stage: PlayerStage? = null,
+    val marks: List<CloudMark> = emptyList(),
+    val historyClearedAt: Long = 0L,
     val syncKey: String? = null,
     val listenedAt: Long = 0L,
     val downloadedTracks: List<Track> = emptyList(),
@@ -290,7 +295,7 @@ object LumeLink {
         stopTvReceiver()
         context.getSharedPreferences("lume_link_tv", Context.MODE_PRIVATE).edit().clear().apply()
         try { Access.service.signOut() } catch (_: Exception) {}
-        LibraryStore.updateUserName("")
+        LibraryStore.forgetDisplayName()
     }
 
     private fun isPrivateLanIpv4(ip: String): Boolean {
@@ -396,9 +401,11 @@ object LumeLink {
 
         return LumeLinkPayload(
             stage = LibraryStore.stage,
+            marks = LibraryStore.cloudMarks,
+            historyClearedAt = LibraryStore.historyClearedAt,
             downloadedTracks = LibraryStore.downloadedTracks.filterNot { it.deviceAudio },
             deletedPlaylists = LibraryStore.deletedPlaylists,
-            listenedAt = if (AudioPlayer.isPlaying) System.currentTimeMillis() else LibraryStore.linkListenedAt,
+            listenedAt = if (AudioPlayer.isPlaying) editClock(LibraryStore.linkListenedAt,LibraryStore.historyClearedAt) else LibraryStore.linkListenedAt,
             sentAt = System.currentTimeMillis() / 1000.0,
             sourceDevice = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
             userName = LibraryStore.userName,
@@ -460,23 +467,54 @@ object LumeLink {
     private val links get() = app.getSharedPreferences("lume_link_peers", Context.MODE_PRIVATE)
     private fun owner(): String? {
         val svc = Access.service
-        if ((svc.state.value as? AccessState.Active)?.info?.lifetime != true) return null
+        if ((svc.state.value as? AccessState.Active)?.info?.lifetime != true || !LibraryStore.mobileProfileReady()) return null
         val code = svc.lifetimeCode() ?: return null
         return java.util.Base64.getEncoder().encodeToString(LinkWire.digest(svc.deviceId() + code))
     }
-    private fun peers(key: String): List<Peer> = runCatching {
-        json.decodeFromString<List<Peer>>(links.getString(key,null) ?: "[]")
-    }.getOrDefault(emptyList())
+    private fun decodePeers(raw:String?):List<Peer>?=runCatching {
+        raw?.let { json.decodeFromString<List<Peer>>(it) }?.takeIf { peers ->
+            peers.size<=16 && peers.all { it.secret.length>=32 && it.port in 1..65535 }
+        }
+    }.getOrNull()
+    private fun roster(context:Context,key:String)=runCatching {
+        context.getSharedPreferences("lume_link_peers",0).getString(key,null)
+    }.getOrNull()
+    private fun peers(key:String):List<Peer> = decodePeers(roster(app,key)).orEmpty()
+    private fun hashes(raw:String?,scope:String)=decodePeers(raw)?.map {
+        stageHex(scope+"."+stageHex(scope+":v1:"+it.secret))
+    }
+    internal fun mobileIdentity(token:String,device:String,raw:String?) =
+        CloudIdentity(token,device,hashes(raw,"library"))
+
+    private var pairingEpoch=0L
+    private var disconnecting=false
+    internal fun retiredPeers(raw:String?)=listOf("library","stage","actions").flatMap { hashes(raw,it).orEmpty() }
+    internal suspend fun disconnect(context:Context,revoke:suspend (List<String>)->Boolean) {
+        val key=checkNotNull(owner())
+        check(!disconnecting)
+        disconnecting=true
+        pairingEpoch++
+        try {
+            val raw=roster(context,key)
+            check(revoke(retiredPeers(raw)))
+            check(owner()==key && roster(context,key)==raw)
+            check(context.getSharedPreferences("lume_link_peers",0).edit().remove(key).commit())
+            CloudLibrary.changed()
+        } finally {disconnecting=false}
+    }
     private fun remember(host: String, port: Int, secret: String) {
         val key = owner() ?: return
         val list = peers(key).filterNot { it.host == host && it.port == port } + Peer(host,port,secret)
         links.edit().putString(key,json.encodeToString(list.takeLast(16))).apply()
+        CloudLibrary.changed()
     }
     private fun snapshot(full: Boolean): LumeLinkPayload {
-        val pb = LumeLinkPlaybackTransfer(currentTrack = AudioPlayer.currentTrack,
+        val local = LumeLinkPlaybackTransfer(currentTrack = AudioPlayer.currentTrack,
             currentTime = PlaybackClock.currentTime, isPlaying = AudioPlayer.isPlaying)
-        val at = if (pb.isPlaying) System.currentTimeMillis() else LibraryStore.linkListenedAt
-        if (!full) return LumeLinkPayload(playback = pb, listenedAt = at)
+        val pb = accountPlayback(local,LibraryStore.cloudResume(),LibraryStore.linkListenedAt,LibraryStore.historyClearedAt)
+            ?: LumeLinkPlaybackTransfer()
+        val at = if (pb.isPlaying) editClock(LibraryStore.linkListenedAt,LibraryStore.historyClearedAt) else LibraryStore.linkListenedAt
+        if (!full) return LumeLinkPayload(playback = pb, listenedAt = at, historyClearedAt = LibraryStore.historyClearedAt)
         return buildPayload().copy(access = LumeLinkAccessTransfer(), playback = pb,
             playedFingerprints = emptyList(), preferences = LumeLinkPrefsTransfer(), sourceDevice = "", userName = "")
     }
@@ -484,13 +522,31 @@ object LumeLink {
         LibraryStore.mergeStage(p.stage)
         LibraryStore.importFromLumeLink(p.favorites, p.recentTracks, p.playlists.map { it.toMusicPlaylist() },
             p.followedArtists, p.savedAlbums, p.playCounts, p.totalListeningSeconds, p.playlistTracks,
-            p.deletedPlaylists, p.listenedAt, p.playback, p.downloadedTracks)
+            p.deletedPlaylists, p.listenedAt, p.playback, p.downloadedTracks, p.marks,clearedAt=p.historyClearedAt)
     }
     private val pollClient by lazy { linkClient.newBuilder().connectTimeout(2,java.util.concurrent.TimeUnit.SECONDS)
         .callTimeout(10,java.util.concurrent.TimeUnit.SECONDS).followRedirects(false).build() }
     private fun stageHex(s: String) = LinkWire.digest(s).joinToString("") { "%02x".format(it) }
+    internal fun libraryIdentity(context:Context):CloudIdentity? {
+        fun receiver(secret:String)="library."+stageHex("library:v1:"+secret)
+        if(isTvDevice(context)) {
+            if(!tvAccessValid(context)) return null
+            val secret=context.getSharedPreferences("lume_link_tv",0).getString("syncKey",null) ?: return null
+            if(secret.length<32) return null
+            return CloudIdentity(receiver(secret))
+        }
+        val service=Access.service
+        val token=service.savedToken() ?: return null
+        if((service.state.value as? AccessState.Active)?.info?.token!=token || !LibraryStore.mobileProfileReady())return null
+        return mobileIdentity(token,service.deviceId(),owner()?.let { roster(context,it) })
+    }
+    private fun mobileToken():String? {
+        if(!LibraryStore.mobileProfileReady())return null
+        val token=Access.service.savedToken() ?: return null
+        return token.takeIf { (Access.service.state.value as? AccessState.Active)?.info?.token==it }
+    }
     private fun stageToken(context: Context, tv: Boolean): String? {
-        if (!tv) return Access.service.savedToken()
+        if (!tv) return mobileToken()
         if (!tvAccessValid(context)) return null
         val secret = context.getSharedPreferences("lume_link_tv",0).getString("syncKey",null) ?: return null
         return "stage." + stageHex("stage:v1:" + secret)
@@ -501,7 +557,7 @@ object LumeLink {
     @Serializable private data class Feed(val events:List<Action>)
     private var syncingActions=false
     private fun actionToken(context:Context):String? {
-        if (!isTvDevice(context)) return Access.service.savedToken()
+        if (!isTvDevice(context)) return mobileToken()
         if (!tvAccessValid(context)) return null
         val key=context.getSharedPreferences("lume_link_tv",0).getString("syncKey",null) ?: return null
         return "actions."+stageHex("actions:v1:"+key)
@@ -511,7 +567,7 @@ object LumeLink {
         val token=actionToken(app) ?: return
         val d=app.getSharedPreferences("actions_"+stageHex(token),0)
         val source=d.getString("source",null) ?: java.util.UUID.randomUUID().toString()
-        val a=Action(source,java.util.UUID.randomUUID().toString(),System.currentTimeMillis(),t,pl?.id,pl?.name)
+        val a=Action(source,java.util.UUID.randomUUID().toString(),pl?.lastChange ?: System.currentTimeMillis(),t,pl?.id,pl?.name)
         val pending=json.decodeFromString<List<Action>>(d.getString("pending",null) ?: "[]")
         d.edit().putString("source",source).putString("pending",json.encodeToString(pending+a)).apply()
         scope.launch(Dispatchers.Main) { runCatching { syncActions(app) } }
@@ -535,8 +591,7 @@ object LumeLink {
                 if (!isTvDevice(context)) {
                     body.put("device",Access.service.deviceId()).put("platform","android")
                     owner()?.let { key ->
-                        val data=context.getSharedPreferences("lume_link_peers",0).getString(key,null) ?: "[]"
-                        body.put("peers",org.json.JSONArray(json.decodeFromString<List<Peer>>(data).map { stageHex("actions."+stageHex("actions:v1:"+it.secret)) }))
+                        hashes(roster(context,key),"actions")?.let {body.put("peers",org.json.JSONArray(it))}
                     }
                 }
                 val response=withContext(Dispatchers.IO) {
@@ -568,9 +623,7 @@ object LumeLink {
         if (!tv) {
             body.put("device",Access.service.deviceId()).put("platform","android")
             owner()?.let { key ->
-                val roster = context.getSharedPreferences("lume_link_peers",0).getString(key,null) ?: "[]"
-                val hashes = json.decodeFromString<List<Peer>>(roster).map { stageHex("stage." + stageHex("stage:v1:" + it.secret)) }
-                body.put("peers",org.json.JSONArray(hashes))
+                hashes(roster(context,key),"stage")?.let {body.put("peers",org.json.JSONArray(it))}
             }
         }
         LibraryStore.stage?.let { body.put("stage",org.json.JSONObject().put("mode",it.mode).put("at",it.at)) }
@@ -600,6 +653,7 @@ object LumeLink {
                 } else if (!LibraryStore.offlineMode) {
                     val key = owner()
                     if (key != null) for (peer in peers(key)) {
+                        if (disconnecting || owner()!=key || !peers(key).contains(peer)) break
                         val rev = LibraryStore.linkRevision()
                         val full = acknowledged[peer.secret] != rev
                         val p = if (full || AudioPlayer.isPlaying) snapshot(full) else null
@@ -615,7 +669,7 @@ object LumeLink {
                                     json.decodeFromString<PairResponseEnvelope>(reply).syncBack to response.header("X-Lume-Revision").orEmpty()
                                 }
                             }
-                            if (owner() == key && peers(key).contains(peer)) {
+                            if (!disconnecting && owner() == key && peers(key).contains(peer)) {
                                 result.first?.let { applyLibrary(it) }
                                 remoteRevision[peer.secret] = result.second
                                 acknowledged[peer.secret] = rev
@@ -662,8 +716,15 @@ object LumeLink {
         runCatching {
             val key = target.linkKey ?: error(L("Use o link completo de pareamento."))
             check(target.canPair) { L("Endereço de pareamento inválido.") }
-            val secret = if (owner() != null) UUID.randomUUID().toString() + UUID.randomUUID().toString() else null
+            val sender=withContext(Dispatchers.Main) {
+                check(!disconnecting && LibraryStore.prepareMobileProfile())
+                Triple(owner(),pairingEpoch,LibraryStore.activeProfile)
+            }
+            fun currentSender() = !disconnecting && sender.first==owner() && sender.second==pairingEpoch &&
+                sender.third==LibraryStore.activeProfile && LibraryStore.mobileProfileReady()
+            val secret = if (sender.first != null) UUID.randomUUID().toString() + UUID.randomUUID().toString() else null
             val raw = json.encodeToString(withContext(Dispatchers.Main) {
+                check(currentSender())
                 val p = buildPayload()
                 check(!p.access.isLifetime || secret != null) { L("Confirme o acesso no celular antes de parear.") }
                 if (secret != null) p.copy(syncKey=secret,access=p.access.copy(token=null)) else p
@@ -673,6 +734,7 @@ object LumeLink {
             var lastErr: Throwable? = null
             for (attempt in 1..2) {
                 for (candidateHost in hosts) {
+                    withContext(Dispatchers.Main) {check(currentSender())}
                     // A retry after a lost reply must have its own nonce.
                     val payloadJson = LinkWire.seal(raw, key, "pair")
                     val bodyBytes = payloadJson.toByteArray(Charsets.UTF_8)
@@ -691,6 +753,7 @@ object LumeLink {
                                 val reply = LinkWire.open(respBody, key, "reply:" + payloadJson.take(16))
                                 val back = json.decodeFromString<PairResponseEnvelope>(reply).syncBack
                                 withContext(Dispatchers.Main) {
+                                    check(currentSender())
                                     if (back != null) applyLibrary(back)
                                     if (secret != null) {
                                         remember(candidateHost,target.port,secret)
@@ -934,34 +997,31 @@ object LumeLink {
                             return@launch
                         }
 
-                        // Responde 200 OK ANTES de aplicar o payload e desmontar a tela de QR (evita que onDispose feche o socket antes da resposta!).
-                        Log.i(TAG, "Pareamento TV aceito de ${payload.sourceDevice} (${payload.userName})")
-                        val previous = settings.getString("ownerId",null)
-                        val identity = LinkWire.digest(payload.access.lifetimeCode ?: payload.access.deviceId)
-                            .joinToString("") { "%02x".format(it) }
-                        val oldCode = if (isTvPaired(appCtx)) Access.service.lifetimeCode() else null
-                        if (oldCode != null && oldCode != payload.access.lifetimeCode) {
-                            writeHttp(out,"409 Conflict","Use o celular vinculado a esta biblioteca.","text/plain; charset=utf-8")
+                        val back=withContext(Dispatchers.Main) {
+                            val previous=settings.getString("ownerId",null)
+                            val device=profileDigest(payload.access.deviceId)
+                            val code=if(isTvPaired(appCtx))Access.service.lifetimeCode() else null
+                            val next=tvOwner(payload.access,previous,settings.getString("ownerDeviceId",null),code)
+                                ?: return@withContext null
+                            // Even a trial disconnected on R1 still owns its original first file.
+                            val first=appCtx.getSharedPreferences("link_profiles",0).getString("first",null)
+                            val legacy=if(previous==null && first==device && code==null && payload.access.isLifetime &&
+                                !payload.access.lifetimeCode.isNullOrBlank()) device else null
+                            LibraryStore.selectTvProfile(next.id,next.promote ?: legacy)
+                            val result=snapshot(true)
+                            check(settings.edit().putString("ownerId",next.id).putString("ownerDeviceId",device)
+                                .putString("syncKey",payload.syncKey?.takeIf {secure && payload.access.isLifetime && it.length>=32}).commit())
+                            applyReceivedPayload(appCtx,payload)
+                            result
+                        }
+                        if(back==null) {
+                            writeHttp(out,"409 Conflict","Desconecte a conta anterior na TV antes de parear.","text/plain; charset=utf-8")
                             return@launch
                         }
-                        if (previous != null && previous != identity) {
-                            writeHttp(out,"409 Conflict","Desconecte a conta anterior na TV antes de parear.","text/plain")
-                            return@launch
-                        }
-                        val reply = run {
-                            val back = withContext(Dispatchers.Main) {
-                                LibraryStore.selectTvProfile(identity)
-                                snapshot(true)
-                            }
-                            LinkWire.seal(json.encodeToString(PairResponseEnvelope(true,back)),key,"reply:" + wire.take(16))
-                        }
-                        writeHttp(out, "200 OK", reply)
-                        settings.edit().putString("ownerId",identity)
-                            .putString("syncKey",payload.syncKey?.takeIf { secure && payload.access.isLifetime && it.length >= 32 }).apply()
-                        applyScope.launch {
-                            applyReceivedPayload(appCtx, payload)
-                            onPaired(payload)
-                        }
+                        val reply=LinkWire.seal(json.encodeToString(PairResponseEnvelope(true,back)),key,"reply:"+wire.take(16))
+                        // Keep the QR screen alive until the acknowledgment has been written.
+                        writeHttp(out,"200 OK",reply)
+                        applyScope.launch { onPaired(payload) }
                     } catch (e: Throwable) {
                         Log.e(TAG, "Falha na conexão Lume Link TV: ${e.message}", e)
                         runCatching {
@@ -988,13 +1048,10 @@ object LumeLink {
     fun applyReceivedPayload(context: Context, p: LumeLinkPayload) {
         // Portão da TV: celular sem acesso liberado não traz conta nem música, e a TV continua no pareamento.
         if (!payloadHasAccess(p)) return
-        if (p.userName.isNotBlank()) LibraryStore.updateUserName(p.userName)
+        LibraryStore.pairPreferences(p.userName,p.preferences.crossfadeSeconds,SoundProfile.fromRaw(p.preferences.soundProfile),p.preferences.customEQGains)
         applyLibrary(p)
         LumeDNAEngine.importFingerprints(p.playedFingerprints)
 
-        LibraryStore.crossfadeSeconds = p.preferences.crossfadeSeconds
-        LibraryStore.soundProfile = SoundProfile.fromRaw(p.preferences.soundProfile)
-        if (p.preferences.customEQGains.size >= 5) LibraryStore.customEQGains = p.preferences.customEQGains.take(5)
         LibraryStore.turntableFinish = TurntableFinish.fromRaw(p.preferences.turntableFinish)
         LibraryStore.vinylEdition = VinylEdition.fromRaw(p.preferences.vinylEdition)
         LibraryStore.turntable3D = p.preferences.turntable3D
@@ -1015,6 +1072,7 @@ object LumeLink {
         try { Access.service.loadInitialState() } catch (_: Exception) {}
         context.getSharedPreferences("lume_link_tv",0).edit().putInt("linkVersion",2).apply()
         markTvPaired(context, true)
+        CloudLibrary.changed()
 
         // Handoff imediato da música + fila + posição exata que estava tocando no celular!
         val pb = p.playback

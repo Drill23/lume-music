@@ -1,5 +1,38 @@
 import SwiftUI
 
+private struct DisconnectLinkedDevicesRow:View {
+  @ObservedObject private var access=AccessService.shared
+  @State private var asking=false
+  @State private var working=false
+  var body:some View {
+    if access.isLifetime {
+      Button { asking=true } label: {
+        SettingsLabel(working ? L("Aguarde…") : L("Desconectar dispositivos vinculados"),
+          "rectangle.connected.to.line.below",SettingsTint.red,titleColor:Theme.danger)
+          .frame(maxWidth:.infinity,minHeight:44,alignment:.leading).contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .disabled(working)
+      .confirmationDialog(L("Desconectar dispositivos vinculados"),isPresented:$asking,titleVisibility:.visible) {
+        Button(L("Desconectar"),role:.destructive) {
+          working=true
+          Task {
+            defer {working=false}
+            do {
+              try await CloudLibrary.shared.disconnectDevices()
+              AppModel.shared.showToast(L("Dispositivos desconectados."))
+            } catch let error as LibraryIssue {AppModel.shared.showToast(error.message)}
+              catch {AppModel.shared.showToast(L("Não foi possível concluir. Tente novamente."))}
+          }
+        }
+        Button(L("Cancelar"),role:.cancel) {}
+      } message: {
+        Text(L("As TVs e os computadores deixarão de sincronizar. Para reconectar, leia o QR novamente."))
+      }
+    }
+  }
+}
+
 // MARK: - Ícone colorido das linhas de Ajustes (estilo Ajustes do iPhone)
 
 /// Quadradinho de 29 pt (cantos 8) com glifo branco. Cor sólida: sem vidro, leve para listas longas.
@@ -90,6 +123,8 @@ struct SettingsView: View {
   @ObservedObject private var homeStore = HomeStore.shared   // recarrega o rótulo do país depois de trocar
   @AppStorage("lume.appearance") private var appearance = "system"
   @State private var confirmClear = false
+  @State private var confirmHistory = false
+  @ObservedObject private var libraryCloud=CloudLibrary.shared
   @State private var showLumeLinkScanner = false
 
   private var currentPlayerStyleName: String {
@@ -130,6 +165,8 @@ struct SettingsView: View {
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        DisconnectLinkedDevicesRow()
+        if !libraryCloud.status.isEmpty {Text(libraryCloud.status).font(Theme.font(13)).foregroundStyle(Theme.secondary)}
       } header: {
         Text(L("Conta e dispositivos"))
       }
@@ -332,6 +369,11 @@ struct SettingsView: View {
             SettingsLabel(L("Central de Downloads"), "arrow.down.circle", SettingsTint.mint)
           }
         }
+        Button { confirmHistory=true } label: {
+          SettingsLabel(L("Limpar histórico de reprodução"),"clock.arrow.circlepath",SettingsTint.red,titleColor:Theme.danger)
+            .frame(maxWidth:.infinity,minHeight:44,alignment:.leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
         Button {
           Haptics.light()
           confirmClear = true
@@ -402,6 +444,10 @@ struct SettingsView: View {
     .background(Theme.canvas.ignoresSafeArea())
     .tint(Theme.accent)
     .lumeDetailChrome(title: L("Ajustes"))
+    .confirmationDialog(L("Limpar histórico de reprodução"),isPresented:$confirmHistory,titleVisibility:.visible) {
+      Button(L("Limpar"),role:.destructive) { store.clearListeningHistory() }
+      Button(L("Cancelar"),role:.cancel) {}
+    } message: { Text(L("Apagar músicas recentes e estatísticas desta conta em todos os dispositivos?")) }
     .confirmationDialog(L("Limpar cache?"), isPresented: $confirmClear, titleVisibility: .visible) {
       Button(L("Limpar cache"), role: .destructive) { clearCache() }
       Button(L("Cancelar"), role: .cancel) {}

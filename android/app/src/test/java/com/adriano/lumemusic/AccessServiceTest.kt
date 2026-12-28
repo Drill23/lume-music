@@ -25,10 +25,12 @@ private class FakeHttp : AccessHttp {
     var activateResp: HttpResult? = null
     var checkResp: HttpResult? = null   // null => IOException
     var lastCheckBearer: String? = null
+    var whilePending: (suspend () -> Unit)? = null
     override suspend fun get(url: String, timeoutMs: Long): HttpResult = configResp ?: throw IOException("offline")
     override suspend fun post(url: String, json: String, bearer: String?, timeoutMs: Long): HttpResult {
         if (url.endsWith("/activate")) return activateResp ?: throw IOException("offline")
         lastCheckBearer = bearer
+        whilePending?.invoke()
         return checkResp ?: throw IOException("offline")
     }
 }
@@ -169,6 +171,27 @@ class AccessServiceTest {
         assertTrue(st.info.lifetime)
         assertEquals("tok_${"x".repeat(43)}", http.lastCheckBearer)
         assertEquals("tok_${"x".repeat(43)}", st.info.token)   // token preservado
+    }
+
+    @Test fun delayedCheckCannotReopenThePreviousProfile() = runBlocking {
+        val http=FakeHttp().apply {activateResp=HttpResult(200,okBody);checkResp=HttpResult(200,okBody)}
+        val s=svc(http)
+        s.refreshConfig();s.activate("AB12CD")
+        http.whilePending={s.signOut()}
+        assertTrue(s.check() is AccessState.Locked)
+        assertEquals(null,s.savedToken())
+    }
+    @Test fun delayedDenialCannotEndAnotherAccountsSession() = runBlocking {
+        val http=FakeHttp().apply {activateResp=HttpResult(200,okBody);checkResp=HttpResult(403,"""{"error":"revoked"}""")}
+        val s=svc(http)
+        s.refreshConfig();s.activate("AB12CD")
+        http.whilePending={
+            s.signOut()
+            http.activateResp=HttpResult(200,okBody.replace("AB12CD","CD34EF").replace("x".repeat(43),"z".repeat(43)))
+            assertTrue(s.activate("CD34EF") is ActivateResult.Success)
+        }
+        assertEquals("CD34EF",(s.check() as AccessState.Active).info.code)
+        assertEquals("tok_"+"z".repeat(43),s.savedToken())
     }
 
     @Test fun signOutLocks() = runBlocking {

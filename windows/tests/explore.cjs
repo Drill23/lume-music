@@ -14,7 +14,7 @@ const {chromium}=require('playwright'),assert=require('assert');
    if(u.pathname==='/api/events')return r.fulfill({status:204});
    calls.push(u);
    const songs=Array.from({length:95},(_,i)=>({id:'t'+i,title:'Song '+i,artist:'Artist '+i,album:'A'}));
-   const payload={'/api/state':{paired:true,access:{hasAccess:true}},'/api/charts':{tracks:songs.slice(0,50)},'/api/genre':{tracks:songs},'/api/search':songs};
+   const payload={'/api/state':{paired:true,linkVersion:2,access:{hasAccess:true}},'/api/charts':{tracks:songs.slice(0,50)},'/api/genre':{tracks:songs},'/api/search':songs};
    return r.fulfill({json:payload[u.pathname]||[]});
  });
  await page.goto(process.env.LOCAL_URL,{waitUntil:'domcontentloaded'});

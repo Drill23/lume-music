@@ -377,8 +377,10 @@ class AccessService(
         savedInfo()?.takeIf { it.token.isNotEmpty() && it.isValidAt(now()) }?.let { return TrialResult.Started(it) }
         store.get(K_TRIAL_USED)?.let { return TrialResult.Used(it) }
         val base = effectiveApiBase(cfg)
+        val previousToken = savedToken()
         val r = try { http.post("$base/api/trial/start", baseBody("hw" to hw()), null, 8_000) }
         catch (_: IOException) { return TrialResult.Failed("network", L("Sem conexão. Verifique a internet e tente de novo."), true) }
+        if(previousToken!=savedToken()) return savedInfo()?.let { TrialResult.Started(it) } ?: TrialResult.Disabled
         if (r.code == 200 && r.body != null) {
             val o = try { Json.parseToJsonElement(r.body) as? JsonObject } catch (_: Exception) { null }
             if ((o?.get("enabled") as? JsonPrimitive)?.booleanOrNull == false) { store.put(K_FIRST_OPEN, null); return TrialResult.Disabled }
@@ -426,8 +428,10 @@ class AccessService(
     private suspend fun postActivation(path: String, body: String, fallbackCode: String?): ActivateResult {
         val base = effectiveApiBase()
         if (base.isEmpty()) return ActivateResult.Failure("no_panel", L("O painel ainda não está disponível."))
+        val previousToken = savedToken()
         val r = try { http.post("$base$path", body, null, 10_000) }
         catch (_: IOException) { return ActivateResult.Failure("network", L("Sem conexão. Verifique a internet e tente de novo.")) }
+        if (previousToken!=savedToken()) return ActivateResult.Failure("changed", L("Tente novamente."))
         if (r.code == 200 && r.body != null) {
             val info = parseInfo(r.body, null, fallbackCode)
             if (info != null && info.token.isNotEmpty()) { adopt(info); return ActivateResult.Success(info) }
@@ -501,6 +505,7 @@ class AccessService(
         }
         val base = effectiveApiBase(cfg)
         val r = try { http.post("$base/api/access/check", baseBody(), info.token, 8000) } catch (_: IOException) { null }
+        if (savedToken()!=info.token) return _state.value
         val st: AccessState = when {
             r == null || r.code >= 500 || r.code == 408 || r.code == 429 -> decide(cfg, info)
             r.code == 200 && r.body != null -> {
@@ -529,6 +534,7 @@ class AccessService(
 
     private suspend fun autoRestore(code: String, cfg: RemoteConfig?, current: AccessInfo?): AccessState {
         val r = restorePurchase(code, lifetimeOrder())
+        if (r !is ActivateResult.Success && savedToken()!=current?.token?.takeIf { it.isNotEmpty() }) return _state.value
         val st = when {
             r is ActivateResult.Success -> AccessState.Active(r.info)
             r is ActivateResult.Failure && r.explicit && r.error != "rate_limited" -> {

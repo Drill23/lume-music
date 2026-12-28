@@ -79,7 +79,7 @@ final class LibraryStore: ObservableObject {
   }
   /// 6.5: nome pessoal do usuário (personaliza saudação e aba "Feito para [Nome]" no Explorar).
   @Published var userName: String = UserDefaults.standard.string(forKey: "lume.profile.userName") ?? "" {
-    didSet { UserDefaults.standard.set(userName.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "lume.profile.userName") }
+    didSet { UserDefaults.standard.set(userName.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "lume.profile.userName"); save() }
   }
   /// Arte da tela de bloqueio: Automático (segue o palco), Capa, Vinil ou Fita K7.
   @Published var lockArtStyle: LockArtStyle = LockArtStyle(rawValue: UserDefaults.standard.string(forKey: "lume.lockArtStyle") ?? "") ?? .automatic {
@@ -153,11 +153,69 @@ final class LibraryStore: ObservableObject {
     var introEnabled: Bool?
     /// 5.2: playlists apagadas (para o backup não trazê-las de volta).
     var deletedPlaylists: [BackupTombstone]?
+    var cloudMarks: [CloudMark]?
+    var cloudResume: CloudPosition?
+    var historyClearedAt: Int64?
+    var cloudPrefs: CloudPrefs?
+    var profileListenedAt:Int64?
+    var profileStage:PlayerStage?
+    var profilePlayed:[String]?
   }
 
   /// 5.2: playlists apagadas deste aparelho (lápide com data), usadas na mesclagem do backup.
   private(set) var deletedPlaylists: [BackupTombstone] = []
+  private(set) var cloudMarks: [CloudMark] = []
+  private(set) var historyClearedAt:Int64=0
+  private(set) var cloudPrefs=CloudPrefs()
+  private var applyingPrefs=false
+  private func capturePrefs() {
+    cloudPrefs=cloudPrefs.capture(userName,crossfadeSeconds,soundProfile.rawValue,effectiveEQGains,now:PlayerStage.now)
+  }
+  private func applyPrefs(_ incoming:CloudPrefs) -> Bool {
+    let next=cloudPrefs.merging(incoming)
+    guard next != cloudPrefs else {return false}
+    applyingPrefs=true
+    defer {applyingPrefs=false}
+    cloudPrefs=next
+    if let name=next.name, userName != name.value { userName=name.value }
+    if let fade=next.fade { crossfadeSeconds=fade.value }
+    if let sound=next.sound, let mode=SoundProfile(rawValue:sound.value) {
+      soundProfile=mode
+      if mode == .custom {customEQGains=sound.gains}
+    }
+    AudioPlayer.shared.audioPrefsChanged()
+    return true
+  }
+  func receiveTick(_ t:CloudTick) {
+    guard t.at>max(linkListenedAt,historyClearedAt),tracksById[t.id] != nil,!AudioPlayer.shared.isPlaying else { return }
+    linkListenedAt=t.at
+    remoteResume=(t.id,t.seconds)
+    save(metadataOnly:true)
+  }
+  private func mark(_ kind:String,_ id:String,_ removed:Bool,_ playlist:String?=nil) {
+    guard kind=="artist" || CatalogMetadata.validID(id) else { return }
+    let index=playlist.flatMap { list in playlists.firstIndex { $0.id==list } }
+    let change=CloudMark(kind,id,removed,playlist).localEdit(cloudMarks,after:index.map {playlists[$0].lastChangeMs} ?? 0)
+    if let index { playlists[index].updatedAt=EditClock.date(change.at) }
+    cloudMarks=CloudEdits(cloudMarks,[change]).marks
+  }
+  @discardableResult private func applyEdits(_ incoming:[CloudMark]) -> Bool {
+    guard !cloudMarks.isEmpty || !incoming.isEmpty else { return false }
+    let edits=CloudEdits(cloudMarks,incoming)
+    var changed=false
+    if edits.marks != cloudMarks { cloudMarks=edits.marks;changed=true }
+    let favorites=favoriteIds.filter { !edits.removed("favorite",$0) }
+    let followed=followedArtists.filter { !edits.removed("artist",$0) }
+    let albums=savedAlbums.filter { !edits.removed("album",$0.id) }
+    let lists=playlists.map { edits.resolve($0,tracksById) }
+    if favorites != favoriteIds {favoriteIds=favorites;changed=true}
+    if followed != followedArtists {followedArtists=followed;changed=true}
+    if albums != savedAlbums {savedAlbums=albums;changed=true}
+    if lists != playlists {playlists=lists;changed=true}
+    return changed
+  }
   private var playlistHashes: [String: Int] = [:]
+  private var playlistTimes: [String: Int64] = [:]
   private var librarySignature = 0
   private var bookkeepingReady = false
   @Published private(set) var offlineStorageBytes: Int64 = 0
@@ -194,11 +252,67 @@ final class LibraryStore: ObservableObject {
     downloadedIdByStableId = byStable
   }
 
-  private var storeURL: URL {
+  private var profiles=LibraryProfiles()
+  private var profileIndexReadable=true
+  private let libraryWriter=NSLock()
+  private var libraryDirectory:URL {
     let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("LumeMusic", isDirectory: true)
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    return dir.appendingPathComponent("library_v1.json")
+    return dir
+  }
+  private var storeURL:URL { libraryDirectory.appendingPathComponent(profiles.file) }
+  private var indexURL:URL { libraryDirectory.appendingPathComponent("library_profiles.json") }
+  var activeProfile:String? { profiles.active }
+
+  /// No cloud, backup or LAN request may capture another account's pending changes.
+  @discardableResult func selectProfile(_ profile:LibraryProfile)->Bool {
+    guard profileIndexReadable else {return false}
+    if profiles.active==profile.id {return true}
+    var next=profiles
+    next.select(profile)
+    guard next.valid else {return false}
+    do {
+      let switching=next.file != profiles.file
+      var target:Snapshot?
+      if switching {
+        let url=libraryDirectory.appendingPathComponent(next.file)
+        if FileManager.default.fileExists(atPath:url.path) {
+          target=try JSONDecoder().decode(Snapshot.self,from:Data(contentsOf:url))
+        } else {
+          target=Snapshot(tracksById:[:],favoriteIds:[],recentIds:[],playlists:[],downloadedIds:[],
+            searchHistory:[],visualizerStyle:.ares,soundProfile:.natural,animatedArtEnabled:true,autoTranslateLyrics:false)
+        }
+        // Finish or cancel old delayed writes before archiving the exact current state.
+        saveTask?.cancel()
+        var previous=snapshot()
+        previous.profilePlayed=LumeDNAEngine.shared.exportFingerprints()
+        let bytes=try JSONEncoder().encode(previous)
+        try libraryWriter.withLock { try bytes.write(to:storeURL,options:.atomic) }
+      }
+      try JSONEncoder().encode(next).write(to:indexURL,options:.atomic)
+      profiles=next
+      if let target {
+        bookkeepingReady=false
+        AudioPlayer.shared.leaveLibraryProfile()
+        DownloadManager.shared.cancelAll()
+        cachedFileSizes.removeAll();offlineStorageBytes=0;userName=""
+        applySnapshot(target)
+        stage=target.profileStage
+        let defaults=UserDefaults.standard
+        if let stage { defaults.set(try? JSONEncoder().encode(stage),forKey:"lume.stage.v1") }
+        else { defaults.removeObject(forKey:"lume.stage.v1") }
+        linkListenedAt=target.profileListenedAt ?? 0
+        LumeDNAEngine.shared.switchLibrary(target.profilePlayed ?? [])
+        capturePrefs();refreshBookkeeping()
+        bookkeepingReady=true
+        reconcileOfflineFiles()
+      }
+      save(metadataOnly:true)
+      // The first assignment and a trial upgrade retain the same file and its pending backup.
+      if switching { LibraryBackupService.shared.profileChanged() }
+      return true
+    } catch {return false}
   }
 
   var offlineDir: URL {
@@ -209,9 +323,14 @@ final class LibraryStore: ObservableObject {
   }
 
   private init() {
-    load()
-    reconcileOfflineFiles()
+    if FileManager.default.fileExists(atPath:indexURL.path) {
+      if let raw=try? Data(contentsOf:indexURL),let value=try? JSONDecoder().decode(LibraryProfiles.self,from:raw),value.valid {
+        profiles=value
+      } else {profileIndexReadable=false}
+    }
+    if profileIndexReadable {load();reconcileOfflineFiles()}
     refreshBookkeeping()
+    capturePrefs()
     bookkeepingReady = true
   }
 
@@ -322,6 +441,7 @@ final class LibraryStore: ObservableObject {
         DownloadManager.shared.download(track)
       }
     }
+    mark("favorite",track.id,!favoriteIds.contains(track.id))
     save()
   }
 
@@ -338,6 +458,11 @@ final class LibraryStore: ObservableObject {
     }
     guard !toPrepend.isEmpty else { return }
     favoriteIds = toPrepend + favoriteIds
+    let now=PlayerStage.now
+    let prior=Dictionary(cloudMarks.filter {$0.kind=="favorite"}.map {($0.id,$0.at)},uniquingKeysWith:max)
+    cloudMarks=CloudEdits(cloudMarks,toPrepend.filter(CatalogMetadata.validID).map {
+      CloudMark("favorite",$0,false,at:EditClock.next(prior[$0] ?? 0,now:now))
+    }).marks
     save()
   }
 
@@ -346,6 +471,10 @@ final class LibraryStore: ObservableObject {
     set { UserDefaults.standard.set(Double(newValue),forKey:"link.listenedAt") }
   }
   private var remoteResume: (String, Double)?
+  var cloudResume: CloudPosition? {
+    guard let (id,pos)=remoteResume, let t=tracksById[id] else { return nil }
+    return CloudPosition(currentTrack:t,currentTime:pos)
+  }
   func consumeLinkPosition(_ track: Track) -> Double {
     guard let (id, pos) = remoteResume, id == track.id else { return 0 }
     remoteResume = nil
@@ -364,13 +493,18 @@ final class LibraryStore: ObservableObject {
   }
   var linkRevision: Int {
     var h = Hasher()
-    h.combine(stage); h.combine(librarySignature); h.combine(recentIds); h.combine(playCounts)
+    h.combine(stage); h.combine(cloudPrefs); h.combine(historyClearedAt); h.combine(librarySignature); h.combine(cloudMarks); h.combine(recentIds); h.combine(playCounts)
     h.combine(downloadedIds); h.combine(savedAlbums.map(\.id)); h.combine(deletedPlaylists.map(\.at))
     return h.finalize()
   }
+  func clearListeningHistory() {
+    historyClearedAt=EditClock.next(linkListenedAt,historyClearedAt)
+    linkListenedAt=0;remoteResume=nil;recentIds=[];playCounts=[:];totalListeningSeconds=0
+    save()
+  }
   func recordPlay(_ track: Track) {
     remoteResume = nil
-    linkListenedAt = Self.ms(Date())
+    linkListenedAt = EditClock.next(linkListenedAt,historyClearedAt)
     register(track)
     recentIds.removeAll { $0 == track.id }
     recentIds.insert(track.id, at: 0)
@@ -401,6 +535,7 @@ final class LibraryStore: ObservableObject {
       savedAlbums.insert(copy, at: 0)
       Haptics.success()
     }
+    mark("album",album.id,!savedAlbums.contains(where:{$0.id==album.id}))
     save()
   }
 
@@ -494,6 +629,7 @@ final class LibraryStore: ObservableObject {
       followedArtists.insert(clean, at: 0)
       Haptics.success()
     }
+    mark("artist",clean,!isFollowing(clean))
     save()
   }
 
@@ -581,10 +717,19 @@ final class LibraryStore: ObservableObject {
     savedAlbums extraAlbums: [AlbumShowcase] = [],
     deleted: [BackupTombstone] = [], recents: [Track] = [], counts: [String:Int] = [:],
     seconds: Double = 0, listenedAt: Int64 = 0, playback: LumeLinkPayload.PlaybackTransfer? = nil,
-    downloads: [Track] = []
+    downloads: [Track] = [], edits:[CloudMark] = [], canonical:Bool = false,
+    clearedAt:Int64=0,prefs:CloudPrefs?=nil
   ) {
-    var changed = false
+    var changed = prefs.map { applyPrefs($0) } ?? false
+    if clearedAt>historyClearedAt {
+      historyClearedAt=clearedAt
+      recentIds=[];playCounts=[:];totalListeningSeconds=0
+      linkListenedAt=0;remoteResume=nil
+      changed=true
+    }
+    let priorCatalog=tracksById
     for t in playlistTracks { register(t) }
+    if playlistTracks.contains(where:{priorCatalog[$0.id]==nil}) { changed=true }
     for t in favorites { register(t) }
 
     if !favorites.isEmpty {
@@ -606,12 +751,13 @@ final class LibraryStore: ObservableObject {
     var index = Dictionary(next.enumerated().map { ($1.id,$0) }, uniquingKeysWith:min)
     for item in incomingPlaylists {
       if let i = index[item.id] {
-        if Self.ms(item.updatedAt ?? item.createdAt) > Self.ms(next[i].updatedAt ?? next[i].createdAt) {
-          next[i] = item
+        let incoming=Self.ms(item.updatedAt ?? item.createdAt), current=Self.ms(next[i].updatedAt ?? next[i].createdAt)
+        if item.partial==true || next[i].partial==true || incoming>current || (canonical && incoming==current) {
+          next[i] = item.preservingPrivate(next[i],priorCatalog)
         }
       } else { index[item.id] = next.count; next.append(item) }
     }
-    next.removeAll { (tomb[$0.id] ?? 0) > Self.ms($0.updatedAt ?? $0.createdAt) }
+    next.removeAll { (tomb[$0.id] ?? -1) >= Self.ms($0.updatedAt ?? $0.createdAt) }
     // Remote audio is playable immediately, but is never tagged as a local file.
     for t in downloads { register(t) }
     if !downloads.isEmpty {
@@ -624,12 +770,15 @@ final class LibraryStore: ObservableObject {
         next.append(MusicPlaylist(id:id,name:"Baixadas · Lume Link",trackIds:downloads.map(\.id),sourceBadge:"Lume Link"))
       }
     }
+    if canonical { next = next.inAccountOrder(incomingPlaylists.map(\.id)) { $0.id } }
     if next != playlists { playlists = next; changed = true }
     for t in recents { register(t) }
+    if clearedAt==historyClearedAt {
     var ids = recents.map(\.id)
-    let newer = listenedAt > linkListenedAt && !AudioPlayer.shared.isPlaying
+    let newer = listenedAt > max(linkListenedAt,historyClearedAt) && !AudioPlayer.shared.isPlaying
     if newer {
       linkListenedAt = listenedAt
+      changed = true
       if let pb = playback, let t = pb.currentTrack {
         register(t); ids.insert(t.id,at:0)
         remoteResume = (t.id,pb.currentTime)
@@ -641,6 +790,7 @@ final class LibraryStore: ObservableObject {
     let plays = playCounts.merging(counts,uniquingKeysWith:max)
     if plays != playCounts { playCounts = plays; changed = true }
     if seconds > totalListeningSeconds { totalListeningSeconds = seconds; changed = true }
+    }
 
     if !extraArtists.isEmpty {
       var seen = Set(followedArtists.map { $0.lowercased() })
@@ -658,26 +808,51 @@ final class LibraryStore: ObservableObject {
       }
     }
 
+    if applyEdits(edits) { changed=true }
+    if canonical {
+      let ids = favoriteIds.inAccountOrder(favorites.map(\.id)) { $0 }
+      let artists = followedArtists.inAccountOrder(extraArtists.map { $0.lowercased() }) { $0.lowercased() }
+      let albums = savedAlbums.inAccountOrder(extraAlbums.map(\.id)) { $0.id }
+      if ids != favoriteIds { favoriteIds = ids; changed = true }
+      if artists != followedArtists { followedArtists = artists; changed = true }
+      if albums != savedAlbums { savedAlbums = albums; changed = true }
+    }
     if changed {
       // Preserve the original edit clock (do not re-stamp an incoming edit as a new local one).
       refreshBookkeeping()
-      save()
+      save(metadataOnly:canonical)
       NotificationCenter.default.post(name:.lumeLibraryChanged,object:nil)
     }
   }
 
+  func renamePlaylist(_ id:String, to name:String) {
+    let clean=name.trimmingCharacters(in:.whitespacesAndNewlines)
+    guard !clean.isEmpty,let idx=playlists.firstIndex(where:{ $0.id==id }) else { return }
+    playlists[idx].name=clean
+    let change=CloudMark("rename",id,false,name:clean).localEdit(cloudMarks,after:playlists[idx].lastChangeMs)
+    playlists[idx].updatedAt=EditClock.date(change.at)
+    cloudMarks=CloudEdits(cloudMarks,[change]).marks
+    save()
+  }
+
   func receiveAddition(_ t: Track, id: String, name: String, at: Int64) {
-    guard !deletedPlaylists.contains(where: { $0.id == id }) else { return }
-    let date = Date(timeIntervalSince1970:0.001)
+    guard t.canCloudSync, at>0,!deletedPlaylists.contains(where: { $0.id==id }) else { return }
+    let stamp=min(at,EditClock.now+300_000)
+    let prior=cloudMarks.first { $0.kind=="track" && $0.list==id && $0.id==t.id }
+    guard (prior?.at ?? 0)<stamp else { return }
     if let i = playlists.firstIndex(where: { $0.id == id }) {
-      guard !playlists[i].trackIds.contains(t.id), Self.ms(playlists[i].updatedAt ?? playlists[i].createdAt) <= at else { return }
-      playlists[i].trackIds.append(t.id)
-      // An incremental change must never outrank a complete Lume Link snapshot.
-      if playlists[i].updatedAt == nil { playlists[i].updatedAt = playlists[i].createdAt }
+      let old=playlists[i]
+      if !old.trackIds.contains(t.id) {
+        guard prior != nil || old.partial==true || old.lastChangeMs<=stamp else {return}
+        playlists[i].trackIds.append(t.id)
+      }
+      playlists[i].updatedAt=EditClock.date(max(stamp,old.lastChangeMs))
       if playlists[i].artworkURL.isEmpty { playlists[i].artworkURL = t.artworkURL }
     } else {
-      playlists.append(MusicPlaylist(id:id,name:name,artworkURL:t.artworkURL,trackIds:[t.id],createdAt:date,updatedAt:date))
+      playlists.append(MusicPlaylist(id:id,name:name,artworkURL:t.artworkURL,trackIds:[t.id],
+        createdAt:EditClock.date(1),updatedAt:EditClock.date(stamp),partial:true))
     }
+    cloudMarks=CloudEdits(cloudMarks,[CloudMark("track",t.id,false,id,at:stamp)]).marks
     register(t)
     refreshBookkeeping()
     save()
@@ -692,6 +867,7 @@ final class LibraryStore: ObservableObject {
       if playlists[idx].artworkURL.isEmpty && !track.artworkURL.isEmpty {
         playlists[idx].artworkURL = track.artworkURL
       }
+      mark("track",track.id,false,playlistId)
       save()
       LumeLinkSender.shared.record(track,playlist:playlists[idx])
     }
@@ -699,7 +875,9 @@ final class LibraryStore: ObservableObject {
 
   func removeTrack(_ trackId: String, fromPlaylist playlistId: String) {
     guard let idx = playlists.firstIndex(where: { $0.id == playlistId }) else { return }
+    guard playlists[idx].trackIds.contains(trackId) else {return}
     playlists[idx].trackIds.removeAll { $0 == trackId }
+    mark("track",trackId,true,playlistId)
     save()
   }
 
@@ -741,6 +919,7 @@ final class LibraryStore: ObservableObject {
   }
 
   private func reconcileOfflineFiles() {
+    let destination=storeURL
     let dir = offlineDir
     let currentIds = downloadedIds
     let knownIds = currentIds.union(tracksById.keys)
@@ -776,7 +955,7 @@ final class LibraryStore: ObservableObject {
       let finalSizes = sizes
       let finalTotal = total
       await MainActor.run { [weak self] in
-        guard let self else { return }
+        guard let self,self.storeURL==destination else { return }
         // Preserva downloads adicionados enquanto a varredura rodava
         let newlyAdded = self.downloadedIds.subtracting(currentIds)
         let merged = finalValid.subtracting(currentIds.subtracting(self.downloadedIds)).union(newlyAdded)
@@ -816,8 +995,14 @@ final class LibraryStore: ObservableObject {
   }
 
   private func load() {
+    guard FileManager.default.fileExists(atPath:storeURL.path) else { return }
     guard let data = try? Data(contentsOf: storeURL),
-          let snap = try? JSONDecoder().decode(Snapshot.self, from: data) else { return }
+          let snap = try? JSONDecoder().decode(Snapshot.self, from: data) else { profileIndexReadable=false;return }
+    applySnapshot(snap)
+    if let at=snap.profileListenedAt {linkListenedAt=at}
+    if profiles.active != nil {stage=snap.profileStage}
+  }
+  private func applySnapshot(_ snap:Snapshot) {
     tracksById = snap.tracksById
     favoriteIds = snap.favoriteIds
     recentIds = snap.recentIds
@@ -843,14 +1028,19 @@ final class LibraryStore: ObservableObject {
     cassetteStyle = snap.cassetteStyle ?? .smokedStudio
     introEnabled = snap.introEnabled ?? true
     deletedPlaylists = snap.deletedPlaylists ?? []
+    cloudMarks=snap.cloudMarks ?? []
+    historyClearedAt=snap.historyClearedAt ?? 0
+    cloudPrefs=snap.cloudPrefs ?? CloudPrefs()
+    if let name=cloudPrefs.name { userName=name.value }
+    remoteResume=snap.cloudResume.map { ($0.currentTrack.id,$0.currentTime) }
+    applyEdits([])
     invalidateDerivedCaches()
   }
 
   private var saveTask: Task<Void, Never>?
 
-  func save(metadataOnly: Bool = false) {
-    if !metadataOnly { trackLibraryChanges() }
-    let snap = Snapshot(
+  private func snapshot()->Snapshot {
+    Snapshot(
       tracksById: tracksById,
       favoriteIds: favoriteIds,
       recentIds: recentIds,
@@ -875,8 +1065,16 @@ final class LibraryStore: ObservableObject {
       turntable3D: turntable3D,
       cassetteStyle: cassetteStyle,
       introEnabled: introEnabled,
-      deletedPlaylists: deletedPlaylists
+      deletedPlaylists: deletedPlaylists,
+      cloudMarks: cloudMarks, cloudResume: cloudResume,historyClearedAt:historyClearedAt,cloudPrefs:cloudPrefs,
+      profileListenedAt:linkListenedAt,profileStage:stage
     )
+  }
+  func save(metadataOnly: Bool = false) {
+    guard bookkeepingReady && !applyingPrefs && profileIndexReadable else { return }
+    if !metadataOnly { capturePrefs(); trackLibraryChanges(); CloudLibrary.shared.changed() }
+    let snap=snapshot()
+    let writer=libraryWriter
     let url = storeURL
     let delayMs = metadataOnly ? 900 : 160
     saveTask?.cancel()
@@ -884,7 +1082,7 @@ final class LibraryStore: ObservableObject {
       try? await Task.sleep(for: .milliseconds(delayMs))
       if Task.isCancelled { return }
       if let data = try? JSONEncoder().encode(snap) {
-        try? data.write(to: url, options: .atomic)
+        writer.withLock { if !Task.isCancelled {try? data.write(to:url,options:.atomic)} }
       }
     }
   }
@@ -950,6 +1148,7 @@ extension LibraryStore {
     sig.combine(favoriteIds)
     sig.combine(followedArtists.map { $0.lowercased() })
     playlistHashes = hashes
+    playlistTimes = Dictionary(playlists.map { ($0.id,$0.lastChangeMs) },uniquingKeysWith:max)
     librarySignature = sig.finalize()
   }
 
@@ -957,7 +1156,7 @@ extension LibraryStore {
   /// que vai no backup mudou, avisa o serviço de backup (que espera 20 s antes de enviar).
   fileprivate func trackLibraryChanges() {
     guard bookkeepingReady else { return }
-    let now = Date()
+    let nowMs = EditClock.now
     var copy = playlists
     var stamped = false
     var seen = Set<String>()
@@ -966,18 +1165,20 @@ extension LibraryStore {
       seen.insert(p.id)
       let h = Self.playlistHash(p)
       if playlistHashes[p.id] != h {
-        copy[i].updatedAt = now
+        let prev=playlistTimes[p.id] ?? p.lastChangeMs
+        let at=max(p.lastChangeMs,EditClock.next(prev,now:nowMs))
+        copy[i].updatedAt = EditClock.date(at)
         stamped = true
       } else if p.updatedAt == nil {
         copy[i].updatedAt = p.createdAt
         stamped = true
       }
     }
-    let nowMs = Self.ms(now)
     var tombs = deletedPlaylists
     for id in playlistHashes.keys where !seen.contains(id) {
+      let at=EditClock.next(playlistTimes[id] ?? 0,tombs.first { $0.id==id }?.at ?? 0,now:nowMs)
       tombs.removeAll { $0.id == id }
-      tombs.append(BackupTombstone(id: id, at: nowMs))
+      tombs.append(BackupTombstone(id:id,at:at))
     }
     tombs = tombs.filter { nowMs - $0.at < LibraryMerge.tombstoneTTLms }
     if tombs != deletedPlaylists { deletedPlaylists = tombs }
@@ -1094,6 +1295,7 @@ extension LibraryStore {
       summary.addedFollowed += 1
     }
 
+    applyEdits([])
     refreshBookkeeping()
     if summary.changed || deletedPlaylists != local.deletedPlaylists { save() }
     return summary
