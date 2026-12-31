@@ -24,6 +24,15 @@
 
 ## Entradas do Diário
 
+### [2026-12-31] v8.1.1 (build 84) — Filtros de busca na TV e no Windows
+- **Branches e bases** — release/8.1.1 e tag v8.1.1 sobre fe4acff1. Página de downloads na main sobre 95a8c540. Painel v47 com a 0014 preservada.
+- **Pedido** — Escolher uma categoria depois de pesquisar pelo nome do artista no controle remoto, teclado ou mouse. Preservar os atalhos do Windows.
+- **Antes** — A TV e o Windows mostravam faixas. Na revisão de teste, Ctrl + setas podia ser consumido pela lista ou grade. O celular já oferecia os filtros.
+- **Agora** — Android celular e TV usam CatalogSearch.kt. TvModeScreen.kt, TvComponents.kt e TvBrowseScreens.kt mantêm a navegação entre campo, filtros, resultados e detalhes. No Windows, search.go, import.go, main.go, web/app.js, index.html, styles.css e explore-data.js integram a consulta e a seleção por categoria. O complemento de atalhos tem regressão em windows/tests/search.cjs. Detalhes na seção 10 da arquitetura.
+- **Distribuição** — Versão, projeto e widget do iPhone, Gradle, recursos, instalação e revisão dos arquivos do Windows atualizados. Manifesto, hashes, guia, termos, 24 idiomas e links do site alinhados. Atualização opcional. Sem alteração de recomendação, assinatura Android, dados de conta, edição de teste, versão estável alternativa ou aviso global.
+- **Testes** — Android e TV com testReleaseUnitTest e assembleRelease, 260 aprovados e seis opcionais pulados em cada edição, certificado oficial e TV_EDITION conferidos. Windows com go test -count=1 ./..., TestSearchFiltersBrowser com LUME_BROWSER_TEST=1, 12 testes Node, quatro compilações e NSIS. Checkout com seis testes. Validação de idiomas, IPA, widget, hashes e scripts/check-downloads.py. Sem instalação em aparelhos físicos ou execução nativa em Windows nesta publicação.
+- **Reversão** — Restaurar os arquivos de distribuição de docs e README.md de 95a8c540 na main e publicar após conferir os oito arquivos da v8.1.0. Preservar o checkout, o painel e o D1. Se necessário, corrigir a partir de release/8.1.0 com build superior ao 84, assinatura original e nova tag. Não reduzir o build de instalações existentes nem pedir desinstalação.
+
 ### [2026-12-31] Painel v47 e site — Divulgadores e atribuição de Pix
 - **Bases** — Painel v43, migração v46 e Worker v47. Checkout em main sobre eecf1a5f. Aplicativos ainda na versão 8.1.0, build 83, nesta etapa.
 - **Problema** — As compras por indicação não apareciam por divulgador e mês. Os pedidos diretos já funcionavam.

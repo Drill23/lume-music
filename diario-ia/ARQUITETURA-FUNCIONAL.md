@@ -4,7 +4,7 @@
 >
 > **Regra para IAs:** Antes de adicionar um recurso ou corrigir um bug, localize o subsistema abaixo, leia seus **Invariantes Críticos** e preserve tudo o que já funciona. Depois de alterar qualquer comportamento, atualize a seção correspondente aqui e registre uma entrada em [`diario-ia/DIARIO-DE-BORDO.md`](./DIARIO-DE-BORDO.md).
 
-**Referência de distribuição** — `8.1.0` (build `83`), `release/8.1.0` e `v8.1.0`. O painel Lume Music v43 recebeu as migrações aditivas `0011`, `0012` e `0013` antes dos aplicativos. A disponibilidade de um instalador no site e a oferta automática pelo painel são verificadas separadamente.
+**Referência de distribuição** — `8.1.1` (build `84`), `release/8.1.1` e `v8.1.1`. O painel Lume Music v47 inclui a migração aditiva `0014` para os divulgadores. A disponibilidade de um instalador no site e a oferta automática pelo painel são verificadas separadamente.
 
 ---
 
@@ -281,11 +281,11 @@ Na revisão 2, `CloseRow` fica em um cabeçalho fixo de `InputDialog`, antes do 
 
 ## 10. Descoberta, Paradas (18 Países), Rádio Mundial, Podcasts, ListenBrainz, Widget e i18n (24 Idiomas)
 
-### Busca por categoria — proposta local em auditoria de 31/12/2026, sem implantação
+### Busca por categoria em 8.1.1
 
 - A referência é `App/SearchView.swift`. Android celular e TV compartilham `searchScopes` e `CatalogSearch` com Tudo, Músicas, Artistas, Álbuns, Playlists e Letras. Cada fonte publica separadamente. A falha de uma fonte preserva as demais.
 - `TvSearchState` preserva consulta, filtro e resultados ao abrir detalhes. Foco e seleção são distintos. O controle navega entre campo, pílulas e grade. OK ativa o filtro. A abertura de uma coleção remota não a salva na biblioteca. Ao voltar durante a carga, `CatalogResults.finished` mantém as seções concluídas, inclusive vazias, e só as pendentes voltam a ser consultadas. Mudar termo ou filtro reinicia o estado. As solicitações de foco da busca toleram a remoção do componente.
-- No Windows a rota de busca mantém termo e categoria. `/api/catalog` consulta artistas, álbuns, playlists e letras e `/api/catalog/tracks` recebe tipo permitido e ID numérico. Ambas as rotas aceitam apenas GET com Host de loopback 127.0.0.1 e porta, com consulta de até 200 caracteres. A prévia usa o cliente HTTP do app e preserva páginas recebidas até o limite de 500 entradas. A importação permanece separada. Focar o termo preenchido não dispara pesquisa. Recentes mantêm o filtro, e setas e Espaço nos resultados não controlam o player. Músicas mantém o serviço anterior. A interface cancela pesquisas superadas, oferece teclado e mouse e usa traduções geradas para os 24 idiomas.
+- No Windows a rota de busca mantém termo e categoria. `/api/catalog` consulta artistas, álbuns, playlists e letras e `/api/catalog/tracks` recebe tipo permitido e ID numérico. Ambas as rotas aceitam apenas GET com Host de loopback 127.0.0.1 e porta, com consulta de até 200 caracteres. A prévia usa o cliente HTTP do app e preserva páginas recebidas até o limite de 500 entradas. A importação permanece separada. Focar o termo preenchido não dispara pesquisa. Recentes mantêm o filtro. As setas sem modificadores navegam nos resultados e Espaço aciona a seleção. A navegação deixa passar Ctrl e Meta com setas. Ctrl + direita e Ctrl + esquerda mudam de faixa na grade, no álbum e na playlist. Músicas mantém o serviço anterior. A interface cancela pesquisas superadas, oferece teclado e mouse e usa traduções geradas para os 24 idiomas.
 - A consulta temporária não é preferência compartilhável. Não há novo dado de conta para sincronizar. Ações existentes de biblioteca e fila seguem por seus próprios fluxos.
 
 ### Como funciona hoje
@@ -307,7 +307,9 @@ Na revisão 2, `CloseRow` fica em um cabeçalho fixo de `InputDialog`, antes do 
 
 O grupo `.family-links` em `docs/index.html` abre os sites do Lume TV Player e do Marginália. Os ícones são internos a `docs/assets/`. O seletor de idiomas continua sendo inserido antes do botão de download. Esses atalhos externos são independentes do checkout e das URLs dos instaladores.
 
-### Distribuição e ativação em 8.1.0
+### Distribuição e ativação em 8.1.1
+
+Os dois APKs têm o mesmo identificador, versão e certificado, com TV_EDITION ativado apenas no FireStick. No Windows, mantenha o build em main.go, web/app.js e nas revisões de recursos de web/index.html e web/master.js. O instalador e os quatro ZIPs usam os mesmos executáveis por arquitetura e compatibilidade. O iPhone preserva a busca original e acompanha a versão de distribuição, inclusive no widget.
 
 O site (`docs/index.html`, `guia.html`, `termos.html` e `idioma.js`) apresenta compartilhamento, dados da sincronização e atualização sobre a versão anterior em 24 idiomas. O QR de vínculo continua necessário no primeiro uso ou quando o aplicativo o solicitar. Editar uma lista não exige repetir o vínculo Vitalício v2. O arquivo `docs/version.json` mantém as quatro plataformas de produção opcionais e conserva `androidTest` separado. A alternativa `estavel/7.2.1` tem manifesto próprio.
 

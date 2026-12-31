@@ -2,7 +2,7 @@
 
 **Site:** https://lume-music-enq.pages.dev/ (espelho: https://drill23.github.io/lume-music/)
 
-**Downloads (v8.1.0 · Build 83)** · [iPhone 8.1.0 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.1.0/Lume-Music-iPhone.ipa) · [Android 8.1.0 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.1.0/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.1.0 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.1.0/Lume-Music-FireStick.apk) · [Windows 8.1.0 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.1.0/Lume-Music-Windows-Instalador.exe)
+**Downloads (v8.1.1 · Build 84)** · [iPhone 8.1.1 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.1.1/Lume-Music-iPhone.ipa) · [Android 8.1.1 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.1.1/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.1.1 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.1.1/Lume-Music-FireStick.apk) · [Windows 8.1.1 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.1.1/Lume-Music-Windows-Instalador.exe)
 
 Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass), **Android e Fire Stick / Android TV** (Kotlin + Jetpack Compose + Media3, pasta `android/`) e **Windows** (Go + WebView2, pasta `windows/`), com 10 Palcos interativos, DSP real, importação ilimitada de playlists e sincronia bidirecional Lume Link.
 
@@ -18,6 +18,12 @@ Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass
 - **[`REGRAS-RECOMENDACAO.md`](./REGRAS-RECOMENDACAO.md)** — As 6 regras permanentes de fila "A seguir", separação de sub-ritmos e firewall de gênero/anime.
 
 ---
+
+## Novidades da versão 8.1.1 (Build 84)
+
+- **Busca na TV e no Fire Stick.** Digite o nome do artista, desça até os filtros, escolha **Álbuns** e aperte **OK**. Ao voltar de uma coleção, você encontra a mesma busca.
+- **Windows.** Use o mouse ou as setas para escolher **Tudo**, **Músicas**, **Artistas**, **Álbuns**, **Playlists** ou **Letras**. Ctrl + direita e Ctrl + esquerda continuam passando para a próxima faixa e voltando à anterior.
+- **Celular.** Os filtros do Android e da TV usam as mesmas consultas. O iPhone mantém os filtros que já oferecia. Instale por cima da versão anterior para preservar sua biblioteca.
 
 ## Novidades da versão 8.1.0 (Build 83)
 
