@@ -210,7 +210,10 @@ window.langReady.then(()=>{
 
     const createOrder = async (email) => {
       const device = deviceId();
-      const r = await post('/api/purchase/create', { device, platform: 'web', app: 'site', method: 'pix', email });
+      // Atribuição somente pelo link desta página, sem cookies ou herança em compras diretas.
+      const refs = window.location ? new URLSearchParams(window.location.search).getAll('ref') : [];
+      const ref = refs.length === 1 && /^[a-f0-9]{24}$/.test(refs[0]) ? refs[0] : undefined;
+      const r = await post('/api/purchase/create', { device, platform: 'web', app: 'site', method: 'pix', email, ref });
       if (!r.pix?.automatic || !r.pix.copiaECola) throw new NetErr('purchase_disabled');
       order = {
         orderId: r.orderId, device, status: r.status || 'pending', poll: r.pollSeconds || 5,

@@ -250,6 +250,14 @@ As playlists usam a edição mais recente por ID e lápides de exclusão. Curtid
 
 ## 9. Controle de Acesso, Teste Grátis, Pix (Mercado Pago), Stripe, PIN e Transferência
 
+### Divulgadores — painel v47 e checkout de 31/12/2026
+
+- `docs/acesso.js` só transmite `ref` para um novo Pix web quando existe um único identificador válido na URL atual. Sem cookies de atribuição. A visita pelo link seguida de compra independente no aplicativo continua direta.
+- `worker/compras.js` resolve o identificador ativo no próprio INSERT. Pedidos já existentes conservam o preço e a atribuição original. Referência ausente, inválida, desconhecida ou pausada gera venda direta. A pausa vale para novas compras.
+- `worker/partners.js` implementa `/api/admin/partners` sob a autenticação do painel. POST cadastra nome único preservando a grafia e normalizando espaços, caixa e diacríticos para comparação. Permite pausar ou reativar. GET consulta o mês de `paid_at` em Brasília (UTC−03), com detalhamento por referência em páginas de 50. A aba em `worker/index.js` atualiza os totais a cada 30 segundos enquanto visível.
+- A consulta conta cada pedido Pix pago com ID do Mercado Pago e estado `approved/accredited` uma vez. O valor recebido, quando conhecido, precisa cobrir o total original. A aprovação manual de um Pix insuficiente recebe `pix_manual`. Se há código associado, precisa estar presente e ativo. Revogar retira a venda do mês original, reativar restaura a venda elegível e apagar um código revogado não restaura a comissão. Cada comissão usa 30% do valor bruto do pedido, arredondado ao centavo. O saldo do dono é anterior às taxas. O relatório inclui Pix automáticos diretos, exclui Stripe e liberações manuais e reflete estornos identificados no mês original. Repasse e controle de quitação ficam com o administrador.
+- `0014_referral_partners.sql` adiciona `referral_partners`, `purchases.partner_ref` anulável e índices. Backup restaurado e validado antes da migração. A versão 46 aplicou a 0014 com a interface anterior. A versão 47 publicou a aba Divulgadores após conferir as estruturas. O Worker definitivo não contém a função temporária de cópia. Preserve a origem nas vendas antigas e o histórico em qualquer reversão.
+
 ### E-mail do Pix no Android em 8.1.0
 
 Na revisão 2, `CloseRow` fica em um cabeçalho fixo de `InputDialog`, antes do conteúdo rolável. `RevealCodeDialog`, `CodeEntryDialog`, `RestoreDialog` e `EmailRecoveryDialog` usam a mesma janela isolada. Na tela de playlist, `LibraryScreens.kt` separa os botões de compartilhar e excluir por 8 dp.
@@ -272,6 +280,13 @@ Na revisão 2, `CloseRow` fica em um cabeçalho fixo de `InputDialog`, antes do 
 ---
 
 ## 10. Descoberta, Paradas (18 Países), Rádio Mundial, Podcasts, ListenBrainz, Widget e i18n (24 Idiomas)
+
+### Busca por categoria — proposta local em auditoria de 31/12/2026, sem implantação
+
+- A referência é `App/SearchView.swift`. Android celular e TV compartilham `searchScopes` e `CatalogSearch` com Tudo, Músicas, Artistas, Álbuns, Playlists e Letras. Cada fonte publica separadamente. A falha de uma fonte preserva as demais.
+- `TvSearchState` preserva consulta, filtro e resultados ao abrir detalhes. Foco e seleção são distintos. O controle navega entre campo, pílulas e grade. OK ativa o filtro. A abertura de uma coleção remota não a salva na biblioteca. Ao voltar durante a carga, `CatalogResults.finished` mantém as seções concluídas, inclusive vazias, e só as pendentes voltam a ser consultadas. Mudar termo ou filtro reinicia o estado. As solicitações de foco da busca toleram a remoção do componente.
+- No Windows a rota de busca mantém termo e categoria. `/api/catalog` consulta artistas, álbuns, playlists e letras e `/api/catalog/tracks` recebe tipo permitido e ID numérico. Ambas as rotas aceitam apenas GET com Host de loopback 127.0.0.1 e porta, com consulta de até 200 caracteres. A prévia usa o cliente HTTP do app e preserva páginas recebidas até o limite de 500 entradas. A importação permanece separada. Focar o termo preenchido não dispara pesquisa. Recentes mantêm o filtro, e setas e Espaço nos resultados não controlam o player. Músicas mantém o serviço anterior. A interface cancela pesquisas superadas, oferece teclado e mouse e usa traduções geradas para os 24 idiomas.
+- A consulta temporária não é preferência compartilhável. Não há novo dado de conta para sincronizar. Ações existentes de biblioteca e fila seguem por seus próprios fluxos.
 
 ### Como funciona hoje
 - **Explorar & Paradas**: `ChartsService`, `CatalogExplorerService`, `RegionService` (18 países, 20 gêneros), `windows/explore.go`.
