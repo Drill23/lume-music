@@ -15,6 +15,7 @@ local={k:re.findall(r'\("([^"]+)", "([^"]+)"\)',block) for k,block in re.findall
 assert len(local)>30
 codes=[line.split()[0].lower() for line in (root/'scripts/countries.txt').read_text().splitlines() if line]
 keys=set('Explorar|Gêneros|Do seu país|Idioma|País da música|Automático|Global|Top 50 Global|Top 50 · {0}|Paradas|Ver tudo|Carregando…|Escolha um gênero ou um clima|Climas e momentos|Manhã Leve|Foco|Treino|Estrada & Viagem|Festa & Balada|Relaxar & Chill|Romântica|Madrugada|Top 50|Parada indisponível|Mais tocadas em {0}|Todos|Inéditas · {0}|Músicas que ainda não tocaram na sua conta|Atualizar|Sem músicas por aqui|Tentar de novo|Tocar|Aleatório|Início|Para você|Buscar|Biblioteca|Rádios Ao Vivo|Podcasts|Baixadas|Replay|Música|Álbum|Ajustes|Artistas|Climas|Sucessos do estilo|{0} músicas|Principais artistas|Artista|Top {0}|Mais tocadas|Músicas|Em Alta'.split('|'))
+keys.update('Tudo|Álbuns|Playlists|Letras|Melhor resultado|Trechos de letras|Nada encontrado|Não foi possível carregar as faixas|Playlist|Busca|Digite algumas palavras exatas de um verso da música.|Não achamos resultados para “{0}”. Confira a grafia ou tente outro termo.'.split('|'))
 for pair in labels.values():keys.update(pair)
 allLang={}
 for item in languages[1:]:

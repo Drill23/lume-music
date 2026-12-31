@@ -1,8 +1,8 @@
-// Lume Music · Computador 8.1.0 — interface "Prisma" (Claude), motor HyperCore (Gemini)
+// Lume Music · Computador 8.1.1 — interface "Prisma" (Claude), motor HyperCore (Gemini)
 'use strict';
 
-const APP_VERSION = '8.1.0';
-const APP_BUILD = 83;
+const APP_VERSION = '8.1.1';
+const APP_BUILD = 84;
 const tr = (...args) => LocaleUI.tr(...args);
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -28,11 +28,11 @@ function normText(s) {
     .replace(/[^\p{L}\p{N}\p{M}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 const fpOf = (t) => normText(t.title) + '|' + normText(mainArtist(t.artist));
-async function getJSON(url, fallback) {
+async function getJSON(url, fallback, signal) {
   if (['/api/search?', '/api/dna?', '/api/podcasts?'].some(prefix=>url.startsWith(prefix))) {
     url += '&country='+LocaleUI.country+'&lang='+LocaleUI.code;
   }
-  try { const r = await fetch(url); if (!r.ok) throw 0; return await r.json(); } catch (_) { return fallback; }
+  try { const r = await fetch(url, {signal}); if (!r.ok) throw 0; return await r.json(); } catch (_) { return fallback; }
 }
 const shuffleArr = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 // Capa reserva (gradiente prisma com nota) para qualquer imagem que falhar
@@ -1056,7 +1056,7 @@ function go(v, p = {}, replace = false) {
 }
 function back() { if (H.i > 0) { H.stack[H.i].y = $('#scroller').scrollTop; H.i--; render(false); } }
 function fwd() { if (H.i < H.stack.length - 1) { H.stack[H.i].y = $('#scroller').scrollTop; H.i++; render(false); } }
-const NAV_OF = { genre: 'explore', chart: 'explore', mix: 'explore', playlist: 'library', album: 'library', artist: 'search', podcast: 'podcasts' };
+const NAV_OF = { catalog: 'search', genre: 'explore', chart: 'explore', mix: 'explore', playlist: 'library', album: 'library', artist: 'search', podcast: 'podcasts' };
 async function render(fresh = true) {
   const r = route(), tok = ++renderTok;
   clearTimeout(discoveryTimer);
@@ -1070,7 +1070,7 @@ async function render(fresh = true) {
   $$('.nav-item').forEach(b => b.classList.toggle('on', b.dataset.view === navV));
   moveNavIndicator();
   $$('.pl-link').forEach(b => b.classList.toggle('on', r.v === 'playlist' && b.dataset.pl === r.p.id));
-  if (r.v !== 'search' && document.activeElement !== $('#searchInput')) $('#searchInput').value = r.v === 'search' ? (r.p.q || '') : $('#searchInput').value;
+  renderSearchFilters(r);
   for (const k in LISTS) delete LISTS[k];
   view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter');
   const fn = VIEWS[r.v] || VIEWS.home;
@@ -1120,7 +1120,7 @@ function artistArt(name) {
   return t ? t.artworkURL : '';
 }
 function secHead(title, sub, link) {
-  return `<div class="sec-head"><div style="min-width:0"><h2 class="sec-title">${esc(title)}</h2>${sub ? `<div class="sec-sub">${esc(sub)}</div>` : ''}</div>${link ? `<button class="sec-link" data-go='${esc(JSON.stringify(link))}'>Ver tudo</button>` : ''}</div>`;
+  return `<div class="sec-head"><div style="min-width:0"><h2 class="sec-title">${esc(title)}</h2>${sub ? `<div class="sec-sub">${esc(sub)}</div>` : ''}</div>${link ? `<button class="sec-link" data-go='${esc(JSON.stringify(link))}'>${esc(tr('Ver tudo'))}</button>` : ''}</div>`;
 }
 document.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (!g) return; try { const l = JSON.parse(g.dataset.go); go(l[0], l[1] || {}); } catch (_) {} });
 
@@ -1192,11 +1192,11 @@ VIEWS.home = async (el, p, c) => {
 };
 
 function renderArtistCards(el, names, arts = {}) {
-  const items = [...new Map(names.map(n=>[artistKey(n)||n,n])).values()].map(n => ({ id: 'art_' + n, title: n, artist: 'Artista', artworkURL: customArt("artist:"+artistKey(n)) || arts[n] || artistArt(n) || ART_PHOTO[n] || '' }));
+  const items = [...new Map(names.map(n=>[artistKey(n)||n,n])).values()].map(n => ({ id: 'art_' + n, title: n, artist: tr('Artista'), artworkURL: customArt("artist:"+artistKey(n)) || arts[n] || artistArt(n) || ART_PHOTO[n] || '' }));
   const key = 'L' + (++listSeq);
   LISTS[key] = { tracks: items, ctx: '', o: { onClick: (t) => go('artist', { name: t.title }) } };
   el.dataset.list = key;
-  el.innerHTML = items.map((t, i) => `<button class="card" data-i="${i}"><div class="card-art round">${t.artworkURL ? `<img loading="lazy" src="${esc(hiRes(t.artworkURL))}" alt="">` : `<div style="width:100%;height:100%;display:grid;place-items:center;background:var(--prism);color:var(--on-prism);font:700 42px var(--font-d)">${esc(t.title.charAt(0).toUpperCase())}</div>`}</div><div class="card-title" style="text-align:center">${esc(t.title)}</div><div class="card-sub" style="text-align:center">Artista</div></button>`).join('');
+  el.innerHTML = items.map((t, i) => `<button class="card" data-i="${i}"><div class="card-art round">${t.artworkURL ? `<img loading="lazy" src="${esc(hiRes(t.artworkURL))}" alt="">` : `<div style="width:100%;height:100%;display:grid;place-items:center;background:var(--prism);color:var(--on-prism);font:700 42px var(--font-d)">${esc(t.title.charAt(0).toUpperCase())}</div>`}</div><div class="card-title" style="text-align:center">${esc(t.title)}</div><div class="card-sub" style="text-align:center">${esc(t.artist)}</div></button>`).join('');
   items.forEach((t, i) => {
     if (!t.artworkURL) { fillArtistPhoto(el, i, t.title); return; }
     const img = el.querySelector(`.card[data-i="${i}"] img`);
@@ -1375,6 +1375,135 @@ VIEWS.mix = async (el, p, c) => {
   bindPlayBtns(t, m.title);
 };
 
+const searchScopes = [
+  ['all','Tudo'], ['songs','Músicas'], ['artists','Artistas'],
+  ['albums','Álbuns'], ['playlists','Playlists'], ['lyrics','Letras']
+];
+let searchTimer, catalogRequest;
+function submitSearch(scope) {
+  const q = $('#searchInput').value.trim();
+  const here = route().v === 'search';
+  go('search', {q, scope: scope || (here && route().p.scope) || 'all'}, here);
+}
+
+function renderSearchFilters(r) {
+  clearTimeout(searchTimer);
+  if (catalogRequest) { catalogRequest.abort(); catalogRequest = null; }
+  const bar = $('#searchFilters');
+  bar.classList.toggle('hidden', r.v !== 'search');
+  if (r.v !== 'search') return;
+  const input = $('#searchInput');
+  if (input.value.trim() !== (r.p.q || '')) input.value = r.p.q || '';
+  const scope = r.p.scope || 'all';
+  const focused = bar.contains(document.activeElement);
+  bar.setAttribute('aria-label', tr('Busca'));
+  bar.innerHTML = searchScopes.map(([id,label]) =>
+    `<button class="chip${scope === id ? ' on' : ''}" data-scope="${id}" aria-pressed="${scope === id}">${esc(tr(label))}</button>`).join('');
+  const buttons = $$('[data-scope]', bar);
+  buttons.forEach((button, i) => {
+    button.onclick = () => submitSearch(button.dataset.scope);
+    button.onkeydown = e => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === ' ') { e.stopPropagation(); return; }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault(); e.stopPropagation();
+        $('#view [data-results]:not(.hidden) :is(#topRes,.card,.trow), #view [data-rq], #view [data-g]')?.focus();
+        return;
+      }
+      const step = LocaleUI.code === 'ar' ? -1 : 1;
+      const next = {ArrowLeft:i-step, ArrowRight:i+step, Home:0, End:buttons.length-1}[e.key];
+      if (next == null && e.key !== 'ArrowUp') return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.key === 'ArrowUp') input.focus();
+      else buttons[(next + buttons.length) % buttons.length].focus();
+    };
+  });
+  bar.dir = LocaleUI.code === 'ar' ? 'rtl' : 'ltr';
+  if (focused) $('.on', bar).focus();
+}
+
+function enableTrackKeys(container) {
+  $$('.trow', container).forEach(row => {
+    row.tabIndex = 0;
+    row.onkeydown = e => {
+      // Os botões internos de curtir e mais opções mantêm a ativação nativa.
+      if (e.target !== row || !['Enter', ' '].includes(e.key)) return;
+      e.preventDefault(); e.stopPropagation();
+      if (!e.repeat) row.click();
+    };
+  });
+}
+
+// As setas navegam na busca e na coleção sem acionar volume ou avanço do player.
+function moveSearchFocus(target, key) {
+  const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
+  const rtl = LocaleUI.code === 'ar';
+  const step = horizontal ? ((key === 'ArrowRight') !== rtl ? 1 : -1) : (key === 'ArrowDown' ? 1 : -1);
+  const row = target.closest('.trow');
+  if (horizontal && row) {
+    const actions = [row, ...$$('button', row)];
+    actions[actions.indexOf(target) + step]?.focus();
+    return;
+  }
+  const current = row || target;
+  const group = current.closest('.grid,.shelf,.coll-actions,.chips,.genre-grid');
+  if (horizontal) {
+    if (group) {
+      const buttons = $$('button', group);
+      buttons[buttons.indexOf(current) + step]?.focus();
+    }
+    return;
+  }
+  const items = $$('#view :is(.trow,.card,#topRes,#catalogMore:not(.hidden),[data-rq],[data-g])');
+  const i = items.indexOf(current);
+  const controls = $('#collPlay') || $('#searchFilters .on');
+  if (i < 0) {
+    (step < 0 ? controls : items[0])?.focus();
+    return;
+  }
+  let next = i + step;
+  if (group && group.matches('.grid,.genre-grid,.shelf,.chips')) {
+    const buttons = $$('button', group);
+    const columns = group.matches('.grid,.genre-grid')
+      ? getComputedStyle(group).gridTemplateColumns.split(' ').length : buttons.length;
+    const j = buttons.indexOf(current);
+    if (j + step * columns < 0) next = i - j - 1;
+    else if (j + step * columns >= buttons.length) next = i - j + buttons.length;
+    else next = i + step * columns;
+  }
+  (next < 0 ? controls : items[next])?.focus();
+}
+
+function searchSection(el, kind, rows, q, all) {
+  const title = tr(searchScopes.find(([id]) => id === kind)[1]);
+  const ctx = tr('Busca') + ': ' + q;
+  if (kind === 'songs') {
+    if (!all) { el.innerHTML = secHead(title) + trackList(rows, ctx, {single:true}); return; }
+    const top = rows[0];
+    el.innerHTML = `<div class="search-top">
+      <div style="min-width:0">${secHead(tr('Melhor resultado'))}<button class="top-result" id="topRes"><img src="${esc(hiRes(top.artworkURL))}" alt=""><div class="tr-big">${esc(top.title)}</div><div class="tr-small">${esc(top.artist)}${top.album ? ' · ' + esc(top.album) : ''}</div><span class="card-play">${ic('play')}</span></button></div>
+      <div style="min-width:0">${secHead(title,null,rows.length > 5 ? ['search',{q,scope:kind}] : null)}${trackList(rows.slice(0, 5), ctx, { compact:true, head:false, single:true })}</div>
+    </div>`;
+    $('#topRes').onclick = () => playOne(top, ctx);
+    return;
+  }
+  if (kind === 'lyrics') {
+    const hits = all ? rows.slice(0,3) : rows;
+    el.innerHTML = secHead(tr('Trechos de letras'),null,rows.length > hits.length ? ['search',{q,scope:kind}] : null)
+      + trackList(hits.map(h => h.track), ctx, {single:true, reasons:hits.map(h => h.snippet)});
+    return;
+  }
+  if (kind === 'artists') {
+    el.innerHTML = secHead(title) + `<div class="${all ? 'shelf' : 'grid'}" id="sArtists"></div>`;
+    renderArtistCards($('#sArtists'), rows.map(a => a.title), Object.fromEntries(rows.map(a => [a.title,a.artworkURL])));
+    return;
+  }
+  el.innerHTML = secHead(title) + cards(rows, title, {
+    grid: !all, sub: t => [t.artist, t.count && tr('{0} músicas',t.count)].filter(Boolean).join(' · '),
+    onClick: item => go('catalog', {scope:kind, item})
+  });
+}
+
 const recentQ = () => LS.get('recentSearches', []);
 VIEWS.search = async (el, p, c) => {
   const q = String(p.q || '').trim();
@@ -1383,27 +1512,61 @@ VIEWS.search = async (el, p, c) => {
     el.innerHTML = `<div class="page-head"><div><h1 class="page-title">Buscar</h1><div class="page-sub">Digite no campo lá em cima: música, artista ou álbum</div></div></div>
       ${rq.length ? `<section class="section"><div class="sec-head"><h2 class="sec-title">Buscas recentes</h2><button class="sec-link" id="clrRecent">Limpar</button></div><div class="chips">${rq.map(x => `<button class="chip" data-rq="${esc(x)}">${ic('search')}${esc(x)}</button>`).join('')}</div></section>` : ''}
       <section class="section">${secHead('Navegue por gênero')}<div class="genre-grid">${GENRES.map(g => `<button class="genre" style="--g:${g.g}" data-g="${g.id}"><div class="genre-name">${esc(g.title)}</div><div class="genre-sub">${esc(g.sub)}</div></button>`).join('')}</div></section>`;
-    $$('[data-rq]').forEach(b => b.onclick = () => { $('#searchInput').value = b.dataset.rq; go('search', { q: b.dataset.rq }, true); });
+    $$('[data-rq]').forEach(b => b.onclick = () => { $('#searchInput').value = b.dataset.rq; submitSearch(); });
     $$('[data-g]').forEach(b => b.onclick = () => go('genre', { id: b.dataset.g }));
     if ($('#clrRecent')) $('#clrRecent').onclick = () => { LS.set('recentSearches', []); render(false); };
     return;
   }
-  el.innerHTML = `<div class="page-head"><div style="min-width:0"><h1 class="page-title">Resultados para “${esc(q)}”</h1></div></div><div class="search-top"><div class="sk" style="min-height:236px;border-radius:22px"></div><div>${skelRows(4)}</div></div>`;
-  const res = await getJSON('/api/search?q=' + encodeURIComponent(q), []);
-  if (!c.alive()) return;
+  const scope = p.scope || 'all';
+  const all = scope === 'all';
+  const kinds = searchScopes.slice(1).map(([id]) => id).filter(id => all || id === scope);
+  const request = catalogRequest = new AbortController();
   LS.set('recentSearches', [q].concat(recentQ().filter(x => x.toLowerCase() !== q.toLowerCase())).slice(0, 10));
-  if (!res || !res.length) { el.innerHTML = `<div class="page-head"><div><h1 class="page-title">Resultados para “${esc(q)}”</h1></div></div><div class="empty"><strong>Nada encontrado</strong>Confira a grafia ou tente o nome do artista.</div>`; return; }
-  const top = res[0];
-  const artists = [], arts = {}; res.forEach(t => { const a = mainArtist(t.artist); if (a && artists.indexOf(a) < 0) { artists.push(a); arts[a] = t.artworkURL; } });
-  el.innerHTML = `<div class="page-head"><div style="min-width:0"><h1 class="page-title">Resultados para “${esc(q)}”</h1><div class="page-sub">${res.length} músicas encontradas</div></div></div>
-    <div class="search-top">
-      <div style="min-width:0">${secHead('Melhor resultado')}<button class="top-result" id="topRes"><img src="${esc(hiRes(top.artworkURL))}" alt=""><div class="tr-big">${esc(top.title)}</div><div class="tr-small">${esc(top.artist)}${top.album ? ' · ' + esc(top.album) : ''}</div><span class="card-play">${ic('play')}</span></button></div>
-      <div style="min-width:0">${secHead('Músicas')}${trackList(res.slice(0, 5), 'Busca: ' + q, { compact: true, head: false })}</div>
-    </div>
-    ${artists.length ? `<section class="section">${secHead('Artistas')}<div class="shelf" id="sArtists"></div></section>` : ''}
-    ${res.length > 5 ? `<section class="section">${secHead('Todas as músicas')}${trackList(res, 'Busca: ' + q)}</section>` : ''}`;
-  $('#topRes').onclick = () => playOne(res[0], 'Busca: ' + q);
-  if ($('#sArtists')) renderArtistCards($('#sArtists'), artists.slice(0, 12), arts);
+  el.innerHTML = `<div class="page-head"><div style="min-width:0"><h1 class="page-title">${esc(q)}</h1></div></div>`
+    + kinds.map(kind => `<section class="section hidden" data-results="${kind}"></section>`).join('')
+    + `<div id="searchStatus" role="status">${skelRows(3)}</div>`;
+  let any = false;
+  await Promise.all(kinds.map(async kind => {
+    const path = kind === 'songs' ? '/api/search?q=' : '/api/catalog?scope=' + kind + '&q=';
+    let rows = await getJSON(path + encodeURIComponent(q), [], request.signal);
+    if (!c.alive() || request.signal.aborted || !Array.isArray(rows)) return;
+    if (kind === 'songs') rows = rows.filter(t => !blockedSong(t));
+    if (kind === 'lyrics') rows = rows.filter(h => h.track && !blockedSong(h.track));
+    if (!rows.length) return;
+    const section = $(`[data-results="${kind}"]`, el);
+    searchSection(section, kind, rows, q, all);
+    enableTrackKeys(section);
+    section.classList.remove('hidden');
+    any = true;
+  }));
+  if (!c.alive() || request.signal.aborted) return;
+  const status = $('#searchStatus');
+  if (any) status.remove();
+  else status.innerHTML = `<div class="empty"><strong>${esc(tr('Nada encontrado'))}</strong>${esc(scope === 'lyrics'
+    ? tr('Digite algumas palavras exatas de um verso da música.') : tr('Não achamos resultados para “{0}”. Confira a grafia ou tente outro termo.',q))}</div>`;
+};
+
+// Uma coleção do catálogo abre pela identidade remota, sem adicioná-la à biblioteca.
+VIEWS.catalog = async (el, {scope, item}, c) => {
+  const request = catalogRequest = new AbortController();
+  const kicker = tr(scope === 'albums' ? 'Álbum' : 'Playlist');
+  el.innerHTML = collHeader({kicker, title:item.title, meta:item.artist, art:item.artworkURL, actions:playBtns()})
+    + `<div id="catalogList">${skelRows(5)}</div><button id="catalogMore" class="btn btn-ghost hidden">${esc(tr('Ver tudo'))}</button>`;
+  const tracks = await getJSON('/api/catalog/tracks?scope=' + scope + '&id=' + encodeURIComponent(item.id), [], request.signal);
+  if (!c.alive() || request.signal.aborted) return;
+  const list = $('#catalogList'), more = $('#catalogMore');
+  const show = count => {
+    list.innerHTML = trackList(tracks.slice(0,count),item.title,{playQueue:tracks, emptyTitle:tr('Não foi possível carregar as faixas')});
+    enableTrackKeys(list);
+    more.classList.toggle('hidden', count >= tracks.length);
+    more.onclick = () => {
+      show(count + 300);
+      $('.trow[data-i="' + count + '"]', list)?.focus();
+    };
+  };
+  show(300);
+  if (tracks.length) bindPlayBtns(tracks, item.title);
+  else $('.coll-actions',el).classList.add('hidden');
 };
 
 VIEWS.library = async (el, p) => {
@@ -2515,7 +2678,12 @@ function connectSSE() {
 // ---------------------------------------------------------------- Teclado
 window.addEventListener('keydown', (e) => {
   const typing = e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT';
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#searchInput').focus(); $('#searchInput').select(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    if (document.body.classList.contains('gated')) return;
+    $('#searchInput').focus(); $('#searchInput').select();
+    return;
+  }
   if (e.key === 'Escape') {
     if (!$('#ctx').classList.contains('hidden')) return closeMenu();
     if (!$('#dlg').classList.contains('hidden')) return;
@@ -2529,6 +2697,13 @@ window.addEventListener('keydown', (e) => {
   if (typing || document.body.classList.contains('gated')) return;
   if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); return back(); }
   if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); return fwd(); }
+  if (e.defaultPrevented || e.target.isContentEditable) return;
+  if (e.code === 'Space' && e.target.closest?.('button,a,[role="button"],[tabindex="0"]')) return;
+  if (e.key.startsWith('Arrow') && !e.ctrlKey && !e.metaKey && e.target.closest?.('#view') && ['search','catalog'].includes(route().v)) {
+    e.preventDefault();
+    moveSearchFocus(e.target, e.key);
+    return;
+  }
   const d = activeDeck();
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
   else if (e.ctrlKey && e.key === 'ArrowRight') { e.preventDefault(); next(); }
@@ -2570,10 +2745,22 @@ async function boot() {
   if ($('#navPalcos')) $('#navPalcos').onclick = openPalcos;
   $('#btnBack').onclick = back; $('#btnFwd').onclick = fwd;
   const si = $('#searchInput');
-  const doSearch = debounce(() => { const q = si.value.trim(); if (route().v === 'search') go('search', { q }, true); else if (q) go('search', { q }); }, 380);
-  si.addEventListener('input', doSearch);
-  si.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const q = si.value.trim(); route().v === 'search' ? go('search', { q }, true) : go('search', { q }); } });
-  si.addEventListener('focus', () => { if (route().v !== 'search' && !si.value.trim()) go('search', {}); });
+  si.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    if (catalogRequest) catalogRequest.abort();
+    if (!si.value.trim()) { submitSearch('all'); return; }
+    searchTimer = setTimeout(() => submitSearch(), 380);
+  });
+  si.addEventListener('keydown', e => {
+    if (e.isComposing) return;
+    if (e.key === 'Enter') { e.preventDefault(); submitSearch(); }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (route().v !== 'search' || route().p.q !== si.value.trim()) submitSearch();
+      $('#searchFilters .on').focus();
+    }
+  });
+  si.addEventListener('focus', () => { if (!si.value.trim() && route().v !== 'search' && !document.body.classList.contains('gated')) submitSearch('all'); });
   $('#btnTheme').onclick = () => { const p = S.acc.preferences; p.theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; applyTheme(); persist(); if (route().v === 'settings') render(false); };
   $('#btnSettings').onclick = () => go('settings'); $('#profileCard').onclick = () => go('settings');
   $('#btnNewPlaylistSide').onclick = async () => { const pl = await createPlaylist(); if (pl) go('playlist', { id: pl.id }); };

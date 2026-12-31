@@ -42,8 +42,8 @@ var webFS embed.FS
 var embeddedCACerts []byte
 
 const (
-	appVersion            = "8.1.0"
-	appBuild              = 83
+	appVersion            = "8.1.1"
+	appBuild              = 84
 	panelAPIBase          = "https://lume-music-painel.adriano-s-almeida.chatgpt.site"
 	streamConfigBuiltDate = "2026-12-09T00:00:00Z"
 )
@@ -1584,6 +1584,8 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		http.Error(w, "Method not allowed", 405)
 	})
 
+	mux.HandleFunc("/api/catalog", a.catalogSearch)
+	mux.HandleFunc("/api/catalog/tracks", a.catalogTracks)
 	mux.HandleFunc("/api/search", func(w http.ResponseWriter, r *http.Request) {
 		q := strings.TrimSpace(r.URL.Query().Get("q"))
 		if q == "" {
@@ -1595,9 +1597,9 @@ func (a *App) registerAppRoutes(mux *http.ServeMux) {
 		if r.URL.Query().Get("explore") == "1" {
 			limit = 80
 		}
-		ytm := a.searchRegional(q, limit, country, lang)
+		ytm := a.searchRegionalContext(r.Context(), q, limit, country, lang)
 		if len(ytm) < 8 {
-			it := a.searchITunes(q, limit, country)
+			it := a.searchITunesContext(r.Context(), q, limit, country)
 			seen := map[string]bool{}
 			for _, t := range ytm {
 				seen[trackFingerprint(t.Title, t.Artist)] = true

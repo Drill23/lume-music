@@ -225,6 +225,15 @@ internal fun TvPlaylistPage(id: String, nav: TvNav) {
 }
 
 @Composable
+internal fun TvCatalogPlaylistPage(playlist: com.adriano.lumemusic.data.RemotePlaylist, nav: TvNav) {
+    val (tracks, loading) = rememberTracks(playlist.id) {
+        com.adriano.lumemusic.engine.CatalogExplorerService.playlistTracks(playlist.deezerId)
+    }
+    TvTrackListPage(playlist.title, playlist.subtitle, playlist.artworkURL, "music.note.list", null,
+        tracks, loading, playlist.title, nav, L("Não foi possível carregar as faixas"))
+}
+
+@Composable
 internal fun TvAlbumPage(album: AlbumShowcase, nav: TvNav) {
     val (tracks, loading) = rememberTracks(album.id, album.tracks) {
         DiscoveryService.albumTracks(album).ifEmpty { MusicEngine.fetchAlbumTracks(album.title, album.artist, album.artworkURL) }

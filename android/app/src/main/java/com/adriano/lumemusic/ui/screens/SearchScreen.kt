@@ -46,18 +46,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.adriano.lumemusic.audio.AudioPlayer
-import com.adriano.lumemusic.data.AlbumShowcase
+import com.adriano.lumemusic.data.Track
 import com.adriano.lumemusic.data.ArtistInfo
-import com.adriano.lumemusic.data.ArtworkStore
-import kotlinx.coroutines.launch
 import com.adriano.lumemusic.data.ChartCountry
 import com.adriano.lumemusic.data.LibraryStore
 import com.adriano.lumemusic.data.LyricSearchHit
 import com.adriano.lumemusic.data.MoodCategory
 import com.adriano.lumemusic.data.MusicGenre
 import com.adriano.lumemusic.data.RemotePlaylist
-import com.adriano.lumemusic.data.Track
-import com.adriano.lumemusic.engine.MusicEngine
 import com.adriano.lumemusic.engine.SearchService
 import com.adriano.lumemusic.ui.AlbumTile
 import com.adriano.lumemusic.ui.AppModel
@@ -78,8 +74,6 @@ import com.adriano.lumemusic.ui.glass
 import com.adriano.lumemusic.ui.pressable
 import com.adriano.lumemusic.ui.theme.Theme
 import com.adriano.lumemusic.ui.theme.sf
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -95,13 +89,7 @@ import com.adriano.lumemusic.platform.Haptics
 import com.adriano.lumemusic.ui.ArtistAvatar
 import com.adriano.lumemusic.ui.WrapRow
 
-private val scopes = listOf(N("Tudo"), N("Músicas"), N("Artistas"), N("Álbuns"), N("Playlists"), N("Letras"))
 private val browseTabs = listOf(N("Gêneros"), N("Climas"), N("Países"), N("Décadas"))
-
-private data class Results(
-    val songs: List<Track> = emptyList(), val artists: List<ArtistInfo> = emptyList(), val albums: List<AlbumShowcase> = emptyList(),
-    val playlists: List<RemotePlaylist> = emptyList(), val lyrics: List<LyricSearchHit> = emptyList(),
-)
 
 @Composable
 fun SearchScreen(bottomInset: Dp) {
@@ -109,7 +97,7 @@ fun SearchScreen(bottomInset: Dp) {
     var submitted by remember { mutableStateOf("") }
     var scope by remember { mutableStateOf("Tudo") }
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
-    var results by remember { mutableStateOf<Results?>(null) }
+    var results by remember { mutableStateOf<CatalogResults?>(null) }
     var loading by remember { mutableStateOf(false) }
     var searchNonce by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var browse by remember { mutableStateOf("Gêneros") }
@@ -135,37 +123,7 @@ fun SearchScreen(bottomInset: Dp) {
         if (q.isBlank()) { loading = false; return@LaunchedEffect }
         loading = true
         results = null
-        var acc = Results(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
-        // A busca anterior é cancelada automaticamente quando `submitted`/`scope` mudam; cada etapa é isolada
-        // (uma fonte fora do ar não derruba as outras nem o app).
-        try {
-            coroutineScope {
-                if (scope in listOf("Tudo", "Músicas")) launch {
-                    val found = safely(emptyList<Track>()) { MusicEngine.searchSongs(q, 25) }
-                    acc = acc.copy(songs = found); results = acc
-                }
-                if (scope in listOf("Tudo", "Artistas")) launch {
-                    val found = safely(emptyList<ArtistInfo>()) { SearchService.artists(q) }
-                    safely(Unit) { ArtworkStore.register(found) }
-                    acc = acc.copy(artists = found); results = acc
-                }
-                if (scope in listOf("Tudo", "Álbuns")) launch {
-                    val found = safely(emptyList<AlbumShowcase>()) { SearchService.albums(q) }
-                    acc = acc.copy(albums = found); results = acc
-                }
-                if (scope in listOf("Tudo", "Playlists")) launch {
-                    val found = safely(emptyList<RemotePlaylist>()) { SearchService.playlists(q) }
-                    acc = acc.copy(playlists = found); results = acc
-                }
-                if (scope in listOf("Tudo", "Letras")) launch {
-                    val found = safely(emptyList<LyricSearchHit>()) { SearchService.searchByLyrics(q) }
-                    acc = acc.copy(lyrics = found); results = acc
-                }
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e   // busca substituída por outra: quem a substituiu cuida do `loading`
-        } catch (_: Throwable) {}
-        results = acc
+        catalogSearch.run(q, scope, 25) { results = it }
         loading = false
     }
     val closeKeyboard = rememberKeyboardCloser()
@@ -230,7 +188,7 @@ fun SearchScreen(bottomInset: Dp) {
                         runCatching { focus.requestFocus() }
                     } }
                 } else {
-                    HRow(spacing = 8.dp, contentPadding = PaddingValues(vertical = 4.dp)) { items(scopes) { s -> PrismChip(L(s), scope == s) { setScope(s) } } }
+                    HRow(spacing = 8.dp, contentPadding = PaddingValues(vertical = 4.dp)) { items(searchScopes) { s -> PrismChip(L(s), scope == s) { setScope(s) } } }
                 }
             }
         }
@@ -332,7 +290,7 @@ fun SearchScreen(bottomInset: Dp) {
             val r = results
             if (loading && r == null) item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Theme.rose) } }
             if (r != null) {
-                val empty = r.songs.isEmpty() && r.artists.isEmpty() && r.albums.isEmpty() && r.playlists.isEmpty() && r.lyrics.isEmpty()
+                val empty = r.empty
                 if (empty && !loading) item { EmptyState("magnifyingglass", L("Nada encontrado"), L("Não achamos resultados para “{0}”. Confira a grafia ou tente outro termo.", submitted)) }
                 if (!empty) when (scope) {
                     "Músicas" -> item {

@@ -1079,3 +1079,14 @@ html[data-theme] body.lite :is(.shell .player,.studio-card,.sidebar,.side-panel)
 .swipe-left:before{content:"＋";left:calc(100% + 5px);background:#67d4ff}
 .swipe-ready:before{opacity:1}
 .qrow.queue-swipe{background:#42ddae22}
+
+/* Filtros fixos logo abaixo do campo global. Foco e categoria ativa são independentes. */
+#searchFilters {
+  flex: none; padding: 5px 24px 12px; gap: 9px; align-items: center;
+  -webkit-mask-image: none; mask-image: none; scroll-padding-inline: 24px;
+}
+#searchFilters .chip { height: 37px; padding-inline: 17px; color: var(--text); }
+#searchFilters .chip.on { background: var(--prism); color: var(--on-prism); border-color: transparent; }
+#searchFilters .chip:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+#catalogMore { margin: 12px auto; }
+@media(max-width:1049px){ #searchFilters { padding-inline:14px; } }

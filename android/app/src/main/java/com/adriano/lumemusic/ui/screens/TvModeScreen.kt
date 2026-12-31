@@ -5,6 +5,13 @@ package com.adriano.lumemusic.ui.screens
 import com.adriano.lumemusic.ui.songRemote
 
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.runtime.key
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.animation.core.animateFloatAsState
@@ -102,7 +109,6 @@ import com.adriano.lumemusic.data.LumeDNAEngine
 import com.adriano.lumemusic.data.MoodCategory
 import com.adriano.lumemusic.data.MusicGenre
 import com.adriano.lumemusic.data.Track
-import com.adriano.lumemusic.engine.MusicEngine
 import com.adriano.lumemusic.engine.RegionService
 import com.adriano.lumemusic.engine.guarded
 import com.adriano.lumemusic.i18n.L
@@ -167,6 +173,7 @@ private fun TvRootContent(onExitTvMode: (() -> Unit)?) {
     var pairFirst by remember { mutableStateOf(!allowed0) }
     var section by remember { mutableStateOf(TvSection.HOME) }
     var detail by remember { mutableStateOf<TvDetail?>(null) }
+    val search = remember(section, mode == TvMode.PAIR) { TvSearchState() }
     var launchPalcos by remember { mutableStateOf(false) }
 
     val nav = remember(onExitTvMode) {
@@ -240,7 +247,7 @@ private fun TvRootContent(onExitTvMode: (() -> Unit)?) {
                     },
                     onClose = { mode = TvMode.SHELL },
                 )
-                TvMode.SHELL -> TvShell(section, detail, nav, pendingNp,
+                TvMode.SHELL -> TvShell(section, detail, nav, pendingNp, search,
                     onSection = { section = it; detail = null })
                 TvMode.NOW_PLAYING -> TvNowPlayingScreen(
                     nav = nav,
@@ -314,6 +321,7 @@ private fun TvShell(
     detail: TvDetail?,
     nav: TvNav,
     pendingNp: androidx.compose.runtime.MutableState<Boolean>,
+    search: TvSearchState,
     onSection: (TvSection) -> Unit,
 ) {
     val (badge, prism) = rememberAccessBadge()
@@ -332,13 +340,14 @@ private fun TvShell(
                 is TvDetail.Genre -> TvGenrePage(d.genre, nav)
                 is TvDetail.Mood -> TvMoodPage(d.mood, nav)
                 is TvDetail.Playlist -> TvPlaylistPage(d.id, nav)
+                is TvDetail.CatalogPlaylist -> TvCatalogPlaylistPage(d.playlist, nav)
                 is TvDetail.Album -> TvAlbumPage(d.album, nav)
                 is TvDetail.Artist -> TvArtistPage(d.name, d.deezerId, nav)
                 null -> when (page.section) {
                     TvSection.HOME -> TvHomePage(nav, pendingNp)
                     TvSection.FOR_YOU -> TvForYouPage(nav)
                     TvSection.EXPLORE -> TvExplorePage(nav)
-                    TvSection.SEARCH -> TvSearchPage(nav)
+                    TvSection.SEARCH -> TvSearchPage(nav, search)
                     TvSection.LIBRARY -> TvLibraryPage(nav)
                     TvSection.RADIO -> TvRadioPage(nav)
                     TvSection.SETTINGS -> TvSettingsPage(nav)
@@ -915,54 +924,157 @@ private fun TvGenreCard(title: String, subtitle: String, icon: String, hexA: Lon
 //  Buscar
 // ============================================================================================
 
-@Composable
-private fun TvSearchPage(nav: TvNav) {
-    val m = LocalTvMetrics.current
-    var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<Track>>(emptyList()) }
-    var searching by remember { mutableStateOf(false) }
-    val focus = rememberInitialFocus()
-    val cur = AudioPlayer.currentTrack?.id
+/** A seleção vive apenas nesta visita à busca, inclusive ao voltar de um detalhe ou do player. */
+internal class TvSearchState {
+    var query by mutableStateOf("")
+        private set
+    var scope by mutableStateOf("Tudo")
+        private set
+    var results by mutableStateOf(CatalogResults())
+        private set
+    var complete by mutableStateOf(false)
+        private set
+    private var version = 0
 
-    LaunchedEffect(query) {
-        val q = query.trim()
-        if (q.length < 2) { results = emptyList(); searching = false; return@LaunchedEffect }
-        delay(550)
-        searching = true
-        guarded {
-            results = MusicEngine.searchSongs(q, 30).distinctBy { it.id }
-            if (results.isNotEmpty()) LibraryStore.addSearchTerm(q)
+    fun update(text: String, filter: String = scope) {
+        if (query.trim() != text.trim() || scope != filter || (complete && results.empty)) {
+            results = CatalogResults()
+            complete = false
+            version++
         }
-        searching = false
+        query = text
+        scope = filter
     }
 
-    LazyVerticalGrid(
-        GridCells.Fixed(5),
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(TvDims.gridGap),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TvPageHeader(L("Buscar"), L("Músicas, artistas e álbuns · aperte OK no campo para abrir o teclado"), icon = "magnifyingglass")
-                TvSearchField(query, { query = it }, focus)
-                val hist = LibraryStore.searchHistory.distinct().take(8)
-                if (query.isBlank() && hist.isNotEmpty()) TvChipRow(hist, key = { it }) { h -> TvChip(h, false, icon = "clock.fill") { query = h } }
-            }
-        }
-        if (searching) item(span = { GridItemSpan(maxLineSpan) }, key = "load") { TvLoading(L("Buscando…")) }
-        else if (query.trim().length >= 2 && results.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
-            TvEmpty("magnifyingglass", L("Nada encontrado"), L("Tente outro nome de música ou artista."))
-        }
-        items(results, key = { it.id }) { tr ->
-            TvPoster(tr.artworkURL, tr.title, tr.artist, m.gridCover, song = tr, playing = cur == tr.id, onClick = { nav.playSingle(tr, results, query.trim()) })
+    suspend fun load(search: CatalogSearch = catalogSearch) {
+        val q = query.trim()
+        if (q.length < 2 || complete) return
+        val start = version
+        search.run(q, scope, 30, initial = results) { if (start == version) results = it }
+        if (start == version) {
+            complete = true
+            if (!results.empty && LibraryStore.searchHistory.firstOrNull() != q) LibraryStore.addSearchTerm(q)
         }
     }
 }
 
 @Composable
-private fun TvSearchField(query: String, onQuery: (String) -> Unit, focus: FocusRequester) {
+internal fun TvSearchPage(nav: TvNav, state: TvSearchState) {
+    val q = state.query.trim()
+    val scope = state.scope
+    val field = remember { FocusRequester() }
+    val selectedChip = remember { FocusRequester() }
+    val kb = LocalSoftwareKeyboardController.current
+    val cur = AudioPlayer.currentTrack?.id
+    val cover = LocalTvMetrics.current.gridCover
+    val tv = LocalTvPalette.current
+
+    LaunchedEffect(Unit) {
+        delay(32)
+        runCatching { if (q.isEmpty()) field.requestFocus() else selectedChip.requestFocus() }
+    }
+    LaunchedEffect(q, scope, state.complete) {
+        if (q.length < 2 || state.complete) return@LaunchedEffect
+        delay(350)
+        state.load()
+    }
+
+    Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
+        TvPageHeader(L("Buscar"), L("Músicas, artistas e álbuns · aperte OK no campo para abrir o teclado"), icon = "magnifyingglass")
+        Spacer(Modifier.height(8.dp))
+        TvSearchField(state.query, { state.update(it) }, field, selectedChip, scope == "Letras")
+        // Seis itens sempre compostos: voltar ao selecionado funciona até em traduções largas.
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            searchScopes.forEach { label ->
+                val active = label == scope
+                TvChip(L(label), active,
+                    modifier = Modifier.focusProperties { up = field }.semantics { selected = active },
+                    focusRequester = if (active) selectedChip else null, shape = RoundedCornerShape(50),
+                ) {
+                    kb?.hide()
+                    state.update(state.query, label)
+                    if (q.isEmpty()) runCatching { field.requestFocus() }
+                }
+            }
+        }
+        if (q.isEmpty()) {
+            val hist = LibraryStore.searchHistory.distinct().take(8)
+            if (hist.isNotEmpty()) TvChipRow(hist, key = { it }) { h ->
+                TvChip(h, false, icon = "clock.fill") { state.update(h); runCatching { selectedChip.requestFocus() } }
+            }
+        } else if (q.length >= 2) {
+            key(q, scope) {
+                val r = state.results
+                val all = scope == "Tudo"
+                val songs = r.songs.distinctBy { it.id }
+                val hits = r.lyrics.distinctBy { it.track.id }
+                val firstSection = when {
+                    songs.isNotEmpty() -> "Músicas"
+                    r.artists.isNotEmpty() -> "Artistas"
+                    r.albums.isNotEmpty() -> "Álbuns"
+                    r.playlists.isNotEmpty() -> "Playlists"
+                    else -> "Letras"
+                }
+                fun tile(label: String, index: Int) =
+                    if (label == firstSection && index < 5) Modifier.focusProperties { up = selectedChip } else Modifier
+                LazyVerticalGrid(
+                    GridCells.Fixed(5), Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(TvDims.gridGap),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    fun heading(label: String) {
+                        if (all) item(span = { GridItemSpan(maxLineSpan) }, key = "head:$label") {
+                            TvText(L(label), 20f, FontWeight.Bold, tv.ink, Modifier.padding(start = 8.dp))
+                        }
+                    }
+                    if (songs.isNotEmpty()) heading("Músicas")
+                    itemsIndexed(if (all) songs.take(5) else songs, key = { _, t -> "song:${t.id}" }) { i, t ->
+                        TvPoster(t.artworkURL, t.title, t.artist, cover, tile("Músicas", i), song = t, playing = cur == t.id) {
+                            nav.playSingle(t, songs, q)
+                        }
+                    }
+                    if (r.artists.isNotEmpty()) heading("Artistas")
+                    itemsIndexed(r.artists.distinctBy { it.id }.take(if (all) 5 else Int.MAX_VALUE), key = { _, a -> "artist:${a.id}" }) { i, a ->
+                        TvPoster(a.pictureURL, a.name, L("Artista"), cover, tile("Artistas", i)) {
+                            nav.openDetail(TvDetail.Artist(a.name, a.deezerId))
+                        }
+                    }
+                    if (r.albums.isNotEmpty()) heading("Álbuns")
+                    itemsIndexed(r.albums.distinctBy { it.id }.take(if (all) 5 else Int.MAX_VALUE), key = { _, a -> "album:${a.id}" }) { i, a ->
+                        TvPoster(a.artworkURL, a.title, a.artist, cover, tile("Álbuns", i)) {
+                            nav.openDetail(TvDetail.Album(a))
+                        }
+                    }
+                    if (r.playlists.isNotEmpty()) heading("Playlists")
+                    itemsIndexed(r.playlists.distinctBy { it.id }.take(if (all) 5 else Int.MAX_VALUE), key = { _, p -> "playlist:${p.id}" }) { i, p ->
+                        TvPoster(p.artworkURL, p.title, p.subtitle, cover, tile("Playlists", i)) {
+                            nav.openDetail(TvDetail.CatalogPlaylist(p))
+                        }
+                    }
+                    if (hits.isNotEmpty()) heading("Trechos de letras")
+                    itemsIndexed(if (all) hits.take(3) else hits, key = { _, h -> "lyrics:${h.id}" },
+                        span = { _, _ -> GridItemSpan(maxLineSpan) }) { i, h ->
+                        TvTrackRow(h.track, { nav.playSingle(h.track, hits.map { it.track }, q) },
+                            modifier = if (i == 0) tile("Letras", i) else Modifier,
+                            playing = cur == h.id, snippet = h.snippet)
+                    }
+                    if (!state.complete) item(span = { GridItemSpan(maxLineSpan) }) { TvLoading(L("Buscando…")) }
+                    else if (r.empty) item(span = { GridItemSpan(maxLineSpan) }) {
+                        TvEmpty("magnifyingglass", L("Nada encontrado"), if (scope == "Letras")
+                            L("Digite algumas palavras exatas de um verso da música.") else L("Tente outro nome de música ou artista."))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvSearchField(query: String, onQuery: (String) -> Unit, focus: FocusRequester, chip: FocusRequester, lyrics: Boolean) {
     val st = rememberTvFocusState()
     val kb = LocalSoftwareKeyboardController.current
     val shape = RoundedCornerShape(50)
@@ -975,13 +1087,20 @@ private fun TvSearchField(query: String, onQuery: (String) -> Unit, focus: Focus
         textStyle = Theme.font(24f, FontWeight.SemiBold, tv.ink),
         cursorBrush = SolidColor(tv.accentInkLight ?: acc.glow),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { kb?.hide() }),
+        keyboardActions = KeyboardActions(onSearch = { kb?.hide(); runCatching { chip.requestFocus() } }),
         modifier = Modifier
             .fillMaxWidth()
             .height(60.dp)
             .tvFocusVisual(shape, st)
             .focusRequester(focus)
             .onFocusChanged { st.focused = it.isFocused }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                    kb?.hide()
+                    runCatching { chip.requestFocus() }
+                    true
+                } else false
+            }
             .onKeyEvent { ev ->
                 // OK/Enter no controle abre o teclado do Fire TV.
                 if (ev.type == KeyEventType.KeyUp && (ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter)) kb?.show()
@@ -994,7 +1113,7 @@ private fun TvSearchField(query: String, onQuery: (String) -> Unit, focus: Focus
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Icon(sf("magnifyingglass"), null, tint = tv.accentInkLight ?: acc.a, modifier = Modifier.size(28.dp))
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) TvText(L("Digite música, cantor ou álbum…"), 24f, FontWeight.Medium, tv.inkSubtle, Modifier.fillMaxWidth())
+                    if (query.isEmpty()) TvText(if (lyrics) L("Digite um verso da música…") else L("Digite música, cantor ou álbum…"), 24f, FontWeight.Medium, tv.inkSubtle, Modifier.fillMaxWidth())
                     inner()
                 }
             }

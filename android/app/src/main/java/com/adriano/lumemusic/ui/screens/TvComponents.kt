@@ -329,6 +329,7 @@ internal sealed interface TvDetail {
     data class Genre(val genre: MusicGenre) : TvDetail
     data class Mood(val mood: MoodCategory) : TvDetail
     data class Playlist(val id: String) : TvDetail
+    data class CatalogPlaylist(val playlist: com.adriano.lumemusic.data.RemotePlaylist) : TvDetail
     data class Album(val album: AlbumShowcase) : TvDetail
     data class Artist(val name: String, val deezerId: Long?) : TvDetail
 }
@@ -571,11 +572,11 @@ fun TvChip(
     icon: String? = null,
     compact: Boolean = false,
     focusRequester: FocusRequester? = null,
+    shape: RoundedCornerShape = RoundedCornerShape(14.dp),
     onClick: () -> Unit,
 ) {
     val st = rememberTvFocusState()
     val dim = if (st.focused) 1f else 0.88f
-    val shape = RoundedCornerShape(14.dp)
     val showLabel = !compact || selected
     val tv = LocalTvPalette.current
     val selectedBg = tv.primaryBgLight ?: LocalTvAccent.current.pill
@@ -670,6 +671,7 @@ fun TvTrackRow(
     playing: Boolean = false,
     showDuration: Boolean = true,
     focusRequester: FocusRequester? = null,
+    snippet: String = "",
 ) {
     val st = rememberTvFocusState()
     val dim = if (st.focused) 1f else 0.88f
@@ -679,7 +681,7 @@ fun TvTrackRow(
     Row(
         modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(if (snippet.isBlank()) 64.dp else 88.dp)
             .songRemote(track,onClick)
             .tvFocusable(shape, st, focusRequester, onClick)
             .clip(shape)
@@ -705,6 +707,7 @@ fun TvTrackRow(
         Column(Modifier.weight(1f).graphicsLayer { alpha = dim }, verticalArrangement = Arrangement.Center) {
             TvText(track.title, 20f, FontWeight.Bold, tv.ink, Modifier.fillMaxWidth())
             TvText(track.artist.ifBlank { " " }, 16f, FontWeight.Normal, tv.inkMuted, Modifier.fillMaxWidth())
+            if (snippet.isNotBlank()) TvText(snippet, 15f, FontWeight.Medium, tv.accentInkLight ?: acc.glow, Modifier.fillMaxWidth())
         }
         if (showDuration && track.formattedDuration.isNotEmpty()) {
             TvText(track.formattedDuration, 16f, FontWeight.Medium, tv.inkSubtle, Modifier.width(52.dp), align = TextAlign.End)

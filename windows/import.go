@@ -773,6 +773,10 @@ func (a *App) importSpotifyURL(ctx context.Context, u *url.URL) (ImportResult, e
 // ---------- Deezer (API pública paginada sem limite artificial) ----------
 
 func (a *App) importDeezerURL(ctx context.Context, u *url.URL) (ImportResult, error) {
+	return readDeezerURL(ctx, u, newHTTPClient(15*time.Second), 50000)
+}
+
+func readDeezerURL(ctx context.Context, u *url.URL, client *http.Client, maxEntries int) (ImportResult, error) {
 	var comps []string
 	for _, p := range strings.Split(u.Path, "/") {
 		if p != "" {
@@ -790,7 +794,7 @@ func (a *App) importDeezerURL(ctx context.Context, u *url.URL) (ImportResult, er
 	if kind == "" || id == "" {
 		return ImportResult{}, errors.New("Use o link de uma playlist, álbum ou faixa pública do Deezer.")
 	}
-	client := newHTTPClient(15 * time.Second)
+
 	getJSON := func(path string) map[string]any {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.deezer.com/"+path, nil)
 		if err != nil {
@@ -801,8 +805,14 @@ func (a *App) importDeezerURL(ctx context.Context, u *url.URL) (ImportResult, er
 		if err != nil {
 			return nil
 		}
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8*1024*1024))
-		resp.Body.Close()
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return nil
+		}
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, 8*1024*1024))
+		if err != nil {
+			return nil
+		}
 		var obj map[string]any
 		if json.Unmarshal(raw, &obj) != nil {
 			return nil
@@ -872,12 +882,15 @@ func (a *App) importDeezerURL(ctx context.Context, u *url.URL) (ImportResult, er
 
 	var tracks []Track
 	index := 0
-	for index < 50000 && ctx.Err() == nil {
+	for index < maxEntries && ctx.Err() == nil {
 		page := getJSON(fmt.Sprintf("%s/%s/tracks?index=%d&limit=100", kind, id, index))
 		if page == nil {
 			break
 		}
 		data := sliceOfMaps(page["data"])
+		if len(data) > maxEntries-index {
+			data = data[:maxEntries-index]
+		}
 		if len(data) == 0 {
 			break
 		}
