@@ -207,3 +207,8 @@ dialog#film{width:min(94vw,1600px,155vh);width:min(94vw,1600px,155dvh)}
  .selo{margin-bottom:9px}
 }
 @media(prefers-reduced-motion:reduce){.palco:hover video,.projecao:hover img{transform:none}}
+
+#baixar .origin-qr{margin-block-start:1.25rem;text-align:start}
+#baixar .origin-qr summary{cursor:pointer;font-size:1rem;line-height:1.5;font-weight:600;list-style:revert}
+#baixar .origin-qr a{display:block;max-width:220px;margin-block-start:1rem}
+#baixar .origin-qr svg{display:block;width:100%;height:auto;background:white}

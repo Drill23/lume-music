@@ -148,6 +148,7 @@ window.langReady.then(()=>{
     let pollTimer = 0, polling = false;
     const stopPoll = () => { clearTimeout(pollTimer); pollTimer = 0; polling = false; };
     const showPaid = (code) => {
+      window.lumeOrigin?.finish();
       stopPoll();
       $('vit-code').textContent = code;
       pixBox.hidden = true;
@@ -210,9 +211,9 @@ window.langReady.then(()=>{
 
     const createOrder = async (email) => {
       const device = deviceId();
-      // Atribuição somente pelo link desta página, sem cookies ou herança em compras diretas.
+      // The campaign survives returning to the site. Pending orders are never rewritten.
       const refs = window.location ? new URLSearchParams(window.location.search).getAll('ref') : [];
-      const ref = refs.length === 1 && /^[a-f0-9]{24}$/.test(refs[0]) ? refs[0] : undefined;
+      const ref = window.lumeOrigin?.current() || (refs.length === 1 && /^[a-f0-9]{24}$/.test(refs[0]) ? refs[0] : undefined);
       const r = await post('/api/purchase/create', { device, platform: 'web', app: 'site', method: 'pix', email, ref });
       if (!r.pix?.automatic || !r.pix.copiaECola) throw new NetErr('purchase_disabled');
       order = {
@@ -286,8 +287,11 @@ window.langReady.then(()=>{
      Copyright (c) Project Nayuki. Permissão concedida, gratuitamente, para usar, copiar,
      modificar e distribuir este software, desde que este aviso seja mantido. O SOFTWARE É
      FORNECIDO "COMO ESTÁ", SEM GARANTIAS DE QUALQUER TIPO. */
-  function qrSvg(text) {
-    const m = qrEncode(text), n = m.length, b = 2;
+  // Reuse the offline encoder for moving an installer link to a phone. Keep
+  // this QR separate from the payment and never put an order or e-mail in it.
+  window.lumeOrigin?.mobileLink(text => qrSvg(text,4));
+  function qrSvg(text,b = 2) {
+    const m = qrEncode(text), n = m.length;
     let p = '';
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (m[y][x]) p += 'M' + (x + b) + ' ' + (y + b) + 'h1v1h-1z';
     const sz = n + b * 2;

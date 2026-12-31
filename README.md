@@ -2,7 +2,7 @@
 
 **Site:** https://lume-music-enq.pages.dev/ (espelho: https://drill23.github.io/lume-music/)
 
-**Downloads (v8.1.1 · Build 84)** · [iPhone 8.1.1 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.1.1/Lume-Music-iPhone.ipa) · [Android 8.1.1 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.1.1/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.1.1 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.1.1/Lume-Music-FireStick.apk) · [Windows 8.1.1 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.1.1/Lume-Music-Windows-Instalador.exe)
+**Downloads (v8.1.2 · Build 85)** · [iPhone 8.1.2 (IPA)](https://github.com/Drill23/lume-music/releases/download/v8.1.2/Lume-Music-iPhone.ipa) · [Android 8.1.2 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.1.2/Lume-Music-Android.apk) · [Android TV / Fire Stick 8.1.2 (APK)](https://github.com/Drill23/lume-music/releases/download/v8.1.2/Lume-Music-FireStick.apk) · [Windows 8.1.2 (Instalador EXE)](https://github.com/Drill23/lume-music/releases/download/v8.1.2/Lume-Music-Windows-Instalador.exe)
 
 Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass), **Android e Fire Stick / Android TV** (Kotlin + Jetpack Compose + Media3, pasta `android/`) e **Windows** (Go + WebView2, pasta `windows/`), com 10 Palcos interativos, DSP real, importação ilimitada de playlists e sincronia bidirecional Lume Link.
 
@@ -18,6 +18,14 @@ Player de música nativo para **iPhone** (SwiftUI, estética Prisma Liquid Glass
 - **[`REGRAS-RECOMENDACAO.md`](./REGRAS-RECOMENDACAO.md)** — As 6 regras permanentes de fila "A seguir", separação de sub-ritmos e firewall de gênero/anime.
 
 ---
+
+## Novidades da versão 8.1.2 (Build 85)
+
+- O link de divulgação abre a página do produto. Para manter a indicação, use o mesmo navegador na visita e na compra.
+- No Android e no iPhone, o primeiro Pix abre uma página de confirmação. Aguarde a mensagem e volte ao aplicativo. Se estiver no LiveContainer, retorne pelo seletor de apps.
+- Na TV, no Fire Stick e no Windows, use seu código de ativação como de costume.
+
+Instale por cima da versão anterior para preservar a biblioteca. No celular Android, use o APK Android. Para Android TV ou Fire Stick, use o APK FireStick.
 
 ## Novidades da versão 8.1.1 (Build 84)
 

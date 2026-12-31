@@ -1,35 +1,35 @@
 {
-  "versionName": "8.1.1",
-  "build": 84,
+  "versionName": "8.1.2",
+  "build": 85,
   "mandatory": false,
-  "notes": "Busque por músicas, artistas, álbuns, playlists ou letras. Na TV, use as setas e confirme o filtro com OK. No Windows, use o mouse ou o teclado. Instale por cima da versão atual, sem desinstalar.",
+  "notes": "Ao gerar um novo Pix pelo celular, aguarde a confirmação no navegador e volte ao app. No LiveContainer, use o seletor de aplicativos. Atualize por cima da instalação atual para manter seus dados.",
   "android": {
-    "build": 84,
-    "versionName": "8.1.1",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.1.1/Lume-Music-Android.apk",
-    "notes": "Busca por categoria no celular e na TV. Ao abrir uma coleção na TV e voltar, a busca mantém os resultados já carregados. Instale por cima da versão atual, sem desinstalar.",
+    "build": 85,
+    "versionName": "8.1.2",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.1.2/Lume-Music-Android.apk",
+    "notes": "Ao gerar um novo Pix pelo celular, aguarde a confirmação no navegador e volte ao app. No LiveContainer, use o seletor de aplicativos. Atualize por cima da instalação atual para manter seus dados.",
     "mandatory": false
   },
   "ios": {
-    "build": 84,
-    "versionName": "8.1.1",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.1.1/Lume-Music-iPhone.ipa",
-    "notes": "O iPhone mantém os filtros de busca existentes e acompanha a versão das outras plataformas. O app e o widget usam o mesmo build. Instale por cima da versão atual, sem desinstalar.",
+    "build": 85,
+    "versionName": "8.1.2",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.1.2/Lume-Music-iPhone.ipa",
+    "notes": "Ao gerar um novo Pix pelo celular, aguarde a confirmação no navegador e volte ao app. No LiveContainer, use o seletor de aplicativos. Atualize por cima da instalação atual para manter seus dados.",
     "mandatory": false
   },
   "windows": {
-    "build": 84,
-    "versionName": "8.1.1",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.1.1/Lume-Music-Windows-Instalador.exe",
-    "notes": "Filtre a busca por músicas, artistas, álbuns, playlists ou letras. Use as setas para navegar e Ctrl + direita ou esquerda para mudar de faixa. Instale por cima da versão atual, sem desinstalar.",
+    "build": 85,
+    "versionName": "8.1.2",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.1.2/Lume-Music-Windows-Instalador.exe",
+    "notes": "A ativação com o código continua disponível. Para comprar, use o site no celular ou no computador. Atualize por cima da instalação atual para manter seus dados.",
     "mandatory": false
   },
   "firestick": {
-    "versionName": "8.1.1",
-    "build": 84,
+    "versionName": "8.1.2",
+    "build": 85,
     "mandatory": false,
-    "notes": "Digite o nome do artista, desça para os filtros, selecione Álbuns e aperte OK. Ao voltar de uma coleção, sua busca continua na tela. Instale por cima da versão atual, sem desinstalar.",
-    "url": "https://github.com/Drill23/lume-music/releases/download/v8.1.1/Lume-Music-FireStick.apk"
+    "notes": "A ativação com o código continua disponível. Para comprar, use o site no celular ou no computador. Atualize por cima da instalação atual para manter seus dados.",
+    "url": "https://github.com/Drill23/lume-music/releases/download/v8.1.2/Lume-Music-FireStick.apk"
   },
   "androidTest": {
     "versionName": "8.0.4",
