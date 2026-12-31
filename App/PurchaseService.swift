@@ -35,6 +35,21 @@ struct PaymentMethodOption: Equatable {
 
 enum PurchaseStatus: String { case pending, review, paid, canceled }
 
+// BEGIN CheckoutReturn
+struct CheckoutReturn {
+  private let tag: String
+  private var departed = false
+  private var callback = false
+  init(_ tag: String) { self.tag = tag }
+  mutating func background() { departed = true }
+  mutating func received(_ fragment: String?) { if fragment == tag { callback = true } }
+  func eligible(active: Bool, elapsed: Duration) throws -> Bool {
+    guard elapsed >= .zero, elapsed < .seconds(120) else { throw URLError(.timedOut) }
+    return active && (departed || callback)
+  }
+}
+// END CheckoutReturn
+
 // MARK: - Serviço de compra
 
 @MainActor
@@ -369,6 +384,40 @@ final class PurchaseService: ObservableObject {
     await create()
   }
 
+  private var waitingForBrowser: CheckoutReturn?
+  func checkoutBackground() { waitingForBrowser?.background() }
+  func checkoutReturned(_ tag: String?) { waitingForBrowser?.received(tag) }
+
+  private func browserOrigin(device: String) async throws -> String {
+    guard UIApplication.shared.applicationState == .active, waitingForBrowser == nil else { throw URLError(.cancelled) }
+    let secret = SymmetricKey(size: .bits256).withUnsafeBytes { data in
+      data.map { String(format: "%02x", $0) }.joined()
+    }
+    let tag = SHA256.hash(data: Data(("lume.music.pix.v1:" + secret + ":" + device).utf8))
+      .map { String(format: "%02x", $0) }.joined()
+    let started = ContinuousClock.now
+    waitingForBrowser = CheckoutReturn(tag)
+    defer { waitingForBrowser = nil }
+    guard let url = URL(string: "https://lume-music-enq.pages.dev/continuar?ios=1#" + tag),
+          await UIApplication.shared.open(url) else { throw URLError(.cannotOpenFile) }
+    func canResume() throws -> Bool {
+      try Task.checkCancellation()
+      return try waitingForBrowser?.eligible(active: UIApplication.shared.applicationState == .active,
+                                            elapsed: started.duration(to: .now)) == true
+    }
+    var delay = 250
+    while true {
+      if try canResume() {
+        let (status, reply) = try await access.send("POST", "/api/purchase/origin/status",
+          body: ["device":device, "originSecret":secret], timeout: 6)
+        guard status == 200, let ready = reply["ready"] as? Bool else { throw URLError(.badServerResponse) }
+        if ready, try canResume() { return secret }
+        try await Task.sleep(for: .milliseconds(delay))
+        delay = min(4000, delay * 2)
+      } else { try await Task.sleep(for: .milliseconds(120)) }
+    }
+  }
+
   @discardableResult
   func create(method overrideMethod: String? = nil) async -> PurchaseOrder? {
     guard !debugUpgrade else { loadDebugOrder(); return order }
@@ -395,6 +444,10 @@ final class PurchaseService: ObservableObject {
       body["name"] = cleanName
     }
     do {
+      if useMethod == "pix", order == nil, let device = body["device"] as? String {
+        body["originSecret"] = try await browserOrigin(device: device)
+      }
+      try Task.checkCancellation()
       let (status, json) = try await access.send("POST", "/api/purchase/create", body: body)
       if status == 200, (json["ok"] as? Bool) == true,
          (json["status"] as? String) == "paid",

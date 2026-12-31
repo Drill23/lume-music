@@ -78,6 +78,7 @@ class PurchaseService(
     private val access: AccessService,
     private val now: () -> Long = { System.currentTimeMillis() },
 ) {
+    internal var browserOrigin: suspend (String) -> String? = { null }
     companion object {
         const val K_PENDING = "purchase.pending.json"
         const val K_PAID_CODE = "purchase.paid.code"
@@ -235,6 +236,14 @@ class PurchaseService(
     private val noNet get() = PurchaseResult.Err("network", L("Sem conexão. Verifique a internet e tente de novo."))
     private val noPanel get() = PurchaseResult.Err("no_panel", L("O painel ainda não está disponível."))
     private fun base() = access.effectiveApiBase()
+
+    internal suspend fun browserReady(device: String, secret: String): Boolean {
+        val body = "{\"device\":${JsonPrimitive(device)},\"originSecret\":${JsonPrimitive(secret)}}"
+        val result = http.post("${base()}/api/purchase/origin/status", body, null, 6000)
+        if (result.code != 200 || result.body == null) throw IOException("Browser status unavailable")
+        val payload = runCatching { json.parseToJsonElement(result.body) as? JsonObject }.getOrNull()
+        return (payload?.get("ready") as? JsonPrimitive)?.booleanOrNull ?: throw IOException("Unknown checkout state")
+    }
 
     // ---------------- pedido pendente / preço / flags ----------------
 
@@ -577,7 +586,14 @@ class PurchaseService(
         val emailField = if (isValidEmail(cleanEmail)) ",\"email\":${JsonPrimitive(cleanEmail)}" else ""
         val cleanName = name?.trim()?.takeIf { it.isNotEmpty() }
         val nameField = if (cleanName != null) ",\"name\":${JsonPrimitive(cleanName)}" else ""
-        val body = "{\"device\":\"${access.deviceId()}\",\"hw\":\"$hw\",\"platform\":\"${AccessConfig.PLATFORM}\",\"app\":\"${AccessConfig.APP_VERSION}\",\"method\":\"$method\"$emailField$nameField}"
+        val device = access.deviceId()
+        val secret = try {
+            if (method == "pix" && pendingOrderRaw() == null) browserOrigin(device) else null
+        } catch (_: IOException) {
+            return PurchaseResult.Err("expired", L("Não foi possível criar o pedido agora."))
+        }
+        val originField = if (secret == null) "" else ",\"originSecret\":${JsonPrimitive(secret)}"
+        val body = "{\"device\":\"$device\",\"hw\":\"$hw\",\"platform\":\"${AccessConfig.PLATFORM}\",\"app\":\"${AccessConfig.APP_VERSION}\",\"method\":\"$method\"$emailField$nameField$originField}"
         val r = try { http.post("$b/api/purchase/create", body, null, 12_000) } catch (_: IOException) { return noNet }
         if (r.code == 200 && r.body != null) {
             val o = parseOrder(r.body) ?: return PurchaseResult.Err("bad_response", L("Resposta inesperada do servidor."))

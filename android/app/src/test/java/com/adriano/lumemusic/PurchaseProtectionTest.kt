@@ -13,6 +13,7 @@ import com.adriano.lumemusic.ui.QrMatrix
 import com.adriano.lumemusic.update.UpdateFetchResult
 import com.adriano.lumemusic.update.UpdateService
 import kotlinx.coroutines.runBlocking
+import com.adriano.lumemusic.access.CheckoutReturn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -47,6 +48,47 @@ private class RouteHttp : AccessHttp {
 }
 
 class PurchaseProtectionTest {
+    @Test fun browserCannotCreatePixBeforeSlowPauseReturnAndAcknowledgement() = runBlocking {
+        val http = RouteHttp()
+        val access = svc(http,Mem(),Mem());access.refreshConfig()
+        val p = PurchaseService(http,Mem(),access,now={1_000_000L})
+        var ms = 0L
+        val gate = CheckoutReturn("attempt",0)
+        gate.received("wrong")
+        val secret = "11".repeat(32)
+        http.routes["/api/purchase/create"] = HttpResult(200, createAuto)
+        p.browserOrigin = { device ->
+            gate.awaitReceipt({ ms < 1600 || ms >= 2600 }, { ms }, {
+                assertTrue(ms >= 2600)
+                http.routes["/api/purchase/origin/status"] = HttpResult(200, """{"ready":${ms >= 4000}}""")
+                p.browserReady(device, secret)
+            }, { dt ->
+                assertFalse(http.calls.any { it.endsWith("/api/purchase/create") })
+                ms += dt
+                if (ms >= 1600) gate.paused()
+            })
+            secret
+        }
+        assertTrue(p.create("pix",email="test@example.org") is PurchaseResult.Ok)
+        assertTrue(ms >= 4000)
+        assertEquals(1,http.calls.count { it.endsWith("/api/purchase/create") })
+        assertTrue(http.bodies.last().contains(secret))
+    }
+
+    @Test fun directReturnMustMatchAndCannotRunInBackgroundOrAfterExpiry() = runBlocking {
+        val gate=CheckoutReturn("valid",0)
+        gate.received("other")
+        assertFalse(gate.eligible(true,3000))
+        gate.received("valid")
+        assertFalse(gate.eligible(false,3100))
+        assertTrue(gate.eligible(true,3200))
+        assertTrue(runCatching { gate.eligible(true,120000) }.exceptionOrNull() is java.io.IOException)
+        var active=true
+        var now=0L
+        val result=runCatching { gate.awaitReceipt({active},{now},{active=false;true},{now=120000L}) }
+        assertTrue(result.exceptionOrNull() is java.io.IOException)
+    }
+
     private fun lifetimeBody(token: String = "tok_${"y".repeat(43)}", purchase: String = "LM-7K3Q9X") =
         """{"ok":true,"token":"$token","code":"AB12CD","lifetime":true,"expires":null,"plan":{"kind":"lifetime","value":0},"message":"Vitalício","purchase":"$purchase"}"""
 
@@ -226,6 +268,41 @@ class PurchaseProtectionTest {
         )
         assertTrue(p.create("stripe") is PurchaseResult.Ok)
         assertEquals("R$ 10,00", p.priceText())
+    }
+
+    @Test fun expiredBrowserAttemptDoesNotOrderLater() = runBlocking {
+        val http = RouteHttp()
+        val access = svc(http, Mem(), Mem()); access.refreshConfig()
+        val p = PurchaseService(http, Mem(), access)
+        p.browserOrigin = { throw IOException("expired") }
+        assertTrue(p.create() is PurchaseResult.Err)
+        assertFalse(http.calls.any { it.contains("/api/purchase/create") })
+    }
+
+    @Test fun webOriginIsBoundOnlyToFreshPixAndNeverPersistedWithOrder() = runBlocking {
+        val http = RouteHttp(); val prefs = Mem()
+        val access = svc(http, Mem(), Mem()); access.refreshConfig()
+        val p = PurchaseService(http, prefs, access, now = { 1_000_000L })
+        val secret = "bc".repeat(32)
+        var handoffs = 0
+        p.browserOrigin = { device ->
+            assertEquals(access.deviceId(), device)
+            handoffs++
+            secret
+        }
+        http.routes["/api/purchase/create"] = HttpResult(200, createAuto)
+        assertTrue(p.create("pix", email = "test@example.org") is PurchaseResult.Ok)
+        assertEquals(1, handoffs)
+        assertTrue(http.bodies.last().contains("\"originSecret\":\"$secret\""))
+        assertFalse(http.calls.any { it.contains(secret) })
+        assertFalse(prefs.m.values.any { it.contains(secret) })
+        assertTrue(p.create("pix", email = "test@example.org") is PurchaseResult.Ok)
+        assertEquals(1, handoffs)
+        assertFalse(http.bodies.last().contains("originSecret"))
+        p.clearPending()
+        p.create("stripe")
+        assertEquals(1, handoffs)
+        assertFalse(http.bodies.last().contains("originSecret"))
     }
 
     @Test fun createStoresPendingAndStatusPaidKeepsLifetimeCode() = runBlocking {

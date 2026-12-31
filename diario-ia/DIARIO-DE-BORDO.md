@@ -24,6 +24,38 @@
 
 ## Entradas do Diário
 
+### [2026-12-31] v8.1.2 (build 85) — Indicação em compra web e móvel
+
+- **Versão e bases** — release/8.1.2 e v8.1.2 sobre fee1d22. Site main sobre ac359eb. Painel v49 com 0015.
+- **Pedido e plataformas** — conhecer o produto antes de comprar e conservar a visita no Pix web, Android móvel, iPhone e iPad. TV, Fire e Windows seguem com ativação por código.
+- **Antes e depois** — antes a referência era lida apenas da URL da compra web. Agora origem.js guarda a visita e continuar.js confirma o desafio junto ao Worker. PurchaseService, AccessPlatform, MainActivity e LumeMusicApp verificam retorno e recibo antes do novo Pix. O funcionamento detalhado, os testes de concorrência e os limites do navegador estão nas entradas da R2 e na arquitetura.
+- **Invariantes** — compra existente, preço, oferta beta, biblioteca, acessos, recomendações, assinatura do Android, widget e distribuição Windows de arquivo único. A atualização é opcional.
+- **Testes** — 191 testes do painel, checkout-continuity, testReleaseUnitTest nas duas variantes, testes de retorno Swift, build de iOS, go test e testes de interface Windows. Validar instalação física e pagamento de ponta a ponta em separado.
+- **Reversão** — restaurar a distribuição 8.1.1 e a página anterior preservando o suporte do painel aos apps 8.1.2, a tabela 0015 e as vendas posteriores.
+
+### [2026-12-31] v8.1.1 (84) — Indicações, revisão privada R2
+
+- **Commit / Tag / Branch** — bases fee1d22 do app, ac359eb do site e 7c4bec3 do painel v48. Sem nova versão pública, tag ou migração remota.
+- **Plataformas afetadas** — Android móvel, iPhone, iPad, site e painel.
+- **Pedido / Problema** — impedir a criação prematura de Pix em navegadores lentos ou tela dividida e a perda da indicação em recusa beta simultânea.
+- **Como funcionava ANTES** — a primeira proposta usava 450 ms antes de verificar o retorno. O consumo podia ocorrer no preço provisório. O retorno dependia do esquema no iOS.
+- **Como funciona AGORA** — AccessPlatform.kt, MainActivity.kt, PurchaseService.kt, PurchaseService.swift e LumeMusicApp.swift exigem saída e retorno ou callback correspondente, além do recibo de origem validado pelo servidor e limite de 120 segundos. continuar.html e continuar.js orientam o retorno manual no LiveContainer e permitem tentar novamente. compras.js usa o mesmo relógio, reserva no lote e confirma o consumo após o preço final. A tabela de 0015 e o schema da proposta foram sincronizados. Ajustes em PurchaseProtectionTest.kt e compras.test.mjs.
+- **Invariantes preservados** — preço definido no painel, pedido aberto, comissão por venda elegível, Stripe, biblioteca, histórico, recomendações e códigos. TV, Windows e Fire Stick do Music continuam ativando pelo celular ou site.
+- **Verificação / Testes executados** — testReleaseUnitTest com 264 aprovados e 6 externos ignorados, xcodebuild Debug sem assinatura, testes do retorno Swift, node --test com SQLite e provedor simulado, Chrome e Vision. Incluídas as recusas durante a chamada e na confirmação do preço. A validação no aparelho físico e em ambiente externo permanece pendente.
+- **Receita rápida de Rollback** — nas cópias descartáveis, executar git apply -R para o patch do respectivo componente sobre a R2. Os arquivos originais e os identificadores das bases acompanham a entrega. Nenhum banco remoto foi modificado.
+
+### [2026-12-31] Auditoria privada de indicação após download · base 8.1.1 (84)
+
+- **Bases** — main ac359eb, release/8.1.1 fee1d22 e painel v48 7c4bec3. Sem nova tag, publicação, alteração de contas ou migração remota.
+- **Plataformas** — site, painel, Android móvel, iPhone e iPad. TV, Fire Stick e Windows mantêm a ativação por telefone ou web.
+- **Pedido e motivo** — permitir conhecer o produto, instalar e pagar depois pelo Pix sem digitar a indicação.
+- **Antes** — somente um novo pedido web com ref explícito podia ter divulgador. A URL antiga pulava para a seção de compra.
+- **Agora** — a página inicial memoriza a visita, o QR permite abrir no celular e o Pix móvel consulta o navegador por meio de um desafio descartável. A compra só rende uma comissão por pedido elegível pago. O vínculo entre navegadores independentes não é inferido.
+- **Arquivos e símbolos** — docs/index.html, acesso.js, site.css, origem.js, continuar.html, continuar.js, termos.html, PurchaseService.swift e .kt, LumeMusicApp.swift, MainActivity.kt, AccessPlatform.kt, PurchaseProtectionTest.kt, worker/compras.js, index.js, partners.js, db/schema.ts, drizzle/0015 e tests/compras.test.mjs. Ver seção 9.
+- **Preservado** — pedidos abertos, preços, acessos e códigos, PIN, biblioteca, histórico, recomendação, Stripe, credenciais, atualização, hashes dos binários públicos e assinatura de distribuição.
+- **Verificação local** — 187 testes do painel, 6 de continuidade web, 262 de Android com outros 6 externos ignorados, compilação Android e iOS sem publicação, Chrome isolado, SQLite e Mercado Pago simulado. Sem instalação, teste físico ou homologação remota.
+- **Reversão** — na cópia privada, aplicar individualmente o patch inverso da pasta patches na respectiva base. Para um retorno após eventual implantação, restaurar o site e os apps anteriores antes de retirar a rota de compatibilidade do painel. Conservar a tabela adicional e as origens de pedidos já registrados. Nunca substituir o banco com o conteúdo de teste.
+
 ### [2026-12-31] v8.1.1 (build 84) — Filtros de busca na TV e no Windows
 - **Branches e bases** — release/8.1.1 e tag v8.1.1 sobre fe4acff1. Página de downloads na main sobre 95a8c540. Painel v47 com a 0014 preservada.
 - **Pedido** — Escolher uma categoria depois de pesquisar pelo nome do artista no controle remoto, teclado ou mouse. Preservar os atalhos do Windows.

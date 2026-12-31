@@ -125,13 +125,71 @@ object Access {
     }
 }
 
+// Short-lived, main-thread state. An arbitrary URL, or elapsed time alone,
+// cannot authorize a purchase. The server has to confirm the browser POST too.
+internal class CheckoutReturn(private val challenge: String, private val start: Long) {
+    private var left = false
+    private var callback = false
+    fun paused() { left = true }
+    fun received(tag: String?) { if (tag == challenge) callback = true }
+    fun eligible(active: Boolean, now: Long): Boolean {
+        if (now - start !in 0L until 120_000L) throw IOException("Checkout expired")
+        return active && (left || callback)
+    }
+    suspend fun awaitReceipt(active: () -> Boolean, clock: () -> Long, check: suspend () -> Boolean,
+                             wait: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) }) {
+        var backoff = 250L
+        while (true) {
+            if (eligible(active(), clock())) {
+                val ready = check()
+                if (ready && eligible(active(), clock())) return
+                wait(backoff)
+                backoff = minOf(4000L, backoff * 2)
+            } else wait(120L)
+        }
+    }
+}
+
 object Purchase {
     lateinit var service: PurchaseService; private set
     lateinit var prefs: SecureStore; private set
 
+    private var activity = java.lang.ref.WeakReference<android.app.Activity>(null)
+    fun foreground(owner: android.app.Activity) { activity = java.lang.ref.WeakReference(owner) }
+    private var waiting: CheckoutReturn? = null
+    fun checkoutReturned(tag: String?) { waiting?.received(tag) }
+    fun background(owner: android.app.Activity) {
+        if (activity.get() === owner) {
+            waiting?.paused()
+            activity.clear()
+        }
+    }
+
+    private suspend fun fromBrowser(device: String): String? = withContext(Dispatchers.Main.immediate) {
+        val owner = activity.get() ?: throw IOException("Checkout not in foreground")
+        if (com.adriano.lumemusic.link.LumeLink.isTvDevice(owner)) return@withContext null
+        fun hex(data: ByteArray) = data.joinToString("") { "%02x".format(it) }
+        val secret = hex(ByteArray(32).also { java.security.SecureRandom().nextBytes(it) })
+        val challenge = hex(MessageDigest.getInstance("SHA-256")
+            .digest("lume.music.pix.v1:$secret:$device".toByteArray(Charsets.UTF_8)))
+        val uri = android.net.Uri.parse("https://lume-music-enq.pages.dev/continuar#$challenge")
+        if (waiting != null) throw IOException("Checkout already running")
+        val gate = CheckoutReturn(challenge, android.os.SystemClock.elapsedRealtime())
+        waiting = gate
+        try {
+            owner.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+                .addCategory(android.content.Intent.CATEGORY_BROWSABLE))
+            gate.awaitReceipt({ activity.get() != null }, { android.os.SystemClock.elapsedRealtime() },
+                { service.browserReady(device, secret) })
+            secret
+        } catch (e: android.content.ActivityNotFoundException) { throw IOException("Browser unavailable",e) }
+          catch (e: SecurityException) { throw IOException("Browser unavailable",e) }
+        finally { if (waiting === gate) waiting = null }
+    }
+
     fun init(app: Context, http: AccessHttp) {
         if (::service.isInitialized) return
         prefs = PrefsStore(app, "lume_purchase")
-        service = PurchaseService(http, prefs, Access.service)
+        service = PurchaseService(http, prefs, Access.service).also { it.browserOrigin = ::fromBrowser }
     }
 }

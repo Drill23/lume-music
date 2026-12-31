@@ -98,7 +98,7 @@ struct LumeMusicApp: App {
       }
       .onChange(of: scenePhase) { _, phase in
         PerfGovernor.shared.syncScenePhase(phase)
-        if phase == .background { CloudLibrary.shared.onBackground() }
+        if phase == .background { PurchaseService.shared.checkoutBackground(); CloudLibrary.shared.onBackground() }
         if phase == .active {
           OfflineReserve.shared.refresh()
           Task { await UpdateService.shared.checkWhenActive() }
@@ -114,6 +114,8 @@ struct LumeMusicApp: App {
       }
       .onOpenURL { url in
         guard url.scheme?.lowercased() == "lumemusic" else { return }
+        // Returning from the checkout cannot approve a payment or open the player.
+        if url.host?.lowercased()=="checkout-ready" { PurchaseService.shared.checkoutReturned(url.fragment); return }
         if url.host?.lowercased()=="playlist" {
           invitation=PlaylistInvitation(raw:url.absoluteString)
           return

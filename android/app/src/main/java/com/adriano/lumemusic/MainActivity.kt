@@ -124,12 +124,22 @@ class MainActivity : ComponentActivity() {
         handleDeepLink(intent)
     }
 
-    /** App foi para o fundo: envia o backup da biblioteca se houver mudança pendente (contrato 5.2 A). */
+    override fun onResume() {
+        super.onResume()
+        com.adriano.lumemusic.access.Purchase.foreground(this)
+    }
+
+    override fun onPause() {
+        com.adriano.lumemusic.access.Purchase.background(this)
+        super.onPause()
+    }
+
     override fun onStart() {
         super.onStart()
         com.adriano.lumemusic.data.OfflineReserve.refresh()
     }
 
+    /** App foi para o fundo: envia o backup da biblioteca se houver mudança pendente (contrato 5.2 A). */
     override fun onStop() {
         super.onStop()
         try { com.adriano.lumemusic.audio.AudioPlayer.saveSession() } catch (_: Throwable) {}
@@ -146,6 +156,12 @@ class MainActivity : ComponentActivity() {
 
     private fun handleDeepLink(i: Intent?) {
         val uri = i?.data ?: return
+        if (uri.scheme == "lumemusic" && uri.host == "checkout-ready") {
+            // Wake only the matching browser attempt. No order is created from this URL.
+            com.adriano.lumemusic.access.Purchase.checkoutReturned(uri.fragment)
+            i.data = null
+            return
+        }
         if(com.adriano.lumemusic.ui.screens.PlaylistDialogs.open(uri.toString())) {
             i.data=null
             return
