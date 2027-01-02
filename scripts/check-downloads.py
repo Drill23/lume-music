@@ -40,6 +40,7 @@ def verify_loader(archive, exe, bits):
 root = Path('docs')
 manifest = json.loads((root/'version.json').read_text())
 downloads = root/'downloads'
+index = (root/'index.html').read_text()
 signers = set()
 for key, filename in [('android','Android.apk'),('firestick','FireStick.apk'),('ios','iPhone.ipa'),('windows','Windows-Instalador.exe')]:
     info = manifest[key]
@@ -47,7 +48,8 @@ for key, filename in [('android','Android.apk'),('firestick','FireStick.apk'),('
     version = info['versionName']
     path = downloads/name
     assert info['url'] == f'https://github.com/Drill23/lume-music/releases/download/v{version}/{name}', key
-    assert f'href="downloads/{name}"' in (root/'index.html').read_text(), name
+    public_name = f'Lume-Music-iPhone-{version}.ipa' if key == 'ios' else name
+    assert f'href="downloads/{public_name}"' in index, public_name
     if name.endswith('.apk'):
         meta = subprocess.check_output(['aapt','dump','badging',path],text=True).splitlines()[0]
         expected = f"package: name='com.adriano.lumemusic' versionCode='{info['build']}' versionName='{version}'"
@@ -55,6 +57,11 @@ for key, filename in [('android','Android.apk'),('firestick','FireStick.apk'),('
         signing = subprocess.check_output(['apksigner','verify','--print-certs',path],text=True)
         signers.add(re.search(r'certificate SHA-256 digest: ([0-9a-f]+)',signing)[1])
     elif name.endswith('.ipa'):
+        assert f'download="{public_name}" href="downloads/{public_name}"' in index
+        assert 'download="Lume-Music-iPhone-7.2.1.ipa" href="estavel/7.2.1/Lume-Music-iPhone-7.2.1.ipa"' in index
+        # Installed apps require the original name. Verify the public copy against that signed IPA.
+        if (downloads/public_name).exists():
+            assert (downloads/public_name).read_bytes() == path.read_bytes(), public_name
         with zipfile.ZipFile(path) as ipa:
             for target in ['','PlugIns/LumeWidget.appex/']:
                 data = plistlib.loads(ipa.read('Payload/LumeMusic.app/'+target+'Info.plist'))

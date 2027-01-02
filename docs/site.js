@@ -1,4 +1,21 @@
 /* Lume Music 8.1.2 — site "Cinema". Sem bibliotecas. */
+// Keep duplicate numbers before .ipa, even when the browser treats the file as generic data.
+for (const link of document.querySelectorAll('a[download$=".ipa"]')) {
+  const base = link.href, stem = link.download.slice(0, -4);
+  const key = 'lume.download.' + stem;
+  let count = 0;
+  link.addEventListener('click', () => {
+    try {
+      const saved = localStorage.getItem(key);
+      if (/^\d{1,6}$/.test(saved)) count = Math.max(count, Number(saved));
+    } catch {}
+    count = count % 999999 + 1;
+    try { localStorage.setItem(key, String(count)); } catch {}
+    link.download = stem + (count > 1 ? '-' + count : '') + '.ipa';
+    link.href = new URL(link.download, base).href;
+  });
+}
+
 (window.langReady || Promise.resolve()).then(() => {
 'use strict';
 const T = window.lumeTranslate || (s => s), d = document, $ = s => d.querySelector(s), all = s => [...d.querySelectorAll(s)];

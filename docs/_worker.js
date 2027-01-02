@@ -39,12 +39,29 @@ export default {async fetch(req,env){
    await caches.default.put(key,result.clone()).catch(()=>{});
    return result;
  }
+ // All numbered iPhone copies use the same verified archive as the updater.
+ let filename=p.split('/').pop();
+ const ipa=p.match(/^\/(downloads|estavel\/7\.2\.1)\/Lume-Music-iPhone(?:-(\d+\.\d+\.\d+)(-\d{1,6})?)?\.ipa$/);
+ if(ipa){
+   const [,folder,requested,copy='']=ipa;
+   let version='7.2.1';
+   if(folder==='downloads'){
+     // Read the local manifest only. Downloading must not depend on GitHub availability.
+     const manifest=await env.ASSETS.fetch(new Request(u.origin+'/version.json'));
+     version=(await manifest.json().catch(()=>null))?.ios?.versionName;
+     if(!manifest.ok||!/^\d+\.\d+\.\d+$/.test(version))return new Response(null,{status:503,headers:priv});
+   }
+   if(requested&&requested!==version)return new Response(null,{status:404,headers:priv});
+   filename='Lume-Music-iPhone-'+version+copy+'.ipa';
+   u.pathname='/'+folder+'/Lume-Music-iPhone.ipa';
+   req=new Request(u,req);
+ }
  const response=await env.ASSETS.fetch(req);
  const h=new Headers(response.headers);
 
  if(isAsset){
    if(!response.ok||h.get('content-type')?.startsWith('text/html'))return new Response(null,{status:404});
-   h.set('Content-Disposition','attachment; filename="'+p.split('/').pop()+'"');
+   h.set('Content-Disposition','attachment; filename="'+filename+'"');
    h.set('Content-Type',p.endsWith('.apk')?'application/vnd.android.package-archive':p.endsWith('.txt')?'text/plain; charset=utf-8':'application/octet-stream');
    h.set('Cache-Control','no-store')
  }
