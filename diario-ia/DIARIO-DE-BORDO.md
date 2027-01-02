@@ -24,6 +24,15 @@
 
 ## Entradas do Diário
 
+### [2027-01-01] v8.1.2 (build 85) — Extensão do IPA nos downloads repetidos
+
+- **Bases e plataformas** — Site e GitHub em `main` sobre `161fde6`. Registro em `release/8.1.2` sobre `1b693cd`. A tag `v8.1.2` continua no mesmo commit.
+- **Problema e estado anterior** — Relato de arquivo salvo com final `.ipa 17`. Os dois servidores entregaram o mesmo IPA íntegro com final `.ipa`. A página sugeria o mesmo nome para todas as versões. A origem exata do sufixo no aparelho não foi observada.
+- **Alteração** — O botão, o guia em 24 idiomas, o Worker e o README usam a versão antes da extensão. `docs/site.js` numera cliques repetidos antes da extensão. `docs/_worker.js` serve o IPA verificado. A release ganhou a cópia `Lume-Music-iPhone-8.1.2.ipa` para download manual.
+- **Preservado** — Mesmo binário, URL do atualizador, versão, widget, manifesto, lista dos hashes, painel e demais instaladores.
+- **Testes** — `node --test scripts/*.test.mjs` passou nos 11 testes. `shasum -a 256 -c SHA256.txt` e `python3 scripts/check-downloads.py` passaram. As duas cópias do GitHub têm SHA-256 `70e3aaf2b5ad4a5e77b25f36653262b3d3f918e486a26784adfaded5b31a8ed8`. O WebKit no Mac salvou 18 arquivos idênticos em teste local, com recarga após o nono clique. Sem teste em iPhone físico.
+- **Reversão** — Reverter apenas o commit deste ajuste na `main` com `git revert` e publicar. A cópia adicional pode permanecer na release para preservar os links. Conservar o IPA do atualizador e a tag original.
+
 ### [2026-12-31] v8.1.2 (build 85) — Indicação em compra web e móvel
 
 - **Versão e bases** — release/8.1.2 e v8.1.2 sobre fee1d22. Site main sobre ac359eb. Painel v49 com 0015.

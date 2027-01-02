@@ -314,6 +314,12 @@ Na revisão 2, `CloseRow` fica em um cabeçalho fixo de `InputDialog`, antes do 
 
 O grupo `.family-links` em `docs/index.html` abre os sites do Lume TV Player e do Marginália. Os ícones são internos a `docs/assets/`. O seletor de idiomas continua sendo inserido antes do botão de download. Esses atalhos externos são independentes do checkout e das URLs dos instaladores.
 
+### Nome do IPA no download
+
+O atualizador de iOS em `App/UpdateService.swift` exige que o último componente da URL seja `Lume-Music-iPhone.ipa`. Mantenha esse arquivo na release, no manifesto e na lista dos oito hashes. Para o download manual no GitHub, publique também uma cópia idêntica chamada `Lume-Music-iPhone-X.Y.Z.ipa` e use esse link no README. Quando a cópia está presente, `scripts/check-downloads.py` compara os bytes com o IPA verificado.
+
+Em `docs/index.html`, o atributo `download` e o último segmento do link têm o mesmo nome com a versão. Atualize também o nome no guia e nas traduções. O `docs/site.js` conta os cliques por versão no navegador e insere o número das repetições antes de `.ipa`. Sem armazenamento local, o contador dura até a página ser recarregada. O `docs/_worker.js` confere a versão contra o manifesto local ou a estável 7.2.1, serve os bytes do arquivo original e indica o nome em `Content-Disposition`. Os links anteriores continuam válidos.
+
 ### Distribuição e ativação em 8.1.1
 
 Os dois APKs têm o mesmo identificador, versão e certificado, com TV_EDITION ativado apenas no FireStick. No Windows, mantenha o build em main.go, web/app.js e nas revisões de recursos de web/index.html e web/master.js. O instalador e os quatro ZIPs usam os mesmos executáveis por arquitetura e compatibilidade. O iPhone preserva a busca original e acompanha a versão de distribuição, inclusive no widget.
